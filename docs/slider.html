@@ -157,7 +157,7 @@ price.SelectionChanged += (_, selection) =&gt;
     readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
 price.SetSelection(20, 80);</code></pre>
 <p>Read or set <code>LowerValue</code> and <code>UpperValue</code> for one endpoint, or call <code>SetSelection</code> to publish both together. The pair must be ordered and is clamped to <code>Minimum</code> and <code>Maximum</code>. Pointer and keyboard input keep the selected ends ordered; Up selects the upper thumb, Down selects the lower, and Left/Right adjust by <code>SmallChange</code>.</p>
-<p>See the <a href="api/Gubb.Controls.RangeSlider.html">RangeSlider API</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Combined Themes Gallery</a> example.</p>
+<p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Combined Themes Gallery</a> example.</p>
     </article></main>
     <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>

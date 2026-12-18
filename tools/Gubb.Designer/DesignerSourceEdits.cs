@@ -210,9 +210,18 @@ internal static partial class DesignerSourceEdits
         (int minimum, int maximum, int compiledLower, int compiledUpper) = CompiledUiCodec.ReadRangeSliderSelection(node);
         if (lower < minimum || upper > maximum)
             throw Unsupported("The RangeSlider ends must remain within the authored bounds.");
-        if (minimum != ReadAuthored("data-gubb-minimum", 0) || maximum != ReadAuthored("data-gubb-maximum", 100) ||
-            compiledLower != ReadAuthored("data-gubb-lower-value", minimum) ||
-            compiledUpper != ReadAuthored("data-gubb-upper-value", maximum))
+        int authoredMinimum = ReadAuthored("data-gubb-minimum", 0);
+        int authoredMaximum = ReadAuthored("data-gubb-maximum", 100);
+        if (authoredMinimum > authoredMaximum)
+            throw Unsupported("The authored RangeSlider bounds no longer match the compiled node.");
+        int rawAuthoredLower = ReadAuthored("data-gubb-lower-value", authoredMinimum);
+        int rawAuthoredUpper = ReadAuthored("data-gubb-upper-value", authoredMaximum);
+        if (rawAuthoredLower > rawAuthoredUpper)
+            throw Unsupported("The authored RangeSlider ends no longer match the compiled node.");
+        int authoredLower = Math.Clamp(rawAuthoredLower, authoredMinimum, authoredMaximum);
+        int authoredUpper = Math.Clamp(rawAuthoredUpper, authoredMinimum, authoredMaximum);
+        if (minimum != authoredMinimum || maximum != authoredMaximum ||
+            compiledLower != authoredLower || compiledUpper != authoredUpper)
             throw Unsupported("The authored RangeSlider bounds or values no longer match the compiled node.");
         source = SetAttribute(source, element, "data-gubb-lower-value", lower.ToString(CultureInfo.InvariantCulture));
         // Reparse after changing the first attribute so the second edit uses current source offsets.

@@ -327,14 +327,25 @@ public sealed partial class UiWindow
 
     private bool TrySelectContentMenuRegistration(UiElement source, out ContentMenuRegistration? registration,
         out ContentMenuPathStamp[] path)
+        => TryCaptureContentMenuPath(source, null, out registration, out path);
+
+    private bool TryCaptureContentMenuPath(UiElement source, UiElement? target,
+        out ContentMenuRegistration? registration, out ContentMenuPathStamp[] path)
     {
+        registration = null;
         var captured = new List<ContentMenuPathStamp>();
-        for (UiNode? node = source; node is not null; node = node.Parent)
+        var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
+        for (UiNode? node = source; node is not null && visited.Add(node); node = node.Parent)
         {
             captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
-            if (node is UiElement element && _contentMenuRegistrations.TryGetValue(element, out registration))
+            if (target is not null && ReferenceEquals(node, target))
             {
-                if (registration is not null && registration.SplitButtonOnly)
+                path = captured.ToArray();
+                return true;
+            }
+            if (target is null && node is UiElement element && _contentMenuRegistrations.TryGetValue(element, out registration))
+            {
+                if (registration is { SplitButtonOnly: true })
                 {
                     registration = null;
                     continue;
@@ -350,24 +361,6 @@ public sealed partial class UiWindow
             }
         }
         registration = null;
-        path = [];
-        return false;
-    }
-
-    private static bool TryCaptureContentMenuPath(UiElement source, UiElement target,
-        out ContentMenuPathStamp[] path)
-    {
-        var captured = new List<ContentMenuPathStamp>();
-        var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-        for (UiNode? node = source; node is not null && visited.Add(node); node = node.Parent)
-        {
-            captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
-            if (ReferenceEquals(node, target))
-            {
-                path = captured.ToArray();
-                return true;
-            }
-        }
         path = [];
         return false;
     }
@@ -762,7 +755,7 @@ public sealed partial class UiWindow
             if (!TrySelectContentMenuRegistration(source, out registration, out path) || registration is null) return false;
         }
         else if (!IsCurrentContentMenuRegistration(registration) ||
-            !TryCaptureContentMenuPath(source, registration.Target, out path)) return false;
+            !TryCaptureContentMenuPath(source, registration.Target, out _, out path)) return false;
         UiElement target = registration.Target;
         if (!IsContentMenuPathCurrent(path) || !BelongsToContent(target)) return false;
 

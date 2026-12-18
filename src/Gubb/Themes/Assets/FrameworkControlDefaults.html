@@ -27,29 +27,32 @@
     flex-direction: row;
     align-items: stretch;
     box-sizing: border-box;
+    width: 140px;
+    min-height: 30px;
+    min-width: 0px;
     padding: 0;
     border-width: 0;
     background-color: transparent;
     border-radius: 4px;
-    overflow: hidden;
   }
   button.gubb-split-button > .split-button-primary {
+    height: auto;
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
+    border-radius: 0px;
   }
   button.gubb-split-button > .split-button-arrow {
+    height: auto;
     width: 28px;
     min-width: 28px;
     flex-grow: 0;
     flex-shrink: 0;
     padding: 0;
     border-left-width: 0;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
+    border-radius: 0px;
   }
+  .gubb-rating:focus:enabled { outline: 1px solid #50aaff; outline-offset: -1px; }
   .expander-header-caption {
     text-align: left;
     border-width: 0;

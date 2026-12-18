@@ -12,6 +12,8 @@ internal static class CombinedGalleryCase
         new("check-box", "Basics", "CheckBox"), new("radio-button", "Basics", "RadioButton"),
         new("label", "Basics", "Label"), new("text-box", "Text", "TextBox"),
         new("text-editor", "Text", "TextEditor"), new("slider", "Input", "Slider"),
+        new("rating", "Input", "Rating"), new("range-slider", "Input", "RangeSlider"),
+        new("split-button", "Basics", "SplitButton"), new("segmented-choice", "Basics", "Segmented choice"),
         new("numeric-up-down", "Input", "NumericUpDown"), new("domain-up-down", "Input", "DomainUpDown"),
         new("combo-box", "Input", "ComboBox"), new("drop-down-list", "Input", "DropDownList"),
         new("tree-view", "Collections", "TreeView"), new("list-box", "Collections", "ListBox"),
@@ -51,6 +53,10 @@ internal static class CombinedGalleryCase
         await SelectComboOptionAsync(window, "Vulkan", 2, token);
         await SelectControlAsync(window, "slider", token);
         await RequireElementAsync(window.ById("gallery-slider"), "gallery-slider", "Slider", token);
+        await RequireGalleryRatingAsync(window, token);
+        await RequireGalleryRangeSliderAsync(window, token);
+        await RequireGallerySplitButtonAsync(window, token);
+        await RequireGallerySegmentedChoiceAsync(window, token);
         await SelectControlAsync(window, "drop-down-list", token);
         await RequireElementAsync(window.ById("gallery-dropdown"), "gallery-dropdown", "DropDownList", token);
         await SelectControlAsync(window, "text-box", token);
@@ -300,6 +306,102 @@ internal static class CombinedGalleryCase
         GubbTestComboBoxSelection selection = await combo.ReadSelectionAsync(token);
         if (action is not { InputSent: true, Status: "clicked" } || selection.SelectedIndex != expectedIndex || selection.SelectedItem != option)
             throw new InvalidOperationException($"The exact '{option}' ComboBox option did not commit at index {expectedIndex}.");
+    }
+
+    private static async Task RequireGalleryRatingAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "rating", token);
+        GubbTestElement rating = window.ById("gallery-rating");
+        GubbTestElement readout = window.ById("gallery-rating-value");
+        GubbTestRatingState initial = await rating.ReadRatingStateAsync(token);
+        if (initial.Value != 3 || initial.Maximum != 5 || !initial.Enabled)
+            throw new InvalidOperationException("Expected the Gallery Rating to start at 3 of 5 and accept input.");
+        await readout.ExpectTextAsync("3 of 5", token);
+
+        // A normal pointer click must leave the readout in step with the committed value.
+        await rating.ClickAsync(token);
+        GubbTestRatingState clicked = await rating.ReadRatingStateAsync(token);
+        await readout.ExpectTextAsync($"{clicked.Value} of {clicked.Maximum}", token);
+
+        await window.PressAsync(GubbTestKey.Right, token);
+        GubbTestRatingState keyed = await rating.ReadRatingStateAsync(token);
+        if (keyed.Value == clicked.Value || keyed.Value is < 0 || keyed.Value > keyed.Maximum)
+            throw new InvalidOperationException("The focused Gallery Rating did not change within its bounds on Right.");
+        await readout.ExpectTextAsync($"{keyed.Value} of {keyed.Maximum}", token);
+    }
+
+    private static async Task RequireGalleryRangeSliderAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "range-slider", token);
+        GubbTestElement range = window.ById("gallery-range-slider");
+        GubbTestElement readout = window.ById("gallery-range-slider-readout");
+        GubbTestRangeSliderState initial = await range.ReadRangeSliderStateAsync(token);
+        if (initial is not { Minimum: 0, Maximum: 100, LowerValue: 20, UpperValue: 80, Enabled: true })
+            throw new InvalidOperationException("Expected the Gallery RangeSlider to start at 20–80 within 0–100.");
+        await readout.ExpectTextAsync("20–80", token);
+
+        await range.ClickAsync(token);
+        GubbTestRangeSliderState clicked = await range.ReadRangeSliderStateAsync(token);
+        if (clicked.LowerValue > clicked.UpperValue)
+            throw new InvalidOperationException("The Gallery RangeSlider crossed its ends after a pointer click.");
+        await readout.ExpectTextAsync($"{clicked.LowerValue}–{clicked.UpperValue}", token);
+
+        await window.PressAsync(GubbTestKey.Up, token);
+        await window.PressAsync(GubbTestKey.Right, token);
+        GubbTestRangeSliderState upper = await range.ReadRangeSliderStateAsync(token);
+        if (!upper.Focused || upper.UpperValue != Math.Min(upper.Maximum, clicked.UpperValue + 1) || upper.LowerValue != clicked.LowerValue)
+            throw new InvalidOperationException("RangeSlider Up then Right did not move only the upper end by one step.");
+        await window.PressAsync(GubbTestKey.Down, token);
+        await window.PressAsync(GubbTestKey.Left, token);
+        GubbTestRangeSliderState final = await range.ReadRangeSliderStateAsync(token);
+        if (final.LowerValue != Math.Max(final.Minimum, upper.LowerValue - 1) || final.UpperValue != upper.UpperValue ||
+            final.LowerValue > final.UpperValue)
+            throw new InvalidOperationException("RangeSlider Down then Left did not move only the lower end while preserving order.");
+        await readout.ExpectTextAsync($"{final.LowerValue}–{final.UpperValue}", token);
+    }
+
+    private static async Task RequireGallerySplitButtonAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "split-button", token);
+        GubbTestElement split = window.ById("gallery-split-save");
+        GubbTestElement status = window.ById("gallery-split-status");
+        await status.ExpectTextAsync("No command run", token);
+
+        const int maximumTabSteps = 12;
+        bool splitFocused = (await split.ReadStateAsync(token)).Focused == true;
+        for (int step = 0; !splitFocused && step < maximumTabSteps; step++)
+        {
+            await window.PressAsync(GubbTestKey.Tab, token);
+            splitFocused = (await split.ReadStateAsync(token)).Focused == true;
+        }
+        if (!splitFocused)
+            throw new InvalidOperationException($"Normal Tab navigation did not focus gallery-split-save within {maximumTabSteps} presses.");
+
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await status.ExpectTextAsync("Save", token);
+    }
+
+    private static async Task RequireGallerySegmentedChoiceAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "segmented-choice", token);
+        GubbTestElement day = window.ById("gallery-segment-day");
+        GubbTestElement week = window.ById("gallery-segment-week");
+        GubbTestElement month = window.ById("gallery-segment-month");
+        GubbTestElement unavailable = window.ById("gallery-segment-unavailable");
+        GubbTestElement readout = window.ById("gallery-segment-readout");
+
+        await window.ById("gallery-segment-day-label").ClickAsync(token);
+        if (!await day.ReadCheckedStateAsync(token) || await week.ReadCheckedStateAsync(token) || await month.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("Clicking the Day label did not select exactly the Day radio in the segmented choice.");
+        await day.ExpectFocusedAsync(token);
+        await readout.ExpectTextAsync("Period: Day", token);
+        await window.PressAsync(GubbTestKey.Right, token);
+        if (await day.ReadCheckedStateAsync(token) || !await week.ReadCheckedStateAsync(token) || await month.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("Right did not move the segmented choice from Day to Week exclusively.");
+        await readout.ExpectTextAsync("Period: Week", token);
+        await unavailable.ExpectStateAsync(new(Kind: "RadioButton", Enabled: false), token);
+        if (await unavailable.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("The disabled segmented choice became selected.");
     }
 
     private static async Task RequireGalleryGridAsync(GubbTestWindow window, CancellationToken token)

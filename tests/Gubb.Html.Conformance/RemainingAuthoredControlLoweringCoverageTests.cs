@@ -84,6 +84,49 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     }
 
     [Test]
+    public void Rating_accepts_formatting_whitespace_as_empty_content()
+    {
+        const string html = "<div><div id=\"rating\" data-gubb-rating=\"true\"> \n\t </div></div>";
+
+        CompiledNodeDefinition rating = Node(HtmlUiCompiler.Compile(html), "rating");
+
+        Assert.That(rating.Content, Is.Empty);
+    }
+
+    [TestCase("Review")]
+    [TestCase("<span id=\"child\">Review</span>")]
+    public void Rating_rejects_authored_text_and_child_elements(string content)
+    {
+        string html = $"<div><div id=\"rating\" data-gubb-rating=\"true\">{content}</div></div>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
+
+        Assert.That(error.Message, Does.Contain("Rating accepts only ASCII formatting whitespace"));
+    }
+
+    [Test]
+    public void RangeSlider_and_SplitButton_autofocus_share_the_single_control_rule()
+    {
+        const string html = "<div><div id=\"range\" data-gubb-rangeslider=\"true\" autofocus></div><button id=\"save\" data-gubb-splitbutton=\"true\" autofocus>Save</button></div>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
+
+        Assert.That(error.Message, Does.Contain("A form can have only one autofocus control"));
+    }
+
+    [Test]
+    public void RangeSlider_and_SplitButton_lower_their_autofocus_markers()
+    {
+        CompiledNodeDefinition range = Node(RoundTrip(HtmlUiCompiler.Compile(
+            "<div><div id=\"range\" data-gubb-rangeslider=\"true\" autofocus></div></div>")), "range");
+        CompiledNodeDefinition split = Node(RoundTrip(HtmlUiCompiler.Compile(
+            "<div><button id=\"save\" data-gubb-splitbutton=\"true\" autofocus>Save</button></div>")), "save");
+
+        Assert.That(StringProperty(range, "autofocus"), Is.EqualTo("autofocus"));
+        Assert.That(StringProperty(split, "autofocus"), Is.EqualTo("autofocus"));
+    }
+
+    [Test]
     public void AuthoredDateNumericAndColourValuesSurviveCompileCodecAndRetainedLoad()
     {
         const string html = """

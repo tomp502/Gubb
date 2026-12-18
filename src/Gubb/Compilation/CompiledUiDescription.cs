@@ -494,7 +494,7 @@ public sealed class CompiledUiRegistry
         bool IsBuiltInComboBox = false, bool BuiltInListView = false, bool BuiltInScrollPanel = false,
         bool BuiltInDatePicker = false, bool BuiltInTimePicker = false, bool BuiltInBarChart = false, bool BuiltInCalendar = false,
         bool BuiltInPropertyGrid = false, bool BuiltInDataGrid = false, bool BuiltInStatusBar = false,
-        bool BuiltInRadioButton = false, bool BuiltInScrollBar = false, bool BuiltInSlider = false, bool BuiltInRangeSlider = false,
+        bool BuiltInRadioButton = false, bool BuiltInScrollBar = false, bool BuiltInSlider = false, bool BuiltInRating = false, bool BuiltInRangeSlider = false,
         bool BuiltInTextEditor = false, bool BuiltInComponent = false,
         Type? ElementType = null, Func<CompiledControlConstruction, UiElement>? DerivedFactory = null, Type? DerivedType = null)
     {
@@ -720,6 +720,14 @@ public sealed class CompiledUiRegistry
         if (!Kinds.TryAdd("rangeslider", new KindDefinition(static () => new RangeSlider(), static e => e is RangeSlider,
             BuiltInRangeSlider: true, ElementType: typeof(RangeSlider))))
             throw new ArgumentException("Kind 'rangeslider' is already registered.");
+        return this;
+    }
+
+    private CompiledUiRegistry RegisterBuiltInRatingKind()
+    {
+        if (!Kinds.TryAdd("rating", new KindDefinition(static () => new Rating(), static element => element is Rating,
+            BuiltInRating: true, ElementType: typeof(Rating))))
+            throw new ArgumentException("Kind 'rating' is already registered.");
         return this;
     }
 
@@ -959,7 +967,7 @@ public sealed class CompiledUiRegistry
                 static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("progress", static () => new ProgressBar());
         registry.RegisterBuiltInSliderKind();
-        registry.RegisterKind("rating", static () => new Rating());
+        registry.RegisterBuiltInRatingKind();
         registry.RegisterProperty("rating", "maximum", CompiledValueKind.Number,
             static (element, value) => ((Rating)element).Maximum = (int)(double)value.Value!,
             static value => value.Value is double maximum && double.IsFinite(maximum) && maximum > 0 && maximum <= int.MaxValue && Math.Truncate(maximum) == maximum);
@@ -1283,7 +1291,8 @@ public sealed class CompiledUiRegistry
         registry.RegisterEvent("linklabel", "Click", static (e, handler) => ((LinkLabel)e).Click += handler);
         registry.RegisterEvent("textbox", "TextChanged", static (e, handler) => ((TextBox)e).TextChanged += handler);
         registry.RegisterEvent("textarea", "TextChanged", static (e, handler) => ((TextEditor)e).TextChanged += handler);
-        registry.RegisterEvent("rangeslider", "SelectionChanged", static (e, handler) => ((RangeSlider)e).SelectionChanged += handler);
+        registry.RegisterEvent("rangeslider", "SelectionChanged",
+            static (element, handler) => ((RangeSlider)element).SelectionChanged += (sender, args) => handler(sender, args));
         registry.RegisterStyleProperty("color", StyleProperties.Color, CompiledValueKind.RgbColor,
             static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.SliderTrackColor.Name, StyleProperties.SliderTrackColor, CompiledValueKind.RgbColor,

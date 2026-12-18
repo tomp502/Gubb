@@ -55,13 +55,7 @@ public class Rating : CustomControl
         remove { VerifyOwnerThread(); _valueChanged -= value; }
     }
 
-    internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
-    {
-        VerifyOwnerThread();
-        CustomContentMeasurement measurement = MeasureRatingContent();
-        return new ContentMeasurement(measurement.MinContentWidth, measurement.PreferredContentWidth, measurement.Height);
-    }
-
+    /// <inheritdoc />
     protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -70,35 +64,21 @@ public class Rating : CustomControl
 
     private CustomContentMeasurement MeasureRatingContent()
     {
-        double slot = TryGetEffectiveStyle(StyleProperties.RatingStarSize, out EffectiveStyle<double> size) ? size.Value : 24;
-        double gap = TryGetEffectiveStyle(StyleProperties.RatingStarGap, out EffectiveStyle<double> spacing) ? spacing.Value : 4;
+        (double slot, double gap) = GetStarMetrics();
         return new CustomContentMeasurement(0, _maximum * slot + (_maximum - 1) * gap, slot);
     }
 
+    /// <inheritdoc />
     protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(drawing);
-        AppendStarImages(input.ContentBounds.Width, input.ContentBounds.Height, input.Styles.Color,
-            (image, bounds) => drawing.DrawCapturedImage(image, bounds));
+        AppendStarImages(input.ContentBounds.Width, input.ContentBounds.Height, input.Styles.Color, drawing);
     }
 
-    internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
+    private void AppendStarImages(double width, double height, RgbColor foreground, CustomDrawingBuilder drawing)
     {
-        VerifyOwnerThread();
-        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
-            ? colour.Value : FrameworkStyleDefaults.Foreground;
-        var commands = new List<CustomDrawingCommand>();
-        AppendStarImages(context.ContentBounds.Width, context.ContentBounds.Height, foreground,
-            (image, bounds) => commands.Add(new CustomDrawImage(image, bounds)));
-        return new CustomControlDrawing(Array.AsReadOnly(commands.ToArray()));
-    }
-
-    private void AppendStarImages(double width, double height, RgbColor foreground,
-        Action<CapturedIcon, LogicalBounds> add)
-    {
-        double slot = TryGetEffectiveStyle(StyleProperties.RatingStarSize, out EffectiveStyle<double> size) ? size.Value : 24;
-        double gap = TryGetEffectiveStyle(StyleProperties.RatingStarGap, out EffectiveStyle<double> spacing) ? spacing.Value : 4;
+        (double slot, double gap) = GetStarMetrics();
         double step = slot + gap;
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0 ||
             !double.IsFinite(step) || step <= 0) return;
@@ -113,12 +93,21 @@ public class Rating : CustomControl
             CapturedIcon? image = index < (_previewValue ?? _value) ? filled : empty;
             if (image is not { } icon) continue;
             LogicalBounds bounds = LabelDrawingGeometry.FitIcon(icon, index * step, y, sizeToDraw);
-            add(icon, bounds);
+            drawing.DrawCapturedImage(icon, bounds);
         }
 
         CapturedIcon? Capture(StyleProperty<CssArtworkImage?> property) =>
             TryGetEffectiveStyle(property, out EffectiveStyle<CssArtworkImage?> artwork) && artwork.Value is { } source
                 ? source.Capture(foreground) : null;
+    }
+
+    private (double Slot, double Gap) GetStarMetrics()
+    {
+        double slot = TryGetEffectiveStyle(StyleProperties.RatingStarSize, out EffectiveStyle<double> size)
+            ? size.Value : StyleProperties.RatingStarSize.InitialValue;
+        double gap = TryGetEffectiveStyle(StyleProperties.RatingStarGap, out EffectiveStyle<double> spacing)
+            ? spacing.Value : StyleProperties.RatingStarGap.InitialValue;
+        return (slot, gap);
     }
 
     internal void UpdateHoverPosition(double localX, double localY, double contentWidth, double contentHeight)
@@ -133,7 +122,7 @@ public class Rating : CustomControl
     internal void ClearHoverPreview()
     {
         VerifyOwnerThread();
-        SetPreview(null);
+        _previewValue = null;
     }
 
     internal override void ObserveResolvedPointerPosition(double localX, double localY,
@@ -159,17 +148,24 @@ public class Rating : CustomControl
     internal override bool CompleteInputPress(ControlCoordinator root, long identity, bool activate,
         Func<bool> continuationCurrent)
     {
+        try { return base.CompleteInputPress(root, identity, activate, continuationCurrent); }
+        finally
+        {
+            if (_pointerReleaseIdentity == identity) _pointerReleaseIdentity = null;
+        }
+    }
+
+    internal override bool ActivateInputPress(long identity)
+    {
         bool pointerRelease = _pointerReleaseIdentity == identity;
-        _pointerReleaseIdentity = null;
-        if (pointerRelease && activate && _previewValue is { } selected)
+        if (pointerRelease) _pointerReleaseIdentity = null;
+        if (pointerRelease && _previewValue is { } selected)
         {
             SetValue(selected);
             if (IsDisposed) return true;
         }
-        return base.CompleteInputPress(root, identity, activate, continuationCurrent);
+        return base.ActivateInputPress(identity);
     }
-
-    protected override void OnActivated() => base.OnActivated();
 
     internal override bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
         bool shift, bool control, bool alt, bool super)
@@ -203,8 +199,7 @@ public class Rating : CustomControl
     private int? StarAt(double x, double contentWidth)
     {
         if (!double.IsFinite(x) || x < 0 || !double.IsFinite(contentWidth) || contentWidth <= 0) return null;
-        double gap = TryGetEffectiveStyle(StyleProperties.RatingStarGap, out EffectiveStyle<double> spacing) ? spacing.Value : 4;
-        double slot = TryGetEffectiveStyle(StyleProperties.RatingStarSize, out EffectiveStyle<double> size) ? size.Value : 24;
+        (double slot, double gap) = GetStarMetrics();
         double strip = _maximum * slot + (_maximum - 1) * gap;
         if (x >= strip) return null;
         int index = (int)(x / (slot + gap));

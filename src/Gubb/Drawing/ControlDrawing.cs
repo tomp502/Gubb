@@ -779,7 +779,10 @@ internal sealed record RangeSliderDrawing(int LowerValue, int UpperValue, int Mi
             SliderDrawing.DrawThumb(target, thumb, Foreground, CompiledFace);
             if (active && HasFocus && thumb.Width > 2 && thumb.Height > 2)
             {
-                target.FillRectangle(new LogicalBounds(centre - 0.5, thumb.Y + 2, 1, Math.Max(0, thumb.Height - 4)), activeMark);
+                double markerX = centre;
+                if (LowerValue == UpperValue)
+                    markerX += (ActiveEnd == 0 ? -1 : 1) * Math.Min(3, thumb.Width / 4);
+                target.FillRectangle(new LogicalBounds(markerX - 0.5, thumb.Y + 2, 1, Math.Max(0, thumb.Height - 4)), activeMark);
             }
         }
     }

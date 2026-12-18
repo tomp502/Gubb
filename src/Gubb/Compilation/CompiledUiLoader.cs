@@ -343,7 +343,17 @@ public static class CompiledUiLoader
                 List<object>? expectedInline = CapturesInlineDeclarations(definition.Kind) ? [] : null;
                 string? authoredHighlightLanguage = null;
                 string? authoredHighlightPalette = null;
-                foreach (var property in definition.Properties)
+                IEnumerable<CompiledPropertyValue> properties = definition.Properties;
+                if (definition.Kind == "rating" && registry.Kinds["rating"].BuiltInRating)
+                {
+                    CompiledPropertyValue[] ratingProperties = definition.Properties.ToArray();
+                    int maximumIndex = Array.FindIndex(ratingProperties, property => property.Key == "maximum");
+                    int valueIndex = Array.FindIndex(ratingProperties, property => property.Key == "value");
+                    if (maximumIndex > valueIndex && valueIndex >= 0)
+                        properties = ratingProperties.Take(valueIndex).Append(ratingProperties[maximumIndex])
+                            .Concat(ratingProperties.Skip(valueIndex).Where((_, index) => index != maximumIndex - valueIndex));
+                }
+                foreach (var property in properties)
                 {
                     if ((definition.Kind is "listview" or "listbox") && property.Key == "model") continue;
                     if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
@@ -368,8 +378,16 @@ public static class CompiledUiLoader
                     }
                     RequireCurrentFactoryOwnership(element);
                     if (initialFocusTarget is null && propertyDefinition.IsAutofocusMarker)
-                        initialFocusTarget = element as Control ??
-                            throw new InvalidDataException("The compiled autofocus node did not create a control.");
+                    {
+                        initialFocusTarget = element as Control;
+                        if (initialFocusTarget is null)
+                            element.TryChooseFocusPart(null, (part, isCurrent) =>
+                            {
+                                if (!isCurrent()) return false;
+                                initialFocusTarget = part;
+                                return true;
+                            });
+                    }
                     if (registry.SupportsAuthoredMenus && property.Key == "authored-menu")
                     {
                         if (element is not Button header) throw new InvalidDataException("Authored menu metadata requires a Button header.");

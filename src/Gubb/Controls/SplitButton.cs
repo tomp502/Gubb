@@ -129,8 +129,8 @@ public class SplitButton : UiElement
         }
     }
 
-    internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive &&
-        ReferenceEquals(part.Parent, this) && OwnsPart(part) && ReferenceEquals(part.CollectionOwner, this);
+    internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive && part is Button ownedButton &&
+        ReferenceEquals(ownedButton.Parent, this) && OwnsPart(ownedButton) && ReferenceEquals(ownedButton.CollectionOwner, this);
 
     internal override bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) =>
         isCurrentRootMember && IsEnabled && PartsAlive;
@@ -181,7 +181,6 @@ public class SplitButton : UiElement
             !OwnsDropDownKeyboardTarget(focused) || !coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
             return false;
         _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Keyboard));
-        activationRequested = true;
         return true;
     }
 
@@ -201,10 +200,16 @@ public class SplitButton : UiElement
         _menuRegistered = false;
         _click = null;
         _menuRequested = null;
-        _primary.Click -= OnPrimaryClick;
-        _arrow.Click -= OnArrowClick;
-        if (ReferenceEquals(_primary.CollectionOwner, this)) _primary.CollectionOwner = null;
-        if (ReferenceEquals(_arrow.CollectionOwner, this)) _arrow.CollectionOwner = null;
+        if (!_primary.IsDisposed)
+        {
+            _primary.Click -= OnPrimaryClick;
+            if (ReferenceEquals(_primary.CollectionOwner, this)) _primary.CollectionOwner = null;
+        }
+        if (!_arrow.IsDisposed)
+        {
+            _arrow.Click -= OnArrowClick;
+            if (ReferenceEquals(_arrow.CollectionOwner, this)) _arrow.CollectionOwner = null;
+        }
         UiElement.DisposeOwnedPart(this, _primary);
         UiElement.DisposeOwnedPart(this, _arrow);
         base.ReleaseOwnedResources();

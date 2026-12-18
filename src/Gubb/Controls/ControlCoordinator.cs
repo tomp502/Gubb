@@ -8716,11 +8716,8 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool SetHoverAt(double x, double y, BlockLayoutResult? candidateLayout = null)
     {
-        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
-            out BlockLayoutResult? targetLayout, candidateLayout);
-        if (targetLayout is not null && target is not null && targetLayout.TryGetDisplayBounds(target, out LayoutBox targetBox))
-            target.ObserveResolvedPointerPosition(x - targetBox.ContentBox.X, y - targetBox.ContentBox.Y,
-                targetBox.ContentBox.Width, targetBox.ContentBox.Height);
+        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out _,
+            out _, candidateLayout);
         bool changed = false;
         // Compare the whole path before state changes can notify the host.
         foreach (var element in _elements)

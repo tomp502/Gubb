@@ -420,7 +420,7 @@ public sealed partial class UiWindow
             static TestingBounds ToBounds(LogicalBounds value) => new(value.X, value.Y, value.Width, value.Height);
             long identity = TestingControlIdentities.GetValue(found,
                 _ => new TestingControlIdentity(Interlocked.Increment(ref _nextTestingControlIdentity))).Value;
-            bool stateFocused = found.IsFocused;
+            bool stateFocused = IsTestingElementFocused(found, coordinator);
             SplitContainer.TestingObservation? splitObservation = found is SplitContainer observedSplitContainer &&
                 TryGetTestingSplitObservation(observedSplitContainer, coordinator, out SplitContainer.TestingObservation currentSplitObservation)
                     ? currentSplitObservation : null;
@@ -502,7 +502,8 @@ public sealed partial class UiWindow
         }
 
         var observedElement = new TestingElement(request.Id, found.TestingControlKind,
-            GetTestingScope(found), enabled, visible, found.IsFocused, text, !requestingTypedState && found is Label, hitX, hitY,
+            GetTestingScope(found), enabled, visible, IsTestingElementFocused(found, coordinator), text,
+            !requestingTypedState && found is Label, hitX, hitY,
             clipped?.X, clipped?.Y, clipped?.Width, clipped?.Height)
         {
             MenuBarHeader = found is Button menuHeader && coordinator.IsMenuBarHeaderControl(menuHeader),
@@ -1124,6 +1125,11 @@ public sealed partial class UiWindow
         ToggleButton toggleButton => new TestingControlValue("ToggleButton", IsChecked: toggleButton.IsChecked),
         _ => null
     };
+
+    private static bool IsTestingElementFocused(UiElement element, ControlCoordinator coordinator) =>
+        element is SplitButton split
+            ? split.OwnsInputPart(split.PrimaryButton) && coordinator.IsFocusedControlForOwner(split.PrimaryButton)
+            : element.IsFocused;
 
     private static TestingControlValue TestingDomainUpDownValue(DomainUpDown domain)
     {

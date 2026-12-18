@@ -1022,6 +1022,63 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Designer_range_slider_inspector_edit_uses_clamped_source_and_rejects_stale_pairs()
+    {
+        const string source = "<div id=\"form\"><div id=\"range\" data-gubb-rangeslider=\"true\" data-gubb-minimum=\"0\" data-gubb-maximum=\"100\" data-gubb-lower-value=\"-5\" data-gubb-upper-value=\"80\"></div></div>";
+        CompiledUiDescription model = HtmlUiCompiler.Compile(source, "designer-range.html");
+        int index = IndexOf(model, "range");
+
+        string edited = DesignerSourceEdits.SetRangeSliderSelection(source, model, index, 20, 90);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(edited, "designer-range.html");
+        (int minimum, int maximum, int lower, int upper) = CompiledUiCodec.ReadRangeSliderSelection(
+            reopened.Nodes.Single(node => node.Id == "range"));
+        Assert.That((minimum, maximum, lower, upper), Is.EqualTo((0, 100, 20, 90)));
+
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.SetRangeSliderSelection(
+            source.Replace("data-gubb-maximum=\"100\"", "data-gubb-maximum=\"120\"", StringComparison.Ordinal),
+            model, index, 20, 90));
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.SetRangeSliderSelection(
+            source.Replace("data-gubb-upper-value=\"80\"", "data-gubb-upper-value=\"85\"", StringComparison.Ordinal),
+            model, index, 20, 90));
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.SetRangeSliderSelection(
+            source.Replace("data-gubb-lower-value=\"-5\"", "data-gubb-lower-value=\"101\"", StringComparison.Ordinal),
+            model, index, 20, 90));
+        Assert.That(source, Does.Contain("data-gubb-lower-value=\"-5\""));
+        Assert.That(source, Does.Contain("data-gubb-upper-value=\"80\""));
+    }
+
+    [Test]
+    public void Designer_writer_round_trips_disabled_range_slider_and_split_button_autofocus()
+    {
+        const string rangeSource = "<div id=\"form\"><div id=\"range\" data-gubb-rangeslider=\"true\" data-gubb-is-enabled=\"false\" data-gubb-is-tab-stop=\"true\" autofocus></div></div>";
+        CompiledUiDescription initialRange = HtmlUiCompiler.Compile(rangeSource, "designer-range.html");
+        string savedRange = Program.HtmlSourceWriter.Write(initialRange);
+        CompiledUiDescription reopenedRange = HtmlUiCompiler.Compile(savedRange, "designer-range.html");
+
+        Assert.That(savedRange, Does.Contain("data-gubb-is-enabled=\"false\""));
+        Assert.That(savedRange, Does.Not.Contain(" disabled"));
+        Assert.That(savedRange, Does.Contain("id=\"range\"").And.Contains("autofocus"));
+
+        CompiledNodeDefinition rangeNode = reopenedRange.Nodes.Single(node => node.Id == "range");
+        Assert.That(CompiledUiCodec.ReadRangeSliderSelection(rangeNode), Is.EqualTo((0, 100, 0, 100)));
+        Assert.That(rangeNode.Properties.Single(property => property.Key == "is-enabled").Value.Value, Is.EqualTo(false));
+        Assert.That(rangeNode.Properties.Any(property => property.Key == "autofocus"), Is.True);
+
+        const string splitSource = "<div id=\"form\"><button id=\"save\" data-gubb-splitbutton=\"true\" autofocus>Save</button></div>";
+        CompiledUiDescription initialSplit = HtmlUiCompiler.Compile(splitSource, "designer-split.html");
+        string savedSplit = Program.HtmlSourceWriter.Write(initialSplit);
+        CompiledUiDescription reopenedSplit = HtmlUiCompiler.Compile(savedSplit, "designer-split.html");
+        Assert.That(savedSplit, Does.Contain("data-gubb-splitbutton=\"true\"").And.Contains("autofocus"));
+        CompiledNodeDefinition splitNode = reopenedSplit.Nodes.Single(node => node.Id == "save");
+        Assert.That(splitNode.Properties.Any(property => property.Key == "autofocus"), Is.True);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopenedRange);
+        Assert.That(prepared.Instance.Find<RangeSlider>("range")!.IsEnabled, Is.False);
+        using PreparedUi splitPrepared = CompiledUiLoader.Prepare(reopenedSplit);
+        Assert.That(splitPrepared.InitialFocusTarget,
+            Is.SameAs(splitPrepared.Instance.Find<SplitButton>("save")!.PrimaryButton));
+    }
+
+    [Test]
     public void Designer_writer_round_trips_chart_property_rich_text_and_status_models()
     {
         const string source = """

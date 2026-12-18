@@ -33,9 +33,8 @@
 
       <section aria-labelledby="markup-heading">
         <h2 id="markup-heading">Add the control to the form</h2>
-        <p>Give the authored button a stable ID and mark it as a SplitButton. Its text and click handler belong to the main face.</p>
-        <pre><code class="language-html">&lt;button id="save" data-gubb-splitbutton="true"
-        data-gubb-on-click="save"&gt;Save&lt;/button&gt;
+        <p>Give the authored button a stable ID and mark it as a SplitButton. Its text is authored here; attach the primary handler in <code>OnLoad</code>.</p>
+        <pre><code class="language-html">&lt;button id="save" data-gubb-splitbutton="true"&gt;Save&lt;/button&gt;
 &lt;label id="save-result"&gt;No command run&lt;/label&gt;</code></pre>
       </section>
 
@@ -58,7 +57,7 @@ IDisposable menu = window.RegisterSplitButton(save, () =&gt;
       <section aria-labelledby="input-heading">
         <h2 id="input-heading">Open and dismiss the menu</h2>
         <p>Clicking the main face raises <code>Click</code> once. Clicking the arrow opens its menu without invoking the main action. With the main face focused, <kbd>Down</kbd> or <kbd>Alt</kbd>+<kbd>Down</kbd> opens the same menu. The existing menu supports keyboard selection, <kbd>Escape</kbd> and outside-click dismissal, then returns focus to the button unless an action deliberately moved it.</p>
-        <p>The Gallery example is in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html"><code>CustomCombined.html</code></a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemesFormSample.cs"><code>CombinedThemesFormSample.cs</code></a>. See the <a href="button.html">Button guide</a>, <a href="api/Gubb.Controls.SplitButton.html">SplitButton API</a> and <a href="api/Gubb.Hosting.UiWindow.html">UiWindow API</a> for related details.</p>
+        <p>The Gallery example is in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html"><code>CustomCombined.html</code></a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemesFormSample.cs"><code>CombinedThemesFormSample.cs</code></a>. See the <a href="button.html">Button guide</a> and <a href="api/Gubb.Hosting.UiWindow.html">UiWindow API</a> for related details.</p>
       </section>
     </main>
   </div>

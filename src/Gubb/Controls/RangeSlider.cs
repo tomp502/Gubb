@@ -47,6 +47,8 @@ public class RangeSlider : Control
 
     internal override string TestingControlKind => "RangeSlider";
     internal override bool CanDrawFocusOutline => true;
+    internal override OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source) =>
+        Slider.ResolveFocusOutlineColour(this, outline, source);
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override bool HandlesDocumentPageNavigation => true;
@@ -198,8 +200,9 @@ public class RangeSlider : Control
         bool chooseOnMove = lowerHit && upperHit && _lowerValue == _upperValue;
         var gesture = new PointerGesture(identity, AttachmentVersion, _inputRevision, rootStamp, end, grab, thumb, chooseOnMove);
         _pointerGesture = gesture;
-        return (lowerHit || upperHit) || ApplyPointerValue(gesture,
-            SliderTrackGeometry.ValueFromPoint(x, bounds, thumb, _minimum, _maximum, end == End.Lower ? _lowerValue : _upperValue), continuationCurrent);
+        if (lowerHit || upperHit) return true;
+        int value = ResolvePointerValue(gesture, x, bounds, out _);
+        return ApplyPointerValue(gesture, value, continuationCurrent, out _);
     }
 
     private static bool InsideThumb(double x, double y, double centre, double top, double size, double height) =>
@@ -249,16 +252,9 @@ public class RangeSlider : Control
         PointerGesture? gesture = _pointerGesture;
         if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || gesture.Identity != identity ||
             gesture.Stamp != currentRootStamp || !IsCurrent(gesture)) return false;
-        int pointValue = SliderTrackGeometry.ValueFromPoint(x - gesture.GrabOffset + gesture.ThumbSize / 2,
-            bounds, gesture.ThumbSize, _minimum, _maximum, gesture.ActiveEnd == End.Lower ? _lowerValue : _upperValue);
-        if (gesture.ChooseEndOnMove && pointValue != _lowerValue)
-        {
-            gesture.ActiveEnd = pointValue < _lowerValue ? End.Lower : End.Upper;
-            gesture.ChooseEndOnMove = false;
-            _activeEnd = gesture.ActiveEnd;
-            NotifyChanged(UiChangeKind.Paint);
-        }
-        return ApplyPointerValue(gesture, pointValue, continuationCurrent);
+        int pointValue = ResolvePointerValue(gesture, x, bounds, out bool activeEndChanged);
+        bool accepted = ApplyPointerValue(gesture, pointValue, continuationCurrent, out bool valueChanged);
+        return accepted && (activeEndChanged || valueChanged);
     }
 
     internal override bool TryAdvancePointerGestureRevisions(long identity, InputPressRootStamp previousRootStamp,
@@ -279,15 +275,7 @@ public class RangeSlider : Control
         VerifyOwnerThread();
         PointerGesture? g = _pointerGesture;
         if (!double.IsFinite(x) || !double.IsFinite(y) || g is null || g.Identity != identity || g.Stamp != currentRootStamp || !IsCurrent(g)) return false;
-        int value = SliderTrackGeometry.ValueFromPoint(x - g.GrabOffset + g.ThumbSize / 2, bounds, g.ThumbSize, _minimum, _maximum,
-            g.ActiveEnd == End.Lower ? _lowerValue : _upperValue);
-        if (g.ChooseEndOnMove && value != _lowerValue)
-        {
-            g.ActiveEnd = value < _lowerValue ? End.Lower : End.Upper;
-            g.ChooseEndOnMove = false;
-            _activeEnd = g.ActiveEnd;
-            NotifyChanged(UiChangeKind.Paint);
-        }
+        int value = ResolvePointerValue(g, x, bounds, out _);
         _pendingRelease = new(identity, g.Attachment, g.Revision, g.ActiveEnd, value);
         _pointerGesture = null;
         return true;
@@ -310,13 +298,8 @@ public class RangeSlider : Control
         if (release is null || release.Identity != identity) return false;
         _pendingRelease = null;
         if (IsDisposed || !IsAttached || AttachmentVersion != release.Attachment || _inputRevision != release.Revision || !continuationCurrent()) return false;
-        int oldValue = release.ActiveEnd == End.Lower ? _lowerValue : _upperValue;
-        int peerValue = release.ActiveEnd == End.Lower ? _upperValue : _lowerValue;
-        int nextValue = release.ActiveEnd == End.Lower
-            ? Math.Clamp(release.Value, _minimum, peerValue)
-            : Math.Clamp(release.Value, peerValue, _maximum);
-        long expectedRevision = nextValue == oldValue ? release.Revision : unchecked(release.Revision + 1);
-        return SetActiveValue(release.ActiveEnd, nextValue) && _inputRevision == expectedRevision;
+        SetActiveValue(release.ActiveEnd, release.Value);
+        return true;
     }
 
     internal override void CancelPointerGesture(long identity)
@@ -326,34 +309,46 @@ public class RangeSlider : Control
         if (_pendingRelease?.Identity == identity) _pendingRelease = null;
     }
 
-    private bool ApplyPointerValue(PointerGesture gesture, int value, Func<bool> continuationCurrent)
+    private int ResolvePointerValue(PointerGesture gesture, double x, LogicalBounds bounds, out bool activeEndChanged)
     {
-        if (!IsCurrent(gesture) || !continuationCurrent()) return false;
-        int lower = gesture.ActiveEnd == End.Lower ? Math.Clamp(value, _minimum, _upperValue) : _lowerValue;
-        int upper = gesture.ActiveEnd == End.Upper ? Math.Clamp(value, _lowerValue, _maximum) : _upperValue;
-        if (_lowerValue != lower || _upperValue != upper)
+        int value = SliderTrackGeometry.ValueFromPoint(x - gesture.GrabOffset + gesture.ThumbSize / 2,
+            bounds, gesture.ThumbSize, _minimum, _maximum,
+            gesture.ActiveEnd == End.Lower ? _lowerValue : _upperValue);
+        activeEndChanged = gesture.ChooseEndOnMove && value != _lowerValue;
+        if (activeEndChanged)
         {
-            ApplySelectionChange(lower, upper, gesture);
+            gesture.ActiveEnd = value < _lowerValue ? End.Lower : End.Upper;
+            gesture.ChooseEndOnMove = false;
+            _activeEnd = gesture.ActiveEnd;
+            NotifyChanged(UiChangeKind.Paint);
         }
+        return value;
+    }
+
+    private bool ApplyPointerValue(PointerGesture gesture, int value, Func<bool> continuationCurrent, out bool changed)
+    {
+        changed = false;
+        if (!IsCurrent(gesture) || !continuationCurrent()) return false;
+        changed = SetActiveValue(gesture.ActiveEnd, value, gesture);
         return ReferenceEquals(_pointerGesture, gesture) && IsCurrent(gesture) && continuationCurrent();
     }
 
-    private bool SetActiveValue(End end, int value)
+    private bool SetActiveValue(End end, int value, PointerGesture? gesture = null)
     {
         int lower = end == End.Lower ? Math.Clamp(value, _minimum, _upperValue) : _lowerValue;
         int upper = end == End.Upper ? Math.Clamp(value, _lowerValue, _maximum) : _upperValue;
-        ApplySelectionChange(lower, upper);
-        return true;
+        return ApplySelectionChange(lower, upper, gesture);
     }
 
-    private void ApplySelectionChange(int lower, int upper, PointerGesture? gesture = null)
+    private bool ApplySelectionChange(int lower, int upper, PointerGesture? gesture = null)
     {
-        if (_lowerValue == lower && _upperValue == upper) return;
+        if (_lowerValue == lower && _upperValue == upper) return false;
         SetCommittedSelection(lower, upper);
         BumpInputRevision();
         if (gesture is not null) gesture.Revision = _inputRevision;
         NotifyChanged(UiChangeKind.Paint);
         PublishSelectionChanged(lower, upper);
+        return true;
     }
 
     internal override bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
@@ -379,7 +374,8 @@ public class RangeSlider : Control
         int minimum = _activeEnd == End.Lower ? _minimum : _lowerValue;
         int maximum = _activeEnd == End.Lower ? _upperValue : _maximum;
         int next = key switch { RangeControlKey.Home => minimum, RangeControlKey.End => maximum, _ => (int)Math.Clamp((long)current + amount, minimum, maximum) };
-        return SetActiveValue(_activeEnd, next);
+        SetActiveValue(_activeEnd, next);
+        return true;
     }
 
     internal override bool HandleDocumentPageNavigation(ControlCoordinator coordinator, EditorKey key,

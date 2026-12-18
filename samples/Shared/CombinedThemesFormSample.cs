@@ -19,7 +19,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         new("segmented-choice", "Segmented choice", "Basics"),
         new("label", "Label", "Basics"), new("text-box", "TextBox", "Text"),
         new("text-editor", "TextEditor", "Text"), new("slider", "Slider", "Input"),
-        new("rating", "Rating", "Input"),
+        new("rating", "Rating", "Input"), new("range-slider", "RangeSlider", "Input"),
         new("numeric-up-down", "NumericUpDown", "Input"), new("domain-up-down", "DomainUpDown", "Input"),
         new("combo-box", "ComboBox", "Input"), new("drop-down-list", "DropDownList", "Input"),
         new("tree-view", "TreeView", "Collections"), new("list-box", "ListBox", "Collections"),
@@ -441,8 +441,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Label periodReadout = instance.Find<Label>("gallery-segment-readout")
             ?? throw new InvalidDataException("The segmented choice readout is missing.");
         RadioButtonGroup period = week.Group;
-        if (!ReferenceEquals(day.Group, period) || !ReferenceEquals(month.Group, period) || !ReferenceEquals(period.SelectedButton, week))
-            throw new InvalidDataException("The segmented choice must use one group with Week selected initially.");
         string PeriodText(RadioButton? selected) => selected == day ? "Period: Day"
             : selected == week ? "Period: Week"
             : selected == month ? "Period: Month" : "Period: none";

@@ -1632,14 +1632,14 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 value.Value.Value >= value.Minimum.Value && value.Value.Value <= value.Maximum.Value &&
                 value.EditorFocused is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
-                HasNoListValue(value),
+                HasNoDomainValue(value),
             "RangeSlider" => value.IsChecked is null && value.Value is null && value.Minimum.HasValue &&
                 value.Maximum.HasValue && value.Minimum.Value <= value.Maximum.Value &&
                 value.LowerValue.HasValue && value.UpperValue.HasValue &&
                 value.Minimum.Value <= value.LowerValue.Value && value.LowerValue.Value <= value.UpperValue.Value &&
                 value.UpperValue.Value <= value.Maximum.Value && value.EditorFocused is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
-                HasNoDomainValue(value),
+                HasNoListValue(value),
             "Rating" => value.IsChecked is null && value.Value is >= 0 && value.Minimum == 0 &&
                 value.Maximum is > 0 && value.Value.Value <= value.Maximum.Value && value.EditorFocused is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&

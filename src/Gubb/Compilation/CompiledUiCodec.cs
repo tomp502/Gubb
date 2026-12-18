@@ -699,6 +699,8 @@ public static class CompiledUiCodec
                 throw new InvalidDataException("A progress control cannot contain fallback content.");
             if (node.Kind == "slider" && node.Content.Count != 0)
                 throw new InvalidDataException("A slider cannot contain content.");
+            if (node.Kind == "rating" && node.Content.Count != 0)
+                throw new InvalidDataException("A rating cannot contain content.");
             if (node.Kind == "rangeslider" && node.Content.Count != 0)
                 throw new InvalidDataException("A range slider cannot contain content.");
             if (node.Kind == "textbox" && node.Events.Count(binding => binding is { EventKey: "TextChanged" }) > 1)

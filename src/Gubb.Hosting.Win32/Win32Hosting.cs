@@ -2018,6 +2018,15 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 _window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate();
                 if (_created) _window.OrdinaryWindow?.NoteUserInput();
                 if (_created && _window.OrdinaryWindow?.IsPromptInputBlocked == true) return 0;
+                if (_created && !FrameGestureActive && wParam == NativeMethods.VkDown &&
+                    NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0 &&
+                    NativeMethods.GetKeyState(NativeMethods.VkShift) >= 0 &&
+                    NativeMethods.GetKeyState(NativeMethods.VkControl) >= 0 &&
+                    NativeMethods.GetKeyState(NativeMethods.VkLWin) >= 0 &&
+                    NativeMethods.GetKeyState(NativeMethods.VkRWin) >= 0 &&
+                    _window.OrdinaryWindow is { IsDropDownInputBlocked: false } systemKeyWindow &&
+                    systemKeyWindow.RouteDropDownKey(DropDownKey.Down,
+                        (unchecked((long)lParam) & (1L << 30)) != 0, UiKeyModifiers.Alt)) return 0;
                 if (_created && !FrameGestureActive && wParam is NativeMethods.VkLeft or NativeMethods.VkRight)
                 {
                     bool repeat = (unchecked((long)lParam) & (1L << 30)) != 0;

@@ -653,7 +653,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         return type == typeof(Label) || type == typeof(Rectangle) || type == typeof(Button) ||
             type == typeof(ListBox.DecoratedRowButton) ||
             type == typeof(ToggleButton) || type == typeof(LinkLabel) || type == typeof(DropDownList) ||
-            type == typeof(CheckBox) || type == typeof(RadioButton) || type == typeof(Slider) ||
+            type == typeof(CheckBox) || type == typeof(RadioButton) || type == typeof(Slider) || type == typeof(RangeSlider) ||
             type == typeof(TextBox) || type == typeof(TextEditor) || type == typeof(ProgressBar) ||
             type == typeof(Image) || type == typeof(TreeView);
     }

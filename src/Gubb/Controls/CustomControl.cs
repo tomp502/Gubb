@@ -1,3 +1,4 @@
+using Gubb.Assets;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;

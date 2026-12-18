@@ -981,8 +981,6 @@ public static class HtmlUiCompiler
                 Fail(rangeSliderAttribute!.Offset, "data-gubb-rangeslider is supported only on div elements and must be exactly \"true\".");
             if (isRangeSlider && (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(rangeSliderAttribute!.Offset, "A RangeSlider must be a nested div outside a UiInstance or direct TabView page.");
-            if (isRangeSlider && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
-                Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? rangeSliderAttribute!.Offset, "A RangeSlider requires a non-blank id.");
             bool hasGroupBoxMarker = HasExplicitKind("groupbox", out var groupBoxAttribute);
             bool isFileBrowser = HasExplicitKind("filebrowser", out var fileBrowserAttribute);
             bool isComponent = HasExplicitKind("component", out var componentAttribute);
@@ -1332,8 +1330,6 @@ public static class HtmlUiCompiler
                 Fail(splitButtonAttribute!.Offset, "A SplitButton must be a nested button, not the root element.");
             if (isSplitButton && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(splitButtonAttribute!.Offset, "A SplitButton cannot be a direct TabView page or an instance boundary.");
-            if (isSplitButton && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
-                Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? splitButtonAttribute!.Offset, "A SplitButton requires a non-blank id.");
             if (isNumericUpDown && (tag != "div" || numericUpDownAttribute!.Value != "true"))
                 Fail(numericUpDownAttribute!.Offset, "data-gubb-numericupdown is supported only on div elements and must be exactly \"true\".");
             if (isNumericUpDown && depth == 0)
@@ -1348,8 +1344,6 @@ public static class HtmlUiCompiler
                 Fail(ratingAttribute!.Offset, "A Rating must be a nested div, not the root div.");
             if (isRating && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(ratingAttribute!.Offset, "A Rating cannot be a direct TabView page or an instance boundary.");
-            if (isRating && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
-                Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? ratingAttribute!.Offset, "A Rating requires a non-blank id.");
             if (isTreeView && (tag != "div" || treeViewAttribute!.Value != "true"))
                 Fail(treeViewAttribute!.Offset, "data-gubb-treeview is supported only on div elements and must be exactly \"true\".");
             if (isTreeView && depth == 0)
@@ -1415,7 +1409,7 @@ public static class HtmlUiCompiler
             {
                 if (autofocusAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(autofocusAttribute.Value, "autofocus"))
                     Fail(autofocusAttribute.Offset, "autofocus must be bare, empty, or exactly \"autofocus\".");
-                if (kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rating" or "select"))
+                if (kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rating" or "rangeslider" or "select"))
                     Fail(autofocusAttribute.Offset, $"autofocus is unsupported for control kind '{kind}'.");
                 allowed = allowed.Append("autofocus").ToArray();
                 if (++autofocusCount > 1) Fail(autofocusAttribute.Offset, "A form can have only one autofocus control.");
@@ -1751,6 +1745,7 @@ public static class HtmlUiCompiler
             if (tag == "progress" && !classes.Contains("gubb-progress", StringComparer.Ordinal)) classes.Add("gubb-progress");
             if (rangeInput && !classes.Contains("gubb-slider", StringComparer.Ordinal)) classes.Add("gubb-slider");
             if (isRating && !classes.Contains("gubb-rating", StringComparer.Ordinal)) classes.Add("gubb-rating");
+            if (isSplitButton && !classes.Contains("gubb-split-button", StringComparer.Ordinal)) classes.Add("gubb-split-button");
             if (isRangeSlider && !classes.Contains("gubb-slider", StringComparer.Ordinal)) classes.Add("gubb-slider");
             if (isRangeSlider && !classes.Contains("gubb-range-slider", StringComparer.Ordinal)) classes.Add("gubb-range-slider");
             if (isScrollBar && !classes.Contains("gubb-scrollbar", StringComparer.Ordinal)) classes.Add("gubb-scrollbar");
@@ -2033,10 +2028,12 @@ public static class HtmlUiCompiler
                 if (e.Content.Any(part => part is not TextPart text || !IsHtmlWhitespaceOnly(text.Value)))
                     Fail(e.Offset, "A ColourField, TimePicker, ColourPicker, DatePicker or Calendar accepts only ASCII formatting whitespace and cannot contain comments or child elements.");
             }
-            else if (isScrollBar || isPropertyGrid || isDataGrid || isRichTextView || isStatusBar || isDomainUpDown || isBarChart)
+            else if (isScrollBar || isPropertyGrid || isDataGrid || isRichTextView || isStatusBar || isDomainUpDown || isBarChart || isRating)
             {
                 if (e.Content.Any(part => part is not TextPart text || !IsHtmlWhitespaceOnly(text.Value)))
-                    Fail(e.Offset, "A compiled leaf accepts only ASCII formatting whitespace and cannot contain comments or child elements.");
+                    Fail(e.Offset, isRating
+                        ? "A Rating accepts only ASCII formatting whitespace and cannot contain comments or child elements."
+                        : "A compiled leaf accepts only ASCII formatting whitespace and cannot contain comments or child elements.");
             }
             else if (isListView)
             {

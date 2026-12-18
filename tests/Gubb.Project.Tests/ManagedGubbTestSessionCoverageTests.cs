@@ -541,6 +541,69 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         session.VerifyScriptComplete();
     }
 
+    [TestCase(20, 80)]
+    [TestCase(50, 50)]
+    public async Task TypedRangeSliderValueParsesThroughPublicExactIdReader(int lower, int upper)
+    {
+        var session = new ScriptedSession(ValueControlObservation("RangeSlider", enabled: true, focused: true,
+            new TestingControlValue("RangeSlider", Minimum: 0, Maximum: 100,
+                LowerValue: lower, UpperValue: upper)));
+
+        GubbTestRangeSliderState state = await new GubbTestWindow(session).ById("target")
+            .ReadRangeSliderStateAsync(NoCancellation);
+
+        Assert.That((state.Minimum, state.Maximum, state.LowerValue, state.UpperValue, state.Enabled, state.Focused),
+            Is.EqualTo((0, 100, lower, upper, true, true)));
+        Assert.That(session.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [TestCase("missing-lower")]
+    [TestCase("missing-upper")]
+    [TestCase("missing-both")]
+    [TestCase("crossed")]
+    [TestCase("below-minimum")]
+    [TestCase("above-maximum")]
+    [TestCase("slider-endpoints")]
+    public async Task TypedRangeAndSliderReadersRejectInvalidEndpoints(string invalidCase)
+    {
+        string kind = invalidCase == "slider-endpoints" ? "Slider" : "RangeSlider";
+        TestingControlValue value = invalidCase switch
+        {
+            "missing-lower" => new TestingControlValue(kind, Minimum: 0, Maximum: 100,
+                UpperValue: 80),
+            "missing-upper" => new TestingControlValue(kind, Minimum: 0, Maximum: 100,
+                LowerValue: 20),
+            "missing-both" => new TestingControlValue(kind, Minimum: 0, Maximum: 100),
+            "crossed" => new TestingControlValue(kind, Minimum: 0, Maximum: 100,
+                LowerValue: 81, UpperValue: 80),
+            "below-minimum" => new TestingControlValue(kind, Minimum: 0, Maximum: 100,
+                LowerValue: -1, UpperValue: 80),
+            "above-maximum" => new TestingControlValue(kind, Minimum: 0, Maximum: 100,
+                LowerValue: 20, UpperValue: 101),
+            "slider-endpoints" => new TestingControlValue(kind, Value: 50, Minimum: 0, Maximum: 100,
+                LowerValue: 20, UpperValue: 80),
+            _ => throw new ArgumentOutOfRangeException(nameof(invalidCase))
+        };
+        var session = new ScriptedSession(ValueControlObservation(kind, enabled: true, focused: false, value));
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            if (kind == "Slider")
+                await new GubbTestWindow(session).ById("target").ReadSliderStateAsync(NoCancellation);
+            else
+                await new GubbTestWindow(session).ById("target").ReadRangeSliderStateAsync(NoCancellation);
+        });
+
+        Assert.That(session.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(session.Steps().Single().Error, Does.Contain("invalid typed value state"));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        Assert.Throws<InvalidDataException>(() => session.VerifyScriptComplete());
+    }
+
     [Test]
     public async Task CompositeSpinnerValuesExposeEditorFocusAndBoundedDomainSelection()
     {

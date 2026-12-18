@@ -12,9 +12,12 @@ public class Slider : Control
     internal override string TestingControlKind => "Slider";
     internal override bool CanDrawFocusOutline => true;
     internal override OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source)
+        => ResolveFocusOutlineColour(this, outline, source);
+
+    internal static OutlineStyle? ResolveFocusOutlineColour(UiElement element, OutlineStyle? outline, StyleSource source)
     {
         if (outline is not { } resolved || source.Origin != StyleOrigin.Framework ||
-            !TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> colour) ||
+            !element.TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> colour) ||
             colour.Source.Origin == StyleOrigin.Initial)
             return outline;
         return resolved with { Colour = colour.Value };

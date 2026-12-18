@@ -467,7 +467,7 @@ internal static class Program
             MaxDecimalPlaces = 0,
             Increment = 1
         };
-        private readonly Label _rangeUpperHeading = new("Upper value");
+        private readonly Label _rangeUpperHeading = new() { Text = "Upper value" };
         private readonly Label _rangeDomain = new();
         private readonly UiElement _rangeUpperValueHost = new() { Tag = "div" };
         private readonly NumericUpDown _rangeUpperValue = new(CultureInfo.InvariantCulture)
@@ -4245,6 +4245,7 @@ internal static class Program
                     "rangeslider" => ["gubb-slider", "gubb-range-slider"],
                     "progress" => ["gubb-progress"],
                     "rating" => ["gubb-rating"],
+                    "splitbutton" => ["gubb-split-button"],
                     "scrollbar" => ["gubb-scrollbar"],
                     _ => []
                 };
@@ -4751,6 +4752,8 @@ internal static class Program
                 "slider" => ["gubb-slider"],
                 "rangeslider" => ["gubb-slider", "gubb-range-slider"],
                 "progress" => ["gubb-progress"],
+                "rating" => ["gubb-rating"],
+                "splitbutton" => ["gubb-split-button"],
                 "scrollbar" => ["gubb-scrollbar"],
                 _ => Array.Empty<string>()
             }).Distinct(StringComparer.Ordinal).ToArray();
@@ -5775,6 +5778,7 @@ internal static class Program
             "rangeslider" => value is "gubb-slider" or "gubb-range-slider",
             "progress" => value == "gubb-progress",
             "rating" => value == "gubb-rating",
+            "splitbutton" => value == "gubb-split-button",
             "scrollbar" => value == "gubb-scrollbar",
             _ => false
         };
@@ -7964,14 +7968,7 @@ internal static class Program
                 }
                 if (node.Kind == "rangeslider")
                 {
-                    int RequiredRangeInteger(string key) => node.Properties.Single(property => property.Key == key).Value is
-                        { Kind: CompiledValueKind.Number, Value: double number } && double.IsFinite(number) &&
-                        number >= int.MinValue && number <= int.MaxValue && number == Math.Truncate(number)
-                            ? (int)number : throw new InvalidDataException($"RangeSlider '{key}' must be an integral Int32 value.");
-                    int minimum = RequiredRangeInteger("minimum"), maximum = RequiredRangeInteger("maximum");
-                    int lower = RequiredRangeInteger("lower-value"), upper = RequiredRangeInteger("upper-value");
-                    if (minimum > lower || lower > upper || upper > maximum)
-                        throw new InvalidDataException("RangeSlider values must satisfy minimum <= lower-value <= upper-value <= maximum.");
+                    (int minimum, int maximum, int lower, int upper) = CompiledUiCodec.ReadRangeSliderSelection(node);
                     Attribute("data-gubb-rangeslider", "true");
                     Attribute("data-gubb-minimum", minimum.ToString(CultureInfo.InvariantCulture));
                     Attribute("data-gubb-maximum", maximum.ToString(CultureInfo.InvariantCulture));
@@ -8024,7 +8021,7 @@ internal static class Program
                 }
                 if (node.IsInstanceBoundary) Attribute("data-gubb-instance", "true");
                 if (autofocusProperties.Length == 1) Attribute("autofocus", "");
-                if (disabled && node.Kind is not ("progress" or "label" or "rating")) Attribute("disabled", "");
+                if (disabled && node.Kind is not ("progress" or "label" or "rating" or "rangeslider")) Attribute("disabled", "");
                 if (node.Kind == "checkbox")
                 {
                     Attribute("type", "checkbox");

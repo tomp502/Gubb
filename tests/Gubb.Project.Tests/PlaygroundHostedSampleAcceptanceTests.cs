@@ -1210,7 +1210,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         UiElement preview = UiNode.EnumerateAllElements(root).Single(element => element.Id == "combined-preview");
         string[] controlKeys =
         [
-            "button", "toggle-button", "check-box", "radio-button", "slider", "numeric-up-down", "domain-up-down",
+            "button", "split-button", "toggle-button", "check-box", "radio-button", "segmented-choice", "slider", "rating", "range-slider", "numeric-up-down", "domain-up-down",
             "combo-box", "drop-down-list", "text-box", "text-editor", "tree-view", "list-box", "list-view", "data-grid",
             "date-picker", "calendar", "time-picker", "colour-picker", "colour-field", "group-box", "split-container",
             "expander", "tab-view", "scroll-panel", "scroll-bar", "progress-bar", "bar-chart", "rich-text-view",
@@ -1393,6 +1393,486 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         }
         finally
         {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            window?.Dispose();
+            context.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+    }
+
+    [TestCase("Win32", "Rating")]
+    [TestCase("Wayland", "Rating")]
+    [TestCase("Win32", "RatingRelease")]
+    [TestCase("Wayland", "RatingRelease")]
+    [TestCase("Win32", "RangeSlider")]
+    [TestCase("Wayland", "RangeSlider")]
+    [TestCase("Win32", "SplitButton")]
+    [TestCase("Wayland", "SplitButton")]
+    [TestCase("Win32", "SegmentedChoice")]
+    [TestCase("Wayland", "SegmentedChoice")]
+    public void Combined_themes_host_drives_new_controls_through_actual_pointer_and_keyboard_input(
+        string backend, string controlCase)
+    {
+        object sample = CreateSample(SampleAssembly(backend), "CombinedThemesFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        TreeView navigator = UiNode.EnumerateAllElements(root).OfType<TreeView>()
+            .Single(element => element.Id == "gallery-control-tree");
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(1200, 800,
+                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        IDisposable? splitMenu = null;
+        var attachments = new List<IDisposable>();
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                $"Combined themes control input acceptance {backend}", 1200, 800, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, window, attachments);
+            window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
+            window.Paint();
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            window.Paint();
+
+            ControlCoordinator Coordinator() => window.Coordinator
+                ?? throw new AssertionException($"{backend} combined Gallery has no control coordinator.");
+
+            LogicalBounds Bounds(UiElement element)
+            {
+                Assert.That(root.TryGetLayoutBounds(element, out LayoutBox layout), Is.True,
+                    $"{backend} {element.Id} has no committed layout bounds.");
+                return layout.BorderBox;
+            }
+
+            (double X, double Y) AdmittedPoint(UiElement target, double x, double y)
+            {
+                ControlCoordinator coordinator = Coordinator();
+                Assert.That(coordinator.TryGetActualElementHitPlacement(x, y, out UiElement? hit,
+                    out LogicalBounds hitBounds, out LogicalBounds hitClip, out _, completedLayoutOnly: true), Is.True,
+                    $"{backend} the selected point is not admitted by completed layout.");
+                Assert.That(hit, Is.SameAs(target), $"{backend} the point did not hit {target.Id}.");
+                Assert.That(hitBounds.Contains(x, y) && hitClip.Contains(x, y), Is.True,
+                    $"{backend} the hit for {target.Id} is outside its current clip.");
+                return (x, y);
+            }
+
+            void MovePointer(double x, double y) => window.HandleInput(coordinator => coordinator.PointerMoved(x, y));
+
+            bool Press(double x, double y)
+            {
+                bool accepted = false;
+                window.HandleInput(coordinator => accepted = coordinator.PointerPressed(x, y));
+                return accepted;
+            }
+
+            void Release(double x, double y) => window.HandleInput(coordinator => coordinator.PointerReleased(x, y));
+
+            void ClickAt(UiElement target, double x, double y)
+            {
+                _ = AdmittedPoint(target, x, y);
+                MovePointer(x, y);
+                Assert.That(Press(x, y), Is.True, $"{backend} the press on {target.Id} was refused.");
+                Release(x, y);
+                window.Paint();
+            }
+
+            bool Key(EditorKey key)
+            {
+                bool handled = false;
+                window.HandleInput(coordinator =>
+                {
+                    RangeControlKey? rangeKey = key switch
+                    {
+                        EditorKey.Left => RangeControlKey.Left,
+                        EditorKey.Right => RangeControlKey.Right,
+                        EditorKey.Up => RangeControlKey.Up,
+                        EditorKey.Down => RangeControlKey.Down,
+                        EditorKey.Home => RangeControlKey.Home,
+                        EditorKey.End => RangeControlKey.End,
+                        _ => null
+                    };
+                    handled = rangeKey is { } mapped && coordinator.RouteFocusedRangeKey(mapped,
+                        isRepeat: false, shift: false, control: false, alt: false, super: false);
+                    if (!handled) handled = coordinator.HandleFocusedKey(key,
+                        repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false);
+                });
+                return handled;
+            }
+
+            void SelectPage(string key)
+            {
+                navigator.SelectedNode = navigator.FindNode(key)
+                    ?? throw new AssertionException($"{backend} Gallery has no page node '{key}'.");
+                window.Paint();
+            }
+
+            // Hover changes the captured star images without changing the value. Only release commits.
+            if (controlCase == "Rating")
+            {
+                SelectPage("rating");
+                Rating rating = UiNode.EnumerateAllElements(root).OfType<Rating>().Single(control => control.Id == "gallery-rating");
+                Label ratingReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-value");
+                List<int> ratingChanges = [];
+                rating.ValueChanged += (_, args) => ratingChanges.Add(args.Value);
+                Assert.That(rating.Value, Is.EqualTo(3));
+                Assert.That(ratingReadout.Text, Is.EqualTo("3 of 5"));
+
+                CustomDrawImage[] RatingImages() => ((CustomControlDrawing)(capture.ControlFor(rating).Drawing
+                    ?? throw new AssertionException($"{backend} Rating has no captured custom drawing.")))
+                    .Commands.OfType<CustomDrawImage>().ToArray();
+
+                (double X, double Y) RatingStarPoint(int index)
+                {
+                    CustomDrawImage image = RatingImages()[index];
+                    Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox layout), Is.True);
+                    return (layout.ContentBox.X + image.Bounds.X + image.Bounds.Width / 2,
+                        layout.ContentBox.Y + image.Bounds.Y + image.Bounds.Height / 2);
+                }
+
+                CustomDrawImage[] committedImages = RatingImages();
+                Assert.That(committedImages, Has.Length.EqualTo(5));
+                Assert.That(committedImages.Take(3).All(image => ReferenceEquals(image.Image.Source, committedImages[0].Image.Source)), Is.True);
+                Assert.That(committedImages.Skip(3).All(image => ReferenceEquals(image.Image.Source, committedImages[3].Image.Source)), Is.True);
+                Assert.That(ReferenceEquals(committedImages[0].Image.Source, committedImages[3].Image.Source), Is.False);
+
+                (double ratingX, double ratingY) fifthStar = RatingStarPoint(4);
+                _ = AdmittedPoint(rating, fifthStar.ratingX, fifthStar.ratingY);
+                MovePointer(fifthStar.ratingX, fifthStar.ratingY);
+                window.Paint();
+                CustomDrawImage[] previewImages = RatingImages();
+                Assert.That(previewImages.All(image => ReferenceEquals(image.Image.Source, committedImages[0].Image.Source)), Is.True,
+                    $"{backend} hovering the fifth star must preview five filled stars.");
+                Assert.That(rating.Value, Is.EqualTo(3), $"{backend} hover must not commit Rating.Value.");
+                Assert.That(ratingReadout.Text, Is.EqualTo("3 of 5"));
+                Assert.That(ratingChanges, Is.Empty);
+
+                MovePointer(-10, -10);
+                window.Paint();
+                Assert.That(RatingImages().Select(image => image.Image.Source),
+                    Is.EqualTo(committedImages.Select(image => image.Image.Source)),
+                    $"{backend} leaving the Rating must restore the committed star drawing.");
+                Assert.That(rating.Value, Is.EqualTo(3));
+
+                _ = AdmittedPoint(rating, fifthStar.ratingX, fifthStar.ratingY);
+                MovePointer(fifthStar.ratingX, fifthStar.ratingY);
+                Assert.That(Press(fifthStar.ratingX, fifthStar.ratingY), Is.True,
+                    $"{backend} pressing the fifth Rating star must start a pointer operation.");
+                Assert.That(rating.Value, Is.EqualTo(3), $"{backend} pressing must not commit the preview.");
+                Assert.That(ratingChanges, Is.Empty, $"{backend} pressing must not publish a rating change.");
+                Release(fifthStar.ratingX, fifthStar.ratingY);
+                window.Paint();
+                Assert.That(rating.Value, Is.EqualTo(5));
+                Assert.That(ratingReadout.Text, Is.EqualTo("5 of 5"));
+                Assert.That(ratingChanges, Is.EqualTo(new[] { 5 }), $"{backend} pointer release must publish one committed rating.");
+                Assert.That(Coordinator().HasNoInputOwner, Is.True,
+                    $"{backend} releasing the Rating pointer must retire its input owner.");
+                Assert.That(Coordinator().IsFocusedControlForOwner(rating), Is.True,
+                    $"{backend} the Rating must retain keyboard focus after its pointer release.");
+                Assert.That(Key(EditorKey.Left), Is.True, $"{backend} the focused Rating must handle Left.");
+                window.Paint();
+                Assert.That(rating.Value, Is.EqualTo(4));
+                Assert.That(ratingReadout.Text, Is.EqualTo("4 of 5"));
+                Assert.That(ratingChanges, Is.EqualTo(new[] { 5, 4 }),
+                    $"{backend} a key change while the pointer remains over the Rating must publish once.");
+                CustomDrawImage[] keyboardImages = RatingImages();
+                Assert.That(keyboardImages.Take(4).All(image => ReferenceEquals(image.Image.Source, committedImages[0].Image.Source)), Is.True,
+                    $"{backend} the focused key change must update the captured Rating drawing.");
+                Assert.That(ReferenceEquals(keyboardImages[4].Image.Source, committedImages[3].Image.Source), Is.True,
+                    $"{backend} the captured fifth star must reflect the committed value after the key change.");
+            }
+
+            if (controlCase == "RatingRelease")
+            {
+                SelectPage("rating");
+                Rating rating = UiNode.EnumerateAllElements(root).OfType<Rating>()
+                    .Single(control => control.Id == "gallery-rating");
+                Label ratingReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-value");
+                CustomDrawImage[] StarImages() => ((CustomControlDrawing)(capture.ControlFor(rating).Drawing
+                    ?? throw new AssertionException($"{backend} Rating has no captured custom drawing.")))
+                    .Commands.OfType<CustomDrawImage>().ToArray();
+                (double X, double Y) StarPoint(int index)
+                {
+                    CustomDrawImage image = StarImages()[index];
+                    Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox layout), Is.True);
+                    return (layout.ContentBox.X + image.Bounds.X + image.Bounds.Width / 2,
+                        layout.ContentBox.Y + image.Bounds.Y + image.Bounds.Height / 2);
+                }
+
+                List<int> values = [];
+                int activated = 0;
+                bool callbackSawPressed = true;
+                bool callbackSawInputOwner = true;
+                rating.ValueChanged += (_, args) =>
+                {
+                    values.Add(args.Value);
+                    callbackSawPressed = rating.IsPressed;
+                    callbackSawInputOwner = Coordinator().HasInputOwner;
+                };
+                rating.Activated += (_, _) => activated++;
+                (double X, double Y) start = StarPoint(1);
+                (double X, double Y) finish = StarPoint(4);
+                _ = AdmittedPoint(rating, start.X, start.Y);
+                _ = AdmittedPoint(rating, finish.X, finish.Y);
+                MovePointer(start.X, start.Y);
+                Assert.That(Press(start.X, start.Y), Is.True);
+                Assert.That(rating.IsPressed, Is.True);
+                Assert.That(Coordinator().HasInputOwner, Is.True);
+                // PointerReleased receives the new hit directly; no PointerMoved is sent between these calls.
+                Release(finish.X, finish.Y);
+                window.Paint();
+                Assert.That((rating.Value, ratingReadout.Text, activated), Is.EqualTo((5, "5 of 5", 1)));
+                Assert.That(values, Is.EqualTo(new[] { 5 }),
+                    $"{backend} release over the fifth star must commit and activate once.");
+                Assert.That(callbackSawPressed, Is.False,
+                    $"{backend} ValueChanged must run after the Rating's pressed state is cleared.");
+                Assert.That(callbackSawInputOwner, Is.False,
+                    $"{backend} ValueChanged must run after the pointer input owner is retired.");
+                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+
+                (double X, double Y) outsideStart = StarPoint(0);
+                _ = AdmittedPoint(rating, outsideStart.X, outsideStart.Y);
+                MovePointer(outsideStart.X, outsideStart.Y);
+                Assert.That(Press(outsideStart.X, outsideStart.Y), Is.True);
+                Release(-10, -10);
+                window.Paint();
+                Assert.That((rating.Value, ratingReadout.Text, activated), Is.EqualTo((5, "5 of 5", 1)));
+                Assert.That(values, Is.EqualTo(new[] { 5 }),
+                    $"{backend} releasing outside the Rating must not commit or activate.");
+
+                MovePointer(outsideStart.X, outsideStart.Y);
+                Assert.That(Press(outsideStart.X, outsideStart.Y), Is.True);
+                Assert.That(rating.IsPressed, Is.True);
+                window.HandleInput(coordinator => coordinator.CancelInputAndClearHover());
+                window.Paint();
+                Assert.That((rating.Value, ratingReadout.Text, activated), Is.EqualTo((5, "5 of 5", 1)));
+                Assert.That(values, Is.EqualTo(new[] { 5 }),
+                    $"{backend} cancelling an active Rating press must not commit or activate.");
+                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+            }
+
+            // Drag the lower end to the upper end, then pull it apart again without crossing.
+            if (controlCase == "RangeSlider")
+            {
+                SelectPage("range-slider");
+                RangeSlider range = UiNode.EnumerateAllElements(root).OfType<RangeSlider>()
+                    .Single(control => control.Id == "gallery-range-slider");
+                Label rangeReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-range-slider-readout");
+                List<(int Lower, int Upper)> rangeChanges = [];
+                range.SelectionChanged += (_, args) => rangeChanges.Add((args.LowerValue, args.UpperValue));
+                Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((20, 80, "20–80")));
+
+                (double X, double Y) RangePoint(int value)
+                {
+                    RangeSliderDrawing drawing = (RangeSliderDrawing)(capture.ControlFor(range).Drawing
+                        ?? throw new AssertionException($"{backend} RangeSlider has no captured drawing."));
+                    LogicalBounds bounds = Bounds(range);
+                    double x = bounds.X + SliderTrackGeometry.ThumbCentre(value, range.Minimum, range.Maximum,
+                        bounds.Width, drawing.ThumbSize);
+                    return (x, bounds.Y + bounds.Height / 2);
+                }
+
+                void DragRange(int from, int to)
+                {
+                    (double X, double Y) start = RangePoint(from);
+                    (double X, double Y) finish = RangePoint(to);
+                    _ = AdmittedPoint(range, start.X, start.Y);
+                    _ = AdmittedPoint(range, finish.X, finish.Y);
+                    MovePointer(start.X, start.Y);
+                    Assert.That(Press(start.X, start.Y), Is.True, $"{backend} the RangeSlider press was refused.");
+                    MovePointer(finish.X, finish.Y);
+                    Release(finish.X, finish.Y);
+                    window.Paint();
+                }
+
+                DragRange(20, 80);
+                Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((80, 80, "80–80")));
+                Assert.That(Coordinator().HasNoInputOwner, Is.True,
+                    $"{backend} releasing the RangeSlider pointer must retire its input owner.");
+                Assert.That(rangeChanges, Is.EqualTo(new[] { (80, 80) }),
+                    $"{backend} meeting the two endpoints must publish one ordered pair.");
+                DragRange(80, 60);
+                Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((60, 80, "60–80")));
+                Assert.That(Coordinator().HasNoInputOwner, Is.True,
+                    $"{backend} releasing the RangeSlider pointer must retire its input owner.");
+                Assert.That(rangeChanges, Is.EqualTo(new[] { (80, 80), (60, 80) }),
+                    $"{backend} pulling the lower endpoint apart must publish one pair without crossing.");
+
+                bool rangeFocused = false;
+                window.HandleInput(coordinator =>
+                {
+                    coordinator.SetKeyboardFocus(true);
+                    rangeFocused = coordinator.SetKeyboardTarget(range);
+                });
+                Assert.That(rangeFocused, Is.True, $"{backend} the RangeSlider must accept keyboard focus.");
+                Assert.That(Key(EditorKey.Up), Is.True, $"{backend} Up must select the upper endpoint.");
+                Assert.That(Key(EditorKey.Right), Is.True, $"{backend} Right must adjust the selected upper endpoint.");
+                window.Paint();
+                Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((60, 81, "60–81")));
+                Assert.That(Key(EditorKey.Down), Is.True, $"{backend} Down must select the lower endpoint.");
+                Assert.That(Key(EditorKey.Right), Is.True, $"{backend} Right must adjust the selected lower endpoint.");
+                window.Paint();
+                Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((61, 81, "61–81")));
+                Assert.That(rangeChanges, Is.EqualTo(new[] { (80, 80), (60, 80), (60, 81), (61, 81) }),
+                    $"{backend} each changed range must publish one pair; endpoint selection alone publishes none.");
+            }
+
+            // The primary face is a Save action. The private arrow opens its own menu and returns focus.
+            if (controlCase == "SplitButton")
+            {
+                SelectPage("split-button");
+                SplitButton split = UiNode.EnumerateAllElements(root).OfType<SplitButton>()
+                    .Single(control => control.Id == "gallery-split-save");
+                Label splitReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-split-status");
+                int splitClicks = 0;
+                split.Click += (_, _) => splitClicks++;
+                splitMenu = (IDisposable)(sample.GetType().GetMethod("RegisterSplitButtonMenu",
+                    BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(sample, [window])
+                    ?? throw new AssertionException($"{backend} the Gallery did not register its SplitButton menu provider."));
+                window.Paint();
+                Assert.That(splitReadout.Text, Is.EqualTo("No command run"));
+
+                LogicalBounds primaryBounds = Bounds(split.PrimaryButton);
+                (double X, double Y) primaryPoint = AdmittedPoint(split.PrimaryButton,
+                    primaryBounds.X + primaryBounds.Width / 2, primaryBounds.Y + primaryBounds.Height / 2);
+                ClickAt(split.PrimaryButton, primaryPoint.X, primaryPoint.Y);
+                Assert.That((splitClicks, splitReadout.Text), Is.EqualTo((1, "Save")),
+                    $"{backend} clicking the main face must invoke Save once without opening a menu action.");
+                Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True,
+                    $"{backend} the primary face is the physical keyboard target of the SplitButton.");
+
+                (double X, double Y) ArrowPoint()
+                {
+                    window.Paint();
+                    LogicalBounds arrowBounds = Bounds(split.ArrowButton);
+                    return AdmittedPoint(split.ArrowButton, arrowBounds.X + arrowBounds.Width / 2,
+                        arrowBounds.Y + arrowBounds.Height / 2);
+                }
+
+                void OpenArrowMenu()
+                {
+                    (double X, double Y) arrow = ArrowPoint();
+                    ClickAt(split.ArrowButton, arrow.X, arrow.Y);
+                    window.CompleteMenuBarInput();
+                    Assert.That(splitClicks, Is.EqualTo(1), $"{backend} opening the arrow menu must not invoke the Save face.");
+                }
+
+                OpenArrowMenu();
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True,
+                    $"{backend} Escape must dismiss the arrow menu.");
+                Assert.That(splitReadout.Text, Is.EqualTo("Save"));
+                Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True,
+                    $"{backend} dismissing the arrow menu returns focus to the primary face.");
+
+                OpenArrowMenu();
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+                Assert.That(window.ConsumeMenuBarEnterRelease(characterFollows: false), Is.True,
+                    $"{backend} managed Enter delivery must retire its menu release debt.");
+                Assert.That((splitClicks, splitReadout.Text), Is.EqualTo((1, "Save As")));
+                Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True,
+                    $"{backend} completing Save As returns focus to the primary face.");
+
+                OpenArrowMenu();
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Down, repeat: false), Is.True);
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+                Assert.That(window.ConsumeMenuBarEnterRelease(characterFollows: false), Is.True,
+                    $"{backend} managed Enter delivery must retire its menu release debt.");
+                Assert.That((splitClicks, splitReadout.Text), Is.EqualTo((1, "Save All")));
+                Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True,
+                    $"{backend} completing Save All returns focus to the primary face.");
+
+                Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True,
+                    $"{backend} Down on the focused primary face must open the registered menu.");
+                Assert.That(splitReadout.Text, Is.EqualTo("Save All"),
+                    $"{backend} opening the menu from the keyboard must not invoke Save.");
+                Assert.That(splitClicks, Is.EqualTo(1));
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+                Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True);
+
+                // This managed route checks modifier-aware dispatch; Win32 WM_SYSKEYDOWN remains a separate native check.
+                Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.Alt), Is.True,
+                    $"{backend} Alt+Down on the focused primary face must open the registered menu.");
+                Assert.That(splitReadout.Text, Is.EqualTo("Save All"),
+                    $"{backend} Alt+Down must open the menu without invoking Save.");
+                Assert.That(splitClicks, Is.EqualTo(1));
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+                Assert.That(window.ConsumeMenuBarEnterRelease(characterFollows: false), Is.True,
+                    $"{backend} managed Enter delivery must retire its menu release debt.");
+                Assert.That((splitClicks, splitReadout.Text), Is.EqualTo((1, "Save As")));
+                Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True);
+            }
+
+            // Clicking the padded Label selects its associated radio; arrows move within that group.
+            if (controlCase == "SegmentedChoice")
+            {
+                SelectPage("segmented-choice");
+                RadioButton day = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(control => control.Id == "gallery-segment-day");
+                RadioButton week = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(control => control.Id == "gallery-segment-week");
+                RadioButton month = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(control => control.Id == "gallery-segment-month");
+                RadioButton disabled = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(control => control.Id == "gallery-segment-unavailable");
+                Label periodReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-segment-readout");
+                List<(string? Old, string? New)> periodChanges = [];
+                week.Group.SelectionChanged += (_, args) => periodChanges.Add((args.OldButton?.Id, args.NewButton?.Id));
+                Assert.That(ReferenceEquals(week.Group.SelectedButton, week), Is.True);
+                Assert.That(periodReadout.Text, Is.EqualTo("Period: Week"));
+
+                Label dayLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-segment-day-label");
+                LogicalBounds dayLabelBounds = Bounds(dayLabel);
+                double paddedX = dayLabelBounds.X + 5;
+                double paddedY = dayLabelBounds.Y + dayLabelBounds.Height / 2;
+                _ = AdmittedPoint(dayLabel, paddedX, paddedY);
+                ClickAt(dayLabel, paddedX, paddedY);
+                Assert.That((day.Group.SelectedButton, day.IsChecked, week.IsChecked, month.IsChecked, periodReadout.Text),
+                    Is.EqualTo(((RadioButton?)day, true, false, false, "Period: Day")),
+                    $"{backend} clicking the Label's padded face selects only its associated radio.");
+                Assert.That(Coordinator().IsFocusedControlForOwner(day), Is.True,
+                    $"{backend} clicking the associated Label focuses its radio.");
+                Assert.That(Key(EditorKey.Right), Is.True, $"{backend} Right must advance the focused radio group.");
+                window.Paint();
+                Assert.That((day.IsChecked, week.IsChecked, month.IsChecked, periodReadout.Text),
+                    Is.EqualTo((false, true, false, "Period: Week")));
+                Assert.That(periodChanges, Is.EqualTo(new[] { ((string?)"gallery-segment-week", (string?)"gallery-segment-day"),
+                    ("gallery-segment-day", "gallery-segment-week") }));
+
+                Label monthLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-segment-month-label");
+                LogicalBounds monthBounds = Bounds(monthLabel);
+                ClickAt(monthLabel, monthBounds.X + monthBounds.Width / 2, monthBounds.Y + monthBounds.Height / 2);
+                Assert.That((day.IsChecked, week.IsChecked, month.IsChecked, periodReadout.Text),
+                    Is.EqualTo((false, false, true, "Period: Month")));
+                Assert.That(periodChanges, Has.Count.EqualTo(3));
+
+                Label disabledLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-segment-unavailable-label");
+                LogicalBounds disabledBounds = Bounds(disabledLabel);
+                double disabledX = disabledBounds.X + 5;
+                double disabledY = disabledBounds.Y + disabledBounds.Height / 2;
+                _ = AdmittedPoint(disabledLabel, disabledX, disabledY);
+                MovePointer(disabledX, disabledY);
+                _ = Press(disabledX, disabledY);
+                Release(disabledX, disabledY);
+                window.Paint();
+                Assert.That(disabled.Group.SelectedButton, Is.Null,
+                    $"{backend} clicking a disabled choice's padded Label must not select its radio.");
+                Assert.That((month.IsChecked, periodReadout.Text), Is.EqualTo((true, "Period: Month")));
+                Assert.That(periodChanges, Has.Count.EqualTo(3),
+                    $"{backend} the disabled choice must not publish a selection change.");
+            }
+        }
+        finally
+        {
+            splitMenu?.Dispose();
             if (window is { State: UiWindowState.Open }) window.RequestClose();
             foreach (IDisposable attachment in attachments) attachment.Dispose();
             window?.Dispose();
