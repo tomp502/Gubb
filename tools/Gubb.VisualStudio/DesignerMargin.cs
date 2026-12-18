@@ -1,20 +1,25 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Gubb.Designer.CanvasProtocol;
+using Microsoft.VisualStudio.Editor;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
+using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
 using Microsoft.VisualStudio.Text.Operations;
 
 namespace Gubb.VisualStudio;
 
-internal enum DesignerViewMode
-{
-    Design,
-    Split,
-    Source
-}
+internal enum DesignerViewMode { Design, Split, Source }
 
 internal sealed class DesignerMargin : IWpfTextViewMargin
 {
@@ -22,13 +27,34 @@ internal sealed class DesignerMargin : IWpfTextViewMargin
     private const double MinimumSplitHeight = 130;
     private const double MinimumSourceHeight = 150;
     private const double SourceStripHeight = 42;
+    internal const string ToolboxDataFormat = "Gubb.VisualStudio.ControlKind";
     private readonly IWpfTextView _view;
     private readonly IWpfTextViewHost _host;
-    private readonly IEditorOperations _editorOperations;
+    private readonly ITextBuffer _buffer;
+    private readonly ITextUndoHistoryRegistry _undoHistories;
+    private string _formPath;
+    private string _projectRoot;
+    private CanvasCssDocumentCapture? _cssCapture;
+    private string[] _resolvedCssPaths = Array.Empty<string>();
+    private string _lastCssBufferStamp = string.Empty;
+    private string _lastCssDiskStamp = string.Empty;
+    private string _displayedCssBufferStamp = string.Empty;
+    private string _displayedCssDiskStamp = string.Empty;
+    private double _displayedWidth;
+    private double _displayedHeight;
+    private double _displayedScale;
+    private readonly DispatcherTimer _refreshTimer;
+    private readonly CanvasWorkerClient _worker = new();
     private readonly Grid _root;
     private Grid? _canvas;
+    private Image? _preview;
+    private TextBlock? _status;
     private Thumb? _resizeThumb;
     private RadioButton[] _modeButtons = Array.Empty<RadioButton>();
+    private ITextSnapshot? _lastRequestedSnapshot;
+    private ITextSnapshot? _displayedSnapshot;
+    private long _requestId;
+    private long _displayedFrameId;
     private bool _disposed;
     private bool _activated;
     private bool _hasInputOverride;
@@ -37,21 +63,19 @@ internal sealed class DesignerMargin : IWpfTextViewMargin
     private double _splitHeight = InitialSplitHeight;
     private DesignerViewMode _mode = DesignerViewMode.Split;
 
-    public DesignerMargin(IWpfTextViewHost host, IEditorOperations editorOperations)
+    public DesignerMargin(IWpfTextViewHost host, ITextBuffer buffer, string formPath, ITextUndoHistoryRegistry undoHistories)
     {
         _host = host;
         _view = host.TextView;
-        _editorOperations = editorOperations;
-        _root = new Grid
-        {
-            Height = 0,
-            Visibility = Visibility.Collapsed,
-            Background = GubbDark.SurfaceBrush,
-            ClipToBounds = true
-        };
+        _buffer = buffer;
+        _undoHistories = undoHistories;
+        _formPath = string.IsNullOrWhiteSpace(formPath) ? string.Empty : Path.GetFullPath(formPath);
+        _projectRoot = string.Empty;
+        _root = new Grid { Height = 0, Visibility = Visibility.Collapsed, Background = GubbDark.SurfaceBrush, ClipToBounds = true };
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         _root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _refreshTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(220), DispatcherPriority.Background, RefreshTick, _root.Dispatcher);
         _view.Closed += OnViewClosed;
         _host.HostControl.SizeChanged += OnHostSizeChanged;
     }
@@ -61,325 +85,389 @@ internal sealed class DesignerMargin : IWpfTextViewMargin
     public bool Enabled => !_disposed;
     public bool IsActivated => _activated && !_disposed;
     public DesignerViewMode Mode => _mode;
+    public ITextViewMargin GetTextViewMargin(string marginName) => string.Equals(marginName, GubbDesignerMarginProvider.MarginName, StringComparison.Ordinal) ? this : null!;
 
-    public ITextViewMargin GetTextViewMargin(string marginName)
+    public void ConfigureSource(string formPath, string projectRoot, IVsRunningDocumentTable? runningDocuments, IVsRunningDocumentTable4? runningDocuments4, IVsEditorAdaptersFactoryService? adapters, ITextDocumentFactoryService? documents)
     {
-        return string.Equals(marginName, GubbDesignerMarginProvider.MarginName, StringComparison.Ordinal)
-            ? this
-            : null!;
+        if (_disposed) return;
+        _formPath = Path.GetFullPath(formPath);
+        _projectRoot = Path.GetFullPath(projectRoot);
+        _cssCapture = runningDocuments is not null && runningDocuments4 is not null && adapters is not null && documents is not null
+            ? new CanvasCssDocumentCapture(runningDocuments, runningDocuments4, adapters, documents, _projectRoot)
+            : null;
+        _lastRequestedSnapshot = null;
+        _displayedSnapshot = null;
     }
 
     public void ShowDesigner()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        if (_canvas is null)
-        {
-            BuildContent();
-        }
-
+        if (_disposed) return;
+        if (_canvas is null) BuildContent();
         _activated = true;
         _root.Visibility = Visibility.Visible;
         ApplyMode();
-        if (_mode == DesignerViewMode.Design)
-        {
-            _canvas?.Focus();
-        }
+        if (_mode != DesignerViewMode.Source) _refreshTimer.Start();
+        if (_mode == DesignerViewMode.Design) _canvas?.Focus();
     }
 
     public void SetMode(DesignerViewMode mode)
     {
-        if (_disposed || _mode == mode)
-        {
-            return;
-        }
-
-        if (mode == DesignerViewMode.Design)
-        {
-            SaveAndProhibitTextInput();
-        }
-        else if (_mode == DesignerViewMode.Design)
-        {
-            RestoreTextInputOption();
-        }
-
+        if (_disposed || _mode == mode) return;
+        if (mode == DesignerViewMode.Design) SaveAndProhibitTextInput();
+        else if (_mode == DesignerViewMode.Design) RestoreTextInputOption();
         _mode = mode;
+        _lastRequestedSnapshot = null;
+        _displayedSnapshot = null;
+        if (mode == DesignerViewMode.Source) _refreshTimer.Stop();
+        else if (_activated) _refreshTimer.Start();
         ApplyMode();
-        if (mode == DesignerViewMode.Design)
-        {
-            _canvas?.Focus();
-        }
+        if (mode == DesignerViewMode.Design) _canvas?.Focus();
     }
 
-    public bool TryInsert(string snippet, out string message)
+    public void RequestGeneratedSnippet(string kind, Action<string> reportStatus)
     {
-        if (!_activated || _disposed || _view.IsClosed)
-        {
-            message = "Open an HTML form in Gubb Designer before inserting markup.";
-            return false;
-        }
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _ = InsertGeneratedSnippetAsync(kind, reportStatus);
+    }
 
-        if (_mode == DesignerViewMode.Design)
+    private async System.Threading.Tasks.Task InsertGeneratedSnippetAsync(string kind, Action<string> reportStatus)
+    {
+        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (!_activated || _disposed || _view.IsClosed) { reportStatus("Open an HTML form in Gubb Designer before inserting markup."); return; }
+        if (_mode == DesignerViewMode.Design) { reportStatus("Drag the control onto the rendered form in Design view, or switch to Split or Source to insert at the caret."); return; }
+        if (_renderInFlight || _dropInFlight) { reportStatus("Wait for the current canvas operation to finish, then try again."); return; }
+        if (_cssCapture is null) { reportStatus("Visual Studio did not provide running document services to capture open CSS edits."); return; }
+        try
         {
-            message = "Switch to Split or Source view before inserting markup.";
-            return false;
-        }
-
-        if (!_editorOperations.InsertText(snippet))
+        ITextSnapshot snapshot = _buffer.CurrentSnapshot;
+        SnapshotPoint caretPoint = _view.Caret.Position.BufferPosition;
+        if (!ReferenceEquals(caretPoint.Snapshot.TextBuffer, _buffer))
         {
-            message = "The active Visual Studio editor did not accept the insertion.";
-            return false;
+            reportStatus("Visual Studio's active caret is not mapped to the form source buffer; no markup was inserted.");
+            return;
         }
-        _view.VisualElement.Focus();
-        message = "Markup inserted into the active form.";
-        return true;
+        int caret = caretPoint.TranslateTo(_buffer.CurrentSnapshot, PointTrackingMode.Positive).Position;
+        if (caret < 0 || caret > snapshot.Length) { reportStatus("The active caret is outside the current form buffer."); return; }
+        string cssBufferStamp = CaptureCurrentCssBufferStamp();
+        string cssDiskStamp = GetResolvedCssDiskStamp();
+        List<CanvasCssDraft> cssDrafts = _cssCapture.Capture(out _);
+        long requestId = ++_requestId;
+        DesignerViewMode mode = _mode;
+        var request = new CanvasRequest
+        {
+            RequestId = requestId,
+            Operation = "snippet",
+            FormPath = _formPath,
+            ProjectRoot = _projectRoot,
+            Html = snapshot.GetText(),
+            CssDrafts = cssDrafts,
+            ControlKind = kind
+        };
+        reportStatus("Preparing control markup…");
+        _dropInFlight = true;
+            CanvasResponse response = await _worker.SendAsync(request);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (_disposed || _view.IsClosed || mode != _mode || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) ||
+                !string.Equals(cssBufferStamp, CaptureCurrentCssBufferStamp(), StringComparison.Ordinal) ||
+                !string.Equals(cssDiskStamp, GetResolvedCssDiskStamp(), StringComparison.Ordinal))
+            {
+                reportStatus("The form or its CSS changed before markup was ready. Try again.");
+                return;
+            }
+            if (!response.Success || response.RequestId != requestId || string.IsNullOrEmpty(response.InsertionMarkup))
+            {
+                reportStatus(response.Error.Length > 0 ? response.Error : "Gubb could not prepare valid control markup.");
+                return;
+            }
+            ApplyMarkup(snapshot, caret, response.InsertionMarkup, reportStatus);
+        }
+        catch (Exception ex)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (!_disposed) reportStatus($"Could not prepare control markup: {ex.Message}");
+        }
+        finally
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _dropInFlight = false;
+            if (!_disposed && !_view.IsClosed) RefreshTick(this, EventArgs.Empty);
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        RestoreTextInputOption();
+        if (_disposed) return;
         _disposed = true;
+        _refreshTimer.Stop();
+        RestoreTextInputOption();
         _view.Closed -= OnViewClosed;
         _host.HostControl.SizeChanged -= OnHostSizeChanged;
-        if (_resizeThumb is not null)
-        {
-            _resizeThumb.DragDelta -= ResizeDesigner;
-            _resizeThumb.KeyDown -= ResizeDesignerByKeyboard;
-        }
+        _worker.Dispose();
+        if (_resizeThumb is not null) { _resizeThumb.DragDelta -= ResizeDesigner; _resizeThumb.KeyDown -= ResizeDesignerByKeyboard; }
     }
 
     private void BuildContent()
     {
-        var strip = new DockPanel
-        {
-            Height = SourceStripHeight,
-            Margin = new Thickness(8, 3, 8, 3),
-            LastChildFill = true
-        };
-        var title = new TextBlock
-        {
-            Text = "Gubb Designer",
-            Foreground = GubbDark.TextBrush,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 16, 0)
-        };
-        DockPanel.SetDock(title, Dock.Left);
-        strip.Children.Add(title);
-
+        var strip = new DockPanel { Height = SourceStripHeight, Margin = new Thickness(8, 3, 8, 3), LastChildFill = true };
+        var title = new TextBlock { Text = "Gubb Designer", Foreground = GubbDark.TextBrush, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 16, 0) };
+        DockPanel.SetDock(title, Dock.Left); strip.Children.Add(title);
         var modes = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _modeButtons = new[]
-        {
-            CreateModeButton("Design", DesignerViewMode.Design),
-            CreateModeButton("Split", DesignerViewMode.Split),
-            CreateModeButton("Source", DesignerViewMode.Source)
-        };
-        foreach (RadioButton button in _modeButtons)
-        {
-            modes.Children.Add(button);
-        }
-        strip.Children.Add(modes);
-        Grid.SetRow(strip, 0);
-        _root.Children.Add(strip);
+        _modeButtons = new[] { CreateModeButton("Design", DesignerViewMode.Design), CreateModeButton("Split", DesignerViewMode.Split), CreateModeButton("Source", DesignerViewMode.Source) };
+        foreach (RadioButton button in _modeButtons) modes.Children.Add(button);
+        strip.Children.Add(modes); Grid.SetRow(strip, 0); _root.Children.Add(strip);
 
-        _canvas = new Grid
-        {
-            Background = GubbDark.SurfaceBrush,
-            Focusable = true,
-            ToolTip = "Gubb Designer blank canvas"
-        };
-        var canvasBorder = new Border
-        {
-            Margin = new Thickness(8, 0, 8, 8),
-            BorderBrush = GubbDark.EdgeBrush,
-            BorderThickness = new Thickness(1),
-            Background = GubbDark.SurfaceBrush,
-            Child = new TextBlock
-            {
-                Text = "Empty canvas",
-                Foreground = GubbDark.TextBrush,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
-        };
-        _canvas.Children.Add(canvasBorder);
-        Grid.SetRow(_canvas, 1);
-        _root.Children.Add(_canvas);
+        _canvas = new Grid { Background = GubbDark.SurfaceBrush, Focusable = true, AllowDrop = true, ToolTip = "Gubb Designer rendered form" };
+        var border = new Border { Margin = new Thickness(8, 0, 8, 8), BorderBrush = GubbDark.EdgeBrush, BorderThickness = new Thickness(1), Background = GubbDark.SurfaceBrush, ClipToBounds = true };
+        _preview = new Image { Stretch = Stretch.Fill, SnapsToDevicePixels = true };
+        border.Child = _preview;
+        _status = new TextBlock { Text = "Waiting for canvas render…", Foreground = GubbDark.TextBrush, Background = GubbDark.SurfaceBrush, Padding = new Thickness(8, 4, 8, 4), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        var surface = new Grid(); surface.Children.Add(border); surface.Children.Add(_status);
+        _canvas.Children.Add(surface);
+        _canvas.DragOver += OnCanvasDragOver;
+        _canvas.Drop += OnCanvasDrop;
+        Grid.SetRow(_canvas, 1); _root.Children.Add(_canvas);
 
-        _resizeThumb = new Thumb
-        {
-            Height = 6,
-            Cursor = System.Windows.Input.Cursors.SizeNS,
-            Background = GubbDark.SplitterBrush,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Focusable = true,
-            ToolTip = "Resize designer and source"
-        };
-        GubbDark.ApplyResizeThumb(_resizeThumb);
-        AutomationProperties.SetName(_resizeThumb, "Resize designer and source");
-        _resizeThumb.DragDelta += ResizeDesigner;
-        _resizeThumb.KeyDown += ResizeDesignerByKeyboard;
-        Grid.SetRow(_resizeThumb, 2);
-        _root.Children.Add(_resizeThumb);
+        _resizeThumb = new Thumb { Height = 6, Cursor = Cursors.SizeNS, Background = GubbDark.SplitterBrush, HorizontalAlignment = HorizontalAlignment.Stretch, Focusable = true, ToolTip = "Resize designer and source" };
+        GubbDark.ApplyResizeThumb(_resizeThumb); AutomationProperties.SetName(_resizeThumb, "Resize designer and source");
+        _resizeThumb.DragDelta += ResizeDesigner; _resizeThumb.KeyDown += ResizeDesignerByKeyboard; Grid.SetRow(_resizeThumb, 2); _root.Children.Add(_resizeThumb);
     }
 
     private RadioButton CreateModeButton(string label, DesignerViewMode mode)
     {
-        var button = new RadioButton
-        {
-            Content = label,
-            IsChecked = _mode == mode,
-            Padding = new Thickness(10, 5, 10, 5),
-            Margin = new Thickness(0, 0, 4, 0),
-            Focusable = true,
-            ToolTip = $"Show the {label.ToLowerInvariant()} view"
-        };
-        GubbDark.ApplyRadioButton(button, _mode == mode);
-        button.Checked += (_, _) => SetMode(mode);
-        return button;
+        var button = new RadioButton { Content = label, IsChecked = _mode == mode, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 4, 0), Focusable = true, ToolTip = $"Show the {label.ToLowerInvariant()} view" };
+        GubbDark.ApplyRadioButton(button, _mode == mode); button.Checked += (_, _) => SetMode(mode); return button;
     }
 
+    private void RefreshTick(object? sender, EventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!_activated || _disposed || _mode == DesignerViewMode.Source || _view.IsClosed || _canvas is null || _preview is null || string.IsNullOrEmpty(_formPath) || string.IsNullOrEmpty(_projectRoot) || _renderInFlight || _dropInFlight) return;
+        if (_cssCapture is null) { SetStatus("Visual Studio did not provide the running document services needed to read open CSS edits."); return; }
+        ITextSnapshot snapshot = _buffer.CurrentSnapshot;
+        List<CanvasCssDraft> cssDrafts;
+        string cssBufferStamp = string.Empty;
+        try { cssDrafts = _cssCapture is null ? new List<CanvasCssDraft>() : _cssCapture.Capture(out cssBufferStamp); }
+        catch (Exception ex) { cssBufferStamp = string.Empty; SetStatus($"Could not read open CSS documents: {ex.Message}"); return; }
+        string cssDiskStamp = GetResolvedCssDiskStamp();
+        bool cssChanged = !string.Equals(cssBufferStamp, _lastCssBufferStamp, StringComparison.Ordinal) || !string.Equals(cssDiskStamp, _lastCssDiskStamp, StringComparison.Ordinal);
+        double dpiScale = VisualTreeHelper.GetDpi(_preview).DpiScaleX;
+        if (ReferenceEquals(snapshot, _lastRequestedSnapshot) && !cssChanged && Math.Abs(_preview.ActualWidth - _lastWidth) < 0.5 && Math.Abs(_preview.ActualHeight - _lastHeight) < 0.5 && Math.Abs(dpiScale - _lastScale) < 0.001) return;
+        if (_preview.ActualWidth < 2 || _preview.ActualHeight < 2) return;
+        _lastRequestedSnapshot = snapshot; _lastWidth = _preview.ActualWidth; _lastHeight = _preview.ActualHeight; _lastScale = dpiScale;
+        _lastCssBufferStamp = cssBufferStamp;
+        _lastCssDiskStamp = cssDiskStamp;
+        _displayedSnapshot = null;
+        string html = snapshot.GetText();
+        long requestId = ++_requestId;
+        var request = new CanvasRequest { RequestId = requestId, Operation = "render", FormPath = _formPath, ProjectRoot = _projectRoot, Html = html, CssDrafts = cssDrafts, Width = _preview.ActualWidth, Height = _preview.ActualHeight, Scale = dpiScale };
+        _renderInFlight = true;
+        _ = RenderAsync(request, snapshot, _mode, _lastWidth, _lastHeight, cssBufferStamp, cssDiskStamp, dpiScale);
+    }
+
+    private double _lastWidth;
+    private double _lastHeight;
+    private double _lastScale;
+    private bool _renderInFlight;
+    private bool _dropInFlight;
+
+    private async System.Threading.Tasks.Task RenderAsync(CanvasRequest request, ITextSnapshot snapshot, DesignerViewMode mode, double width, double height, string cssBufferStamp, string cssDiskStamp, double scale)
+    {
+        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+        try
+        {
+            CanvasResponse response = await _worker.SendAsync(request).ConfigureAwait(false);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (_disposed || !_activated || _view.IsClosed || request.RequestId != _requestId || response.RequestId != request.RequestId || mode != _mode || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) || Math.Abs(width - (_preview?.ActualWidth ?? 0)) > 1 || Math.Abs(height - (_preview?.ActualHeight ?? 0)) > 1) return;
+            _resolvedCssPaths = response.CssPaths.ToArray();
+            if (!response.Success) { SetStatus(response.Error); return; }
+            if (response.FrameId != request.RequestId || response.PixelWidth <= 0 || response.PixelHeight <= 0) { SetStatus("The canvas worker returned an invalid frame."); return; }
+            byte[] pixels = Convert.FromBase64String(response.PixelsBase64);
+            int stride = checked(response.PixelWidth * 4);
+            if (pixels.Length != checked(stride * response.PixelHeight)) { SetStatus("The canvas worker returned an incomplete image."); return; }
+            BitmapSource image = BitmapSource.Create(response.PixelWidth, response.PixelHeight, 96 * request.Scale, 96 * request.Scale, PixelFormats.Bgr32, null, pixels, stride);
+            image.Freeze(); _preview!.Source = image;
+            _displayedSnapshot = snapshot; _displayedFrameId = response.FrameId;
+            _displayedCssBufferStamp = cssBufferStamp; _displayedCssDiskStamp = cssDiskStamp;
+            _displayedWidth = width; _displayedHeight = height; _displayedScale = scale;
+            SetStatus("Rendered from the current Visual Studio buffer.");
+        }
+        catch (Exception ex)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (!_disposed && request.RequestId == _requestId && !_view.IsClosed) SetStatus($"Canvas preview unavailable: {ex.Message}");
+        }
+        finally
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _renderInFlight = false;
+            if (!_disposed && !_view.IsClosed)
+                RefreshTick(this, EventArgs.Empty);
+        }
+    }
+
+    private void OnCanvasDragOver(object sender, DragEventArgs args)
+    {
+        bool allowed = args.Data.GetDataPresent(ToolboxDataFormat) && _displayedSnapshot is not null && ReferenceEquals(_displayedSnapshot, _buffer.CurrentSnapshot) && _mode != DesignerViewMode.Source;
+        args.Effects = allowed ? DragDropEffects.Copy : DragDropEffects.None; args.Handled = true;
+    }
+
+    private void OnCanvasDrop(object sender, DragEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_dropInFlight || _renderInFlight) { SetStatus("Wait for the current canvas operation to finish before placing another control."); return; }
+        if (!args.Data.GetDataPresent(ToolboxDataFormat) || args.Data.GetData(ToolboxDataFormat) is not string kind || _displayedSnapshot is not ITextSnapshot snapshot || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot)) return;
+        args.Handled = true;
+        ITextSnapshot captured = _buffer.CurrentSnapshot;
+        long frameId = _displayedFrameId;
+        Point point = args.GetPosition(_preview!);
+        try
+        {
+            string cssBufferStamp = CaptureCurrentCssBufferStamp();
+            string cssDiskStamp = GetResolvedCssDiskStamp();
+            double scale = VisualTreeHelper.GetDpi(_preview!).DpiScaleX;
+            if (!string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal) || !string.Equals(cssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal) || Math.Abs(_preview!.ActualWidth - _displayedWidth) > 1 || Math.Abs(_preview.ActualHeight - _displayedHeight) > 1 || Math.Abs(scale - _displayedScale) > 0.001)
+            { _displayedSnapshot = null; _lastRequestedSnapshot = null; SetStatus("The form or its CSS changed. Wait for the preview to refresh, then place the control."); return; }
+            long requestId = ++_requestId;
+            _lastRequestedSnapshot = null;
+            var request = new CanvasRequest { RequestId = requestId, Operation = "drop", FormPath = _formPath, ProjectRoot = _projectRoot, Html = captured.GetText(), CssDrafts = _cssCapture!.Capture(out _), Width = _preview!.ActualWidth, Height = _preview.ActualHeight, Scale = scale, FrameId = frameId, DropX = point.X, DropY = point.Y, ControlKind = kind };
+            _dropInFlight = true;
+            SetStatus("Placing control…");
+            _ = PlaceDropAsync(request, captured, frameId);
+        }
+        catch (Exception ex) { SetStatus($"Could not read the form's CSS edits: {ex.Message}"); }
+    }
+
+    private async System.Threading.Tasks.Task PlaceDropAsync(CanvasRequest request, ITextSnapshot captured, long frameId)
+    {
+        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+        try
+        {
+            CanvasResponse response = await _worker.SendAsync(request);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            string currentCssBufferStamp = CaptureCurrentCssBufferStamp();
+            string currentCssDiskStamp = GetResolvedCssDiskStamp();
+            if (_disposed || _view.IsClosed || !response.Success || response.RequestId != request.RequestId || !ReferenceEquals(captured, _buffer.CurrentSnapshot) || response.FrameId != frameId || frameId != _displayedFrameId || !string.Equals(currentCssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal) || !string.Equals(currentCssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal) || Math.Abs(_preview!.ActualWidth - _displayedWidth) > 1 || Math.Abs(_preview.ActualHeight - _displayedHeight) > 1 || Math.Abs(VisualTreeHelper.GetDpi(_preview).DpiScaleX - _displayedScale) > 0.001 || response.InsertionOffset is not int offset || offset < 0 || offset > captured.Length)
+            { SetStatus(response.Error.Length > 0 ? response.Error : "The form changed before the control could be placed. Render again and retry."); _lastRequestedSnapshot = null; return; }
+            ApplyMarkup(captured, offset, response.InsertionMarkup, SetStatus);
+        }
+        catch (Exception ex) { await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(); if (!_disposed) SetStatus($"Could not place control: {ex.Message}"); }
+        finally
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _dropInFlight = false;
+            if (!_disposed && !_view.IsClosed) RefreshTick(this, EventArgs.Empty);
+        }
+    }
+
+    private void SetStatus(string text)
+    {
+        if (_status is null) return;
+        _status.Text = text;
+        _status.Visibility = text.StartsWith("Rendered from the current", StringComparison.Ordinal) ||
+            text.StartsWith("Control markup inserted.", StringComparison.Ordinal)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+    private void ApplyMarkup(ITextSnapshot captured, int offset, string markup, Action<string> reportStatus)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!ReferenceEquals(captured, _buffer.CurrentSnapshot) || offset < 0 || offset > captured.Length)
+        { reportStatus("The form changed before the control could be inserted. Try again."); return; }
+        if (string.IsNullOrEmpty(markup) || _buffer.IsReadOnly(offset))
+        { reportStatus("The form buffer is read-only at the requested insertion point; no markup was inserted."); return; }
+        if (!_undoHistories.TryGetHistory(_buffer, out ITextUndoHistory history))
+        { reportStatus("Visual Studio did not provide undo history for this form, so no markup was inserted."); return; }
+
+        using ITextUndoTransaction transaction = history.CreateTransaction("Place Gubb control");
+        using ITextEdit edit = _buffer.CreateEdit();
+        if (!edit.Insert(offset, markup))
+        {
+            transaction.Cancel();
+            reportStatus("Visual Studio did not accept the control insertion.");
+            return;
+        }
+        ITextSnapshot? applied = edit.Apply();
+        if (applied is null || edit.Canceled)
+        {
+            transaction.Cancel();
+            reportStatus("Visual Studio did not accept the control insertion.");
+            return;
+        }
+        transaction.Complete();
+        reportStatus("Control markup inserted. Use Visual Studio Undo or Save.");
+        _lastRequestedSnapshot = null;
+        if (_mode != DesignerViewMode.Design) _view.VisualElement.Focus();
+        if (_mode != DesignerViewMode.Source)
+        {
+            _refreshTimer.Stop();
+            _refreshTimer.Start();
+        }
+    }
+
+    private string GetResolvedCssDiskStamp()
+    {
+        var stamps = new System.Collections.Generic.List<string>(_resolvedCssPaths.Length);
+        foreach (string path in _resolvedCssPaths)
+        {
+            try { stamps.Add(path + "@" + File.GetLastWriteTimeUtc(path).Ticks); }
+            catch (Exception) { stamps.Add(path + "@missing"); }
+        }
+        stamps.Sort(StringComparer.OrdinalIgnoreCase);
+        return string.Join("\n", stamps);
+    }
+    private string CaptureCurrentCssBufferStamp()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_cssCapture is null) return "unavailable";
+        _ = _cssCapture.Capture(out string stamp);
+        return stamp;
+    }
     private void ApplyMode()
     {
         foreach (RadioButton button in _modeButtons)
         {
-            bool selected = (button.Content as string) switch
-            {
-                "Design" => _mode == DesignerViewMode.Design,
-                "Split" => _mode == DesignerViewMode.Split,
-                "Source" => _mode == DesignerViewMode.Source,
-                _ => false
-            };
-            button.IsChecked = selected;
-            GubbDark.ApplyRadioButton(button, selected);
+            bool selected = (button.Content as string) switch { "Design" => _mode == DesignerViewMode.Design, "Split" => _mode == DesignerViewMode.Split, "Source" => _mode == DesignerViewMode.Source, _ => false };
+            button.IsChecked = selected; GubbDark.ApplyRadioButton(button, selected);
         }
-
-        if (_canvas is null || _resizeThumb is null || !_activated)
-        {
-            return;
-        }
-
+        if (_canvas is null || _resizeThumb is null || !_activated) return;
         _canvas.Visibility = _mode == DesignerViewMode.Source ? Visibility.Collapsed : Visibility.Visible;
-        _resizeThumb.Visibility = _mode == DesignerViewMode.Split ? Visibility.Visible : Visibility.Collapsed;
-        _resizeThumb.IsEnabled = _mode == DesignerViewMode.Split;
-        if (_mode == DesignerViewMode.Source)
-        {
-            _root.Height = SourceStripHeight + 6;
-        }
-        else if (_mode == DesignerViewMode.Split)
-        {
-            _root.Height = ClampSplitHeight(_splitHeight);
-        }
-        else
-        {
-            ExpandDesignSurface();
-        }
+        _resizeThumb.Visibility = _mode == DesignerViewMode.Split ? Visibility.Visible : Visibility.Collapsed; _resizeThumb.IsEnabled = _mode == DesignerViewMode.Split;
+        if (_mode == DesignerViewMode.Source) _root.Height = SourceStripHeight + 6;
+        else if (_mode == DesignerViewMode.Split) _root.Height = ClampSplitHeight(_splitHeight);
+        else ExpandDesignSurface();
     }
-
-    private void ExpandDesignSurface()
-    {
-        double availableHeight = _host.HostControl.ActualHeight;
-        if (availableHeight > 0)
-        {
-            _root.Height = availableHeight;
-        }
-    }
-
     private void SaveAndProhibitTextInput()
     {
-        if (_hasInputOverride)
-        {
-            return;
-        }
-
-        IEditorOptions options = _view.Options;
-        EditorOptionKey<bool> option = DefaultTextViewOptions.ViewProhibitUserInputId;
-        _previousInputOptionWasLocal = options.IsOptionDefined(option, localScopeOnly: true);
-        _previousInputOption = options.GetOptionValue(option);
-        options.SetOptionValue(option, true);
-        _hasInputOverride = true;
+        if (_hasInputOverride) return;
+        IEditorOptions options = _view.Options; EditorOptionKey<bool> option = DefaultTextViewOptions.ViewProhibitUserInputId;
+        _previousInputOptionWasLocal = options.IsOptionDefined(option, localScopeOnly: true); _previousInputOption = options.GetOptionValue(option); options.SetOptionValue(option, true); _hasInputOverride = true;
     }
-
     private void RestoreTextInputOption()
     {
-        if (!_hasInputOverride)
-        {
-            return;
-        }
-
+        if (!_hasInputOverride) return;
         EditorOptionKey<bool> option = DefaultTextViewOptions.ViewProhibitUserInputId;
-        if (_previousInputOptionWasLocal)
-        {
-            _view.Options.SetOptionValue(option, _previousInputOption);
-        }
-        else
-        {
-            _view.Options.ClearOptionValue(option);
-        }
+        if (_previousInputOptionWasLocal) _view.Options.SetOptionValue(option, _previousInputOption); else _view.Options.ClearOptionValue(option);
         _hasInputOverride = false;
     }
-
     private double ClampSplitHeight(double requestedHeight)
     {
         double availableHeight = _host.HostControl.ActualHeight;
-        if (availableHeight <= MinimumSourceHeight)
-        {
-            return Math.Max(0, availableHeight * 0.5);
-        }
-
-        double maximumHeight = availableHeight - MinimumSourceHeight;
-        double minimumHeight = Math.Min(MinimumSplitHeight, maximumHeight);
+        if (availableHeight <= MinimumSourceHeight) return Math.Max(0, availableHeight * 0.5);
+        double maximumHeight = availableHeight - MinimumSourceHeight; double minimumHeight = Math.Min(MinimumSplitHeight, maximumHeight);
         return Math.Max(minimumHeight, Math.Min(maximumHeight, requestedHeight));
     }
-
-    private void ResizeDesigner(object? sender, DragDeltaEventArgs args)
-    {
-        _splitHeight = ClampSplitHeight(_root.ActualHeight + args.VerticalChange);
-        _root.Height = _splitHeight;
-    }
-
+    private void ExpandDesignSurface() { double height = _host.HostControl.ActualHeight; if (height > 0) _root.Height = height; }
+    private void ResizeDesigner(object? sender, DragDeltaEventArgs args) { _splitHeight = ClampSplitHeight(_root.ActualHeight + args.VerticalChange); _root.Height = _splitHeight; }
     private void ResizeDesignerByKeyboard(object sender, KeyEventArgs args)
     {
-        double delta = args.Key switch
-        {
-            Key.Up => -8,
-            Key.Down => 8,
-            _ => 0
-        };
-        if (delta == 0)
-        {
-            return;
-        }
-
-        _splitHeight = ClampSplitHeight(_root.ActualHeight + delta);
-        _root.Height = _splitHeight;
-        args.Handled = true;
+        double delta = args.Key switch { Key.Up => -8, Key.Down => 8, _ => 0 }; if (delta == 0) return;
+        _splitHeight = ClampSplitHeight(_root.ActualHeight + delta); _root.Height = _splitHeight; args.Handled = true;
     }
-
     private void OnHostSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        if (!_activated || _canvas is null)
-        {
-            return;
-        }
-
-        if (_mode == DesignerViewMode.Design)
-        {
-            ExpandDesignSurface();
-        }
-        else if (_mode == DesignerViewMode.Split)
-        {
-            _root.Height = ClampSplitHeight(_splitHeight);
-        }
+        if (!_activated || _canvas is null) return;
+        if (_mode == DesignerViewMode.Design) ExpandDesignSurface(); else if (_mode == DesignerViewMode.Split) _root.Height = ClampSplitHeight(_splitHeight);
+        _lastRequestedSnapshot = null;
     }
-
     private void OnViewClosed(object? sender, EventArgs args) => Dispose();
 }

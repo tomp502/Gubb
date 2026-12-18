@@ -18,13 +18,13 @@ internal sealed class GubbDesignerMarginProvider : IWpfTextViewMarginProvider
 {
     public const string MarginName = "GubbDesignerMargin";
     private readonly ITextDocumentFactoryService _documents;
-    private readonly IEditorOperationsFactoryService _operations;
+    private readonly ITextUndoHistoryRegistry _undoHistories;
 
     [ImportingConstructor]
-    public GubbDesignerMarginProvider(ITextDocumentFactoryService documents, IEditorOperationsFactoryService operations)
+    public GubbDesignerMarginProvider(ITextDocumentFactoryService documents, ITextUndoHistoryRegistry undoHistories)
     {
         _documents = documents;
-        _operations = operations;
+        _undoHistories = undoHistories;
     }
 
     public IWpfTextViewMargin CreateMargin(IWpfTextViewHost textViewHost, IWpfTextViewMargin containerMargin)
@@ -38,6 +38,7 @@ internal sealed class GubbDesignerMarginProvider : IWpfTextViewMarginProvider
             return null!;
         }
 
-        return new DesignerMargin(textViewHost, _operations.GetEditorOperations(view));
+        string path = _documents.TryGetTextDocument(documentBuffer, out ITextDocument openedDocument) ? openedDocument.FilePath : string.Empty;
+        return new DesignerMargin(textViewHost, documentBuffer, path, _undoHistories);
     }
 }
