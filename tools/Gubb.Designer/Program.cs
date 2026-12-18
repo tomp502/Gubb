@@ -6,6 +6,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using Gubb.Assets;
+using Gubb.Designer.CanvasProtocol;
 using Gubb.Compilation;
 using Gubb.Contracts.Hosting;
 using Gubb.Controls;
@@ -22,7 +23,7 @@ using Gubb.Ui;
 
 namespace Gubb.Designer;
 
-internal static class Program
+internal static partial class Program
 {
     private const string NoopHandler = "designer-noop";
     private const string SelectionChangedHandler = "selection-changed";
@@ -46,6 +47,8 @@ internal static class Program
     {
         try
         {
+            if (args.Length == 1 && args[0] == "--visual-studio-canvas")
+                return RunVisualStudioCanvas();
             if (args.Length > 0 && args[0] == "--run")
             {
                 if (args.Length == 2) return RunCompiled(args[1]);
@@ -6672,76 +6675,10 @@ internal static class Program
             int parentIndex, UiElement actualParent, int? referenceNodeIndex, out int rawContentIndex,
             out DropAxis axis, out bool reverse)
         {
-            rawContentIndex = -1;
-            axis = default;
-            reverse = false;
-            if ((uint)parentIndex >= (uint)model.Nodes.Count) return false;
-            IReadOnlyList<CompiledContent> content = model.Nodes[parentIndex].Content;
-            IReadOnlyList<UiNode> actualChildren = actualParent.Children;
-            if (actualChildren.Count != content.Count) return false;
-            if (content.Any(item => item is CompiledContent.Text) &&
-                (!actualParent.TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> whiteSpace) ||
-                 whiteSpace.Value is not (WhiteSpaceMode.Normal or WhiteSpaceMode.NoWrap))) return false;
-
-            for (int index = 0; index < content.Count; index++)
-            {
-                switch (content[index])
-                {
-                    case CompiledContent.Text text:
-                        if (!IsAsciiCssWhitespace(text.Value) || actualChildren[index] is not UiText actualText ||
-                            !string.Equals(actualText.Text, text.Value, StringComparison.Ordinal)) return false;
-                        break;
-                    case CompiledContent.Node node:
-                        if (actualChildren[index] is not UiElement child ||
-                            !ReferenceEquals(child, document.ElementAt(node.Index)) ||
-                            !child.TryGetEffectiveStyle(LayoutProperties.Position, out var position) || position.Value != PositionMode.Static ||
-                            !child.TryGetEffectiveStyle(LayoutProperties.Order, out var order) || order.Value != 0) return false;
-                        if (node.Index == referenceNodeIndex) rawContentIndex = index;
-                        break;
-                    default:
-                        return false;
-                }
-            }
-            if (referenceNodeIndex is null) rawContentIndex = content.Count;
-            else if (rawContentIndex < 0) return false;
-
-            if (!actualParent.TryGetEffectiveStyle(LayoutProperties.Display, out var display)) return false;
-            if (display.Value == LayoutDisplay.Block)
-            {
-                axis = DropAxis.Vertical;
-                return true;
-            }
-            if (display.Value != LayoutDisplay.Flex ||
-                !actualParent.TryGetEffectiveStyle(LayoutProperties.Direction, out var direction) ||
-                !actualParent.TryGetEffectiveStyle(LayoutProperties.Wrap, out var wrap) || wrap.Value != FlexWrap.NoWrap)
-                return false;
-            switch (direction.Value)
-            {
-                case FlexDirection.Row:
-                    axis = DropAxis.Horizontal;
-                    break;
-                case FlexDirection.RowReverse:
-                    axis = DropAxis.Horizontal;
-                    reverse = true;
-                    break;
-                case FlexDirection.Column:
-                    axis = DropAxis.Vertical;
-                    break;
-                case FlexDirection.ColumnReverse:
-                    axis = DropAxis.Vertical;
-                    reverse = true;
-                    break;
-                default:
-                    return false;
-            }
-            return true;
-        }
-
-        private static bool IsAsciiCssWhitespace(string value)
-        {
-            foreach (char character in value)
-                if (character is not (' ' or '\t' or '\r' or '\n' or '\f')) return false;
-            return true;
+            bool supported = TryGetCanvasInsertionLayout(document, model, parentIndex, actualParent,
+                referenceNodeIndex, out rawContentIndex, out bool horizontal, out reverse);
+            axis = horizontal ? DropAxis.Horizontal : DropAxis.Vertical;
+            return supported;
         }
 
         private bool IsDropDestinationCurrent(DropDestination destination)

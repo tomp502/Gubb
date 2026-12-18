@@ -1,0 +1,572 @@
+using Gubb.Controls;
+using Gubb.Compilation;
+using Gubb.Designer.CanvasProtocol;
+using Gubb.Hosting;
+using Gubb.Hosting.Win32;
+using Gubb.Html;
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.Themes;
+using Gubb.Ui;
+
+namespace Gubb.Designer;
+
+internal static partial class Program
+{
+    private static int RunVisualStudioCanvas()
+    {
+        using var worker = new VisualStudioCanvasWorker();
+        Stream input = Console.OpenStandardInput();
+        Stream output = Console.OpenStandardOutput();
+        while (true)
+        {
+            CanvasRequest? request;
+            try { request = CanvasWire.Read<CanvasRequest>(input); }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"Canvas protocol failed: {error.Message}");
+                return 2;
+            }
+            if (request is null) return 0;
+
+            CanvasResponse response;
+            try { response = worker.Handle(request); }
+            catch (Exception error)
+            {
+                response = new CanvasResponse { RequestId = request.RequestId, Error = error.Message };
+                Console.Error.WriteLine($"Canvas request {request.RequestId} failed: {error}");
+            }
+            try { CanvasWire.Write(output, response); }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"Canvas response failed: {error}");
+                return 3;
+            }
+        }
+    }
+
+    private static bool TryGetCanvasInsertionLayout(ApplicationDocument document,
+        CompiledUiDescription model, int parentIndex, UiElement actualParent, int? referenceNodeIndex,
+        out int rawContentIndex, out bool horizontal, out bool reverse)
+    {
+        rawContentIndex = -1;
+        horizontal = false;
+        reverse = false;
+        if ((uint)parentIndex >= (uint)model.Nodes.Count) return false;
+        IReadOnlyList<CompiledContent> content = model.Nodes[parentIndex].Content;
+        IReadOnlyList<UiNode> actualChildren = actualParent.Children;
+        if (actualChildren.Count != content.Count) return false;
+        if (content.Any(item => item is CompiledContent.Text) &&
+            (!actualParent.TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> whiteSpace) ||
+             whiteSpace.Value is not (WhiteSpaceMode.Normal or WhiteSpaceMode.NoWrap))) return false;
+
+        for (int index = 0; index < content.Count; index++)
+        {
+            switch (content[index])
+            {
+                case CompiledContent.Text text:
+                    if (!IsCanvasWhitespace(text.Value) || actualChildren[index] is not UiText actualText ||
+                        !string.Equals(actualText.Text, text.Value, StringComparison.Ordinal)) return false;
+                    break;
+                case CompiledContent.Node node:
+                    if (actualChildren[index] is not UiElement child ||
+                        !ReferenceEquals(child, document.ElementAt(node.Index)) ||
+                        !child.TryGetEffectiveStyle(LayoutProperties.Position, out var position) || position.Value != PositionMode.Static ||
+                        !child.TryGetEffectiveStyle(LayoutProperties.Order, out var order) || order.Value != 0) return false;
+                    if (node.Index == referenceNodeIndex) rawContentIndex = index;
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        if (referenceNodeIndex is null) rawContentIndex = content.Count;
+        else if (rawContentIndex < 0) return false;
+        if (!actualParent.TryGetEffectiveStyle(LayoutProperties.Display, out var display)) return false;
+        if (display.Value == LayoutDisplay.Block) return !horizontal;
+        if (display.Value != LayoutDisplay.Flex ||
+            !actualParent.TryGetEffectiveStyle(LayoutProperties.Direction, out var direction) ||
+            !actualParent.TryGetEffectiveStyle(LayoutProperties.Wrap, out var wrap) || wrap.Value != FlexWrap.NoWrap)
+            return false;
+        switch (direction.Value)
+        {
+            case FlexDirection.Row: horizontal = true; break;
+            case FlexDirection.RowReverse: horizontal = true; reverse = true; break;
+            case FlexDirection.Column: break;
+            case FlexDirection.ColumnReverse: reverse = true; break;
+            default: return false;
+        }
+        return true;
+    }
+
+    private static bool IsCanvasWhitespace(string value)
+    {
+        foreach (char character in value)
+            if (character is not (' ' or '\t' or '\r' or '\n' or '\f')) return false;
+        return true;
+    }
+
+    private sealed class VisualStudioCanvasWorker : IDisposable
+    {
+        private CanvasRenderState? _current;
+        private bool _dropAllowed;
+
+        internal CanvasResponse Handle(CanvasRequest request)
+        {
+            if (request.RequestId <= 0) return Failure(request, "RequestId must be positive.");
+            if (string.Equals(request.Operation, "render", StringComparison.Ordinal)) return Render(request);
+            if (string.Equals(request.Operation, "drop", StringComparison.Ordinal)) return Drop(request);
+            if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
+            return Failure(request, "Operation must be 'render', 'drop' or 'snippet'.");
+        }
+
+        private CanvasResponse GetSnippet(CanvasRequest request)
+        {
+            var discovered = new List<RelativeCssInput>();
+            try
+            {
+                ValidateSourceRequest(request);
+                CompileResult compiled = Compile(request, discovered);
+                string markup = Snippet(request.ControlKind, compiled.Description,
+                    out _, out _, out _);
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    CssPaths = compiled.Inputs.Select(input => input.Path).ToList(),
+                    InsertionMarkup = markup
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, discovered.Select(input => input.Path));
+            }
+        }
+
+        private CanvasResponse Render(CanvasRequest request)
+        {
+            var discovered = new List<RelativeCssInput>();
+            CanvasRenderState? candidate = null;
+            try
+            {
+                ValidateRequest(request);
+                CompileResult compiled = Compile(request, discovered);
+                discovered = compiled.Inputs.ToList();
+
+                candidate = CreateState(request, compiled);
+                byte[] pixels = candidate.Render();
+                var response = new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = request.RequestId,
+                    PixelWidth = candidate.PixelWidth,
+                    PixelHeight = candidate.PixelHeight,
+                    PixelsBase64 = Convert.ToBase64String(pixels),
+                    CssPaths = compiled.Inputs.Select(input => input.Path).ToList()
+                };
+                CanvasRenderState? previous = _current;
+                _current = candidate;
+                candidate = null;
+                _dropAllowed = true;
+                try { previous?.Dispose(); }
+                catch (Exception error) { Console.Error.WriteLine($"Retiring the previous canvas state failed: {error}"); }
+                return response;
+            }
+            catch (Exception error)
+            {
+                _dropAllowed = false;
+                try { candidate?.Dispose(); }
+                catch (Exception disposeError) { Console.Error.WriteLine($"Discarding a failed canvas state failed: {disposeError}"); }
+                return Failure(request, error.Message, discovered.Select(input => input.Path));
+            }
+        }
+
+        private CanvasResponse Drop(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before dropping a control.");
+            try
+            {
+                ValidateRequest(request);
+                if (!current.Matches(request))
+                    throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before dropping a control.");
+                var discovered = new List<RelativeCssInput>();
+                CompileResult fresh = Compile(request, discovered);
+                if (!SameCss(current.Inputs, fresh.Inputs) || !SameDescription(current.Description, fresh.Description))
+                    throw new InvalidOperationException("The HTML or resolved CSS changed after this canvas frame. Render it again before dropping a control.");
+                if (fresh.Partials.Count != 0 || fresh.PartialNodes.Count != 0)
+                    throw new InvalidOperationException("Drops into forms that use HTML partials are not supported.");
+                if (!CanvasDropResolver.TryResolve(current, request.DropX, request.DropY, out int parentIndex,
+                        out int? afterIndex, out int? beforeIndex))
+                    throw new InvalidOperationException("Drop on an unambiguous ordinary div using block or non-wrapping flex layout.");
+
+                string markup = Snippet(request.ControlKind, current.Description,
+                    out string expectedKind, out string expectedTag, out string? expectedId);
+                int offset = DesignerSourceEdits.ResolveInsertionOffset(request.Html, current.Description,
+                    parentIndex, afterIndex, beforeIndex);
+                string updated = request.Html.Insert(offset, markup);
+                Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(fresh.Inputs);
+                var candidate = HtmlUiCompiler.CompileWithRelativeCss(updated, request.FormPath, includeSourceMap: true,
+                    resolvedCssDrafts: cssDrafts, requireResolvedCssDrafts: true, projectRoot: request.ProjectRoot);
+                if (!SameCss(fresh.Inputs, candidate.Inputs) || candidate.HtmlPartials.Count != 0 ||
+                    !TryFindInsertedNode(candidate.Description, request.FormPath, updated, offset,
+                        expectedKind, expectedTag, expectedId, out int insertedIndex))
+                    throw new InvalidOperationException("The compiler did not produce one intended direct child at the selected source position.");
+                int candidateParent = ParentOf(candidate.Description, insertedIndex);
+                if (candidateParent < 0 || !SameSourceNode(current.Description, candidate.Description,
+                        parentIndex, candidateParent, request.FormPath))
+                    throw new InvalidOperationException("The candidate control is not a direct authored child of the selected div.");
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = current.FrameId,
+                    CssPaths = fresh.Inputs.Select(input => input.Path).ToList(),
+                    InsertionOffset = offset,
+                    InsertionMarkup = markup
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, current.Inputs.Select(input => input.Path));
+            }
+        }
+
+        private static CanvasRenderState CreateState(CanvasRequest request, CompileResult compiled)
+        {
+            ApplicationDocument? document = null;
+            GdiDesignerCanvas? canvas = null;
+            try
+            {
+                document = ApplicationDocument.Create(compiled.Description, InertHandlers(compiled.Description), CreateFileBrowserPreview);
+                document.Root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
+                int pixelWidth = checked((int)Math.Ceiling(request.Width * request.Scale));
+                int pixelHeight = checked((int)Math.Ceiling(request.Height * request.Scale));
+                canvas = new GdiDesignerCanvas(document.Root, pixelWidth, pixelHeight,
+                    request.Width, request.Height, request.Scale);
+                var state = new CanvasRenderState(request, compiled, document, canvas);
+                document = null;
+                canvas = null;
+                return state;
+            }
+            catch
+            {
+                canvas?.Dispose();
+                document?.Dispose();
+                throw;
+            }
+        }
+
+        private static CompileResult Compile(CanvasRequest request, List<RelativeCssInput> observedOnFailure)
+        {
+            Dictionary<string, RelativeCssDraft> drafts = RequestDrafts(request);
+            var result = HtmlUiCompiler.CompileWithRelativeCss(request.Html, request.FormPath,
+                includeSourceMap: true, resolvedCssDrafts: drafts, projectRoot: request.ProjectRoot,
+                relativeCssInputsReadOnFailure: inputs => observedOnFailure.AddRange(inputs));
+            return new CompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes);
+        }
+
+        private static Dictionary<string, RelativeCssDraft> RequestDrafts(CanvasRequest request)
+        {
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var drafts = new Dictionary<string, RelativeCssDraft>(comparer);
+            foreach (CanvasCssDraft input in request.CssDrafts)
+            {
+                string path = Path.GetFullPath(input.Path);
+                if (!drafts.TryAdd(path, new RelativeCssDraft(input.Text, input.HasUtf8Bom)))
+                    throw new InvalidOperationException($"CSS draft paths must be unique: {path}");
+            }
+            return drafts;
+        }
+
+        private static Dictionary<string, RelativeCssDraft> FreshDrafts(IReadOnlyList<RelativeCssInput> inputs)
+        {
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            return inputs.ToDictionary(input => Path.GetFullPath(input.Path),
+                input => new RelativeCssDraft(input.Text, input.HasUtf8Bom), comparer);
+        }
+
+        private static bool SameCss(IReadOnlyList<RelativeCssInput> left, IReadOnlyList<RelativeCssInput> right)
+        {
+            if (left.Count != right.Count) return false;
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            for (int i = 0; i < left.Count; i++)
+            {
+                RelativeCssInput a = left[i], b = right[i];
+                if (!comparer.Equals(Path.GetFullPath(a.Path), Path.GetFullPath(b.Path)) ||
+                    a.Text != b.Text || a.HasUtf8Bom != b.HasUtf8Bom) return false;
+            }
+            return true;
+        }
+
+        private static bool SameDescription(CompiledUiDescription left, CompiledUiDescription right)
+        {
+            using var leftStream = new MemoryStream();
+            using var rightStream = new MemoryStream();
+            CompiledUiCodec.Write(leftStream, left);
+            CompiledUiCodec.Write(rightStream, right);
+            return leftStream.ToArray().AsSpan().SequenceEqual(rightStream.ToArray());
+        }
+
+        private static bool SameSourceNode(CompiledUiDescription oldModel, CompiledUiDescription nextModel,
+            int oldIndex, int nextIndex, string path)
+        {
+            if (!TryGetNodeLocation(oldModel, oldIndex, path, out int oldLine, out int oldColumn) ||
+                !TryGetNodeLocation(nextModel, nextIndex, path, out int nextLine, out int nextColumn)) return false;
+            return oldLine == nextLine && oldColumn == nextColumn &&
+                oldModel.Nodes[oldIndex].Kind == nextModel.Nodes[nextIndex].Kind &&
+                oldModel.Nodes[oldIndex].Tag == nextModel.Nodes[nextIndex].Tag;
+        }
+
+        private static bool TryFindInsertedNode(CompiledUiDescription model, string path, string source,
+            int offset, string expectedKind, string expectedTag, string? expectedId, out int index)
+        {
+            index = -1;
+            int line = 1, column = 1;
+            for (int i = 0; i < offset; i++)
+            {
+                if (source[i] == '\n') { line++; column = 1; }
+                else column++;
+            }
+            if (model.SourceMap is null) return false;
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            int matches = 0;
+            foreach (CompiledSourceLocation location in model.SourceMap.Locations)
+            {
+                if (location.Kind != CompiledSourceRecordKind.Node || location.Line != line || location.Column != column ||
+                    !comparer.Equals(Path.GetFullPath(location.File), Path.GetFullPath(path)) ||
+                    (uint)location.OwnerIndex >= (uint)model.Nodes.Count) continue;
+                CompiledNodeDefinition node = model.Nodes[location.OwnerIndex];
+                if (node.Kind != expectedKind || node.Tag != expectedTag || node.Id != expectedId) continue;
+                index = location.OwnerIndex;
+                matches++;
+            }
+            return matches == 1;
+        }
+
+        private static bool TryGetNodeLocation(CompiledUiDescription model, int nodeIndex, string path,
+            out int line, out int column)
+        {
+            line = column = 0;
+            if (model.SourceMap is null) return false;
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            CompiledSourceLocation[] matches = model.SourceMap.Locations.Where(location =>
+                location.Kind == CompiledSourceRecordKind.Node && location.OwnerIndex == nodeIndex &&
+                comparer.Equals(Path.GetFullPath(location.File), Path.GetFullPath(path))).ToArray();
+            if (matches.Length != 1) return false;
+            line = matches[0].Line;
+            column = matches[0].Column;
+            return true;
+        }
+
+        private static int ParentOf(CompiledUiDescription model, int child)
+        {
+            int found = -1;
+            for (int index = 0; index < model.Nodes.Count; index++)
+            foreach (CompiledContent item in model.Nodes[index].Content)
+            {
+                if (item is not CompiledContent.Node reference || reference.Index != child) continue;
+                if (found >= 0) return -1;
+                found = index;
+            }
+            return found;
+        }
+
+        private static string Snippet(string kind, CompiledUiDescription model,
+            out string expectedKind, out string expectedTag, out string? expectedId)
+        {
+            expectedId = kind == "container" ? null : NextId(model);
+            (string Markup, string Kind, string Tag) snippet = kind switch
+            {
+                "label" => ($"<label id=\"{expectedId}\">Label</label>", "label", "label"),
+                "button" => ($"<button id=\"{expectedId}\" type=\"button\">Button</button>", "button", "button"),
+                "textbox" => ($"<input id=\"{expectedId}\" type=\"text\">", "textbox", "input"),
+                "container" => ("<div>\n</div>", "element", "div"),
+                _ => throw new InvalidOperationException("ControlKind must be label, button, textbox or container.")
+            };
+            expectedKind = snippet.Kind;
+            expectedTag = snippet.Tag;
+            return snippet.Markup;
+        }
+
+        private static void ValidateRequest(CanvasRequest request)
+        {
+            ValidateSourceRequest(request);
+            if (!double.IsFinite(request.Width) || request.Width <= 0 || !double.IsFinite(request.Height) || request.Height <= 0 ||
+                !double.IsFinite(request.Scale) || request.Scale <= 0 || request.Scale > 8)
+                throw new InvalidOperationException("Canvas dimensions and scale must be finite and positive.");
+            double pixelWidth = Math.Ceiling(request.Width * request.Scale);
+            double pixelHeight = Math.Ceiling(request.Height * request.Scale);
+            if (pixelWidth > 4096 || pixelHeight > 4096 || pixelWidth * pixelHeight > 8_000_000)
+                throw new InvalidOperationException("Canvas pixel dimensions exceed the supported 4096 by 4096 and 8 million pixel bounds.");
+        }
+
+        private static void ValidateSourceRequest(CanvasRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.FormPath) || string.IsNullOrWhiteSpace(request.ProjectRoot))
+                throw new InvalidOperationException("FormPath and ProjectRoot are required.");
+            string formPath = Path.GetFullPath(request.FormPath);
+            string projectRoot = Path.GetFullPath(request.ProjectRoot);
+            if (!File.Exists(formPath)) throw new FileNotFoundException("The HTML form does not exist.", formPath);
+            if (!formPath.StartsWith(projectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+                !string.Equals(formPath, projectRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                throw new InvalidOperationException("The form path must be inside the project root.");
+            if (request.Html is null || request.Html.Length > HtmlUiCompiler.MaximumSourceCharacters)
+                throw new InvalidOperationException("HTML source exceeds the compiler limit.");
+            if (request.CssDrafts is null || request.CssDrafts.Count > 32)
+                throw new InvalidOperationException("At most 32 CSS drafts can be supplied.");
+            foreach (CanvasCssDraft draft in request.CssDrafts)
+                if (draft is null || string.IsNullOrWhiteSpace(draft.Path) || draft.Text is null)
+                    throw new InvalidOperationException("Each CSS draft requires a path and text.");
+        }
+
+        private static CanvasResponse Failure(CanvasRequest request, string error, IEnumerable<string>? cssPaths = null) =>
+            new() { RequestId = request.RequestId, Success = false, Error = error, CssPaths = cssPaths?.Distinct().ToList() ?? [] };
+
+        public void Dispose()
+        {
+            CanvasRenderState? current = _current;
+            _current = null;
+            _dropAllowed = false;
+            current?.Dispose();
+        }
+
+        internal sealed record CompileResult(CompiledUiDescription Description, IReadOnlyList<RelativeCssInput> Inputs,
+            IReadOnlyList<RelativeHtmlPartialInput> Partials, IReadOnlyList<HtmlPartialNodeMetadata> PartialNodes);
+    }
+
+    private sealed class CanvasRenderState : IDisposable
+    {
+        private readonly string _formPath;
+        private readonly string _projectRoot;
+        private readonly string _html;
+        private readonly double _width, _height, _scale;
+        private readonly ApplicationDocument _document;
+        private readonly GdiDesignerCanvas _canvas;
+        private bool _disposed;
+        internal long FrameId { get; }
+        internal CompiledUiDescription Description { get; }
+        internal IReadOnlyList<RelativeCssInput> Inputs { get; }
+        internal int PixelWidth { get; }
+        internal int PixelHeight { get; }
+        internal IReadOnlySet<int> PartialNodes { get; }
+
+        internal CanvasRenderState(CanvasRequest request, VisualStudioCanvasWorker.CompileResult compiled,
+            ApplicationDocument document, GdiDesignerCanvas canvas)
+        {
+            _formPath = Path.GetFullPath(request.FormPath);
+            _projectRoot = Path.GetFullPath(request.ProjectRoot);
+            _html = request.Html;
+            _width = request.Width; _height = request.Height; _scale = request.Scale;
+            PixelWidth = checked((int)Math.Ceiling(_width * _scale));
+            PixelHeight = checked((int)Math.Ceiling(_height * _scale));
+            FrameId = request.RequestId;
+            Description = compiled.Description;
+            Inputs = compiled.Inputs;
+            PartialNodes = compiled.PartialNodes.Select(item => item.NodeIndex).ToHashSet();
+            _document = document;
+            _canvas = canvas;
+        }
+
+        internal bool Matches(CanvasRequest request) =>
+            string.Equals(_formPath, Path.GetFullPath(request.FormPath), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+            string.Equals(_projectRoot, Path.GetFullPath(request.ProjectRoot), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+            _html == request.Html && _width == request.Width && _height == request.Height && _scale == request.Scale;
+
+        internal IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)> Placements =>
+            _canvas.Placements;
+
+        internal UiElement ElementAt(int index) => _document.ElementAt(index);
+        internal ApplicationDocument DocumentForDrop => _document;
+
+        internal byte[] Render()
+        {
+            return _canvas.Render(_width, _height);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            Exception? error = null;
+            try { _canvas.Dispose(); } catch (Exception caught) { error = caught; }
+            try { _document.Dispose(); } catch (Exception caught) { error = error is null ? caught : new AggregateException(error, caught); }
+            if (error is not null) throw error;
+        }
+    }
+
+    private static class CanvasDropResolver
+    {
+        internal static bool TryResolve(CanvasRenderState state, double x, double y,
+            out int parentIndex, out int? afterIndex, out int? beforeIndex)
+        {
+            parentIndex = -1; afterIndex = beforeIndex = null;
+            if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
+            CompiledUiDescription model = state.Description;
+            var hits = new List<int>();
+            for (int i = 0; i < model.Nodes.Count; i++)
+            {
+                if (!state.Placements.TryGetValue(state.ElementAt(i), out var placement) ||
+                    !placement.Bounds.Contains(x, y) || !placement.Clip.Contains(x, y)) continue;
+                hits.Add(i);
+            }
+            for (int i = 0; i < hits.Count; i++)
+            for (int j = i + 1; j < hits.Count; j++)
+                if (!IsAncestor(model, hits[i], hits[j]) && !IsAncestor(model, hits[j], hits[i])) return false;
+
+            int[] eligibleParents = hits.Where(index => IsOrdinaryDiv(model.Nodes[index]) && !state.PartialNodes.Contains(index))
+                .OrderByDescending(index => Depth(model, index)).ToArray();
+            foreach (int candidateParent in eligibleParents)
+            {
+                if (hits.Any(index => state.PartialNodes.Contains(index) &&
+                    (index == candidateParent || IsAncestor(model, candidateParent, index)))) return false;
+                UiElement actualParent = state.ElementAt(candidateParent);
+                if (!TryGetCanvasInsertionLayout(state.DocumentForDrop, model, candidateParent, actualParent, null,
+                        out _, out _, out _)) continue;
+
+                int[] directChildren = model.Nodes[candidateParent].Content.OfType<CompiledContent.Node>()
+                    .Select(node => node.Index).ToArray();
+                int[] childHits = hits.Where(index => directChildren.Contains(index) &&
+                    state.Placements.TryGetValue(state.ElementAt(index), out var childPlacement) &&
+                    childPlacement.Bounds.Contains(x, y) && childPlacement.Clip.Contains(x, y)).ToArray();
+                if (childHits.Length > 1) return false;
+                if (childHits.Length == 0)
+                {
+                    parentIndex = candidateParent;
+                    return true;
+                }
+
+                int referenceIndex = childHits[0];
+                if (state.PartialNodes.Contains(referenceIndex) ||
+                    !state.Placements.TryGetValue(state.ElementAt(referenceIndex), out var referencePlacement) ||
+                    !TryGetCanvasInsertionLayout(state.DocumentForDrop, model, candidateParent, actualParent,
+                        referenceIndex, out _, out bool horizontal, out bool reverse)) return false;
+                bool leading = horizontal ? x < referencePlacement.Bounds.X + referencePlacement.Bounds.Width / 2
+                    : y < referencePlacement.Bounds.Y + referencePlacement.Bounds.Height / 2;
+                bool before = reverse ? !leading : leading;
+                parentIndex = candidateParent;
+                if (before) beforeIndex = referenceIndex;
+                else afterIndex = referenceIndex;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsOrdinaryDiv(CompiledNodeDefinition node) => node.Kind == "element" && node.Tag == "div";
+        private static bool IsAncestor(CompiledUiDescription model, int ancestor, int node)
+        {
+            for (int current = ParentOf(model, node); current >= 0; current = ParentOf(model, current))
+                if (current == ancestor) return true;
+            return false;
+        }
+        private static int Depth(CompiledUiDescription model, int index)
+        {
+            int depth = 0;
+            while ((index = ParentOf(model, index)) >= 0) depth++;
+            return depth;
+        }
+    }
+}
