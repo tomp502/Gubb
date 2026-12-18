@@ -16,6 +16,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
     [
         new("button", "Button", "Basics"), new("toggle-button", "ToggleButton", "Basics"),
         new("check-box", "CheckBox", "Basics"), new("radio-button", "RadioButton", "Basics"),
+        new("segmented-choice", "Segmented choice", "Basics"),
         new("label", "Label", "Basics"), new("text-box", "TextBox", "Text"),
         new("text-editor", "TextEditor", "Text"), new("slider", "Slider", "Input"),
         new("numeric-up-down", "NumericUpDown", "Input"), new("domain-up-down", "DomainUpDown", "Input"),
@@ -407,6 +408,22 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Label buttonWitness = instance.Find<Label>("gallery-button-label") ?? throw new InvalidDataException("The gallery Button witness Label is missing.");
         Button galleryButton = instance.Find<Button>("gallery-button") ?? throw new InvalidDataException("The gallery Button is missing.");
         galleryButton.Click += (_, _) => buttonWitness.Text = "Applied";
+        RadioButton day = instance.Find<RadioButton>("gallery-segment-day")
+            ?? throw new InvalidDataException("The segmented choice Day radio is missing.");
+        RadioButton week = instance.Find<RadioButton>("gallery-segment-week")
+            ?? throw new InvalidDataException("The segmented choice Week radio is missing.");
+        RadioButton month = instance.Find<RadioButton>("gallery-segment-month")
+            ?? throw new InvalidDataException("The segmented choice Month radio is missing.");
+        Label periodReadout = instance.Find<Label>("gallery-segment-readout")
+            ?? throw new InvalidDataException("The segmented choice readout is missing.");
+        RadioButtonGroup period = week.Group;
+        if (!ReferenceEquals(day.Group, period) || !ReferenceEquals(month.Group, period) || !ReferenceEquals(period.SelectedButton, week))
+            throw new InvalidDataException("The segmented choice must use one group with Week selected initially.");
+        string PeriodText(RadioButton? selected) => selected == day ? "Period: Day"
+            : selected == week ? "Period: Week"
+            : selected == month ? "Period: Month" : "Period: none";
+        periodReadout.Text = PeriodText(period.SelectedButton);
+        period.SelectionChanged += (_, args) => periodReadout.Text = PeriodText(args.NewButton);
         _galleryBindings.Add(UiBinding.BindText(text, model, nameof(GalleryBindingModel.Text), source => source.Text,
             (source, value) => source.Text = value));
         _galleryBindings.Add(UiBinding.BindChecked(check, model, nameof(GalleryBindingModel.Checked), source => source.Checked,
