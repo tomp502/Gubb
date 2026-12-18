@@ -1079,23 +1079,6 @@ internal static partial class Win32TestDesktop
         ], recordInsertion);
     }
 
-    internal static void PressCtrlF(nint window, uint processId, nint expectedLayout, Action<int, int> recordInsertion)
-    {
-        VerifyKeyboardTarget(window, processId);
-        if (KeyboardLayoutHandle(window, processId) != expectedLayout)
-            throw new InvalidOperationException("The target Windows keyboard layout changed before Ctrl+F insertion.");
-        if (VkKeyScanExW('f', expectedLayout) != 0x0046 || MapVirtualKeyExW(0x46, 4, expectedLayout) != 0x21 ||
-            MapVirtualKeyExW(0xA2, 4, expectedLayout) != 0x1D)
-            throw new InvalidOperationException("The target Windows layout no longer qualifies for the Ctrl+F key/scancode mapping.");
-        InsertKeyboardSequence(
-        [
-            Keyboard(0xA2, 0),
-            Keyboard(0x46, 0),
-            Keyboard(0x46, KeyboardUp),
-            Keyboard(0xA2, KeyboardUp)
-        ], recordInsertion);
-    }
-
     internal static void VerifyKeyboardTarget(nint window, uint processId, nint ownerWindow = 0)
     {
         VerifyForeground(window, processId, ownerWindow);
@@ -1386,9 +1369,6 @@ internal static partial class Win32TestDesktop
     internal readonly record struct CaptionBoundaryTarget(CaptionBoundaryPoint Point, PixelPoint Screen,
         uint Dpi, int ClientWidth, int ClientHeight);
 
-    internal readonly record struct WindowClient(nint Handle, uint ProcessId, uint ThreadId, uint Dpi, PixelPoint Origin,
-        int Width, int Height);
-
     internal readonly record struct WindowGeometry(int Left, int Top, int Right, int Bottom,
         int ClientWidth, int ClientHeight, uint Dpi);
 
@@ -1492,18 +1472,12 @@ internal static partial class Win32TestDesktop
 
     [DllImport("user32.dll")]
     private static extern nint GetKeyboardLayout(uint threadId);
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint MapVirtualKeyExW(uint code, uint mapType, nint keyboardLayout);
-
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern short VkKeyScanExW(char character, nint keyboardLayout);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumWindows(EnumWindowsCallback callback, nint argument);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetWindowTextW(nint window, StringBuilder text, int maximumCount);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

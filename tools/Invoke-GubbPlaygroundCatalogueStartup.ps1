@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$isLinux = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)
+$useWayland = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)
 $requiredPaths = @($UiPilotRunnerPath, $PlaygroundPath)
 foreach ($path in $requiredPaths) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "File not found: $path" }
@@ -41,8 +41,9 @@ if (@($catalogueRows | Select-Object -ExpandProperty Mode -Unique).Count -ne $ca
 }
 
 $excludedModes = @('--app-vulkan', '--two-windows', '--post-result')
-$platformLabel = if ($isLinux) { 'Wayland' } else { 'Win32' }
-$platformRows = if ($isLinux) {
+if ($useWayland) { $excludedModes += '--block-form' }
+$platformLabel = if ($useWayland) { 'Wayland' } else { 'Win32' }
+$platformRows = if ($useWayland) {
     @($catalogueRows | Where-Object { $_.Wayland })
 } else {
     @($catalogueRows | Where-Object { $_.Win32 })
@@ -51,8 +52,9 @@ $rows = @($platformRows | Where-Object {
     $_.Group -cne 'redirected' -and $_.Mode -cnotin $excludedModes
 } | Sort-Object Mode)
 $skippedModes = @($catalogueRows | ForEach-Object {
-    if ($isLinux -and -not $_.Wayland) { $reason = 'not supported on Wayland' }
-    elseif (-not $isLinux -and -not $_.Win32) { $reason = 'not supported on Win32' }
+    if ($useWayland -and -not $_.Wayland) { $reason = 'not supported on Wayland' }
+    elseif (-not $useWayland -and -not $_.Win32) { $reason = 'not supported on Win32' }
+    elseif ($useWayland -and $_.Mode -ceq '--block-form') { $reason = 'title changes after the test host authenticates' }
     elseif ($_.Group -ceq 'redirected') { $reason = 'redirected proof' }
     elseif ($_.Mode -cin $excludedModes) { $reason = 'excluded by catalogue-startup CLI policy' }
     else { $reason = $null }
@@ -66,12 +68,12 @@ $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
 $runDirectory = Join-Path $ArtifactRoot $runId
 [void] [System.IO.Directory]::CreateDirectory($runDirectory)
 $appHash = (Get-FileHash -LiteralPath $playground -Algorithm SHA256).Hash.ToLowerInvariant()
-$appAssemblyPath = [System.IO.Path]::ChangeExtension($playground, '.dll')
+$appAssemblyPath = if ($useWayland) { "$playground.dll" } else { [System.IO.Path]::ChangeExtension($playground, '.dll') }
 $appAssemblyHash = if (Test-Path -LiteralPath $appAssemblyPath -PathType Leaf) {
     (Get-FileHash -LiteralPath $appAssemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
 } else { $null }
 $driverHash = (Get-FileHash -LiteralPath $uiPilotRunner -Algorithm SHA256).Hash.ToLowerInvariant()
-$driverAssemblyPath = [System.IO.Path]::ChangeExtension($uiPilotRunner, '.dll')
+$driverAssemblyPath = if ($useWayland) { "$uiPilotRunner.dll" } else { [System.IO.Path]::ChangeExtension($uiPilotRunner, '.dll') }
 $driverAssemblyHash = if (Test-Path -LiteralPath $driverAssemblyPath -PathType Leaf) {
     (Get-FileHash -LiteralPath $driverAssemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
 } else { $null }
@@ -186,13 +188,17 @@ foreach ($row in $rows) {
     [System.IO.File]::WriteAllText($jsonPath, $receiptJson, $encoding)
     [System.IO.File]::WriteAllText($stdoutPath, $stdout, $encoding)
     [System.IO.File]::WriteAllText($stderrPath, $stderr, $encoding)
-    $expectedHosts = if ($isLinux) { @('Wayland') } else { @('Win32') }
-    $linuxCleanupStopReason = if ($isLinux -and $timedOut) {
+    $expectedHosts = if ($useWayland) { @('Wayland') } else { @('Win32') }
+    $linuxCleanupStopReason = if ($useWayland -and $timedOut) {
         'The local Linux runner timed out; child retirement is unproven.'
-    } elseif ($isLinux -and $runnerProcessStillAlive) {
+    } elseif ($useWayland -and $runnerProcessStillAlive) {
         'The local Linux runner did not exit after bounded cleanup; child retirement is unproven.'
-    } elseif ($isLinux -and $null -eq $receipt) {
+    } elseif ($useWayland -and $null -eq $receipt) {
         'The local Linux runner produced no receipt to prove child retirement.'
+    } elseif ($useWayland -and $receipt.ChildProcessId -gt 0 -and $null -eq $receipt.ChildExitCode) {
+        'The local Linux receipt has a child PID but no child exit code; child retirement is unproven.'
+    } elseif ($useWayland -and @($receipt.CleanupErrors).Count -gt 0) {
+        'The local Linux receipt reports cleanup errors; child retirement is unproven.'
     } else { $null }
     $linuxCleanupUnproven = $null -ne $linuxCleanupStopReason
     $passed = -not $timedOut -and $null -eq $runnerError -and $exitCode -eq 0 -and

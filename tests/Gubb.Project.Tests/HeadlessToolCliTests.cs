@@ -1064,14 +1064,16 @@ public sealed class HeadlessToolCliTests
             "--app", "/safe/app", "--relay", "/safe/relay");
 
         Assert.That(result.ExitCode, Is.EqualTo(2));
-        Assert.That(result.StandardError, Does.Contain("Specify a Win32 or local Linux Wayland target"));
+        Assert.That(result.StandardError, Does.Contain(OperatingSystem.IsLinux()
+            ? "On Linux use: <case> --app <absolute-linux-apphost>"
+            : "Specify a Win32 or local Linux Wayland target"));
     }
 
     [Test]
     public async Task UiPilotRunnerRejectsChildArgumentsForOrdinarySampleStartupBeforeLaunching()
     {
         CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--app",
-            @"C:\safe\missing-sample.exe", "--", "--ui", "csharp");
+            SafeRunnerAppPath("missing-sample"), "--", "--ui", "csharp");
 
         Assert.That(result.ExitCode, Is.EqualTo(2));
         Assert.That(result.StandardError, Does.Contain(
@@ -1086,36 +1088,43 @@ public sealed class HeadlessToolCliTests
     public async Task UiPilotRunnerRejectsUnsupportedCatalogueStartupModesBeforeLaunching(string mode)
     {
         CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "catalogue-startup", "--app",
-            @"C:\safe\missing-playground.exe", "--", mode);
+            SafeRunnerAppPath("missing-playground"), "--", mode);
 
         Assert.That(result.ExitCode, Is.EqualTo(2));
-        Assert.That(result.StandardError, Does.Contain($"'{mode}' is not a supported Win32 catalogue startup mode."));
+        string host = OperatingSystem.IsLinux() ? "Wayland" : "Win32";
+        Assert.That(result.StandardError, Does.Contain($"'{mode}' is not a supported {host} catalogue startup mode."));
     }
 
     [Test]
     public async Task UiPilotRunnerRejectsRetiredWslgStartupCommandsBeforeLaunching()
     {
         CliResult wslgCaseOnWin32 = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "wslg-sample-startup", "--app",
-            @"C:\safe\missing-playground.exe");
+            SafeRunnerAppPath("missing-playground"));
         Assert.That(wslgCaseOnWin32.ExitCode, Is.EqualTo(2));
         Assert.That(wslgCaseOnWin32.StandardError, Does.Contain("Unknown test case 'wslg-sample-startup'."));
 
         CliResult win32CaseOnWslg = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--wslg",
-            "--distribution", "safe-distro", "--app", "/safe/missing-playground", "--relay", "/safe/missing-relay");
+            "--distribution", "safe-distro", "--app", SafeRunnerAppPath("missing-playground"), "--relay", "/safe/missing-relay");
         Assert.That(win32CaseOnWslg.ExitCode, Is.EqualTo(2));
-        Assert.That(win32CaseOnWslg.StandardError, Does.Contain("Specify a Win32 or local Linux Wayland target"));
+        Assert.That(win32CaseOnWslg.StandardError, Does.Contain(OperatingSystem.IsLinux()
+            ? "On Linux use: <case> --app <absolute-linux-apphost>"
+            : "Specify a Win32 or local Linux Wayland target"));
     }
 
     [Test]
     public async Task UiPilotRunnerRejectsOrdinaryPlaygroundStartupBecauseItCanOpenMultipleWindows()
     {
         CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--app",
-            @"C:\safe\Gubb.Playground.Win32.exe");
+            SafeRunnerAppPath(OperatingSystem.IsLinux() ? "Gubb.Playground.Wayland" : "Gubb.Playground.Win32.exe"));
 
         Assert.That(result.ExitCode, Is.EqualTo(2));
         Assert.That(result.StandardError, Does.Contain(
             "The Playground ordinary route can open multiple windows; use catalogue-startup with a supported single-window mode."));
     }
+
+    private static string SafeRunnerAppPath(string fileName) => OperatingSystem.IsWindows()
+        ? Path.Combine(@"C:\safe", fileName)
+        : Path.Combine("/safe", fileName);
 
     private static async Task<CliResult> InvokeEntryPointAsync(string assemblyName, params string[] arguments)
     {

@@ -98,13 +98,13 @@ if (OperatingSystem.IsLinux())
         return UsageError("The clipboard-form case requires -- --clipboard-form.");
     if (caseName == "sample-startup" && childArguments.Length != 0)
         return UsageError("The sample-startup case accepts no child arguments; it must exercise the sample's normal launch route.");
-    if (caseName == "sample-startup" && string.Equals(Path.GetFileNameWithoutExtension(runnerArguments[2]), "Gubb.Playground.Wayland", StringComparison.OrdinalIgnoreCase))
+    if (caseName == "sample-startup" && string.Equals(Path.GetFileName(runnerArguments[2]), "Gubb.Playground.Wayland", StringComparison.OrdinalIgnoreCase))
         return UsageError("The Playground ordinary route can open multiple windows; use catalogue-startup with a supported single-window mode.");
     if (caseName == "catalogue-startup")
     {
         if (childArguments.Length != 1) return UsageError("The catalogue-startup case accepts exactly one checked-in Wayland catalogue mode.");
         PlaygroundSample? sample = PlaygroundSample.Samples.SingleOrDefault(candidate => candidate.Mode == childArguments[0]);
-        if (sample is null || !sample.Wayland || sample.Group == "redirected" || sample.Mode is "--app-vulkan" or "--two-windows" or "--post-result")
+        if (sample is null || !sample.Wayland || sample.Group == "redirected" || sample.Mode is "--app-vulkan" or "--two-windows" or "--post-result" or "--block-form")
             return UsageError($"'{childArguments[0]}' is not a supported Wayland catalogue startup mode.");
     }
     var options = new GubbTestOptions { Arguments = childArguments };
@@ -876,8 +876,7 @@ static int UsageError(string error)
 static void WriteUsage(TextWriter output)
 {
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, button-semantics, progress-bar-form, clipboard-form, sample-startup, catalogue-startup)");
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>]");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|clipboard-form|clipboard-shortcuts> --app <published-exe> --left-third [-- <child-arguments...>]");
-    output.WriteLine("Cases include calculator, counter, sample-startup, catalogue-startup and other checked-in desktop cases.");
 }
