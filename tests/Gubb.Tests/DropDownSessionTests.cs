@@ -1,5 +1,7 @@
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -18,14 +20,20 @@ public sealed class DropDownSessionTests
             new DropDownOption("Beta", "beta"),
             new DropDownOption("Gamma", "gamma")
         ], 0);
+        internal UiRoot Root { get; } = new();
         internal ControlCoordinator Coordinator { get; }
         internal DropDownOpenRequest Request { get; }
         internal DropDownListSession Session { get; }
 
-        internal Harness()
+        internal Harness(StyleSheet[]? authors = null)
         {
-            Coordinator = new([new ControlPlacement(Owner, OwnerBounds)], null, () => { });
-            Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]);
+            if (authors is not null) Root.SetStyleSheets(authors);
+            Owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            Owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+            Owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+            Root.AddChild(Owner);
+            Coordinator = new(Root, static () => { });
+            Coordinator.Update(Content);
             Assert.That(Coordinator.SetKeyboardTarget(Owner), Is.True);
             Coordinator.SetKeyboardFocus(true);
             Assert.That(Coordinator.TryGetDisplayPlacement(Owner, out LogicalBounds actualBounds, out LogicalBounds actualClip), Is.True);
@@ -37,7 +45,7 @@ public sealed class DropDownSessionTests
 
         internal DropDownOperationContext Context() => new(Coordinator, Content, true, 1,
             () => new(true, true, true, false, false, true, 1),
-            () => Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]),
+            () => Coordinator.Update(Content),
             () => { }, () => { }, () => { });
 
         internal void Open()
@@ -50,6 +58,7 @@ public sealed class DropDownSessionTests
             Session.Dispose();
             Request.Dispose();
             Coordinator.Dispose();
+            Root.Dispose();
         }
     }
 
@@ -97,6 +106,34 @@ public sealed class DropDownSessionTests
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
         Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void DropdownKeepsItsRowInsetAndPaneInsetsIndependent()
+    {
+        StyleSheet authored = new([
+            new StyleRule(".gubb-dropdown-pane",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(180))),
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(4)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(24)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(8)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(6)))
+        ]);
+        using var fixture = new Harness([authored]);
+        fixture.Open();
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        using ControlFrame frame = fixture.Session.Capture(static () => true)!;
+        CapturedControl row = frame.DrawOrder.Single(item => item.Origin is Button button && button.Caption == "Alpha");
+
+        Assert.That(fixture.Session.Bounds.Width, Is.EqualTo(160),
+            "Dropdown width is fitted from its owner and text; the pane inset does not impose a separate fixed width.");
+        Assert.That(row.ContentBounds.X, Is.EqualTo(10), "Dropdown row captions retain their own 10px left inset.");
+        Assert.That(row.ContentBounds.Width, Is.EqualTo(row.Bounds.Width - 20),
+            "The pane's asymmetric 6px/24px padding must not replace the row's 10px inset.");
+        Assert.That(row.Bounds.X, Is.EqualTo(fixture.Session.Bounds.X + 7),
+            "The row column begins after the 6px pane inset and 1px border.");
+        Assert.That(row.Bounds.Y, Is.EqualTo(fixture.Session.Bounds.Y + 5),
+            "The row column begins after the 4px top inset and 1px border.");
     }
 
     [Test]
