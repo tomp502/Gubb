@@ -44,7 +44,7 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
-    public void ProgressBarAuthoredFillUsesLiteralEndpointsAndResetKeepsEarlierFrames()
+    public void ProgressBarAuthoredFillUsesLiteralColourAndResetKeepsEarlierFrames()
     {
         var root = new UiRoot();
         root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
@@ -59,6 +59,8 @@ public sealed class ControlDrawingReplayTests
         coordinator.Update(viewport);
         using ControlFrame stockFrame = coordinator.Capture();
         var stock = (ProgressBarDrawing)stockFrame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(stock.FillGradient, Is.Not.Null,
+            "The supplied theme keeps its gloss in the fill image.");
 
         RgbColor authoredFill = new(19, 137, 211);
         root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-progress",
@@ -76,29 +78,38 @@ public sealed class ControlDrawingReplayTests
         using ControlFrame zeroFrame = CaptureAt(0);
         ProgressBarDrawing zero = (ProgressBarDrawing)zeroFrame.DrawOrder.Single(entry =>
             ReferenceEquals(entry.Origin, progress)).Drawing!;
-        Assert.That(zero.FillGradient.Stops[^1].Colour, Is.EqualTo(authoredFill));
+        Assert.That(zero.FillColour, Is.EqualTo(authoredFill));
+        Assert.That(zero.FillGradient, Is.Null,
+            "An authored fill colour replaces the supplied gradient with a flat colour.");
         var zeroReplay = new RecordingContext();
         zero.Draw(zeroReplay, 120, 16);
         Assert.That(zeroReplay.Fills, Is.Empty);
+        Assert.That(zeroReplay.Rounded, Has.Count.EqualTo(1),
+            "Zero progress paints only the track, not a zero-width fill.");
 
         using ControlFrame middleFrame = CaptureAt(50);
         ProgressBarDrawing middle = (ProgressBarDrawing)middleFrame.DrawOrder.Single(entry =>
             ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(middle.FillColour, Is.EqualTo(authoredFill));
+        Assert.That(middle.FillGradient, Is.Null);
         var middleReplay = new RecordingContext();
         middle.Draw(middleReplay, 120, 16);
-        Assert.That(middle.FillGradient.Stops[^1].Colour, Is.EqualTo(authoredFill));
-        Assert.That(middleReplay.Fills.Max(fill => fill.Bounds.Right), Is.EqualTo(60));
-        Assert.That(middleReplay.Fills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Right <= 60 &&
-            fill.Bounds.Y >= 0 && fill.Bounds.Bottom <= 16), Is.True);
+        var middleFill = middleReplay.Rounded.Single(fill => fill.Background == new RgbaColor(
+            authoredFill.R, authoredFill.G, authoredFill.B, byte.MaxValue));
+        Assert.That(middleFill.Bounds, Is.EqualTo(new LogicalBounds(0, 0, 60, 16)));
+        Assert.That(middleFill.Radius, Is.EqualTo(Math.Min(middle.Radius, 8)));
 
         using ControlFrame maximumFrame = CaptureAt(100);
         ProgressBarDrawing maximum = (ProgressBarDrawing)maximumFrame.DrawOrder.Single(entry =>
             ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(maximum.FillColour, Is.EqualTo(authoredFill));
+        Assert.That(maximum.FillGradient, Is.Null);
         var maximumReplay = new RecordingContext();
         maximum.Draw(maximumReplay, 120, 16);
-        Assert.That(maximumReplay.Fills.Max(fill => fill.Bounds.Right), Is.EqualTo(120));
-        Assert.That(maximumReplay.Fills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Right <= 120 &&
-            fill.Bounds.Y >= 0 && fill.Bounds.Bottom <= 16), Is.True);
+        var maximumFill = maximumReplay.Rounded.Single(fill => fill.Background == new RgbaColor(
+            authoredFill.R, authoredFill.G, authoredFill.B, byte.MaxValue));
+        Assert.That(maximumFill.Bounds, Is.EqualTo(new LogicalBounds(0, 0, 120, 16)));
+        Assert.That(maximumFill.Radius, Is.EqualTo(Math.Min(maximum.Radius, 8)));
 
         root.SetStyleSheets([]);
         coordinator.Update(viewport);
@@ -106,10 +117,12 @@ public sealed class ControlDrawingReplayTests
         ProgressBarDrawing reset = (ProgressBarDrawing)resetFrame.DrawOrder.Single(entry =>
             ReferenceEquals(entry.Origin, progress)).Drawing!;
         Assert.That(reset.FillGradient, Is.EqualTo(stock.FillGradient));
-        Assert.That(middle.FillGradient.Stops[^1].Colour, Is.EqualTo(authoredFill));
+        Assert.That(reset.FillGradient, Is.Not.Null);
+        Assert.That(middle.FillColour, Is.EqualTo(authoredFill),
+            "An earlier drawing snapshot keeps its authored solid fill after styles reset.");
         var retainedReplay = new RecordingContext();
         middle.Draw(retainedReplay, 120, 16);
-        Assert.That(retainedReplay.Fills, Is.EqualTo(middleReplay.Fills));
+        Assert.That(retainedReplay.Rounded, Is.EqualTo(middleReplay.Rounded));
     }
 
     [Test]

@@ -679,8 +679,6 @@ internal static class UiFrameDrawing
         FrameThemeEdge? bottom = border?.Bottom;
         FrameThemeEdge? left = border?.Left;
         FrameThemeEdge? right = border?.Right;
-        bool completeBorder = top is not null && right is not null && bottom is not null && left is not null;
-
         void DrawEdge(FrameThemeEdge? edge, LogicalBounds clip)
         {
             if (edge is not { } value || value.Width <= 0) return;
@@ -690,15 +688,16 @@ internal static class UiFrameDrawing
                 drawing.DrawRoundedBox(face, radius, null, thickness, value.Color, value.Color);
         }
 
-        if (completeBorder)
+        if (top is { } topValue && right is { } rightValue &&
+            bottom is { } bottomValue && left is { } leftValue)
         {
-            if (top!.Value.Color != right!.Value.Color || top.Value.Color != bottom!.Value.Color || top.Value.Color != left!.Value.Color)
+            if (topValue.Color != rightValue.Color || topValue.Color != bottomValue.Color || topValue.Color != leftValue.Color)
             {
-                if (top.Value.Width != right.Value.Width || top.Value.Width != bottom.Value.Width || top.Value.Width != left.Value.Width)
+                if (topValue.Width != rightValue.Width || topValue.Width != bottomValue.Width || topValue.Width != leftValue.Width)
                     throw new NotSupportedException("Authored Close borders require equal edge widths.");
                 var decoration = new CapturedBoxDecoration(null,
-                    new(left.Value.Width, left.Value.Color), new(right.Value.Width, right.Value.Color),
-                    new(top.Value.Width, top.Value.Color), new(bottom.Value.Width, bottom.Value.Color), radius);
+                    new(leftValue.Width, leftValue.Color), new(rightValue.Width, rightValue.Color),
+                    new(topValue.Width, topValue.Color), new(bottomValue.Width, bottomValue.Color), radius);
                 using (drawing.BeginControl(surface, face))
                     RoundedBoxPainter.DrawDecoration(drawing, face, decoration);
             }
