@@ -52,7 +52,7 @@ internal static class DesignerStartupRecoveryCase
                     await window.ById("designer-files-tab").ClickAsync(caseToken);
                     string rootName = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
                     GubbTestTreeViewLeafLocator leaf = await window.ReadTreeViewLeafLocatorAsync(
-                        "designer-form-files-tree", [rootName, "Stylesheets", "startup.css · linked"], caseToken);
+                        "designer-form-files-tree", [rootName, "Stylesheets", "startup.css · CSS"], caseToken);
                     await window.ClickTreeViewLeafAsync("designer-form-files-tree", leaf, caseToken);
                     editor = window.ById("designer-private-linked-css-source");
                     diskBaseline = originalCss;
