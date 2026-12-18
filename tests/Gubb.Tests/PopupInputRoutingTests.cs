@@ -88,6 +88,119 @@ public sealed class PopupInputRoutingTests
         }
     }
 
+    private sealed class AnchoredPopupHarness : IDisposable
+    {
+        private static readonly LogicalBounds Content = new(0, 0, 500, 400);
+        private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _) =>
+            new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        private readonly UiRoot _root = new();
+        private readonly ControlCoordinator _coordinator;
+        private bool _current = true;
+        internal Button Anchor { get; } = new("Open");
+        internal TextBox Editor { get; } = new();
+        internal Button Action { get; } = new("Apply");
+        internal AnchoredPopupSession Session { get; }
+        internal AnchoredPopup Handle { get; private set; } = null!;
+        internal int BeforeCommitCalls { get; private set; }
+
+        internal AnchoredPopupHarness()
+        {
+            Anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            Anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            Editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+            Editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+            Action.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            Action.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+            _root.AddChild(Anchor);
+            _coordinator = new ControlCoordinator(_root, static () => { }, measureText: MeasureText);
+            _coordinator.Update(Content);
+            Assert.That(_coordinator.SetKeyboardTarget(Anchor), Is.True);
+            _coordinator.SetKeyboardFocus(true);
+            Assert.That(_coordinator.TryGetDropDownOwnerPlacement(Anchor, out LogicalBounds anchor, out LogicalBounds clip), Is.True);
+            UiElement CreateContent(AnchoredPopup popup)
+                {
+                    Handle = popup;
+                    var content = new UiElement();
+                    content.AddChild(Editor);
+                    content.AddChild(Action);
+                    return content;
+                }
+            var request = new DropDownOpenRequest(Anchor, _coordinator, DropDownInvocation.Keyboard,
+                anchor, clip, _coordinator.KeyboardFocusRevision, 260, 130, CreateContent);
+            Session = new AnchoredPopupSession(request, CreateContent, null, MeasureText, static () => { });
+            Session.BindHost(expected => _current && ReferenceEquals(Session, expected),
+                expected =>
+                {
+                    expected.Dismiss(Context(), restoreFocus: true);
+                    _current = false;
+                    expected.Dispose();
+                },
+                expected =>
+                {
+                    expected.CommitPending(Context());
+                    _current = false;
+                    expected.Dispose();
+                });
+        }
+
+        internal DropDownOperationContext Context() => new(_coordinator, Content, true, 1,
+            static () => new(true, true, true, false, false, true, 1),
+            () => _coordinator.Update(Content), static () => { }, static () => { }, () => BeforeCommitCalls++);
+
+        internal void Open()
+        {
+            Assert.That(Session.TryOpen(Context()), Is.EqualTo(DropDownOpenResult.Opened));
+            Assert.That(Session.Observe(Context()), Is.True);
+        }
+
+        public void Dispose()
+        {
+            if (_current) Session.Dispose();
+            _coordinator.Dispose();
+        }
+    }
+
+    [Test]
+    public void PublicPopupRoutesSpaceAndEditingKeysToItsFocusedTextBoxIncludingRepeat()
+    {
+        using var fixture = new AnchoredPopupHarness();
+        fixture.Open();
+        fixture.Editor.Text = "abc";
+        fixture.Editor.Select(fixture.Editor.Text.Length, 0);
+
+        Assert.That(fixture.Session.RouteKey(fixture.Context(), DropDownKey.Backspace, repeat: false,
+            shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.RouteKey(fixture.Context(), DropDownKey.Backspace, repeat: true,
+            shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Editor.Text, Is.EqualTo("a"));
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), " ", repeat: false,
+            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Editor.Text, Is.EqualTo("a "));
+        fixture.Editor.Select(1, 1);
+        Assert.That(fixture.Session.RouteKey(fixture.Context(), DropDownKey.Delete, repeat: false,
+            shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Editor.Text, Is.EqualTo("a"));
+    }
+
+    [Test]
+    public void PublicPopupRetiresAfterDismissRequestedByAThrowingTextChangedCallback()
+    {
+        using var fixture = new AnchoredPopupHarness();
+        fixture.Open();
+        fixture.Editor.TextChanged += (_, _) =>
+        {
+            fixture.Handle.Dismiss();
+            throw new InvalidOperationException("text callback failed");
+        };
+
+        Assert.That(() => fixture.Session.RouteText(fixture.Context(), "x", repeat: false,
+            control: false, alt: false, super: false), Throws.TypeOf<InvalidOperationException>()
+            .With.Message.EqualTo("text callback failed"));
+        Assert.That(fixture.Session.IsOpen, Is.False);
+        Assert.That(fixture.Editor.IsDisposed, Is.True);
+    }
+
     [Test]
     public void DropDownPointerReleaseCommitsOnlyTheMatchingPressedRow()
     {

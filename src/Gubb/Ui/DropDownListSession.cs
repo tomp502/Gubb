@@ -9,7 +9,7 @@ using System.Text;
 
 namespace Gubb.Ui;
 
-internal enum DropDownKey { Other, Space, Enter, Escape, Up, Down, Left, Right, Home, End, PageUp, PageDown, Delete, Tab }
+internal enum DropDownKey { Other, Space, Enter, Escape, Up, Down, Left, Right, Home, End, PageUp, PageDown, Backspace, Delete, Tab }
 internal enum DropDownPointerEvent { Move, Leave, Press, Release }
 internal enum DropDownRoute { ContinueContent, Consumed, Cancel, CancelContinueTab, CancelContinueNative, Commit }
 internal readonly record struct DropDownRouteResult(DropDownRoute Route);

@@ -18,8 +18,7 @@ public sealed partial class UiWindow
     }
 
     internal bool IsPickerActivationBlocked => _state != UiWindowState.Open || _context.IsRetained ||
-        _interactionsStopped || IsOwnerModalInputBlocked || IsMenuInputBlocked || IsDropDownInputBlocked ||
-        IsPopupInputBlocked || IsPromptInputBlocked;
+        _interactionsStopped || IsOwnerModalInputBlocked || IsMenuInputBlocked || IsPromptInputBlocked;
 
     internal void InvalidatePendingInputActivations() => _coordinator?.InvalidatePendingInputActivations();
 
@@ -78,8 +77,7 @@ public sealed partial class UiWindow
             (modifiers & (UiKeyModifiers.Alt | UiKeyModifiers.Super)) != 0 ||
             (modifiers & ~(UiKeyModifiers.Shift | UiKeyModifiers.Control | UiKeyModifiers.Alt | UiKeyModifiers.Super)) != 0 ||
             !IsValidShortcutCode(number) || number is >= 13 and <= 15 && modifiers != UiKeyModifiers.None || number == 10 && modifiers == UiKeyModifiers.None ||
-            number == 10 && modifiers == UiKeyModifiers.Shift || _menuSession?.IsModal == true ||
-            _menuBarSession?.IsModal == true || IsMenuBarModeActive || IsPopupInputBlocked)
+            number == 10 && modifiers == UiKeyModifiers.Shift || IsMenuInputBlocked || IsMenuBarModeActive)
             return false;
 
         bool themeSwapShortcut = _context.IsThemeSwapShortcut(number, modifiers);

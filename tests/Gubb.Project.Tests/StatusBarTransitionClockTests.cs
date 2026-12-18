@@ -102,6 +102,208 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Public_anchored_popup_uses_host_text_and_wheel_routes_to_finish_and_commit()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = new Button("Edit");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        fixture.Window.Paint();
+
+        AnchoredPopup? handle = null;
+        TextBox? editor = null;
+        int textCommits = 0;
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 180, 100, popup =>
+        {
+            handle = popup;
+            editor = new TextBox();
+            editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(170));
+            editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            editor.TextChanged += (_, _) =>
+            {
+                if (editor.Text == "finish") popup.Commit(() => textCommits++);
+            };
+            return editor;
+        }), Is.True);
+
+        Assert.That(fixture.Window.RouteDropDownText(" ", repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(editor!.Text, Is.EqualTo(" "));
+        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(editor.Text, Is.Empty);
+        editor.Text = "abc";
+        editor.Select(editor.Text.Length, 0);
+        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: true, UiKeyModifiers.None), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("a"));
+        editor.Select(0, 1);
+        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Delete, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(editor.Text, Is.Empty);
+
+        Assert.That(fixture.Window.RouteDropDownText("finish", repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(textCommits, Is.EqualTo(1), "Text completion is returned to UiWindow and committed after the text callback unwinds.");
+        Assert.That(handle!.IsOpen, Is.False);
+
+        int wheelCommits = 0;
+        AnchoredPopup? wheelHandle = null;
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 140, 100, popup =>
+        {
+            wheelHandle = popup;
+            var content = new UiElement { Tag = "div" };
+            content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(130));
+            content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(90));
+            content.PointerWheel += (_, _) => popup.Commit(() => wheelCommits++);
+            return content;
+        }), Is.True);
+        Assert.That(fixture.Window.Coordinator!.TryGetDropDownOwnerPlacement(anchor, out _, out _), Is.True);
+        var popupSession = (IDropDownPopupSession)typeof(UiWindow)
+            .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
+        double wheelX = popupSession.Bounds.X + 20;
+        double wheelY = popupSession.Bounds.Y + 20;
+        Assert.That(fixture.Window.RouteDropDownWheel(wheelX, wheelY, 0, 1, shift: false), Is.True);
+        Assert.That(wheelCommits, Is.EqualTo(1), "Wheel completion is returned to UiWindow and committed after its callback unwinds.");
+        Assert.That(wheelHandle!.IsOpen, Is.False);
+    }
+
+    [Test]
+    public void Public_anchored_popup_dismissed_by_a_throwing_click_retires_after_callback_unwinds()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = new Button("Open");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        fixture.Window.Paint();
+
+        AnchoredPopup? handle = null;
+        Button? action = null;
+        var callbackError = new InvalidOperationException("popup click failed");
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 160, 80, popup =>
+        {
+            handle = popup;
+            action = new Button("Close");
+            action.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            action.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
+            action.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            action.Click += (_, _) =>
+            {
+                popup.Dismiss();
+                throw callbackError;
+            };
+            return action;
+        }), Is.True);
+
+        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+            .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
+        Assert.That(session.Controls!.TryGetDisplayBounds(action!, out LogicalBounds bounds), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(x, y, left), Is.True);
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() =>
+            fixture.Window.RouteOrdinaryPointerUp(x, y, left))!;
+        Assert.That(actual, Is.SameAs(callbackError));
+        Assert.That(handle!.IsOpen, Is.False);
+        Assert.That(action!.IsDisposed, Is.True);
+        Assert.That(typeof(UiWindow).GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window), Is.Null);
+    }
+
+    [Test]
+    public void Public_anchored_popup_enter_invokes_focused_button_and_consumes_its_release()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = new Button("Open");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        fixture.Window.Paint();
+
+        AnchoredPopup? handle = null;
+        Button? action = null;
+        int clicks = 0, commits = 0;
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 160, 80, popup =>
+        {
+            handle = popup;
+            action = new Button("Apply");
+            action.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            action.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
+            action.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            action.Click += (_, _) =>
+            {
+                clicks++;
+                popup.Commit(() => commits++);
+            };
+            return action;
+        }), Is.True);
+
+        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+            .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
+        Assert.That(session.Controls!.SetKeyboardTarget(action!), Is.True);
+        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Enter, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(commits, Is.EqualTo(1));
+        Assert.That(handle!.IsOpen, Is.False);
+        Assert.That(action!.IsDisposed, Is.True);
+        Assert.That(fixture.Window.HasDropDownKeyReleaseDebt(DropDownKey.Enter), Is.True);
+        Assert.That(fixture.Window.ConsumeDropDownKeyRelease(DropDownKey.Enter), Is.True);
+    }
+
+    [Test]
+    public void Public_anchored_popup_click_can_close_its_window_after_callback_unwinds()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = new Button("Open");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        fixture.Window.Paint();
+
+        AnchoredPopup? handle = null;
+        Button? action = null;
+        int clicks = 0;
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 160, 80, popup =>
+        {
+            handle = popup;
+            action = new Button("Close window");
+            action.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            action.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
+            action.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            action.Click += (_, _) =>
+            {
+                clicks++;
+                fixture.Window.RequestClose();
+            };
+            return action;
+        }), Is.True);
+
+        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+            .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
+        Assert.That(session.Controls!.TryGetDisplayBounds(action!, out LogicalBounds bounds), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(x, y, left), Is.True);
+        Assert.That(fixture.Window.RouteOrdinaryPointerUp(x, y, left), Is.True);
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(fixture.Window.State, Is.EqualTo(UiWindowState.Closed));
+        Assert.That(handle!.IsOpen, Is.False);
+        Assert.That(action!.IsDisposed, Is.True);
+        Assert.That(typeof(UiWindow).GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window), Is.Null);
+    }
+
+    [Test]
     public void Public_anchored_popup_refuses_a_parented_factory_result_without_taking_foreign_content()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
