@@ -114,7 +114,8 @@ internal static class DesignerShippingPropertiesCase
                 await WaitForTextAsync(window.ById("designer-source"), finalHtml, caseToken,
                     "Applying the heading caption changed source beyond the postcode colour and caption.");
                 await RequireCurrentDraftStatusAsync(window.ById("designer-status"), caseToken);
-                RequireBytes(htmlPath, initialBytes, "Applying the heading caption changed the HTML file before Save.");
+                RequireBytes(htmlPath, Encoding.UTF8.GetBytes(colourHtml),
+                    "Applying the heading caption changed the previously saved postcode value or colour before Save.");
                 await window.ById("designer-save").ClickAsync(caseToken);
                 await RequireSavedStatusAsync(window.ById("designer-status"), caseToken);
                 RequireBytes(htmlPath, finalBytes, "Saving the Designer property edits did not write exactly the expected source.");
