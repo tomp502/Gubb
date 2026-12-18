@@ -15,7 +15,7 @@ You can also write forms in Gubb XAML or build them directly in C#. Both markup 
 
 Calculator open in the Designer with its display selected in the Gubb Dark preview.
 
-**Linux status** — Linux/Wayland testing so far has been through WSLg. Native Linux desktops remain unverified.
+**Linux status** — Selected GNOME Wayland runtime checks use the source-built runner and software Vulkan. They cover specific startup and input cases only; they do not establish native GPU performance, KDE behaviour or broad compositor support.
 
 ## Main features
 

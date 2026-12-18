@@ -1,11 +1,5 @@
 {
   "profiles": {
-    "Wayland (WSL)": {
-      "distributionName": "",
-      "workingDirectory": "{OutDir}",
-      "commandLineArgs": "\"{OutDir}/Gubb.Counter.Wayland.dll\"",
-      "commandName": "WSL"
-    },
     "Project (Linux)": {
       "commandName": "Project",
       "commandLineArgs": ""

@@ -3,15 +3,6 @@
     "Project": {
       "commandName": "Project",
       "commandLineArgs": ""
-    },
-    "Wayland (WSL)": {
-      "distributionName": "",
-      "workingDirectory": "{OutDir}",
-      "commandLineArgs": "\"{OutDir}/Gubb.Calculator.dll\"",
-      "commandName": "WSL",
-      "environmentVariables": {
-        "WAYLAND_DISPLAY": "/mnt/wslg/runtime-dir/wayland-0"
-      }
     }
   }
 }

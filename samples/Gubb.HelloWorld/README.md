@@ -4,7 +4,7 @@ The project opens a blank 640×400 Gubb window with an empty authored form.
 
 ## Build from the checkout
 
-Open `Gubb.slnx`, set `Gubb.HelloWorld` as the startup project, and press F5. On Windows the default is Win32; `WaylandDebug` selects the Wayland target and its `Wayland (WSL)` profile uses the existing WSL setup. The default build uses Gubb source projects and compiles `Form.html` during the normal build.
+Open `Gubb.slnx`, set `Gubb.HelloWorld` as the startup project, and press F5. On Windows the default is Win32; `WaylandDebug` selects the Wayland target and run it from a local Wayland session using the native Linux runner. The default build uses Gubb source projects and compiles `Form.html` during the normal build.
 
 From this directory, build the source-backed targets with:
 

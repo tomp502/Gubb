@@ -30,9 +30,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "Package-only consumer route. The checked-in OnLoad source is the consumer source; project form resource is compiled by the matched Gubb package.",
       "openMode": "Open samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj directly in Visual Studio; this project is intentionally independent of Gubb.slnx.",
@@ -65,9 +64,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "openMode": "Open Gubb.slnx and set samples/Calculator/Gubb.Calculator.csproj as the startup project.",
       "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
@@ -133,9 +131,8 @@
         "available": false
       },
       "wayland": {
-        "configuration": "Debug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "The copy-out package route uses local Program.cs but the form implementation is package-owned; the Shared/Counter OnLoad breakpoint applies only when source-linked.",
       "openMode": "Open Gubb.slnx and set samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj as the startup project.",
@@ -200,11 +197,10 @@
         "available": false
       },
       "wayland": {
-        "configuration": "Debug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "The Visual Studio WSL profile was removed; open the default two-window scene manually in a local Wayland session. UiPilot sample-startup rejects ordinary multi-window startup.",
+        "available": false
       },
-      "lifecycleNote": "Both default windows open before the ready breakpoint. Closing only the primary is insufficient for process-close acceptance; no automatic sibling close is used. WSL runtime/input evidence is separate.",
+      "lifecycleNote": "The default two-window scene was opened manually. UiPilot sample-startup rejects ordinary multi-window startup. Closing only the primary is insufficient for process-close acceptance; no automatic sibling close is used.",
       "openMode": "Open Gubb.slnx and set samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj as the startup project.",
       "normalCloseRequirement": "Close both windows normally and observe clean process exit; the DTE script Stop is not normal-close proof.",
       "readyKind": "Both independent windows are opened before the Run call; the ready breakpoint and resumed-running observation do not prove clean process close."
@@ -269,9 +265,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "The package route compiles the checked-in form against the matched kit; retain the local source anchors and record symbol/source mapping separately.",
       "openMode": "Open samples/Gubb.Starter/Gubb.Starter.csproj directly in Visual Studio; this project is intentionally independent of Gubb.slnx.",
@@ -305,9 +300,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "openMode": "Open Gubb.slnx and set samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj as the startup project.",
       "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
@@ -339,9 +333,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "openMode": "Open samples/Gubb.Starter.TwoForm/Gubb.Starter.TwoForm.csproj directly in Visual Studio; this project is intentionally independent of Gubb.slnx.",
       "packageNote": "The package configuration uses the matched Gubb package compiler/runtime; the default route starts Counter only. Owned/independent child routes require explicit demonstration.",
@@ -543,9 +536,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "Package-copy form resource/compiler variants reuse this app source; record selected kit and generated resource identity with the receipt.",
       "openMode": "AddFromFile to an owned temporary solution; single-project synthetic-solution acceptance, not ordinary Open Project.",
@@ -578,9 +570,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "Package-copy form resource/compiler variants reuse this app source; record selected kit and generated resource identity with the receipt.",
       "openMode": "AddFromFile to an owned temporary solution; single-project synthetic-solution acceptance, not ordinary Open Project.",
@@ -613,9 +604,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "Package-copy form resource/compiler variants reuse this app source; record selected kit and generated resource identity with the receipt.",
       "openMode": "AddFromFile to an owned temporary solution; single-project synthetic-solution acceptance, not ordinary Open Project.",
@@ -649,9 +639,8 @@
         "configuration": null
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "PackageDebug source/package routes change component provenance, not the local consumer form anchor; receipt must record the selected variant.",
       "openMode": "Open Gubb.slnx and set SearchField.Consumer as the startup project.",
@@ -685,9 +674,8 @@
         "configuration": "Debug"
       },
       "wayland": {
-        "configuration": "WaylandDebug",
-        "launchProfile": "Wayland (WSL)",
-        "available": true
+        "reason": "No Visual Studio WSL launch profile is configured; use a local Wayland session with the native Linux runner.",
+        "available": false
       },
       "packageNote": "The default source route builds the form and binding resource with the matching local source projects. The opt-in package route changes GubbUsePackages and requires the exact matched Gubb package kit; record the selected route and generated resource.",
       "openMode": "Open Gubb.slnx and set ShippingBilling.Binding as the startup project.",

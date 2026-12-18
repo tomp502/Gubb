@@ -1,11 +1,5 @@
 {
   "profiles": {
-    "Control Gallery (WSL)": {
-      "commandLineArgs": "\"{OutDir}/Gubb.Playground.Wayland.dll\" --combined-themes",
-      "workingDirectory": "{OutDir}",
-      "commandName": "WSL",
-      "distributionName": ""
-    },
     "Control Gallery (Linux)": {
       "commandLineArgs": "--combined-themes",
       "commandName": "Project"
