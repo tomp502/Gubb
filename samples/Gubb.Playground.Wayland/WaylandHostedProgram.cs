@@ -35,7 +35,7 @@ internal static class WaylandHostedProgram
         UiContext? context = null;
         UiWindow? owner = null, child = null;
         CombinedThemesDialogSample? childSample = null;
-        IDisposable? menu = null, expanderShortcut = null, testing = null;
+        IDisposable? menu = null, splitButtonMenu = null, expanderShortcut = null, testing = null;
         Action? openRequested = null, closeRequested = null, themeChanged = null;
         bool ownerReturned = false, childReturned = false, unreturnedChild = false;
         Exception? failure = null;
@@ -50,6 +50,7 @@ internal static class WaylandHostedProgram
             testing = GubbTestHost.ConnectIfRequested(owner);
             sample.AttachMessageDialogMenu(owner);
             menu = owner.RegisterContextMenu(sample.Menu.Target, () => sample.Menu.Actions);
+            splitButtonMenu = sample.RegisterSplitButtonMenu(owner);
             closeRequested = owner.RequestClose;
             sample.Menu.CloseRequested += closeRequested;
             expanderShortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F7), sample.ToggleTabsExpanded);
@@ -115,6 +116,7 @@ internal static class WaylandHostedProgram
                 if (closeRequested is not null) sample.Menu.CloseRequested -= closeRequested;
                 try { expanderShortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
                 try { menu?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
+                try { splitButtonMenu?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             }
             try { testing?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             try { context?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }

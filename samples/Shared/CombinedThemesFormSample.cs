@@ -14,7 +14,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private sealed record GalleryEntry(string Key, string Name, string Group);
     private static readonly GalleryEntry[] GalleryEntries =
     [
-        new("button", "Button", "Basics"), new("toggle-button", "ToggleButton", "Basics"),
+        new("button", "Button", "Basics"), new("split-button", "SplitButton", "Basics"), new("toggle-button", "ToggleButton", "Basics"),
         new("check-box", "CheckBox", "Basics"), new("radio-button", "RadioButton", "Basics"),
         new("label", "Label", "Basics"), new("text-box", "TextBox", "Text"),
         new("text-editor", "TextEditor", "Text"), new("slider", "Slider", "Input"),
@@ -38,6 +38,8 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private readonly ToolBar _toolbar;
     private readonly StatusBarPanel _statusPanel;
     private readonly Label _statusLabel;
+    private SplitButton? _splitButton;
+    private Label? _splitButtonStatus;
     private readonly Label _themeReadout;
     private readonly Button _counter;
     private readonly Button _disableScroll;
@@ -212,6 +214,22 @@ internal sealed class CombinedThemesFormSample : IDisposable
             _messageDialogMenu = null;
             _messageDialogOwner = null;
         };
+    }
+
+    internal IDisposable RegisterSplitButtonMenu(UiWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        SplitButton button = _splitButton ?? throw new InvalidOperationException("The Gallery SplitButton is not prepared.");
+        return window.RegisterSplitButton(button, () =>
+        [
+            new UiMenuAction("Save As…", true, () => SetSplitButtonStatus("Save As")),
+            new UiMenuAction("Save All", true, () => SetSplitButtonStatus("Save All"))
+        ]);
+    }
+
+    private void SetSplitButtonStatus(string command)
+    {
+        if (_splitButtonStatus is { IsDisposed: false } status) status.Text = command;
     }
 
     private IReadOnlyList<UiMenuItem> CreateFileActions() =>
@@ -407,6 +425,8 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Label buttonWitness = instance.Find<Label>("gallery-button-label") ?? throw new InvalidDataException("The gallery Button witness Label is missing.");
         Button galleryButton = instance.Find<Button>("gallery-button") ?? throw new InvalidDataException("The gallery Button is missing.");
         galleryButton.Click += (_, _) => buttonWitness.Text = "Applied";
+        _splitButton = instance.Find<SplitButton>("gallery-split-save") ?? throw new InvalidDataException("The gallery SplitButton is missing.");
+        _splitButtonStatus = instance.Find<Label>("gallery-split-status") ?? throw new InvalidDataException("The gallery SplitButton status label is missing.");
         _galleryBindings.Add(UiBinding.BindText(text, model, nameof(GalleryBindingModel.Text), source => source.Text,
             (source, value) => source.Text = value));
         _galleryBindings.Add(UiBinding.BindChecked(check, model, nameof(GalleryBindingModel.Checked), source => source.Checked,
@@ -489,6 +509,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
             ["about-dialog"] = (_, _) => StartMessageDialog("About Gubb",
                 "Gubb is a native GUI toolkit with HTML and CSS authoring."),
             ["counter"] = (_, _) => _counter.Caption = $"Clicks: {++_clicks}",
+            ["gallery-split-save"] = (_, _) => SetSplitButtonStatus("Save"),
             ["disable-scroll"] = (_, _) =>
             {
                 bool enabled = !_demoScroll.Viewport.IsEnabled;

@@ -26,7 +26,8 @@ internal sealed record MenuOperationContext(ControlCoordinator MainCoordinator, 
     Func<ControlCoordinator.MenuSuspension, bool>? ValidateOpeningSuspension = null,
     Func<ControlCoordinator.MenuSuspension, ControlCoordinator.MenuHeaderReconcileRetirement>? RetireInvalidMenuTarget = null,
     Func<Control?, long, bool>? ValidateOpeningFocus = null,
-    Func<LogicalBounds, LogicalBounds?>? ResolvePlacementBounds = null);
+    Func<LogicalBounds, LogicalBounds?>? ResolvePlacementBounds = null,
+    Control? PlacementAnchor = null);
 
 internal sealed class ContextMenuSession : IDisposable
 {
@@ -515,6 +516,8 @@ internal sealed class ContextMenuSession : IDisposable
             _savedFocus = (savedFocus.Control, savedFocus.AttachmentVersion);
             if (!IsCurrent(context, requireFocus: false, requireTargetPlacement: false)) return MenuOpenResult.Unavailable;
             facts = context.ReadHostFacts();
+            LogicalBounds? capturedAnchorBounds = null;
+            LogicalBounds? capturedAnchorClip = null;
             double x, y;
             if (context.Invocation == MenuInvocation.Keyboard)
             {
@@ -530,13 +533,40 @@ internal sealed class ContextMenuSession : IDisposable
                 if (!double.IsFinite(x) || !double.IsFinite(y) || !context.ContentBounds.Contains(x, y) ||
                     !targetBounds.Contains(x, y) || !targetClip.Contains(x, y)) return MenuOpenResult.InvalidTarget;
             }
+            if (context.PlacementAnchor is { } placementAnchor)
+            {
+                if (placementAnchor.IsDisposed || !ReferenceEquals(placementAnchor.Parent, _target) ||
+                    !context.MainCoordinator.TryGetDisplayPlacement(placementAnchor,
+                        out LogicalBounds anchorBounds, out LogicalBounds anchorClip, completedLayoutOnly: true))
+                    return MenuOpenResult.InvalidTarget;
+                capturedAnchorBounds = anchorBounds;
+                capturedAnchorClip = anchorClip;
+                double left = Math.Max(anchorBounds.X, anchorClip.X);
+                double top = Math.Max(anchorBounds.Y, anchorClip.Y);
+                double right = Math.Min(anchorBounds.Right, anchorClip.Right);
+                double bottom = Math.Min(anchorBounds.Bottom, anchorClip.Bottom);
+                if (right <= left || bottom <= top) return MenuOpenResult.InvalidTarget;
+                x = left + (right - left) / 2;
+                y = bottom;
+            }
+
+            bool PlacementAnchorCurrent()
+            {
+                if (context.PlacementAnchor is not { } anchor) return true;
+                return !anchor.IsDisposed && ReferenceEquals(anchor.Parent, _target) &&
+                    context.MainCoordinator.TryGetDisplayPlacement(anchor, out LogicalBounds currentBounds,
+                        out LogicalBounds currentClip, completedLayoutOnly: true) &&
+                    currentBounds == capturedAnchorBounds && currentClip == capturedAnchorClip;
+            }
 
             _actions = _actionSupplier(_savedFocus);
-            if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) || !ActivationAndPointerFocusAreCurrent())
+            if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) ||
+                !ActivationAndPointerFocusAreCurrent() || !PlacementAnchorCurrent())
                 return MenuOpenResult.Unavailable;
             _themeSnapshot = _themeSupplier()?.ToArray() ?? [];
             _authorSnapshot = _authorSupplier()?.ToArray() ?? [];
-            if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) || !ActivationAndPointerFocusAreCurrent())
+            if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) ||
+                !ActivationAndPointerFocusAreCurrent() || !PlacementAnchorCurrent())
                 return MenuOpenResult.Unavailable;
             if (_actions.Length == 0) return MenuOpenResult.NoItems;
             LogicalBounds placementBounds = context.ContentBounds;
@@ -546,12 +576,12 @@ internal sealed class ContextMenuSession : IDisposable
                 placementBounds = resolvedPlacement;
             }
             if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) ||
-                !ActivationAndPointerFocusAreCurrent()) return MenuOpenResult.Unavailable;
+                !ActivationAndPointerFocusAreCurrent() || !PlacementAnchorCurrent()) return MenuOpenResult.Unavailable;
             if (placementBounds.Width <= 0 || placementBounds.Height < 0) return MenuOpenResult.InsufficientRoom;
             _placementBounds = placementBounds;
             if (!Open(context.ContentBounds, placementBounds, x, y)) return MenuOpenResult.InsufficientRoom;
             if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) ||
-                !ActivationAndPointerFocusAreCurrent()) return MenuOpenResult.Unavailable;
+                !ActivationAndPointerFocusAreCurrent() || !PlacementAnchorCurrent()) return MenuOpenResult.Unavailable;
 
             ControlCoordinator.MenuInputState expected = context.MainCoordinator.CaptureMenuInputState();
             if (expected.OperationSerial != context.OperationSerial || !ActivationAndPointerFocusAreCurrent()) return MenuOpenResult.Unavailable;

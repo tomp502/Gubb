@@ -34,11 +34,11 @@ internal static partial class DesignerSourceEdits
         var document = Parse(source);
         RejectAuthoredMenuEdit(model, index);
         var (node, element) = GetNode(document, model, index);
-        if (node.Kind is not ("label" or "button") || element.Name != node.Tag)
-            throw Unsupported("Caption edits require a label or button with direct text only.");
+        if (node.Kind is not ("label" or "button" or "splitbutton") || element.Name != node.Tag)
+            throw Unsupported("Caption edits require a Label, Button or SplitButton with direct text only.");
         HtmlUiCompiler.TextPart[]? iconCaptionSpans = GetIconCaptionSpans(node, element);
         if (element.Content.Any(part => part is HtmlUiCompiler.Element) && iconCaptionSpans is null)
-            throw Unsupported("Caption edits require a label or button with direct text only.");
+            throw Unsupported("Caption edits require a Label, Button or SplitButton with direct text only.");
         string current = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value));
         HtmlUiCompiler.TextPart[] spans = iconCaptionSpans ?? element.Content.OfType<HtmlUiCompiler.TextPart>().ToArray();
         if (node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text ||
@@ -488,12 +488,12 @@ internal static partial class DesignerSourceEdits
             if (location.Kind != CompiledSourceRecordKind.Node ||
                 (uint)location.OwnerIndex >= (uint)description.Nodes.Count) continue;
             CompiledNodeDefinition node = description.Nodes[location.OwnerIndex];
-            if (node.Kind is not ("button" or "linklabel") ||
+            if (node.Kind is not ("button" or "splitbutton" or "linklabel") ||
                 !document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
                 !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
             string? clickAttribute = element.Attributes.ContainsKey("data-gubb-on-click") ? "data-gubb-on-click" :
                 element.Attributes.ContainsKey("onclick") ? "onclick" : null;
-            bool hasExplicitType = node.Kind == "button" &&
+            bool hasExplicitType = (node.Kind is "button" or "splitbutton") &&
                 string.Equals(node.Tag, "button", StringComparison.OrdinalIgnoreCase) &&
                 element.Attributes.TryGetValue("type", out _);
             string? typeValue = hasExplicitType ? element.Attributes["type"].Value : null;

@@ -993,12 +993,20 @@ public sealed class CompiledUiRegistry
         });
         registry.RegisterKind("tabview", TabView.CreateForCompiledLoading);
         registry.RegisterKind("select", DropDownList.CreateForCompiledLoading);
+        registry.RegisterKind("splitbutton", static () => new SplitButton());
+        registry.RegisterProperty("splitbutton", "is-enabled", CompiledValueKind.Boolean,
+            static (element, value) => element.IsEnabled = (bool)value.Value!,
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
+        registry.RegisterProperty("splitbutton", "is-tab-stop", CompiledValueKind.Boolean,
+            static (element, value) => ((SplitButton)element).IsTabStop = (bool)value.Value!,
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
+        registry.RegisterEvent("splitbutton", "Click", static (element, handler) => ((SplitButton)element).Click += handler);
         registry.RegisterProperty("select", "options", CompiledValueKind.String,
             static (e, v) => ((DropDownList)e).SetCompiledOptions((string)v.Value!),
             static v => v.Kind == CompiledValueKind.String && v.Value is string json && DropDownList.IsValidCompiledOptions(json));
         registry.RegisterEvent("select", "SelectionChanged",
             static (element, handler) => ((DropDownList)element).SelectionChanged += (sender, args) => handler(sender, args));
-        foreach (string kind in new[] { "textbox", "textarea", "button", "checkbox", "radiobutton", "slider", "select" })
+        foreach (string kind in new[] { "textbox", "textarea", "button", "checkbox", "radiobutton", "slider", "select", "splitbutton" })
             registry.RegisterAutofocusMarker(kind);
         registry.RegisterBuiltInComboBox();
         registry.RegisterProperty("combobox", "model", CompiledValueKind.String,
