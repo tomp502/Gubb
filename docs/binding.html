@@ -184,7 +184,7 @@ public sealed class OrderModel : INotifyPropertyChanged, IDisposable
 }
 </code></pre>
 
-<p>This minimal example attaches once. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/ShippingBillingForm.cs">the complete sample</a>, the source build uses <code>AttachReplaceable</code> so the button can replace the billing model. The package branch uses <code>Attach</code> and updates the existing address. Both display the new postcode.</p>
+<p>This minimal example attaches once. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/ShippingBillingForm.cs">the complete sample</a>, both the source and matched package routes use <code>AttachReplaceable</code>. “Set billing from C#” replaces the Billing model only after its binding accepts the replacement; “Replace order model” replaces the complete order. The manual postcode remains an independent C# binding.</p>
 <h2>Generate the helper when building</h2>
 <p>The Shipping/Billing sample defaults to source project references in the checkout. Its Windows startup uses the existing GDI rendering selection:</p>
 <pre><code class="language-csharp">GubbApplication.Run(new ShippingBillingForm(), Win32Hosting.CreateGdiRendering());</code></pre>
@@ -206,6 +206,21 @@ public sealed class OrderModel : INotifyPropertyChanged, IDisposable
 &lt;/ItemGroup&gt;</code></pre>
 <p>Use <code>Gubb.Wayland</code> instead of <code>Gubb.Windows</code> when selecting the Wayland target.</p>
 <p>The source and package build routes compile the binding declarations into that helper class. The root model attribute alone does not attach anything at runtime: application code must create the model and call <code>FormBindings.Attach</code>; otherwise the controls remain unbound. The blank <code>Gubb.HelloWorld</code> sample has no bindings until you add them. The package route needs the exact selected package version in a configured feed; package availability varies by release.</p>
+
+<h2>Build after changing a generated binding class</h2>
+<p>Declare the HTML resource and generated helper on the same form item. The source target uses <code>GubbStarterForm</code>; a package consumer uses <code>GubbForm</code>:</p>
+<pre><code class="language-xml">&lt;GubbForm Include="Form.html"
+          OutputFile="Form.gubb"
+          ResourceName="MyApp.Form.gubb"
+          BindingClass="MyApp.FormBindings" /&gt;</code></pre>
+<p>Build once after adding a model or changing <code>BindingClass</code>, then build after later declaration changes. The form target includes an existing generated helper in its design-time compile, but does not create a new helper just to update editor suggestions. The default resource name follows the project-relative input path with a <code>.gubb</code> suffix; changing <code>OutputFile</code> alone does not change that manifest name. If the form loads a different resource name, set <code>ResourceName</code> to match its <code>UiForm</code> constructor.</p>
+
+<h2>Link a project-local stylesheet</h2>
+<p>Keep a generated stylesheet under the project and link it from the form:</p>
+<pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
+&lt;label id="summary" class="summary"&gt;Ready&lt;/label&gt;</code></pre>
+<pre><code class="language-css">.summary { font-weight: bold; }</code></pre>
+<p>The normal form target tracks project HTML, CSS and image inputs, so an ordinary build picks up a changed clean stylesheet. If another build step creates the file, make it run before <code>CompileStarterForms</code> and include its own inputs in the project build. Do not rely on Designer Save to run that generator: Save writes authored files, while Apply previews the current CSS and can separately retain an unsaved CSS draft.</p>
 
 <p>Each <code>Own</code> call returns the supplied resource so it can be registered inline. Cleanup runs in reverse order, detaching the generated binding before disposing the model. For an imperative comparison, a single field can use <code>Own(UiBinding.BindText(...))</code>; this is useful for a small exception, while generated HTML bindings keep repeated fields and partials consistent.</p>
 
