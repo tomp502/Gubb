@@ -275,7 +275,7 @@ public class UiElement : UiNode
         long expectedFocusRevision, out DropDownOpenRequest? request)
     { request = null; return false; }
     internal virtual long DropDownOpenRevision => -1;
-    internal virtual bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) => false;
+    internal virtual bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) => request.IsPublicPopup;
 
     internal virtual IDropDownPopupSession CreateDropDownPopupSession(DropDownOpenRequest request,
         PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed) =>

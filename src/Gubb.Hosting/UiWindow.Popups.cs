@@ -17,6 +17,67 @@ public sealed partial class UiWindow
     internal bool IsPopupInputBlocked => _popupSession?.IsModal == true ||
         _popupSession?.HasConsumedReleases == true || _retiredPopupCaptureGeneration.Keys.Any(session => session.HasConsumedReleases);
 
+    private void BindPublicPopupHost(IDropDownPopupSession session)
+    {
+        if (session is not AnchoredPopupSession anchored) return;
+        anchored.BindHost(
+            isCurrent: expected => ReferenceEquals(_popupSession, expected),
+            dismiss: expected =>
+            {
+                if (ReferenceEquals(_popupSession, expected))
+                    RetirePopupSession(expected, restoreFocus: true, _nativePointerCaptureGeneration);
+            },
+            commit: expected =>
+            {
+                if (ReferenceEquals(_popupSession, expected))
+                    CommitPendingPopupSession(expected, _nativePointerCaptureGeneration);
+            });
+    }
+
+    /// <summary>Requests an in-window popup anchored to a focusable control.</summary>
+    /// <param name="anchor">The attached, visible control that opens the popup and regains focus when it closes.</param>
+    /// <param name="width">The popup's logical width.</param>
+    /// <param name="height">The popup's logical height.</param>
+    /// <param name="createContent">Creates a detached content subtree and receives the handle used to dismiss or commit it.</param>
+    /// <returns><see langword="true"/> when Gubb admits the request; a pointer request can still be cancelled before it opens.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="anchor"/> or <paramref name="createContent"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A size is not positive and finite.</exception>
+    public bool TryOpenPopup(Control anchor, double width, double height, Func<AnchoredPopup, UiElement> createContent)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(createContent);
+        if (!double.IsFinite(width) || width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+        if (!double.IsFinite(height) || height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
+        Verify();
+        if (_state != UiWindowState.Open || _context.IsRetained || _geometry is null || _renderSession is null ||
+            _coordinator is not { } coordinator || IsPopupInputBlocked || _menuSession?.IsModal == true ||
+            _menuBarSession?.IsModal == true || HasPendingMenuBarOpen || _menuKeyDebt is not null ||
+            _dropDownActivationInProgress || _ownerThread != Environment.CurrentManagedThreadId ||
+            anchor.IsDisposed || anchor.OwnerThreadId != _ownerThread || !anchor.IsEnabled) return false;
+
+        using var operation = EnterOperation();
+        bool pointerClick = coordinator.IsCompletingPointerClick;
+        if (!pointerClick)
+        {
+            if (!TryFocus(anchor)) return false;
+            if (!ReferenceEquals(coordinator, _coordinator)) return false;
+        }
+        if (!coordinator.HasCompletedObservationLayout &&
+            (!coordinator.EnsureCurrentForInput() || !coordinator.HasCompletedObservationLayout)) return false;
+        if (_state != UiWindowState.Open || !ReferenceEquals(coordinator, _coordinator) || _geometry is null ||
+            _renderSession is null || !coordinator.TryGetDropDownOwnerPlacement(anchor,
+                out LogicalBounds bounds, out LogicalBounds clip, completedLayoutOnly: true)) return false;
+
+        ControlCoordinator.MenuInputState focus = coordinator.CaptureMenuInputState();
+        if (!ReferenceEquals(focus.Focus, anchor) || focus.FocusAttachment != anchor.AttachmentVersion) return false;
+        var request = new DropDownOpenRequest(anchor, coordinator,
+            pointerClick ? DropDownInvocation.Pointer : DropDownInvocation.Keyboard,
+            bounds, clip, focus.FocusRevision, width, height, createContent);
+        bool admitted = coordinator.QueuePublicPopupOpenRequest(request);
+        if (admitted && !pointerClick) CompleteDropDownActivation();
+        return admitted;
+    }
+
     private DropDownOperationContext CreatePopupOperationContext(IDropDownPopupSession? beforeCommit = null)
     {
         IDropDownPopupSession? nativeOwner = beforeCommit ?? _popupSession;
@@ -323,9 +384,10 @@ public sealed partial class UiWindow
             coordinator.ReserveMenuOperation();
             _dropDownActivationInProgress = true;
             activationReserved = true;
-            IDropDownPopupSession session = request.Owner.CreateDropDownPopupSession(request,
+            IDropDownPopupSession session = request.CreateSession(
                 renderSession.PrepareText, renderSession.MeasureText, () => _native?.Invalidate());
             _popupSession = session;
+            BindPublicPopupHost(session);
             adopted = true;
             DropDownOpenResult result;
             try
