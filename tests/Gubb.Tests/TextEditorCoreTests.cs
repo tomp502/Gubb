@@ -191,6 +191,33 @@ public sealed class TextEditorCoreTests
     }
 
     [Test]
+    public void DisposingOneEditorKeepsTheOtherEditorsSharedUndoHistory()
+    {
+        var history = new UndoHistory();
+        using var first = new TextEditor(history) { Text = "first" };
+        var second = new TextEditor(history) { Text = "second" };
+        int historyChanges = 0;
+        history.Changed += (_, _) => historyChanges++;
+
+        first.Select(first.Text.Length, 0);
+        Assert.That(first.InputCommittedText("!"), Is.True);
+        Assert.That(first.Text, Is.EqualTo("first!"));
+        Assert.That(historyChanges, Is.EqualTo(1));
+
+        second.Dispose();
+
+        Assert.That(history.CanUndo, Is.True, "Closing the other editor must not clear the shared history.");
+        Assert.That(historyChanges, Is.EqualTo(1), "Closing the other editor must not publish a history clear.");
+        Assert.That(first.HandleKey(EditorKey.Undo, shift: false, control: false), Is.True);
+        Assert.That(first.Text, Is.EqualTo("first"));
+        Assert.That(history.CanRedo, Is.True);
+        Assert.That(first.HandleKey(EditorKey.Redo, shift: false, control: false), Is.True);
+        Assert.That(first.Text, Is.EqualTo("first!"));
+        Assert.That(history.CanRedo, Is.False);
+        Assert.That(historyChanges, Is.EqualTo(3), "Only the edit, undo and redo publish history changes.");
+    }
+
+    [Test]
     public void ReplacingAfterUndoDropsRedoBranch()
     {
         var editor = new TextEditor { Text = "x" };
