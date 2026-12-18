@@ -12,14 +12,28 @@ internal static partial class DesignerSourceEdits
         ArgumentNullException.ThrowIfNull(original);
         if (originalAnchorIndex is not null && originalBeforeIndex is not null)
             throw Unsupported("A source insertion cannot be both before and after an anchor.");
+        ArgumentNullException.ThrowIfNull(edited);
+        int editedParentIndex = FindEquivalentNode(original, originalParentIndex, edited);
+        ValidateSubtreeParent(edited, editedParentIndex, subtreeRootIndex);
+
+        int insertionOffset = ResolveInsertionOffset(source, original, originalParentIndex,
+            originalAnchorIndex, originalBeforeIndex);
+        string markup = Program.HtmlSourceWriter.WriteSubtree(edited, subtreeRootIndex);
+        return Replace(source, insertionOffset, 0, markup);
+    }
+
+    internal static int ResolveInsertionOffset(string source, CompiledUiDescription original,
+        int originalParentIndex, int? originalAnchorIndex = null, int? originalBeforeIndex = null)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        if (originalAnchorIndex is not null && originalBeforeIndex is not null)
+            throw Unsupported("A source insertion cannot be both before and after an anchor.");
         RejectAuthoredMenuEdit(original, originalParentIndex);
         if (originalAnchorIndex is int menuAnchor) RejectAuthoredMenuEdit(original, menuAnchor);
         if (originalBeforeIndex is int menuBefore) RejectAuthoredMenuEdit(original, menuBefore);
-        ArgumentNullException.ThrowIfNull(edited);
+
         var document = Parse(source);
         var (originalParent, parent) = GetNode(document, original, originalParentIndex);
-        int editedParentIndex = FindEquivalentNode(original, originalParentIndex, edited);
-        ValidateSubtreeParent(edited, editedParentIndex, subtreeRootIndex);
         if (originalAnchorIndex is int anchorIndex)
         {
             var (_, anchor) = GetNode(document, original, anchorIndex);
@@ -28,9 +42,8 @@ internal static partial class DesignerSourceEdits
                 anchor.EndOffset <= anchor.Offset || !ContainsDirectChild(parent, anchor))
                 throw Unsupported("The insertion anchor must be an authored direct child of its compiled parent.");
 
-            string afterMarkup = Program.HtmlSourceWriter.WriteSubtree(edited, subtreeRootIndex);
             // The compiler retains indentation as text parts; do not invent another part at the insertion point.
-            return Replace(source, anchor.EndOffset, 0, afterMarkup);
+            return anchor.EndOffset;
         }
 
         if (originalBeforeIndex is int beforeIndex)
@@ -41,8 +54,7 @@ internal static partial class DesignerSourceEdits
                 anchor.EndOffset <= anchor.Offset || !ContainsDirectChild(parent, anchor))
                 throw Unsupported("The insertion anchor must be an authored direct child of its compiled parent.");
 
-            string beforeMarkup = Program.HtmlSourceWriter.WriteSubtree(edited, subtreeRootIndex);
-            return Replace(source, anchor.Offset, 0, beforeMarkup);
+            return anchor.Offset;
         }
 
         if (parent.EndBoundary != HtmlUiCompiler.EndBoundaryKind.ExplicitEndTag ||
@@ -51,9 +63,8 @@ internal static partial class DesignerSourceEdits
             closeOffset < 0 || closeOffset > source.Length - closeLength)
             throw Unsupported("The authored parent has no unambiguous explicit close-tag range.");
 
-        string markup = Program.HtmlSourceWriter.WriteSubtree(edited, subtreeRootIndex);
         // Keep the compiled parent content aligned with the authored source around the insertion point.
-        return Replace(source, closeOffset, 0, markup);
+        return closeOffset;
     }
 
     internal static string RemoveSubtree(string source, CompiledUiDescription model, int index)

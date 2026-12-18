@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Gubb.VisualStudio</RootNamespace>
+    <AssemblyName>Gubb.VisualStudio</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <DeployExtension>false</DeployExtension>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <VSIXSourceItem>$(MSBuildProjectFullPath)</VSIXSourceItem>
+    <VSSDKBuildToolsMinimumVersion>17.14</VSSDKBuildToolsMinimumVersion>
+    <TemplateOutputDirectory>$(MSBuildProjectDirectory)\obj\$(Configuration)\net48\</TemplateOutputDirectory>
+    <CreatePkgDefAssemblyToProcess>$(MSBuildProjectDirectory)\bin\$(Configuration)\net48\$(AssemblyName).dll</CreatePkgDefAssemblyToProcess>
+    <TargetVsixContainer>$(MSBuildProjectDirectory)\bin\$(Configuration)\Gubb.VisualStudio.vsix</TargetVsixContainer>
+    <UseCodebase>true</UseCodebase>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Design" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2120" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <VSCTCompile Include="Menus.vsct">
+      <ResourceName>Menus.ctmenu</ResourceName>
+    </VSCTCompile>
+  </ItemGroup>
+
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="Exists('$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets')" />
+
+  <Target Name="BuildVSIX" DependsOnTargets="Build;GeneratePkgDef;CreateVsixContainer" />
+</Project>

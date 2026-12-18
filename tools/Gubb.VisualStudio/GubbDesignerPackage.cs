@@ -1,0 +1,204 @@
+using System;
+using System.ComponentModel.Design;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.VisualStudio;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
+using Microsoft.VisualStudio.ComponentModelHost;
+using Microsoft.VisualStudio.Editor;
+using Microsoft.VisualStudio.Text;
+using Microsoft.VisualStudio.Text.Editor;
+using Microsoft.VisualStudio.TextManager.Interop;
+using Task = System.Threading.Tasks.Task;
+
+namespace Gubb.VisualStudio;
+
+[PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
+[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1")]
+[ProvideMenuResource("Menus.ctmenu", 1)]
+[ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]
+[Guid(PackageGuidString)]
+public sealed class GubbDesignerPackage : AsyncPackage
+{
+    public const string PackageGuidString = "49b2c796-4078-475d-a85b-49f2bb93f781";
+    private static readonly Guid CommandSet = new("a0726243-80c1-4d6e-b03d-cb48a7e2ca42");
+    private const int OpenInDesignerCommandId = 0x0100;
+    private const int ShowToolboxCommandId = 0x0101;
+    private IVsMonitorSelection? _monitorSelection;
+    private IVsEditorAdaptersFactoryService? _editorAdapters;
+    private ITextDocumentFactoryService? _documents;
+    private IComponentModel? _componentModel;
+
+    protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
+    {
+        await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+        _monitorSelection = await GetServiceAsync(typeof(SVsShellMonitorSelection)) as IVsMonitorSelection;
+        _componentModel = await GetServiceAsync(typeof(SComponentModel)) as IComponentModel;
+        _editorAdapters = _componentModel?.GetService<IVsEditorAdaptersFactoryService>();
+        _documents = _componentModel?.GetService<ITextDocumentFactoryService>();
+
+        if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService commands)
+        {
+            var command = new OleMenuCommand(OpenSelectedForm, new CommandID(CommandSet, OpenInDesignerCommandId));
+            command.BeforeQueryStatus += UpdateCommandVisibility;
+            commands.AddCommand(command);
+            commands.AddCommand(new OleMenuCommand(ShowToolbox, new CommandID(CommandSet, ShowToolboxCommandId)));
+        }
+    }
+
+    private void UpdateCommandVisibility(object sender, EventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (sender is OleMenuCommand command)
+        {
+            command.Visible = TryGetSelectedHtmlPath(out _);
+            command.Enabled = command.Visible;
+        }
+    }
+
+    private void OpenSelectedForm(object sender, EventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!TryGetSelectedHtmlPath(out string path))
+        {
+            return;
+        }
+
+        try
+        {
+            VsShellUtilities.OpenDocument(
+                this,
+                path,
+                VSConstants.LOGVIEWID_TextView,
+                out _,
+                out _,
+                out IVsWindowFrame windowFrame,
+                out _);
+            windowFrame.Show();
+
+            if (windowFrame.GetProperty((int)__VSFPROPID.VSFPROPID_pszMkDocument, out object monikerValue) < 0 ||
+                monikerValue is not string openedMoniker ||
+                string.IsNullOrWhiteSpace(openedMoniker))
+            {
+                ShowDesignerUnavailable("Visual Studio opened the form, but its editor frame did not provide a document path.");
+                return;
+            }
+
+            if (!SamePath(openedMoniker, path))
+            {
+                ShowDesignerUnavailable($"Visual Studio opened '{openedMoniker}' instead of the selected form '{path}'.");
+                return;
+            }
+
+            IVsTextView? nativeView = VsShellUtilities.GetTextView(windowFrame);
+            if (nativeView is null)
+            {
+                ShowDesignerUnavailable("Visual Studio opened the form, but its frame did not provide a text view.");
+                return;
+            }
+
+            IWpfTextViewHost? host = _editorAdapters?.GetWpfTextViewHost(nativeView);
+            if (host is null)
+            {
+                ShowDesignerUnavailable("Visual Studio opened the form, but its text view has no WPF editor host.");
+                return;
+            }
+
+            if (_documents is not null &&
+                _documents.TryGetTextDocument(host.TextView.TextDataModel.DocumentBuffer, out ITextDocument openedDocument) &&
+                !SamePath(openedDocument.FilePath, path))
+            {
+                ShowDesignerUnavailable($"The Visual Studio editor buffer belongs to '{openedDocument.FilePath}', not the selected form '{path}'.");
+                return;
+            }
+
+            if (host.GetTextViewMargin(GubbDesignerMarginProvider.MarginName) is not DesignerMargin margin)
+            {
+                ShowDesignerUnavailable("Visual Studio opened the form, but the Gubb Designer margin is unavailable.");
+                return;
+            }
+
+            margin.ShowDesigner();
+            ShowToolbox(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            VsShellUtilities.ShowMessageBox(
+                this,
+                $"Visual Studio could not open the selected form.\n{ex.Message}",
+                "Gubb Designer",
+                OLEMSGICON.OLEMSGICON_WARNING,
+                OLEMSGBUTTON.OLEMSGBUTTON_OK,
+                OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+        }
+    }
+
+    private void ShowToolbox(object sender, EventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var window = FindToolWindow(typeof(GubbToolboxToolWindow), 0, create: true) as GubbToolboxToolWindow;
+        if (window?.Frame is not IVsWindowFrame frame)
+        {
+            ShowDesignerUnavailable("Visual Studio could not open the Gubb Toolbox window.");
+            return;
+        }
+
+        window.Configure(_monitorSelection, _editorAdapters);
+        frame.Show();
+    }
+
+    private void ShowDesignerUnavailable(string message)
+    {
+        VsShellUtilities.ShowMessageBox(
+            this,
+            message,
+            "Gubb Designer",
+            OLEMSGICON.OLEMSGICON_WARNING,
+            OLEMSGBUTTON.OLEMSGBUTTON_OK,
+            OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+    }
+
+    private static bool SamePath(string left, string right)
+    {
+        return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool TryGetSelectedHtmlPath(out string path)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        path = string.Empty;
+        if (_monitorSelection is null)
+            return false;
+
+        IntPtr hierarchyPointer = IntPtr.Zero;
+        IntPtr selectionContainerPointer = IntPtr.Zero;
+        try
+        {
+            int selectionResult = _monitorSelection.GetCurrentSelection(out hierarchyPointer, out uint itemId, out _, out selectionContainerPointer);
+            if (selectionResult < 0 || hierarchyPointer == IntPtr.Zero ||
+                itemId == VSConstants.VSITEMID_SELECTION ||
+                itemId == VSConstants.VSITEMID_NIL ||
+                itemId == VSConstants.VSITEMID_ROOT)
+                return false;
+
+            IVsHierarchy? hierarchy = Marshal.GetObjectForIUnknown(hierarchyPointer) as IVsHierarchy;
+            if (hierarchy is not IVsProject project || project.GetMkDocument(itemId, out string candidate) < 0 ||
+                string.IsNullOrEmpty(candidate) || !File.Exists(candidate) ||
+                !(Path.GetExtension(candidate).Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+                  Path.GetExtension(candidate).Equals(".htm", StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            path = Path.GetFullPath(candidate);
+            return true;
+        }
+        finally
+        {
+            if (hierarchyPointer != IntPtr.Zero)
+                Marshal.Release(hierarchyPointer);
+            if (selectionContainerPointer != IntPtr.Zero)
+                Marshal.Release(selectionContainerPointer);
+        }
+    }
+}
