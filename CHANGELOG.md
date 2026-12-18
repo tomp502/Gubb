@@ -27,6 +27,16 @@
 - The Playground TextArea sample opens taller so the **Read** result is visible on Win32 and Wayland.
 - A fresh detached control returned by `UseControlFactory` transfers its current child tree to Gubb. If compiled loading rejects that control, Gubb disposes the returned tree; an attached or reused control remains with its existing owner.
 - If a later compiled-loading step fails after a factory control is accepted, Gubb disposes the prepared controls it still owns, including detached owned parts, while controls moved under another owner survive.
+- Compiled DatePicker and TimePicker factories must return the requested masked or standard input mode. An HTML input without a type now compiles as a TextBox.
+- A scroll pane with flex: 1 in a definite-height column can use its allocated space even when its percentage basis is zero.
+- CSS background and border shorthands reset their previous declarations. Individual border sides keep their colours, and an explicitly inherited or unset ProgressBar fill colour suppresses the supplied theme gradient.
+- Mixed CheckBox values refresh through bindings. DataGrid keeps keyboard navigation when a selection callback updates another cell and preserves a new editor draft through its first layout.
+- Shared Undo history survives closing an editor, and Undo and Redo reach the focused ComboBox editor while its suggestions are open.
+
+### Designer and samples
+
+- If Designer cannot compile an opened HTML file at startup, the source editor remains available for correction and Save still checks for external file changes. Saved edits can be reopened, and linked partial Apply updates the selected partial.
+- The Shipping/Billing sample uses replaceable bindings, default and cancel keys and Replace order in package mode with Gubb 0.8.1.
 
 ## 0.8.1 — 2026-12-16
 
