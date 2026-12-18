@@ -353,7 +353,7 @@ internal static class CssSelectedValueParser
             "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
             "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
             "-gubb-dropdown-text-leading-inset" or "-gubb-dropdown-text-trailing-reserve" or
-            "-gubb-slider-thumb-size" or "-gubb-slider-track-thickness" or "-gubb-slider-focus-edge" => CompiledValue.From(Number(value, "px")),
+            "-gubb-slider-thumb-size" or "-gubb-slider-track-thickness" or "-gubb-slider-focus-edge" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" => CompiledValue.From(Number(value, "px")),
             "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or
             "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or
             "-gubb-text-editor-scrollbar-separator-width-px" or "-gubb-text-editor-frame-width-px" or

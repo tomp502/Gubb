@@ -34,6 +34,16 @@ public static class UiBindingProperties
             return new Removal(() => slider.ValueChanged -= handler);
         });
 
+    /// <summary>Gets the notifying Rating.Value definition.</summary>
+    public static UiBindingProperty<Rating, int> RatingValue { get; } = new(nameof(Rating.Value),
+        rating => rating.Value, (rating, value) => rating.Value = value, rating => rating.ValuePublicationRevision,
+        (rating, changed) =>
+        {
+            EventHandler<RatingValueChangedEventArgs> handler = (_, _) => changed();
+            rating.ValueChanged += handler;
+            return new Removal(() => rating.ValueChanged -= handler);
+        });
+
     /// <summary>Gets the notifying TextEditor.Text definition.</summary>
     public static UiBindingProperty<TextEditor, string> TextEditorText { get; } = new(nameof(TextEditor.Text),
         editor => editor.Text, (editor, value) => editor.Text = value, editor => editor.TextPublicationRevision,

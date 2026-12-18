@@ -18,6 +18,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         new("check-box", "CheckBox", "Basics"), new("radio-button", "RadioButton", "Basics"),
         new("label", "Label", "Basics"), new("text-box", "TextBox", "Text"),
         new("text-editor", "TextEditor", "Text"), new("slider", "Slider", "Input"),
+        new("rating", "Rating", "Input"),
         new("numeric-up-down", "NumericUpDown", "Input"), new("domain-up-down", "DomainUpDown", "Input"),
         new("combo-box", "ComboBox", "Input"), new("drop-down-list", "DropDownList", "Input"),
         new("tree-view", "TreeView", "Collections"), new("list-box", "ListBox", "Collections"),
@@ -406,7 +407,10 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Button update = instance.Find<Button>("gallery-binding-update") ?? throw new InvalidDataException("The binding Button is missing.");
         Label buttonWitness = instance.Find<Label>("gallery-button-label") ?? throw new InvalidDataException("The gallery Button witness Label is missing.");
         Button galleryButton = instance.Find<Button>("gallery-button") ?? throw new InvalidDataException("The gallery Button is missing.");
+        Rating rating = instance.Find<Rating>("gallery-rating") ?? throw new InvalidDataException("The gallery Rating is missing.");
+        Label ratingValue = instance.Find<Label>("gallery-rating-value") ?? throw new InvalidDataException("The gallery Rating readout is missing.");
         galleryButton.Click += (_, _) => buttonWitness.Text = "Applied";
+        rating.ValueChanged += (_, args) => ratingValue.Text = $"{args.Value} of {rating.Maximum}";
         _galleryBindings.Add(UiBinding.BindText(text, model, nameof(GalleryBindingModel.Text), source => source.Text,
             (source, value) => source.Text = value));
         _galleryBindings.Add(UiBinding.BindChecked(check, model, nameof(GalleryBindingModel.Checked), source => source.Checked,

@@ -14,6 +14,17 @@ public sealed partial class GubbTestElement
             state.PointerCandidateEligible!.Value);
     }
 
+    /// <summary>Reads the committed score and bounds of an ordinary Rating.</summary>
+    public async Task<GubbTestRatingState> ReadRatingStateAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureOrdinaryValueControl();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "Rating" || state.Value is not
+            { Value: { } value, Minimum: 0, Maximum: { } maximum })
+            throw new InvalidOperationException($"Element '{_id}' is not a present Rating with typed value state.");
+        return new GubbTestRatingState(value, maximum, state.Enabled!.Value, state.Focused!.Value);
+    }
+
     /// <summary>Reads one supported toggle or selection state without returning text.</summary>
     public async Task<bool> ReadCheckedStateAsync(CancellationToken cancellationToken = default)
     {
@@ -126,6 +137,13 @@ internal sealed record GubbTestListViewResizeResult(double FirstColumnWidth, dou
 /// <param name="PointerCandidateEligible">Whether host hit testing and current input admission allow a pointer action.</param>
 public sealed record GubbTestSliderState(int Minimum, int Maximum, int Value, bool Enabled, bool Focused,
     bool PointerCandidateEligible);
+
+/// <summary>Current Rating score and input state.</summary>
+/// <param name="Value">The committed score.</param>
+/// <param name="Maximum">The highest selectable score.</param>
+/// <param name="Enabled">Whether the Rating accepts input.</param>
+/// <param name="Focused">Whether the Rating owns keyboard focus.</param>
+public sealed record GubbTestRatingState(int Value, int Maximum, bool Enabled, bool Focused);
 
 /// <summary>Current NumericUpDown value, bounds and input facts.</summary>
 /// <param name="Value">Current decimal value.</param>

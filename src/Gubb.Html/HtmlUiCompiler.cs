@@ -407,6 +407,7 @@ public static class HtmlUiCompiler
                         "input" when InputType(element).Equals("password", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "textbox",
                         "input" when InputType(element).Equals("checkbox", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-checked" => "checkbox",
                         "input" when InputType(element).Equals("range", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "slider",
+                        "div" when element.Attributes.TryGetValue("data-gubb-rating", out Attribute? ratingMarker) && ratingMarker.Value == "true" && name == "data-gubb-bind-value" => "rating",
                         "textarea" when name == "data-gubb-bind-value" => "textarea",
                         "div" when element.Attributes.TryGetValue("data-gubb-datepicker", out Attribute? marker) && marker.Value == "true" && name == "data-gubb-bind-value" => "datepicker",
                         _ => ""
@@ -974,6 +975,7 @@ public static class HtmlUiCompiler
             bool isRichTextView = HasExplicitKind("richtextview", out var richTextViewAttribute);
             bool isStatusBar = HasExplicitKind("statusbar", out var statusBarAttribute);
             bool isNumericUpDown = HasExplicitKind("numericupdown", out var numericUpDownAttribute);
+            bool isRating = HasExplicitKind("rating", out var ratingAttribute);
             bool hasGroupBoxMarker = HasExplicitKind("groupbox", out var groupBoxAttribute);
             bool isFileBrowser = HasExplicitKind("filebrowser", out var fileBrowserAttribute);
             bool isComponent = HasExplicitKind("component", out var componentAttribute);
@@ -1324,6 +1326,14 @@ public static class HtmlUiCompiler
                 Fail(numericUpDownAttribute!.Offset, "A NumericUpDown cannot be a direct TabView page or an instance boundary.");
             if (isNumericUpDown && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A NumericUpDown requires a non-blank id.");
+            if (isRating && (tag != "div" || ratingAttribute!.Value != "true"))
+                Fail(ratingAttribute!.Offset, "data-gubb-rating is supported only on a div element and must be exactly \"true\".");
+            if (isRating && depth == 0)
+                Fail(ratingAttribute!.Offset, "A Rating must be a nested div, not the root div.");
+            if (isRating && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
+                Fail(ratingAttribute!.Offset, "A Rating cannot be a direct TabView page or an instance boundary.");
+            if (isRating && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
+                Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? ratingAttribute!.Offset, "A Rating requires a non-blank id.");
             if (isTreeView && (tag != "div" || treeViewAttribute!.Value != "true"))
                 Fail(treeViewAttribute!.Offset, "data-gubb-treeview is supported only on div elements and must be exactly \"true\".");
             if (isTreeView && depth == 0)
@@ -1355,6 +1365,8 @@ public static class HtmlUiCompiler
             var allowed = isComponent ? new[] { "id", "class", "style", "data-gubb-component" } : isFileBrowser ? new[] { "id", "class", "style", "data-gubb-filebrowser" } : (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar) ? new[] { "id", "class", "style", isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar", (isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar") + "-model" } : isDomainUpDown ? new[] { "id", "class", "style", "data-gubb-domainupdown", "data-gubb-domainupdown-model" } : isBarChart ? new[] { "id", "class", "style", "data-gubb-barchart", "data-gubb-barchart-model" } : isColourField ? new[] { "id", "class", "style", "data-gubb-colourfield", "data-gubb-text" } : isScrollPanel ? new[] { "id", "class", "style", "data-gubb-scrollpanel", "data-gubb-viewport-height" } : isListView ? new[] { "id", "class", "style", "data-gubb-listview", "data-gubb-listview-model", "data-gubb-is-enabled", "data-gubb-is-tab-stop" } : isLinkLabel ? new[] { "id", "class", "style", "data-gubb-linklabel", "onclick", "data-gubb-on-click" } : isComboBox ? new[] { "id", "class", "style", "data-gubb-combobox", "data-gubb-text", "data-gubb-suggestions", "data-gubb-on-value-changed" } : isToolBar ? new[] { "id", "class", "style", "data-gubb-toolbar" } : tag switch { "input" when rangeInput => new[] { "id", "class", "type", "value", "min", "max", "step", "style", "disabled", "tabindex" }, "input" when buttonInput => new[] { "id", "class", "type", "value", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "input" when checkboxInput => new[] { "id", "class", "type", "checked", "style", "disabled", "tabindex" }, "input" when radioInput => new[] { "id", "class", "type", "data-gubb-group", "checked", "style", "disabled", "tabindex" }, "input" => new[] { "id", "class", "type", "value", "placeholder", "maxlength", "size", "data-gubb-on-text-changed", "style", "disabled", "readonly", "tabindex" }, "textarea" => new[] { "id", "class", "wrap", "placeholder", "maxlength", "style", "disabled", "readonly", "tabindex" }, "button" => new[] { "id", "class", "type", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "progress" => new[] { "id", "class", "value", "max", "style", "data-gubb-is-enabled" }, "select" => new[] { "id", "class", "style", "disabled", "tabindex", "data-gubb-on-selection-changed" }, "div" when isSplitContainer => new[] { "id", "class", "style", "data-gubb-splitcontainer", "data-gubb-orientation", "data-gubb-preferred-first-size", "data-gubb-first-pane-minimum", "data-gubb-second-pane-minimum", "data-gubb-divider-thickness" }, "ul" when isListBox => new[] { "id", "class", "style", "data-gubb-listbox", "data-gubb-selected-index", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isTreeView => new[] { "id", "class", "style", "data-gubb-treeview", "data-gubb-selected-node", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isNumericUpDown => new[] { "id", "class", "style", "data-gubb-numericupdown", "data-gubb-value", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-increment", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-value-changed" }, "div" when isTabView => new[] { "id", "class", "style", "data-gubb-tabview", "data-gubb-selected-index", "data-gubb-show-close-buttons", "data-gubb-allow-reordering" }, "div" when isExpander => new[] { "id", "class", "style", "data-gubb-expander", "data-gubb-caption", "data-gubb-is-expanded" }, "fieldset" when isFieldsetGroupBox => new[] { "id", "class", "style" }, "div" when isGroupBox => new[] { "id", "class", "style", "data-gubb-groupbox", "data-gubb-caption" }, "div" when tabViewPage => new[] { "id", "class", "style", "data-gubb-instance", "data-gubb-tab-title" }, "div" => new[] { "id", "class", "style", "data-gubb-instance" }, "label" => new[] { "id", "class", "style", "for", "data-gubb-is-enabled" }, "td" or "th" => new[] { "id", "class", "style", "colspan", "rowspan" }, "colgroup" or "col" => new[] { "id", "class", "style", "span" }, _ => new[] { "id", "class", "style" } };
             if (isComponent && componentParameters is not null)
                 allowed = allowed.Concat(e.Attributes.Keys.Where(name => name.StartsWith("data-gubb-param-", StringComparison.Ordinal))).ToArray();
+            if (isRating)
+                allowed = ["id", "class", "style", "data-gubb-rating", "data-gubb-value", "data-gubb-maximum", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "autofocus"];
             if (checkboxInput)
                 allowed = allowed.Concat(["data-gubb-three-state", "data-gubb-indeterminate", "data-gubb-appearance"]).ToArray();
             if (tag == "textarea") allowed = allowed.Concat(["data-gubb-on-text-changed", "data-gubb-highlight", "data-gubb-highlight-palette"]).ToArray();
@@ -1384,7 +1396,7 @@ public static class HtmlUiCompiler
             {
                 if (autofocusAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(autofocusAttribute.Value, "autofocus"))
                     Fail(autofocusAttribute.Offset, "autofocus must be bare, empty, or exactly \"autofocus\".");
-                if (kind is not ("textbox" or "textarea" or "button" or "checkbox" or "radiobutton" or "slider" or "select"))
+                if (kind is not ("textbox" or "textarea" or "button" or "checkbox" or "radiobutton" or "slider" or "rating" or "select"))
                     Fail(autofocusAttribute.Offset, $"autofocus is unsupported for control kind '{kind}'.");
                 allowed = allowed.Append("autofocus").ToArray();
                 if (++autofocusCount > 1) Fail(autofocusAttribute.Offset, "A form can have only one autofocus control.");
@@ -1448,6 +1460,8 @@ public static class HtmlUiCompiler
             bool? progressIsEnabled = null, labelIsEnabled = null;
             if (tag == "progress") progressIsEnabled = ParseBooleanAttribute(e, "data-gubb-is-enabled");
             if (tag == "label") labelIsEnabled = ParseBooleanAttribute(e, "data-gubb-is-enabled");
+            bool? ratingIsEnabled = isRating ? ParseBooleanAttribute(e, "data-gubb-is-enabled") : null;
+            bool? ratingIsTabStop = isRating ? ParseBooleanAttribute(e, "data-gubb-is-tab-stop") : null;
             if (isNumericUpDown)
             {
                 numericValue = ParseNumericAttribute(e, "data-gubb-value", 0m);
@@ -1569,6 +1583,16 @@ public static class HtmlUiCompiler
             int rangeValue = 50;
             int rangeMinimum = 0, rangeMaximum = 100;
             bool hasRangeMinimum = false, hasRangeMaximum = false;
+            int ratingValue = 0, ratingMaximum = 5;
+            if (isRating)
+            {
+                if (e.Attributes.TryGetValue("data-gubb-maximum", out var ratingMaximumAttribute) &&
+                    (!int.TryParse(ratingMaximumAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingMaximum) || ratingMaximum <= 0))
+                    Fail(ratingMaximumAttribute.Offset, "Rating maximum must be a positive integral Int32 value.");
+                if (e.Attributes.TryGetValue("data-gubb-value", out var ratingValueAttribute) &&
+                    !int.TryParse(ratingValueAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingValue))
+                    Fail(ratingValueAttribute.Offset, "Rating value must be an integral Int32 value.");
+            }
             if (rangeInput)
             {
                 if (e.Attributes.TryGetValue("min", out var minimumAttribute))
@@ -1684,6 +1708,7 @@ public static class HtmlUiCompiler
             var classes = (GetNullable(e, "class") ?? "").Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToList();
             if (tag == "progress" && !classes.Contains("gubb-progress", StringComparer.Ordinal)) classes.Add("gubb-progress");
             if (rangeInput && !classes.Contains("gubb-slider", StringComparer.Ordinal)) classes.Add("gubb-slider");
+            if (isRating && !classes.Contains("gubb-rating", StringComparer.Ordinal)) classes.Add("gubb-rating");
             if (isScrollBar && !classes.Contains("gubb-scrollbar", StringComparer.Ordinal)) classes.Add("gubb-scrollbar");
             if (classes.Any(token => token.Any(char.IsWhiteSpace))) Fail(e.Attributes["class"].Offset, "Class tokens cannot contain whitespace other than ASCII HTML separators.");
             int index = nodes.Count;
@@ -1856,6 +1881,13 @@ public static class HtmlUiCompiler
                 if (hasRangeMinimum) properties.Add(new("minimum", CompiledValue.From((double)rangeMinimum)));
                 if (hasRangeMaximum) properties.Add(new("maximum", CompiledValue.From((double)rangeMaximum)));
                 properties.Add(new("value", CompiledValue.From((double)rangeValue)));
+            }
+            if (isRating)
+            {
+                properties.Add(new("maximum", CompiledValue.From((double)ratingMaximum)));
+                properties.Add(new("value", CompiledValue.From((double)ratingValue)));
+                if (ratingIsEnabled is bool enabled) properties.Add(new("is-enabled", CompiledValue.From(enabled)));
+                if (ratingIsTabStop is bool tabStop) properties.Add(new("is-tab-stop", CompiledValue.From(tabStop)));
             }
             if (tag == "input" && !rangeInput && !buttonInput && !checkboxInput && !radioInput)
             {
@@ -2687,6 +2719,7 @@ public static class HtmlUiCompiler
                 "data-gubb-richtextview" => "richtextview",
                 "data-gubb-statusbar" => "statusbar",
                 "data-gubb-numericupdown" => "numericupdown",
+                "data-gubb-rating" => "rating",
                 "data-gubb-groupbox" => "groupbox",
                 "data-gubb-filebrowser" => "filebrowser",
                 "data-gubb-component" => "component",

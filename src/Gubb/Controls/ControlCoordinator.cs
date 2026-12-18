@@ -8640,14 +8640,22 @@ internal sealed class ControlCoordinator : IDisposable
             scrollState.ModeX, scrollState.ModeY, out geometry);
     }
 
-    private HashSet<UiElement> GetHoveredElementsAt(double x, double y, BlockLayoutResult? candidateLayout = null)
+    private HashSet<UiElement> GetHoveredElementsAt(double x, double y, out UiElement? target,
+        out BlockLayoutResult? targetLayout, BlockLayoutResult? candidateLayout = null)
     {
         bool inside = double.IsFinite(x) && double.IsFinite(y) && _viewport.Contains(x, y);
-        UiElement? target = null;
+        target = null;
+        targetLayout = null;
         if (inside && candidateLayout is not null)
+        {
             target = FindHoverTarget(candidateLayout, x, y);
+            targetLayout = candidateLayout;
+        }
         else if (inside && !_updating && !_modelDirty && !_stateChanged && _usesBlockLayout && _completedBlockLayout is { } layout)
+        {
             target = FindHoverTarget(layout, x, y);
+            targetLayout = layout;
+        }
         else if (inside && HitTest(x, y) is { } hit)
             target = hit;
         var hovered = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
@@ -8707,7 +8715,11 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool SetHoverAt(double x, double y, BlockLayoutResult? candidateLayout = null)
     {
-        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, candidateLayout);
+        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
+            out BlockLayoutResult? targetLayout, candidateLayout);
+        if (targetLayout is not null && target is not null && targetLayout.TryGetDisplayBounds(target, out LayoutBox targetBox))
+            target.ObserveResolvedPointerPosition(x - targetBox.ContentBox.X, y - targetBox.ContentBox.Y,
+                targetBox.ContentBox.Width, targetBox.ContentBox.Height);
         bool changed = false;
         // Compare the whole path before state changes can notify the host.
         foreach (var element in _elements)
@@ -8722,7 +8734,12 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool SetHoverAtGuarded(double x, double y, Func<bool> continuationCurrent)
     {
         if (!continuationCurrent()) return false;
-        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y);
+        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
+            out BlockLayoutResult? targetLayout);
+        if (targetLayout is not null && target is not null && targetLayout.TryGetDisplayBounds(target, out LayoutBox targetBox))
+            target.ObserveResolvedPointerPosition(x - targetBox.ContentBox.X, y - targetBox.ContentBox.Y,
+                targetBox.ContentBox.Width, targetBox.ContentBox.Height);
+        if (!continuationCurrent()) return false;
         UiElement[] elements = _elements;
         foreach (UiElement element in elements)
         {

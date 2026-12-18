@@ -475,6 +475,7 @@ internal static class Program
                 new DropDownOption("TextBox", "textbox"),
                 new DropDownOption("Slider", "slider"),
                 new DropDownOption("ProgressBar", "progress"),
+                new DropDownOption("Rating", "rating"),
                 new DropDownOption("CheckBox", "checkbox"),
                 new DropDownOption("DropDownList", "select"),
                 new DropDownOption("ListBox", "listbox"),
@@ -576,7 +577,7 @@ internal static class Program
         private static readonly (string Kind, string Caption)[] PaletteKinds =
         [
             ("label", "Label"), ("button", "Button"), ("textbox", "TextBox"),
-            ("slider", "Slider"), ("progress", "ProgressBar"), ("checkbox", "CheckBox"),
+            ("slider", "Slider"), ("progress", "ProgressBar"), ("rating", "Rating"), ("checkbox", "CheckBox"),
             ("select", "DropDownList"), ("listbox", "ListBox"), ("treeview", "TreeView"),
             ("groupbox", "GroupBox"), ("expander", "Expander"), ("scrollpanel", "ScrollPanel"),
             ("timepicker", "TimePicker"), ("colourpicker", "ColourPicker"), ("datepicker", "DatePicker"),
@@ -593,7 +594,7 @@ internal static class Program
         ];
         private static readonly (string Key, string Caption, string[] Kinds)[] ToolboxGroups =
         [
-            ("inputs", "Inputs", ["textbox", "textarea", "slider", "progress", "numericupdown", "domainupdown"]),
+            ("inputs", "Inputs", ["textbox", "textarea", "slider", "progress", "rating", "numericupdown", "domainupdown"]),
             ("choices", "Choices and pickers", ["checkbox", "radiobutton", "select", "listbox", "combobox", "togglebutton", "linklabel", "timepicker", "colourpicker", "datepicker", "calendar"]),
             ("containers", "Containers and navigation", ["groupbox", "expander", "scrollpanel", "filebrowser", "tabview", "splitcontainer", "toolbar", "scrollbar"]),
             ("data", "Data", ["treeview", "listview", "propertygrid", "datagrid", "barchart"]),
@@ -3600,9 +3601,9 @@ internal static class Program
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
                         "checkbox" => Copy(node, properties: ReplaceCheckBoxState(node, checkState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
-                        "slider" or "progress" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
+                        "slider" or "progress" or "rating" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
                         "element" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "togglebutton" or "listbox" or "listview" or "splitcontainer" or "toolbar" or "timepicker" or "colourpicker" or "datepicker" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" when text.Length == 0 => node,
-                        _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, or ProgressBar to edit its authored value; a blank container field only permits colour changes.")
+                        _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, ProgressBar or Rating to edit its authored value; a blank container field only permits colour changes.")
                     };
                     next = ReplaceNode(model, index, changed);
                     status = node.Kind == "checkbox"
@@ -3669,7 +3670,7 @@ internal static class Program
                     source = node.Kind switch
                     {
                         "checkbox" => DesignerSourceEdits.SetInputCheckBoxState(source, model, index, _checkedValue.CheckState),
-                        "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "slider" or "progress" or "rating" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
                         _ => source
                     };
                 }
@@ -4208,6 +4209,7 @@ internal static class Program
                 {
                     "slider" => "gubb-slider",
                     "progress" => "gubb-progress",
+                    "rating" => "gubb-rating",
                     "scrollbar" => "gubb-scrollbar",
                     _ => null
                 };
@@ -5694,6 +5696,7 @@ internal static class Program
             "checkbox" => "CheckBox",
             "slider" => "Slider",
             "progress" => "ProgressBar",
+            "rating" => "Rating",
             "textarea" => "TextEditor",
             "combobox" => "ComboBox",
             "select" => "DropDownList",
@@ -5732,6 +5735,7 @@ internal static class Program
         {
             "slider" => value == "gubb-slider",
             "progress" => value == "gubb-progress",
+            "rating" => value == "gubb-rating",
             "scrollbar" => value == "gubb-scrollbar",
             _ => false
         };
@@ -5949,7 +5953,7 @@ internal static class Program
                 : isTabViewPage ? IsTextBoxSingleLine(pageCaption)
                 : node.Kind is "label" or "button" or "textbox");
             bool hasCheckedValue = node.Kind == "checkbox";
-            bool hasNumericValue = node.Kind is "slider" or "progress";
+            bool hasNumericValue = node.Kind is "slider" or "progress" or "rating";
             _valueHeading.Text = hasCheckedValue ? "Checked" : "Value";
             _valueHeading.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue || hasNumericValue ? LayoutDisplay.Block : LayoutDisplay.None);
             _checkedValue.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue ? LayoutDisplay.Block : LayoutDisplay.None);
@@ -6973,7 +6977,7 @@ internal static class Program
         private int ReadNumericValue()
         {
             if (!_numericValue.TryCommit())
-                throw new InvalidDataException("Slider and ProgressBar authored values must be signed Int32 integers.");
+                throw new InvalidDataException("Slider, ProgressBar and Rating authored values must be signed Int32 integers.");
             return decimal.ToInt32(_numericValue.Value);
         }
     }
@@ -7055,7 +7059,7 @@ internal static class Program
     }
 
     private static IEnumerable<CompiledNodeDefinition> Selectable(CompiledUiDescription description) =>
-        description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
+        description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "rating" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
 
     private static CompiledNodeDefinition? FirstSelectable(CompiledUiDescription description)
     {
@@ -7622,7 +7626,7 @@ internal static class Program
                 var tabStopProperties = node.Properties.Where(value => value.Key == "is-tab-stop").ToArray();
                 var autofocusProperties = node.Properties.Where(value => value.Key == "autofocus").ToArray();
                 if (autofocusProperties.Length > 1 || autofocusProperties.Length == 1 &&
-                    (node.Kind is not ("textbox" or "textarea" or "button" or "checkbox" or "radiobutton" or "slider" or "select") ||
+                    (node.Kind is not ("textbox" or "textarea" or "button" or "checkbox" or "radiobutton" or "slider" or "rating" or "select") ||
                      autofocusProperties[0].Value is not { Kind: CompiledValueKind.String, Value: string marker } ||
                      !string.Equals(marker, "autofocus", StringComparison.Ordinal)))
                     throw new InvalidDataException("Autofocus must be one canonical marker on a supported control kind.");
@@ -7643,7 +7647,7 @@ internal static class Program
                 if (enabledProperties.Length == 1)
                 {
                     var enabledProperty = enabledProperties[0].Value;
-                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "select" or "progress" or "label"))
+                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "rating" or "select" or "progress" or "label"))
                         throw new InvalidDataException($"Property 'is-enabled' is unsupported for node kind '{node.Kind}'.");
                     if (enabledProperty.Kind != CompiledValueKind.Boolean || enabledProperty.Value is not bool isEnabled)
                         throw new InvalidDataException("Property 'is-enabled' requires a Boolean value.");
@@ -7683,7 +7687,7 @@ internal static class Program
                 if (tabStopProperties.Length == 1)
                 {
                     var tabStopProperty = tabStopProperties[0].Value;
-                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "select"))
+                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "rating" or "select"))
                         throw new InvalidDataException($"Property 'is-tab-stop' is unsupported for node kind '{node.Kind}'.");
                     if (tabStopProperty.Kind != CompiledValueKind.Boolean || tabStopProperty.Value is not bool value)
                         throw new InvalidDataException("Property 'is-tab-stop' requires a Boolean value.");
@@ -7774,7 +7778,28 @@ internal static class Program
                     placeholder = value;
                 }
                 bool buttonInput = node.Kind == "button" && string.Equals(node.Tag, "input", StringComparison.OrdinalIgnoreCase);
-                string tag = buttonInput ? "input" : node.Tag ?? node.Kind switch { "element" or "splitcontainer" or "groupbox" => "div", "label" => "label", "button" => "button", "checkbox" or "textbox" or "slider" => "input", "textarea" => "textarea", "progress" => "progress", "select" => "select", _ => throw new InvalidDataException($"Unsupported node kind '{node.Kind}'.") };
+                string tag = buttonInput ? "input" : node.Tag ?? node.Kind switch { "element" or "splitcontainer" or "groupbox" or "rating" => "div", "label" => "label", "button" => "button", "checkbox" or "textbox" or "slider" => "input", "textarea" => "textarea", "progress" => "progress", "select" => "select", _ => throw new InvalidDataException($"Unsupported node kind '{node.Kind}'.") };
+                int ratingValue = 0, ratingMaximum = 5;
+                if (node.Kind == "rating")
+                {
+                    if (!IsTag(tag, "div") || string.IsNullOrWhiteSpace(node.Id) || index == description.RootNodeIndex ||
+                        pageTitle is not null || node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0)
+                        throw new InvalidDataException("A Rating requires a nested div with a non-blank id, no content, events or instance boundary.");
+                    ratingValue = ReadRatingNumber("value", 0);
+                    ratingMaximum = ReadRatingNumber("maximum", 5, requirePositive: true);
+                    if (node.Properties.Any(property => property.Key is not ("value" or "maximum" or "is-enabled" or "is-tab-stop" or "autofocus")))
+                        throw new InvalidDataException("Rating contains an unsupported property.");
+                }
+                int ReadRatingNumber(string name, int defaultValue, bool requirePositive = false)
+                {
+                    CompiledPropertyValue[] matches = node.Properties.Where(property => property.Key == name).ToArray();
+                    if (matches.Length == 0) return defaultValue;
+                    if (matches.Length != 1 || matches[0].Value is not { Kind: CompiledValueKind.Number, Value: double number } ||
+                        !double.IsFinite(number) || number != Math.Truncate(number) ||
+                        number < (requirePositive ? 1 : int.MinValue) || number > int.MaxValue)
+                        throw new InvalidDataException($"Rating {name} must be one {(requirePositive ? "positive" : "signed")} Int32 number.");
+                    return (int)number;
+                }
                 if (node.Kind == "progress" && enabledProperties.Length == 1 && !string.Equals(tag, "progress", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Progress 'is-enabled' requires the resolved tag to be progress.");
                 if (node.Kind == "label" && enabledProperties.Length == 1 && !string.Equals(tag, "label", StringComparison.OrdinalIgnoreCase))
@@ -7811,6 +7836,12 @@ internal static class Program
                 output.Append('<').Append(tag);
                 if (node.Id is not null) Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
+                if (node.Kind == "rating")
+                {
+                    Attribute("data-gubb-rating", "true");
+                    Attribute("data-gubb-value", ratingValue.ToString(CultureInfo.InvariantCulture));
+                    Attribute("data-gubb-maximum", ratingMaximum.ToString(CultureInfo.InvariantCulture));
+                }
                 string? authoredMenuLayout = node.Properties.FirstOrDefault(property => property.Key == "authored-menu-layout")?.Value.Value as string;
                 if (authoredMenuLayout == "bar")
                 {
@@ -7869,7 +7900,7 @@ internal static class Program
                 }
                 if (pageTitle is not null) Attribute("data-gubb-tab-title", pageTitle);
                 if (hasLabelFor) Attribute("for", labelFor);
-                if (node.Kind == "label" && enabledProperties.Length == 1)
+                if ((node.Kind is "label" or "rating") && enabledProperties.Length == 1)
                     Attribute("data-gubb-is-enabled", (bool)enabledProperties[0].Value.Value! ? "true" : "false");
                 if (tableColumnSpan is int span)
                 {
@@ -7894,7 +7925,7 @@ internal static class Program
                 }
                 if (node.IsInstanceBoundary) Attribute("data-gubb-instance", "true");
                 if (autofocusProperties.Length == 1) Attribute("autofocus", "");
-                if (disabled && node.Kind is not ("progress" or "label")) Attribute("disabled", "");
+                if (disabled && node.Kind is not ("progress" or "label" or "rating")) Attribute("disabled", "");
                 if (node.Kind == "checkbox")
                 {
                     Attribute("type", "checkbox");
@@ -7905,7 +7936,11 @@ internal static class Program
                     else if (checkedState) Attribute("checked", "");
                 }
                 if (readOnly) Attribute("readonly", "");
-                if (tabStop is bool isTabStop) Attribute("tabindex", isTabStop ? "0" : "-1");
+                if (tabStop is bool isTabStop)
+                {
+                    if (node.Kind == "rating") Attribute("data-gubb-is-tab-stop", isTabStop ? "true" : "false");
+                    else Attribute("tabindex", isTabStop ? "0" : "-1");
+                }
                 if (node.Kind == "textbox")
                 {
                     if (!IsTag(tag, "input"))

@@ -106,6 +106,9 @@ internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> 
                 case CustomDrawText text:
                     context.DrawPreparedText(text.Layout, text.Foreground, Translate(text.Bounds), text.Alignment);
                     break;
+                case CustomDrawImage image:
+                    if (context.SupportsRasterImages) context.DrawImage(image.Image, Translate(image.Bounds));
+                    break;
                 case CustomBaseContentMarker:
                     break;
                 default:

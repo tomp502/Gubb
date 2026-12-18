@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Choose a whole-star Rating — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+          <a href="rating.html" aria-current="page">Rating</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Choose a whole-star Rating</h1>
+<p class="lede">Show a committed score, preview another score while the pointer moves over the stars, then choose it with a click or keyboard.</p>
+
+<h2>Author a Rating in HTML</h2>
+<p>Place a Rating as a nested <code>div</code> with an ID. The defaults draw five stars; these attributes start at three out of five.</p>
+<pre><code class="language-html">&lt;div id="quality" data-gubb-rating="true"
+     data-gubb-value="3" data-gubb-maximum="5"&gt;&lt;/div&gt;</code></pre>
+<p><code>Maximum</code> must be positive. <code>Value</code> is an integer and clamps to zero through the maximum, as it does when assigned in C#. Set the same property through <code>data-gubb-bind-value</code> to use the ordinary typed value binding.</p>
+
+<h2>Build it in C#</h2>
+<p>Add the control to an existing parent. Setting the maximum first makes the value range clear; the initializer also starts at three out of five.</p>
+<pre><code class="language-csharp">var rating = new Rating { Id = "quality", Maximum = 5, Value = 3 };
+parent.AddChild(rating);</code></pre>
+
+<h2>Read committed changes in C#</h2>
+<p>Hovering previews a score and leaving restores the committed value. <code>ValueChanged</code> runs only when a new score is committed. The arrow keys move one star; Home clears the score and End selects the maximum.</p>
+<pre><code class="language-csharp">Rating rating = GetControl&lt;Rating&gt;("quality");
+Label result = GetControl&lt;Label&gt;("result");
+rating.ValueChanged += (_, args) =&gt;
+    result.Text = $"Rating: {args.Value} of {rating.Maximum}";</code></pre>
+
+<h2>Replace the star artwork</h2>
+<p>The supplied filled and outline stars are SVG. Copy replacement images beside the form's CSS file, then use their project-relative paths. The compiler embeds them in the form; add <code>currentColor</code> to tint supported monochrome artwork. Untinted PNGs keep their original colours.</p>
+<pre><code class="language-css">#quality {
+  -gubb-rating-filled-image: url("stars-filled.png");
+  -gubb-rating-empty-image: url("stars-outline.png");
+}</code></pre>
+<p>For C# styles, load a PNG through <code>RasterImage.LoadPng</code> and use <code>ArtworkStyles.RatingFilledImage</code> or <code>ArtworkStyles.RatingEmptyImage</code>. Passing <code>null</code> explicitly suppresses that image; it does not restore the supplied star.</p>
+<pre><code class="language-csharp">using Gubb.Assets;
+using Gubb.Styling;
+
+using var filledFile = File.OpenRead("stars-filled.png");
+using var emptyFile = File.OpenRead("stars-outline.png");
+var styles = new StyleSheet([new StyleRule("#quality",
+    ArtworkStyles.RatingFilledImage(RasterImage.LoadPng(filledFile)),
+    ArtworkStyles.RatingEmptyImage(RasterImage.LoadPng(emptyFile)))]);
+root.SetStyleSheets([styles]);</code></pre>
+
+<p class="note-box"><strong>N.B.</strong> Gubb XAML has no Rating element. Use compiled HTML or construct <code>Rating</code> in C#.</p>
+<p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">CustomCombined.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemesFormSample.cs">CombinedThemesFormSample.cs</a> for the live Gallery example. See the <a href="styling.html">control artwork guide</a> for the shared PNG and SVG loading patterns.</p>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>
