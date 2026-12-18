@@ -276,6 +276,8 @@ public sealed class ControlDrawingReplayTests
             out EffectiveStyle<CssVerticalGradient?> stockImage), Is.True);
         CssVerticalGradient stockGradient = stockImage.Value!;
         Assert.That(stockGradient, Is.Not.Null);
+        Assert.That(stockFrame.DrawOrder.Any(entry => Equals(entry.Decoration?.BackgroundImage, stockGradient)), Is.True,
+            "The stock XP Button gradient is captured as a separate face decoration.");
         var stockContext = new RecordingContext();
         stockFrame.Draw(stockContext, viewport);
         Assert.That(stockContext.Fills, Is.Not.Empty, "The stock Button records its normal paint before an app reset.");
@@ -292,6 +294,8 @@ public sealed class ControlDrawingReplayTests
                 new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, reset))])]);
             coordinator.Update(viewport);
             using ControlFrame frame = coordinator.Capture();
+            Assert.That(frame.DrawOrder.Any(entry => Equals(entry.Decoration?.BackgroundImage, stockGradient)), Is.False,
+                $"{name} removes the supplied XP Button gradient from the captured face.");
             var context = new RecordingContext();
             frame.Draw(context, viewport);
             Assert.That(context.Fills, Is.Not.EqualTo(stockContext.Fills),
@@ -301,6 +305,8 @@ public sealed class ControlDrawingReplayTests
         root.SetStyleSheets([]);
         coordinator.Update(viewport);
         using ControlFrame restoredFrame = coordinator.Capture();
+        Assert.That(restoredFrame.DrawOrder.Any(entry => Equals(entry.Decoration?.BackgroundImage, stockGradient)), Is.True,
+            "Clearing the reset restores the captured XP Button gradient.");
         var restoredContext = new RecordingContext();
         restoredFrame.Draw(restoredContext, viewport);
         Assert.That(restoredContext.Fills, Is.EqualTo(stockContext.Fills),
