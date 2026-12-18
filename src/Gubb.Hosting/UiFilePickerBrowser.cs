@@ -8,6 +8,14 @@ namespace Gubb.Hosting;
 
 internal sealed record FilePickerBrowserFilter(string Label, IReadOnlyList<string> Extensions);
 
+internal interface IUiFilePickerRequest
+{
+    bool ValidationPending { get; }
+    bool IsCurrent(UiFilePickerBrowser browser, UiWindow child);
+    void Accept(UiFilePickerBrowser browser);
+    void SelectionChanged(UiFilePickerBrowser browser);
+}
+
 /// <summary>Chooser adapter around the embeddable directory browser.</summary>
 internal sealed class UiFilePickerBrowser : IDisposable
 {
@@ -21,10 +29,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private readonly string? _rememberedStartDirectory;
     private readonly Action<string>? _onRememberedStartFailed;
     private readonly string? _suggestedFileName;
-    private readonly Action<UiFilePickerBrowser> _onAccept;
-    private readonly Func<UiFilePickerBrowser, UiWindow, bool> _isCurrentRequest;
-    private readonly Func<bool> _saveValidationPending;
-    private readonly Action<UiFilePickerBrowser>? _selectionChanged;
+    private readonly IUiFilePickerRequest _request;
     private readonly UiRoot _root;
     private readonly PickerInputOwner _contentRoot;
     private readonly UiFileBrowser _browser;
@@ -48,8 +53,6 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private readonly Dictionary<string, DecodedRasterImage?> _fileIconResults = new(StringComparer.OrdinalIgnoreCase);
     private UiWindow? _child;
     private Func<bool>? _compositionEnterHandler;
-    private Func<bool, UiKeyModifiers, bool, bool>? _historyShortcutHandler;
-    private Func<char, UiKeyModifiers, bool, bool>? _editShortcutHandler;
     private UiPostHandle? _ownerPosts;
     private CancellationTokenSource? _placesResolutionCancellation;
     private IUiNativeFileIconSession? _iconSession;
@@ -79,16 +82,12 @@ internal sealed class UiFilePickerBrowser : IDisposable
 
     internal UiFilePickerBrowser(UiFilePickerMode mode, string acceptCaption, string? startDirectory,
         string? rememberedStartDirectory, Action<string>? onRememberedStartFailed, string? suggestedFileName,
-        IReadOnlyList<FilePickerBrowserFilter> filters, Action<UiFilePickerBrowser> onAccept,
-        Func<UiFilePickerBrowser, UiWindow, bool> isCurrentRequest, Func<bool> saveValidationPending,
-        Action<UiFilePickerBrowser>? selectionChanged = null,
+        IReadOnlyList<FilePickerBrowserFilter> filters, IUiFilePickerRequest request,
         bool multipleSelection = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(acceptCaption);
         ArgumentNullException.ThrowIfNull(filters);
-        ArgumentNullException.ThrowIfNull(onAccept);
-        ArgumentNullException.ThrowIfNull(isCurrentRequest);
-        ArgumentNullException.ThrowIfNull(saveValidationPending);
+        ArgumentNullException.ThrowIfNull(request);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         _mode = mode;
         _multipleSelection = multipleSelection;
@@ -96,10 +95,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _rememberedStartDirectory = rememberedStartDirectory;
         _onRememberedStartFailed = onRememberedStartFailed;
         _suggestedFileName = suggestedFileName;
-        _onAccept = onAccept;
-        _isCurrentRequest = isCurrentRequest;
-        _saveValidationPending = saveValidationPending;
-        _selectionChanged = selectionChanged;
+        _request = request;
         FilePickerBrowserFilter[] supplied = filters.ToArray();
         int existingAllFiles = Array.FindIndex(supplied, filter => filter.Extensions.Count == 0);
         if (existingAllFiles >= 0)
@@ -230,7 +226,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
     internal UiFileBrowserSelectionSnapshot? CaptureMultipleSelectionSnapshot() =>
         _multipleSelection ? _browser.CaptureMultipleSelectionSnapshot() : null;
     internal bool IsCurrentMultipleSelectionSnapshot(UiFileBrowserSelectionSnapshot snapshot) =>
-        _multipleSelection && _child is { } child && _isCurrentRequest(this, child) &&
+        _multipleSelection && _child is { } child && _request.IsCurrent(this, child) &&
         _browser.IsCurrentMultipleSelectionSnapshot(snapshot, child);
     internal ValidationSelection? CaptureSelectionForValidation()
     {
@@ -269,7 +265,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
     internal bool IsCurrentValidationSelection(ValidationSelection selection)
     {
         if (selection.MultipleSnapshot is { } snapshot) return IsCurrentMultipleSelectionSnapshot(snapshot);
-        return _child is { } child && _isCurrentRequest(this, child) && SelectionRevision == selection.Revision &&
+        return _child is { } child && _request.IsCurrent(this, child) && SelectionRevision == selection.Revision &&
             string.Equals(DirectoryPath, selection.Directory, StringComparison.Ordinal) &&
             string.Equals(FileName, selection.FileNames[0], StringComparison.Ordinal);
     }
@@ -286,6 +282,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         if (_child is not null) throw new InvalidOperationException("The browser is already attached to a window.");
         _child = child;
         _ownerPosts = ownerPosts;
+        child.AttachFilePickerBrowser(this);
         if (iconSource is not null)
         {
             _iconSession = iconSource.CreateFileIconSession();
@@ -296,10 +293,6 @@ internal sealed class UiFilePickerBrowser : IDisposable
         child.Closed += OnChildClosed;
         _compositionEnterHandler = () => OnEnter(child);
         _browser.BindCompositionEnterHandler(_compositionEnterHandler);
-        _historyShortcutHandler = HandleHistoryShortcut;
-        _editShortcutHandler = HandleEditShortcut;
-        child.BindPickerHistoryHandler(_historyShortcutHandler);
-        child.BindPickerEditShortcutHandler(_editShortcutHandler);
         string initial = _startDirectory ?? _rememberedStartDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         bool initialPathIsValid = !string.IsNullOrWhiteSpace(initial);
         _browser.Attach(child, initial, initialPathIsValid);
@@ -380,7 +373,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _browser.NavigateHistory(_history[target]);
     }
 
-    private bool HandleHistoryShortcut(bool backward, UiKeyModifiers modifiers, bool repeat)
+    internal bool DispatchHistoryShortcut(bool backward, UiKeyModifiers modifiers, bool repeat)
     {
         if (repeat || modifiers != UiKeyModifiers.Alt || _child is not { } child || !IsCurrentFor(child)) return false;
         bool wasPending = _browser.NavigationPending;
@@ -389,7 +382,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         return !wasPending && _browser.NavigationPending;
     }
 
-    private bool HandleEditShortcut(char letter, UiKeyModifiers modifiers, bool repeat)
+    internal bool DispatchEditShortcut(char letter, UiKeyModifiers modifiers, bool repeat)
     {
         char key = char.ToUpperInvariant(letter);
         if (!(key == 'L' && modifiers == UiKeyModifiers.Control || key == 'D' && modifiers == UiKeyModifiers.Alt) ||
@@ -445,13 +438,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _placesResolutionCancellation?.Cancel();
         _placesResolutionCancellation?.Dispose();
         _placesResolutionCancellation = null;
-        if (_child is { } child)
-        {
-            if (_historyShortcutHandler is { } historyHandler) child.ClearPickerHistoryHandler(historyHandler);
-            if (_editShortcutHandler is { } editHandler) child.ClearPickerEditShortcutHandler(editHandler);
-        }
-        _historyShortcutHandler = null;
-        _editShortcutHandler = null;
+        if (_child is { } child) child.DetachFilePickerBrowser(this);
         if (_compositionEnterHandler is { } enterHandler)
         {
             _browser.ClearCompositionEnterHandler(enterHandler);
@@ -622,7 +609,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
             _status.Text = "Choose Go to use that location, or Reset path to return to this folder.";
             return;
         }
-        try { _onAccept(this); }
+        try { _request.Accept(this); }
         catch (Exception error) { _status.Text = error.Message; }
     }
 
@@ -699,7 +686,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
             _browser.NavigationPending || string.IsNullOrWhiteSpace(_browser.DirectoryPath)) return;
         UiWindow? child = _child;
         AdvanceSelectionRevision();
-        if (child is null || !IsCurrentFor(child) || !_isCurrentRequest(this, child)) return;
+        if (child is null || !IsCurrentFor(child)) return;
         _newFolderRowVisible = true;
         _newFolderRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         UpdateNewFolderAvailability();
@@ -726,7 +713,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         if (_mode != UiFilePickerMode.SaveAs || _disposed || _browsingStopped || _folderCreationPending ||
             child is null || child.State != UiWindowState.Open || _browser.NavigationPending || string.IsNullOrWhiteSpace(directory))
             return;
-        if (!_isCurrentRequest(this, child) || _saveValidationPending()) return;
+        if (!_request.IsCurrent(this, child) || _request.ValidationPending) return;
         if (!string.Equals(_browser.Location.Text, UiFileBrowser.SafeDisplayText(directory), StringComparison.Ordinal))
         {
             _status.Text = "Choose Go to use that location, or Reset path to return to this folder.";
@@ -791,7 +778,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         void Deliver()
         {
             if (generation != _folderCreationGeneration || !_folderCreationPending || _disposed || _browsingStopped ||
-                !ReferenceEquals(_child, child) || !IsCurrentFor(child) || !_isCurrentRequest(this, child))
+                !ReferenceEquals(_child, child) || !IsCurrentFor(child))
             {
                 ReleaseFolderCreationCancellation(cancellation, cancel: true);
                 return;
@@ -841,7 +828,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private void UpdateNewFolderAvailability()
     {
         if (_mode != UiFilePickerMode.SaveAs || _disposed || _browsingStopped) return;
-        bool current = _child is { State: UiWindowState.Open } child && _isCurrentRequest(this, child);
+        bool current = _child is { State: UiWindowState.Open } child && _request.IsCurrent(this, child);
         _newFolderButton.IsEnabled = current && !_folderCreationPending && !_browser.NavigationPending &&
             !_newFolderRowVisible && !string.IsNullOrWhiteSpace(_browser.DirectoryPath);
     }
@@ -851,7 +838,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         ClearDroppedFolderCreation();
         unchecked { _selectionRevision++; }
         _folderCreationCancellation?.Cancel();
-        _selectionChanged?.Invoke(this);
+        _request.SelectionChanged(this);
     }
 
     private void ClearDroppedFolderCreation()

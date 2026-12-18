@@ -342,7 +342,7 @@ internal static class Program
         private readonly Dictionary<string, TreeNode> _formFileNodesByKey = new(StringComparer.Ordinal);
         private readonly Dictionary<TreeNode, FormFileEntry> _formFileEntries = new(ReferenceEqualityComparer.Instance);
         private long _formFilesGeneration;
-        private UiWindow.DesignerFileIconAttachment? _formFileIcons;
+        private DesignerFileIconAttachment? _formFileIcons;
         private bool _showEditPartialSource;
         private bool _showingCssSource;
         private bool RelativeCssEditMode => !CatalogueMode && !PreserveSource && _relativeCssSessionActive;
@@ -1374,7 +1374,7 @@ internal static class Program
                     resizeHotkey = Hotkeys.Register(window, new KeyChord(Hotkey.F8), ToggleResizeTrace);
                     SetStatus("Resize timing capture is available; press F8 to start or stop it.");
                 }
-                _formFileIcons = window.AttachDesignerFileIcons();
+                _formFileIcons = new DesignerFileIconAttachment(window);
                 RefreshFormFiles();
                 if (window.Geometry is { } geometry) ApplyLayout(geometry.ContentBounds);
                 _dragDrop = window.DragDrop;
