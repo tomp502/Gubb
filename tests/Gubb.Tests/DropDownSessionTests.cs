@@ -21,19 +21,29 @@ public sealed class DropDownSessionTests
             new DropDownOption("Gamma", "gamma")
         ], 0);
         internal UiRoot Root { get; } = new();
+        private readonly bool _usesRootLayout;
         internal ControlCoordinator Coordinator { get; }
         internal DropDownOpenRequest Request { get; }
         internal DropDownListSession Session { get; }
 
         internal Harness(StyleSheet[]? authors = null)
         {
-            if (authors is not null) Root.SetStyleSheets(authors);
-            Owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            Owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
-            Owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
-            Root.AddChild(Owner);
-            Coordinator = new(Root, static () => { });
-            Coordinator.Update(Content);
+            _usesRootLayout = authors is not null;
+            if (_usesRootLayout)
+            {
+                Root.SetStyleSheets(authors!);
+                Owner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                Owner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+                Owner.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+                Root.AddChild(Owner);
+                Coordinator = new(Root, static () => { });
+                Coordinator.Update(Content);
+            }
+            else
+            {
+                Coordinator = new([new ControlPlacement(Owner, OwnerBounds)], null, static () => { });
+                Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]);
+            }
             Assert.That(Coordinator.SetKeyboardTarget(Owner), Is.True);
             Coordinator.SetKeyboardFocus(true);
             Assert.That(Coordinator.TryGetDisplayPlacement(Owner, out LogicalBounds actualBounds, out LogicalBounds actualClip), Is.True);
@@ -45,8 +55,14 @@ public sealed class DropDownSessionTests
 
         internal DropDownOperationContext Context() => new(Coordinator, Content, true, 1,
             () => new(true, true, true, false, false, true, 1),
-            () => Coordinator.Update(Content),
+            UpdateLayout,
             () => { }, () => { }, () => { });
+
+        private void UpdateLayout()
+        {
+            if (_usesRootLayout) Coordinator.Update(Content);
+            else Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]);
+        }
 
         internal void Open()
         {
