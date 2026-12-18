@@ -17,7 +17,7 @@ namespace Gubb.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
 [InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.7")]
-[ProvideEditorFactory(typeof(GubbDesignerEditorFactory), 101, TrustLevel = __VSPackageTrustLevel.Trusted)]
+[ProvideEditorFactory(typeof(GubbDesignerEditorFactory), 101)]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]
 [Guid(PackageGuidString)]
@@ -41,13 +41,20 @@ public sealed class GubbDesignerPackage : AsyncPackage
         await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
         _monitorSelection = await GetServiceAsync(typeof(SVsShellMonitorSelection)) as IVsMonitorSelection;
         _componentModel = await GetServiceAsync(typeof(SComponentModel)) as IComponentModel;
-        _editorAdapters = _componentModel?.GetService<IVsEditorAdaptersFactoryService>();
-        _documents = _componentModel?.GetService<ITextDocumentFactoryService>();
+        if (_componentModel is null)
+            throw new InvalidOperationException("Visual Studio did not provide its editor component model.");
+        _editorAdapters = _componentModel.GetService<IVsEditorAdaptersFactoryService>();
+        if (_editorAdapters is null)
+            throw new InvalidOperationException("Visual Studio did not provide its editor adapter service.");
+        _documents = _componentModel.GetService<ITextDocumentFactoryService>();
+        Microsoft.VisualStudio.Text.Operations.ITextUndoHistoryRegistry? undoHistories =
+            _componentModel.GetService<Microsoft.VisualStudio.Text.Operations.ITextUndoHistoryRegistry>();
+        if (undoHistories is null)
+            throw new InvalidOperationException("Visual Studio did not provide its text undo history registry.");
         _runningDocuments = await GetServiceAsync(typeof(SVsRunningDocumentTable)) as IVsRunningDocumentTable;
         _runningDocuments4 = _runningDocuments as IVsRunningDocumentTable4;
 
-        RegisterEditorFactory(new GubbDesignerEditorFactory(this, _editorAdapters!,
-            _componentModel!.GetService<Microsoft.VisualStudio.Text.Operations.ITextUndoHistoryRegistry>()));
+        RegisterEditorFactory(new GubbDesignerEditorFactory(this, _editorAdapters, undoHistories));
 
         if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService commands)
         {

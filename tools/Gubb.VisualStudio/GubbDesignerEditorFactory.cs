@@ -13,6 +13,7 @@ using Microsoft.VisualStudio.Shell.Interop;
 using Microsoft.VisualStudio.Shell.Design.Serialization;
 using Microsoft.VisualStudio.Text;
 using Microsoft.VisualStudio.Text.Editor;
+using Microsoft.VisualStudio.Text.Operations;
 using Microsoft.VisualStudio.TextManager.Interop;
 using OLEServiceProvider = Microsoft.VisualStudio.OLE.Interop.IServiceProvider;
 
@@ -34,7 +35,7 @@ internal sealed class GubbDesignerEditorFactory : IVsEditorFactory
     }
 
     public int SetSite(OLEServiceProvider psp) { _oleSite = psp; return VSConstants.S_OK; }
-    public void Close() { }
+    public int Close() => VSConstants.S_OK;
 
     public int MapLogicalView(ref Guid logicalView, out string physicalView)
     {
@@ -65,7 +66,6 @@ internal sealed class GubbDesignerEditorFactory : IVsEditorFactory
             {
                 lines = existingLines;
                 primaryDocData = existing;
-                docData = existingDocData;
             }
             else if (existing is IVsTextBufferProvider bufferProvider)
             {
@@ -73,7 +73,6 @@ internal sealed class GubbDesignerEditorFactory : IVsEditorFactory
                 if (bufferResult < 0)
                     return VSConstants.VS_E_INCOMPATIBLEDOCDATA;
                 primaryDocData = existing;
-                docData = existingDocData;
             }
             else
             {
@@ -82,7 +81,10 @@ internal sealed class GubbDesignerEditorFactory : IVsEditorFactory
         }
         else
         {
-            lines = _adapters.CreateVsTextBufferAdapter(_oleSite);
+            if (_oleSite is null)
+                return VSConstants.E_FAIL;
+            object adaptedBuffer = _adapters.CreateVsTextBufferAdapter(_oleSite);
+            lines = adaptedBuffer as IVsTextLines ?? throw new InvalidOperationException("Visual Studio did not create an editable text buffer.");
             primaryDocData = lines;
         }
 
@@ -91,15 +93,24 @@ internal sealed class GubbDesignerEditorFactory : IVsEditorFactory
         {
             pane = new GubbDesignerDocumentPane(_package, _adapters, _undoHistories, _oleSite!, hierarchy, itemId, documentMoniker, lines, primaryDocData);
         }
-        catch
+        catch (Exception ex)
         {
+            ActivityLog.LogError("Gubb Designer", ex.ToString());
             return VSConstants.E_FAIL;
         }
         if (existingDocData != IntPtr.Zero)
             Marshal.AddRef(existingDocData);
-        docView = Marshal.GetIUnknownForObject(pane);
-        if (existingDocData == IntPtr.Zero)
-            docData = Marshal.GetIUnknownForObject(lines);
+        try
+        {
+            docView = Marshal.GetIUnknownForObject(pane);
+            docData = existingDocData != IntPtr.Zero ? existingDocData : Marshal.GetIUnknownForObject(lines);
+        }
+        catch
+        {
+            if (existingDocData != IntPtr.Zero)
+                Marshal.Release(existingDocData);
+            throw;
+        }
         caption = string.Empty;
         commandUi = GubbDesignerPackage.CommandSetGuid;
         createDocumentWindow = 0;
@@ -158,7 +169,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         if (TryGetProjectRoot(hierarchy, out string projectRoot))
         {
             _projectRoot = projectRoot;
-            _sourceWorkspace.Loaded += OnSourceWorkspaceLoaded;
+            _root.Loaded += OnSourceWorkspaceLoaded;
         }
         else
         {
@@ -169,21 +180,13 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private void OnSourceWorkspaceLoaded(object sender, RoutedEventArgs args)
     {
-        _sourceWorkspace.Loaded -= OnSourceWorkspaceLoaded;
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _root.Loaded -= OnSourceWorkspaceLoaded;
         Configure(_projectRoot, _package.RunningDocumentTable,
             _package.RunningDocumentTable as IVsRunningDocumentTable4, _package.DocumentFactory);
     }
 
-    public override int QueryClose(out bool canClose)
-    {
-        ThreadHelper.ThrowIfNotOnUIThread();
-        canClose = true;
-        if (_closed) return VSConstants.S_OK;
-        // Related CSS documents participate in Visual Studio's save prompt and Save All.
-        return VSConstants.S_OK;
-    }
-
-    public override void OnClose()
+    protected override void OnClose()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_closed) return;
@@ -255,6 +258,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private SourceDocument CreateSourceDocument(string path, IVsTextLines lines, bool isHtml)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         var codeWindow = _adapters.CreateVsCodeWindowAdapter(_oleSite);
         Marshal.ThrowExceptionForHR(codeWindow.SetBuffer(lines));
         IVsUIElementPane uiPane = (IVsUIElementPane)codeWindow;
@@ -280,6 +284,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private void AddTab(SourceTab source)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         var button = new Button
         {
             Content = TabCaption(source),
@@ -302,6 +307,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         if (_selectedSource?.TabButton is not null)
             _selectedSource.TabButton.IsEnabled = true;
         _selectedSource = source;
+        _sourceContent.Children.Remove(_sourceStatus);
         if (source.TabButton is not null)
             source.TabButton.IsEnabled = false;
         _sourceStatus.Text = string.Empty;
@@ -351,6 +357,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private static bool TryGetProjectRoot(IVsHierarchy hierarchy, out string projectRoot)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         projectRoot = string.Empty;
         if (hierarchy.GetProperty(VSConstants.VSITEMID_ROOT, (int)__VSHPROPID.VSHPROPID_ProjectDir, out object value) < 0 ||
             value is not string directory || string.IsNullOrWhiteSpace(directory))
@@ -361,6 +368,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private void UpdateTabCaptions()
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         foreach (SourceTab source in _sourceTabs.Values)
         {
             if (source.TabButton is null) continue;
@@ -370,6 +378,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private void RemoveTab(SourceTab tab)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (ReferenceEquals(_selectedSource, tab))
             SelectSource(_sourceTabs[_formPath]);
         _sourceTabs.Remove(tab.Path);
@@ -380,6 +389,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private static IVsTextLines GetTextLines(object docData)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (docData is IVsTextLines lines) return lines;
         if (docData is IVsTextBufferProvider provider && provider.GetTextBuffer(out IVsTextLines provided) >= 0)
             return provided;
@@ -388,17 +398,20 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     int IVsHasRelatedSaveItems.GetRelatedSaveTreeItems(VSSAVETREEITEM parent, uint count, VSSAVETREEITEM[] items, out uint itemCount)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         return ((IVsHasRelatedSaveItems)_docDataService).GetRelatedSaveTreeItems(parent, count, items, out itemCount);
     }
 
-    public override object GetService(Type serviceType)
+    protected override object GetService(Type serviceType)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (serviceType == typeof(IVsHasRelatedSaveItems)) return _docDataService;
         return base.GetService(serviceType);
     }
 
     public int QueryStatus(ref Guid commandGroup, uint commandCount, OLECMD[] commands, IntPtr commandText)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (_selectedSource?.IsHtml == false &&
             commandGroup == VSConstants.GUID_VSStandardCommandSet97 && commandCount > 0 &&
             commands[0].cmdID == 110)
@@ -408,11 +421,12 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         }
         if (_selectedSource?.Source is not null)
             return _selectedSource.Source.CommandTarget.QueryStatus(ref commandGroup, commandCount, commands, commandText);
-        return VSConstants.OLECMDERR_E_UNKNOWNGROUP;
+        return VSConstants.E_NOTIMPL;
     }
 
     public int Exec(ref Guid commandGroup, uint commandId, uint executeOptions, IntPtr input, IntPtr output)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (_selectedSource?.Source is not null)
         {
             if (!_selectedSource.IsHtml && commandGroup == VSConstants.GUID_VSStandardCommandSet97 && commandId == 110)
@@ -421,11 +435,12 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
             UpdateTabCaptions();
             return result;
         }
-        return VSConstants.OLECMDERR_E_UNKNOWNGROUP;
+        return VSConstants.E_NOTIMPL;
     }
 
     private int SaveSelectedCss()
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         IVsRunningDocumentTable? table = _package.RunningDocumentTable;
         if (table is null || _selectedSource is null)
             return VSConstants.E_FAIL;
@@ -443,13 +458,14 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
     {
         private readonly IOleCommandTarget _commandTarget;
         private readonly IVsUIElementPane _uiPane;
-        private readonly ITextDocumentFactoryService? _documents;
-        private readonly EventHandler<TextContentChangedEventArgs> _bufferChanged;
+        private readonly ITextDocument? _document;
+        private readonly EventHandler _dirtyStateChanged;
         private readonly Action _refreshTabs;
         public SourceDocument(string path, IVsCodeWindow codeWindow, IVsUIElementPane uiPane,
             IVsTextView nativeView, IWpfTextViewHost host, FrameworkElement element, bool isHtml,
             ITextDocumentFactoryService? documents, Action refreshTabs)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             Path = path;
             _uiPane = uiPane;
             NativeView = nativeView;
@@ -457,10 +473,21 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
             Element = element;
             IsHtml = isHtml;
             _commandTarget = codeWindow as IOleCommandTarget ?? (IOleCommandTarget)nativeView;
-            _documents = documents;
             _refreshTabs = refreshTabs;
-            _bufferChanged = (_, _) => _refreshTabs();
-            host.TextView.TextBuffer.Changed += _bufferChanged;
+            if (documents is not null && documents.TryGetTextDocument(host.TextView.TextDataModel.DocumentBuffer, out ITextDocument document))
+            {
+                _document = document;
+                _dirtyStateChanged = (_, _) =>
+                {
+                    ThreadHelper.ThrowIfNotOnUIThread();
+                    _refreshTabs();
+                };
+                _document.DirtyStateChanged += _dirtyStateChanged;
+            }
+            else
+            {
+                _dirtyStateChanged = (_, _) => { };
+            }
         }
         public string Path { get; }
         public IVsTextView NativeView { get; }
@@ -468,12 +495,13 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         public FrameworkElement Element { get; }
         public bool IsHtml { get; }
         public IOleCommandTarget CommandTarget => _commandTarget;
-        public bool IsDirty => _documents is not null &&
-            _documents.TryGetTextDocument(Host.TextView.TextDataModel.DocumentBuffer, out ITextDocument document) && document.IsDirty;
+        public bool IsDirty => _document?.IsDirty == true;
         public Button? TabButton { get; set; }
         public void Dispose()
         {
-            Host.TextView.TextBuffer.Changed -= _bufferChanged;
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (_document is not null)
+                _document.DirtyStateChanged -= _dirtyStateChanged;
             _uiPane.CloseUIElementPane();
         }
     }
