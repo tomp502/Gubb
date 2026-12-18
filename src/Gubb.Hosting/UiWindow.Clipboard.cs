@@ -150,65 +150,12 @@ public sealed partial class UiWindow
             cancellationToken, managedCompletion);
         ClipboardReadRequest? previous = _clipboardReadRequest;
         _clipboardReadRequest = request;
-        if (previous is not null) FinishClipboardRead(previous, new(ClipboardStatus.Cancelled), cancelNative: true);
-
-        if (request.IsTerminal) return request;
-        request.RegisterCancellation();
-        if (request.IsTerminal) return request;
-        if (request.NativeClipboard is null)
-        {
-            FinishClipboardRead(request, new(ClipboardStatus.Unavailable), cancelNative: false);
-            return request;
-        }
-
-        try
-        {
-            request.NativeClipboard.ReadClipboardText(request.NativeCompletion);
-            if (request.IsTerminal)
-                request.NativeClipboard.CancelClipboardRead(request.NativeCompletion);
-        }
-        catch (Exception error)
-        {
-            FinishClipboardRead(request, new(ClipboardStatus.Failed, Detail: error.Message), cancelNative: true);
-        }
+        previous?.Cancel();
+        request.Start();
         return request;
     }
 
-    private void CancelPendingClipboardRead()
-    {
-        if (_clipboardReadRequest is { } request)
-            FinishClipboardRead(request, new(ClipboardStatus.Cancelled), cancelNative: true);
-    }
-
-    private void CancelClipboardRead(ClipboardReadRequest request)
-    {
-        if (!ReferenceEquals(_clipboardReadRequest, request) || request.IsTerminal) return;
-        FinishClipboardRead(request, new(ClipboardStatus.Cancelled), cancelNative: true);
-    }
-
-    private void CompleteClipboardRead(ClipboardReadRequest request, ClipboardReadResult result)
-    {
-        if (Environment.CurrentManagedThreadId != _ownerThread)
-            throw new InvalidOperationException("Clipboard completion must run on the window's owner thread.");
-        if (!ReferenceEquals(_clipboardReadRequest, request) || request.IsTerminal) return;
-        if (_context.IsRetained || _state != UiWindowState.Open || !ReferenceEquals(_native, request.NativeWindow) ||
-            request.CancellationToken.IsCancellationRequested)
-            result = new(ClipboardStatus.Cancelled);
-        FinishClipboardRead(request, result, cancelNative: false);
-    }
-
-    private void FinishClipboardRead(ClipboardReadRequest request, ClipboardReadResult result, bool cancelNative)
-    {
-        if (!request.TryMarkTerminal()) return;
-        if (ReferenceEquals(_clipboardReadRequest, request)) _clipboardReadRequest = null;
-        request.UnregisterCancellation();
-        if (cancelNative && request.NativeClipboard is { } clipboard)
-        {
-            try { clipboard.CancelClipboardRead(request.NativeCompletion); }
-            catch (Exception error) { _context.CaptureFailure(error); }
-        }
-        request.TryComplete(result);
-    }
+    private void CancelPendingClipboardRead() => _clipboardReadRequest?.Cancel();
 
     private sealed class ClipboardReadRequest
     {
@@ -241,17 +188,51 @@ public sealed partial class UiWindow
         internal bool IsTerminal => Volatile.Read(ref _terminal) != 0;
         internal ValueTask<ClipboardReadResult> ValueTask => new(_completion!.Task);
 
-        internal void RegisterCancellation()
+        internal void Start()
         {
-            if (!CancellationToken.CanBeCanceled) return;
-            CancellationTokenRegistration registration = CancellationToken.Register(static state =>
-                ((ClipboardReadRequest)state!).CancellationRequested(), this);
-            _registration = registration;
-            if (IsTerminal) _registration.Unregister();
+            if (CancellationToken.CanBeCanceled)
+            {
+                CancellationTokenRegistration registration = CancellationToken.Register(static state =>
+                    ((ClipboardReadRequest)state!).CancellationRequested(), this);
+                _registration = registration;
+                if (IsTerminal) _registration.Unregister();
+            }
+            if (IsTerminal) return;
+            if (!ReferenceEquals(_window._clipboardReadRequest, this))
+            {
+                Cancel();
+                return;
+            }
+            if (NativeClipboard is null)
+            {
+                Finish(new(ClipboardStatus.Unavailable), cancelNative: false);
+                return;
+            }
+            try
+            {
+                NativeClipboard.ReadClipboardText(NativeCompletion);
+            }
+            catch (Exception error)
+            {
+                Finish(new(ClipboardStatus.Failed, Detail: error.Message), cancelNative: true);
+            }
         }
 
-        internal bool TryMarkTerminal() => Interlocked.Exchange(ref _terminal, 1) == 0;
-        internal void UnregisterCancellation() => _registration.Unregister();
+        internal void Cancel() => Finish(new(ClipboardStatus.Cancelled), cancelNative: true);
+
+        private void Finish(ClipboardReadResult result, bool cancelNative)
+        {
+            if (Interlocked.Exchange(ref _terminal, 1) != 0) return;
+            if (ReferenceEquals(_window._clipboardReadRequest, this)) _window._clipboardReadRequest = null;
+            _registration.Unregister();
+            if (cancelNative && NativeClipboard is { } clipboard)
+            {
+                try { clipboard.CancelClipboardRead(NativeCompletion); }
+                catch (Exception error) { _window._context.CaptureFailure(error); }
+            }
+            TryComplete(result);
+        }
+
         internal void TryComplete(ClipboardReadResult result)
         {
             _completion?.TrySetResult(result);
@@ -263,12 +244,21 @@ public sealed partial class UiWindow
         {
             if (Environment.CurrentManagedThreadId == _window._ownerThread)
             {
-                _window.CancelClipboardRead(this);
+                Cancel();
                 return;
             }
-            _posts.TryPost(() => _window.CancelClipboardRead(this));
+            _posts.TryPost(Cancel);
         }
 
-        private void Complete(ClipboardReadResult result) => _window.CompleteClipboardRead(this, result);
+        private void Complete(ClipboardReadResult result)
+        {
+            if (Environment.CurrentManagedThreadId != _window._ownerThread)
+                throw new InvalidOperationException("Clipboard completion must run on the window's owner thread.");
+            if (!ReferenceEquals(_window._clipboardReadRequest, this) || IsTerminal) return;
+            if (_window._context.IsRetained || _window._state != UiWindowState.Open ||
+                !ReferenceEquals(_window._native, NativeWindow) || CancellationToken.IsCancellationRequested)
+                result = new(ClipboardStatus.Cancelled);
+            Finish(result, cancelNative: false);
+        }
     }
 }

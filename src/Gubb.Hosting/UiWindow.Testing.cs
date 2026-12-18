@@ -550,7 +550,7 @@ public sealed partial class UiWindow
     internal bool IsTestingContentControl(UiElement element) => BelongsToContent(element);
     internal bool IsTestingCurrentContentMenu(ContextMenuSession session) =>
         _activeContentMenuOpening is { } opening && ReferenceEquals(opening.Session, session) &&
-        ReferenceEquals(_menuSession, session) && IsCurrentContentMenuOpeningIdentity(opening);
+        ReferenceEquals(_menuSession, session) && opening.IsCurrentIdentity(this);
 
     internal bool CanAdmitTestingComboBoxPopup(DropDownListSession session, ControlCoordinator coordinator,
         UiNativeInputFacts facts, bool surfaceVisible) => ReferenceEquals(_dropDownSession, session) && session.IsOpen &&

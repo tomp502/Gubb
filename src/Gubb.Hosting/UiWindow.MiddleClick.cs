@@ -5,12 +5,12 @@ namespace Gubb.Hosting;
 
 public sealed partial class UiWindow
 {
-    private const double MiddleClickGestureTolerance = 8;
     private MiddleClickGesture? _middleClickGesture;
 
     private sealed class MiddleClickGesture(UiElement element, Control hitControl, long elementAttachment,
         long hitAttachment, ControlCoordinator.DisableRevisionStamp disableStamp, double x, double y)
     {
+        private const double MovementTolerance = 8;
         internal UiElement Element { get; } = element;
         internal Control HitControl { get; } = hitControl;
         internal long ElementAttachment { get; } = elementAttachment;
@@ -19,6 +19,13 @@ public sealed partial class UiWindow
         internal double X { get; } = x;
         internal double Y { get; } = y;
         internal bool Dispatching { get; set; }
+
+        internal bool ContainsMovement(double x, double y)
+        {
+            if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
+            double dx = x - X, dy = y - Y;
+            return dx * dx + dy * dy <= MovementTolerance * MovementTolerance;
+        }
     }
 
     private bool IsMiddleClickInputBlocked
@@ -60,7 +67,7 @@ public sealed partial class UiWindow
             return;
         }
         if (_middleClickGesture is not { } gesture) return;
-        if (IsMiddleClickInputBlocked || !WithinMiddleClickTolerance(gesture, x, y) ||
+        if (IsMiddleClickInputBlocked || !gesture.ContainsMovement(x, y) ||
             _coordinator is not { } coordinator || !coordinator.IsMiddleClickTargetCurrent(gesture.Element,
                 gesture.ElementAttachment, gesture.HitControl, gesture.HitAttachment, gesture.DisableStamp, x, y))
             CancelMiddleClickGesture();
@@ -70,7 +77,7 @@ public sealed partial class UiWindow
     {
         VerifyOwnerThread();
         if (_middleClickGesture is not { Dispatching: false } gesture) return;
-        if (IsMiddleClickInputBlocked || !WithinMiddleClickTolerance(gesture, x, y) ||
+        if (IsMiddleClickInputBlocked || !gesture.ContainsMovement(x, y) ||
             _coordinator is not { } coordinator || !coordinator.IsMiddleClickTargetCurrent(gesture.Element,
                 gesture.ElementAttachment, gesture.HitControl, gesture.HitAttachment, gesture.DisableStamp, x, y))
         {
@@ -83,7 +90,7 @@ public sealed partial class UiWindow
         try
         {
             bool invoked = Invoke(_middleClick, args);
-            if (invoked && !args.Handled && ReferenceEquals(gesture.HitControl, args.Element) &&
+            if (invoked && !args.Handled &&
                 ReferenceEquals(_middleClickGesture, gesture) && IsMiddleClickGestureTargetCurrent(gesture))
                 TryBeginMiddleClickTextAutoScroll(gesture.HitControl, args.X, args.Y);
         }
@@ -111,10 +118,4 @@ public sealed partial class UiWindow
         if (_middleClickGesture is not null && IsMiddleClickInputBlocked) CancelMiddleClickGesture();
     }
 
-    private static bool WithinMiddleClickTolerance(MiddleClickGesture gesture, double x, double y)
-    {
-        if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
-        double dx = x - gesture.X, dy = y - gesture.Y;
-        return dx * dx + dy * dy <= MiddleClickGestureTolerance * MiddleClickGestureTolerance;
-    }
 }
