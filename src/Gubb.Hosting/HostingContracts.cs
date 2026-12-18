@@ -2463,7 +2463,7 @@ public sealed partial class UiWindow : IDisposable
     private bool IsAuthoredAutofocusTerminallyBlocked()
     {
         if (_state != UiWindowState.Open || _context.IsRetained || IsOwnerModalInputBlocked || _interactionsStopped ||
-            _dropDownActivationInProgress || IsMenuBarModeActive || _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
+            _dropDownActivationInProgress || IsMenuBarModeActive || HasPendingMenuBarOpen || _menuKeyDebt is not null ||
             _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
             _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
             _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
@@ -2538,7 +2538,7 @@ public sealed partial class UiWindow : IDisposable
     {
         if (_state != UiWindowState.Open || _context.IsRetained || _geometry is null || IsOwnerModalInputBlocked ||
             !ReferenceEquals(coordinator, _coordinator) || _interactionsStopped || _dropDownActivationInProgress ||
-            IsMenuBarModeActive || _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
+            IsMenuBarModeActive || HasPendingMenuBarOpen || _menuKeyDebt is not null ||
             _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
             _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
             _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
@@ -3610,8 +3610,13 @@ public sealed partial class UiWindow : IDisposable
         DisposeToolTipOverlay(ref failure);
         try { _menuSession?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
         _menuSession = null;
-        try { _menuBarSession?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
-        _menuBarSession = null;
+        MenuRegistration? menuBarRegistration = _menuBarRegistrationToken;
+        try { menuBarRegistration?.Session?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
+        if (menuBarRegistration is not null)
+        {
+            menuBarRegistration.Session = null;
+            menuBarRegistration.OpenSession = null;
+        }
         DropDownListSession? dropDown = _dropDownSession;
         DropDownOpenRequest? request = dropDown?.Request;
         if (_context.IsRetained && request is not null) request.Cancelled = null;
@@ -3626,6 +3631,7 @@ public sealed partial class UiWindow : IDisposable
         try { _captionLayoutResolver?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
         _captionLayoutResolver = null;
         InvalidateMenuRegistration();
+        _menuBarRegistrationToken = null;
     }
     private void UpdateContinuousRendering()
     {
@@ -3647,13 +3653,11 @@ public sealed partial class UiWindow : IDisposable
         try
         {
             ControlCoordinator coordinator = _coordinator;
-            long focusRevision = coordinator.KeyboardFocusRevision;
-            Control? focusedAtInputStart = coordinator.FocusedControlForOwner as Control;
             action(coordinator);
             CancelMiddleClickGestureIfBlocked();
             TryAuthoredAutofocus();
             RefreshFormDefaultCue();
-            CompletePendingDropDownRequest(coordinator, focusedAtInputStart, focusRevision);
+            CompleteDropDownActivation();
         }
         catch (Exception error) { if (_native is not null) _native.CaptureCallbackError(error); else _context.CaptureFailure(error); }
     }

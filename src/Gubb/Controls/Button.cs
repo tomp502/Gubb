@@ -454,8 +454,8 @@ public class Button : Control
         owner.ResolveOwnedButtonLogicalFocusTarget(this) is not null
             ? owner.ResolveOwnedButtonTabTarget(this)
             : this;
-    internal bool IsMenuBarHeaderCandidate =>
-        !TabView.TryGetOwnedHeaderIndex(this, out _, out _) &&
+    internal bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && IsMenuBarHeaderCandidate;
+    internal bool IsMenuBarHeaderCandidate => !TabView.TryGetOwnedHeaderIndex(this, out _, out _) &&
         (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonMenuBarHeaderCandidate(this));
 
     internal bool IsCollectionPartActivatable => CollectionOwner is not { } owner ||
@@ -1093,7 +1093,9 @@ public class Button : Control
 
     internal void DispatchClick()
     {
-        long dispatchId = ClickDispatching?.Invoke(this) ?? 0;
+        Func<Button, long>? dispatching = ClickDispatching;
+        Action<Button, long, bool>? dispatched = ClickDispatched;
+        long dispatchId = dispatching?.Invoke(this) ?? 0;
         bool completed = false;
         try
         {
@@ -1101,7 +1103,7 @@ public class Button : Control
             OnClick(EventArgs.Empty);
             completed = true;
         }
-        finally { ClickDispatched?.Invoke(this, dispatchId, completed); }
+        finally { dispatched?.Invoke(this, dispatchId, completed); }
     }
 
     /// <summary>Publishes the button's click notification.</summary>

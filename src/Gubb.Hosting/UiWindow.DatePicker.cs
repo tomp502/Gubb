@@ -19,12 +19,6 @@ public sealed partial class UiWindow
         DatePickerSession session = new(request, renderSession.PrepareText, renderSession.MeasureText,
             () => _native?.Invalidate());
         _datePickerSession = session;
-        request.Cancelled = () =>
-        {
-            session.RequestCancelled();
-            EnterDatePickerTerminal(session);
-            if (!_dropDownActivationInProgress) RetireInactiveDatePickerSession(session);
-        };
         DropDownOpenResult result;
         try { result = session.TryOpen(CreateDatePickerOperationContext(session)); }
         catch
@@ -40,8 +34,6 @@ public sealed partial class UiWindow
         EnterDatePickerTerminal(session);
         request.Cancel();
         session.Dispose();
-        request.Dispose();
-        session.TakeRetiredRequest()?.Dispose();
         _retiredDatePickerSessions.Remove(session);
         _datePickerRetiredCaptureGeneration.Remove(session);
     }
@@ -58,10 +50,14 @@ public sealed partial class UiWindow
             ReleaseOwnedPopupPointerCapture(session);
             _datePickerRetiredCaptureGeneration.Add(session,
                 _nativePointerCaptureGeneration == expectedGeneration ? expectedGeneration : long.MinValue);
+            if (!session.HasConsumedReleases && !session.HasTrackedPointerPress)
+                RemoveDatePickerRetirementIndex(session);
             return;
         }
         // Clearing the active identity first prevents release callbacks from retiring a replacement session.
         ReleaseOwnedPopupPointerCapture(session);
+        if (!session.HasConsumedReleases && !session.HasTrackedPointerPress)
+            RemoveDatePickerRetirementIndex(session);
     }
 
     private void RetainDatePickerReleaseDebt(DatePickerSession session)
@@ -100,7 +96,7 @@ public sealed partial class UiWindow
                 return false;
             case DatePickerRoute.Commit:
                 if (key == DropDownKey.Enter) _dropDownKeyReleaseDebt.Add(DropDownKey.Enter);
-                CommitDatePickerSession(session, route.Date, route.SessionVersion);
+                CommitDatePickerSession(session);
                 return true;
             case DatePickerRoute.ContinueContent: return false;
             default: return true;
@@ -114,19 +110,17 @@ public sealed partial class UiWindow
         finally { CompleteDatePickerSessionTerminally(session); }
     }
 
-    private void CommitDatePickerSession(DatePickerSession session, DateOnly date, long version)
+    private void CommitDatePickerSession(DatePickerSession session)
     {
         if (!ReferenceEquals(_datePickerSession, session) || _state != UiWindowState.Open || _coordinator is null || _geometry is null)
             return;
-        try { session.Commit(CreateDatePickerOperationContext(session), date, version); }
+        try { session.CommitPending(CreateDatePickerOperationContext(session)); }
         finally { CompleteDatePickerSessionTerminally(session); }
     }
 
     private void CompleteDatePickerSessionTerminally(DatePickerSession session)
     {
         EnterDatePickerTerminal(session);
-        DropDownOpenRequest? request = session.TakeRetiredRequest();
-        request?.Dispose();
         if (session.HasConsumedReleases) RetainDatePickerReleaseDebt(session);
         else
         {
@@ -152,7 +146,6 @@ public sealed partial class UiWindow
     private void DisposeDatePickerSessionWithoutReleaseDebt(DatePickerSession session)
     {
         RemoveDatePickerRetirementIndex(session);
-        session.TakeRetiredRequest()?.Dispose();
         session.Dispose();
     }
 
@@ -258,8 +251,6 @@ public sealed partial class UiWindow
             if (_context.IsRetained && request is not null) request.Cancelled = null;
             else try { request?.Cancel(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
             try { active.Dispose(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
-            try { request?.Dispose(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
-            try { active.TakeRetiredRequest()?.Dispose(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
         }
         foreach (DatePickerSession retired in _retiredDatePickerSessions.ToArray())
         {
@@ -267,7 +258,6 @@ public sealed partial class UiWindow
             _datePickerRetiredCaptureGeneration.Remove(retired);
             try { ReleaseOwnedPopupPointerCapture(retired); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
             try { retired.Dispose(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
-            try { retired.TakeRetiredRequest()?.Dispose(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
         }
     }
 }

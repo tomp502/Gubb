@@ -60,7 +60,7 @@ public abstract class Control : UiElement
         bool allowSelectAllFallback, TextCommandRoute route) => false;
     internal virtual bool HandleTextClipboardCommand(ControlCoordinator coordinator, EditorKey key,
         Action<Action<string?, string?>>? readClipboard, Func<string, string?>? writeClipboard,
-        Control? expectedEditor, Func<bool>? stillAdmissible) => false;
+        Control? expectedEditor, Func<bool>? stillAdmissible, Action? afterAcceptedEdit) => false;
 
     internal virtual bool ApplyCommittedTextInput(string text, Func<bool> ordinaryInputIsCurrent,
         Func<bool> fixedInputTargetIsCurrent, Func<bool>? nativeEditorInputIsCurrent, Action changed) => false;
@@ -68,7 +68,7 @@ public abstract class Control : UiElement
     internal virtual bool CanExecuteClipboardCommand(EditorKey key) => false;
     internal virtual void ClipboardKeyPressed(EditorKey key,
         Action<Action<string?, string?, Action<bool>>>? readClipboard,
-        Func<string, string?>? writeClipboard, Func<bool> stillCurrent) { }
+        Func<string, string?>? writeClipboard, Func<bool> stillCurrent, Action? afterAcceptedEdit) { }
     internal virtual bool HandlesDocumentPageNavigation => false;
     internal virtual bool HandleDocumentPageNavigation(ControlCoordinator coordinator, EditorKey key,
         bool shift, bool control, bool alt, bool super) => false;

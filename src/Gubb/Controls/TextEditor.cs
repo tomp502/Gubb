@@ -2121,7 +2121,7 @@ public class TextEditor : Control
 
     internal override bool HandleTextClipboardCommand(ControlCoordinator coordinator, EditorKey key,
         Action<Action<string?, string?>>? readClipboard, Func<string, string?>? writeClipboard,
-        Control? expectedEditor, Func<bool>? stillAdmissible)
+        Control? expectedEditor, Func<bool>? stillAdmissible, Action? afterAcceptedEdit)
     {
         if (key is not (EditorKey.Copy or EditorKey.Cut or EditorKey.Paste)) return false;
         TextCommandAdmission admission = CaptureTextCommandAdmission();
@@ -2138,7 +2138,7 @@ public class TextEditor : Control
         if (!Current()) return false;
         Action<Action<string?, string?, Action<bool>>>? admittedRead = coordinator.CreateTextClipboardRead(
             rootAdmission, reservedInputRevision, readClipboard, stillAdmissible);
-        ClipboardKeyPressed(key, admittedRead, writeClipboard, Current);
+        ClipboardKeyPressed(key, admittedRead, writeClipboard, Current, afterAcceptedEdit: null);
         if (key != EditorKey.Paste) coordinator.PublishTextCommandChanged(rootAdmission, reservedInputRevision);
         return true;
     }
@@ -2267,7 +2267,7 @@ public class TextEditor : Control
 
     internal override void ClipboardKeyPressed(EditorKey key,
         Action<Action<string?, string?, Action<bool>>>? readClipboard,
-        Func<string, string?>? writeClipboard, Func<bool> stillCurrent)
+        Func<string, string?>? writeClipboard, Func<bool> stillCurrent, Action? afterAcceptedEdit)
     {
         VerifyOwnerThread();
         if (key is EditorKey.Copy or EditorKey.Cut)

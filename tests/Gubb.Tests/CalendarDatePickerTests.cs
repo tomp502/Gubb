@@ -333,11 +333,11 @@ public sealed class CalendarDatePickerTests
 
         DatePickerRouteResult moved = fixture.Session.RouteKey(fixture.Context, DropDownKey.Right, false, false, false, false, false);
         Assert.That(moved.Route, Is.EqualTo(DatePickerRoute.Consumed));
+        Assert.That(fixture.Session.TestingCalendar!.CandidateDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
         DatePickerRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter, false, false, false, false, false);
         Assert.That(commit.Route, Is.EqualTo(DatePickerRoute.Commit));
-        Assert.That(commit.Date, Is.EqualTo(new DateOnly(2024, 2, 29)));
 
-        fixture.Session.Commit(fixture.Context, commit.Date, commit.SessionVersion);
+        fixture.Session.CommitPending(fixture.Context);
 
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
         Assert.That(fixture.Picker.Part.Caption, Is.EqualTo("29 Feb 2024"));
@@ -365,7 +365,8 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.Picker.Part.Caption, Is.EqualTo("28/02/2024"));
 
         DatePickerRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter, false, false, false, false, false);
-        fixture.Session.Commit(fixture.Context, commit.Date, commit.SessionVersion);
+        Assert.That(commit.Route, Is.EqualTo(DatePickerRoute.Commit));
+        fixture.Session.CommitPending(fixture.Context);
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
         Assert.That(fixture.Picker.Part.Caption, Is.EqualTo("29/02/2024"));
         Assert.That(changes.Select(change => (change.OldDate, change.NewDate)),
@@ -512,8 +513,7 @@ public sealed class CalendarDatePickerTests
         DatePickerRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter,
             false, false, false, false, false);
         Assert.That(commit.Route, Is.EqualTo(DatePickerRoute.Commit));
-        Assert.That(commit.Date, Is.EqualTo(target));
-        fixture.Session.Commit(fixture.Context, commit.Date, commit.SessionVersion);
+        fixture.Session.CommitPending(fixture.Context);
 
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(target));
         Assert.That(changes.Select(change => (change.OldDate, change.NewDate)),

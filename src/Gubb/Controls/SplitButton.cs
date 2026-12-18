@@ -15,7 +15,6 @@ public class SplitButton : UiElement
     private readonly Button _arrow;
     private EventHandler? _click;
     private EventHandler<SplitButtonMenuRequestedEventArgs>? _menuRequested;
-    private bool _menuRegistered;
 
     /// <summary>Creates a split button with an empty primary caption.</summary>
     public SplitButton()
@@ -69,16 +68,20 @@ public class SplitButton : UiElement
 
     internal event EventHandler<SplitButtonMenuRequestedEventArgs>? MenuRequested
     {
-        add { _menuRequested += value; }
-        remove { _menuRequested -= value; }
-    }
-
-    internal void SetMenuRegistered(bool registered)
-    {
-        VerifyOwnerThread();
-        if (_menuRegistered == registered) return;
-        _menuRegistered = registered;
-        NotifyChanged(UiChangeKind.State);
+        add
+        {
+            VerifyOwnerThread();
+            bool wasAvailable = _menuRequested is not null;
+            _menuRequested += value;
+            if (wasAvailable != (_menuRequested is not null)) NotifyChanged(UiChangeKind.State);
+        }
+        remove
+        {
+            VerifyOwnerThread();
+            bool wasAvailable = _menuRequested is not null;
+            _menuRequested -= value;
+            if (wasAvailable != (_menuRequested is not null)) NotifyChanged(UiChangeKind.State);
+        }
     }
 
     internal override bool AddFrameworkStyleContribution(UiElement element,
@@ -149,10 +152,10 @@ public class SplitButton : UiElement
     internal override Control ResolveOwnedButtonTabTarget(Button button) => _primary;
 
     internal override bool IsOwnedButtonSemanticallyActivatable(Button button) =>
-        OwnsInputPart(button) && (ReferenceEquals(button, _primary) || _menuRegistered);
+        OwnsInputPart(button) && (ReferenceEquals(button, _primary) || _menuRequested is not null);
 
     internal override bool IsOwnedButtonEnabled(Button button) => IsEnabled && OwnsInputPart(button) &&
-        (!ReferenceEquals(button, _arrow) || _menuRegistered);
+        (!ReferenceEquals(button, _arrow) || _menuRequested is not null);
 
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {
@@ -174,13 +177,13 @@ public class SplitButton : UiElement
     {
         activationRequested = false;
         if (!OwnsDropDownKeyboardTarget(focused) || key != DropDownKey.Down || repeat ||
-            shift || control || super || !_menuRegistered) return false;
+            shift || control || super || _menuRequested is null) return false;
         coordinator.EnsureCurrentForOwner();
         if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
             !OwnsDropDownKeyboardTarget(focused) || !coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
             return false;
-        _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Keyboard));
+        _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Keyboard, _primary, _arrow));
         return true;
     }
 
@@ -197,7 +200,6 @@ public class SplitButton : UiElement
 
     internal override void ReleaseOwnedResources()
     {
-        _menuRegistered = false;
         _click = null;
         _menuRequested = null;
         if (!_primary.IsDisposed)
@@ -227,12 +229,15 @@ public class SplitButton : UiElement
 
     private void OnArrowClick(object? sender, EventArgs args)
     {
-        if (_menuRegistered && IsEnabled && OwnsInputPart(_arrow))
-            _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Pointer));
+        if (_menuRequested is not null && IsEnabled && OwnsInputPart(_arrow))
+            _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Pointer, _arrow, _arrow));
     }
 }
 
-internal sealed class SplitButtonMenuRequestedEventArgs(SplitButtonMenuInvocation invocation) : EventArgs
+internal sealed class SplitButtonMenuRequestedEventArgs(SplitButtonMenuInvocation invocation,
+    UiElement source, UiElement anchor) : EventArgs
 {
     internal SplitButtonMenuInvocation Invocation { get; } = invocation;
+    internal UiElement Source { get; } = source;
+    internal UiElement Anchor { get; } = anchor;
 }

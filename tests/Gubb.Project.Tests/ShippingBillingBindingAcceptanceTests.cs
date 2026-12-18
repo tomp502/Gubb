@@ -4580,8 +4580,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
     private static void AssertSummary(Label summary, string shipping, string billing) =>
         Assert.That(summary.Text, Is.EqualTo($"Shipping: {shipping}    Billing: {billing}"));
 
-    private static object Field(object instance, string name) =>
-        instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+    private static object Field(object instance, string name)
+    {
+        Type type = instance.GetType();
+        FieldInfo? field = type.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        if (field is not null) return field.GetValue(instance)!;
+        return type.GetProperty(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+    }
 
     private static object Property(object instance, string name) =>
         instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)!.GetValue(instance)

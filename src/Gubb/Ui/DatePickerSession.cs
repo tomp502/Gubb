@@ -6,7 +6,7 @@ using Gubb.Styling;
 namespace Gubb.Ui;
 
 internal enum DatePickerRoute { ContinueContent, Consumed, Cancel, CancelContinueTab, CancelContinueNative, Commit }
-internal readonly record struct DatePickerRouteResult(DatePickerRoute Route, DateOnly Date = default, long SessionVersion = 0);
+internal readonly record struct DatePickerRouteResult(DatePickerRoute Route);
 
 /// <summary>Owns the private, in-content calendar overlay for one DatePicker request.</summary>
 internal sealed class DatePickerSession : IDisposable
@@ -54,7 +54,6 @@ internal sealed class DatePickerSession : IDisposable
 
     private DatePicker? _owner;
     private DropDownOpenRequest? _request;
-    private DropDownOpenRequest? _retiredRequest;
     private UiRoot? _root;
     private Calendar? _calendar;
     private ControlCoordinator? _controls;
@@ -64,6 +63,7 @@ internal sealed class DatePickerSession : IDisposable
     private readonly Action _changed;
     private readonly HashSet<MenuPointerButton> _consumedReleases = [];
     private DateOnly? _pendingActivation;
+    private (DateOnly Date, long Version)? _pendingCommit;
     private bool _busy, _opening, _cancelRequested, _disposed;
     private bool _suspendedMainFocus, _mainFocusSuspensionSucceeded;
     private long _suspendedFocusRevision, _restoredFocusRevision, _geometryRevision, _sessionVersion;
@@ -72,7 +72,7 @@ internal sealed class DatePickerSession : IDisposable
     internal bool IsModal => _busy || _controls is not null;
     internal bool IsOpen => !_busy && _controls is not null;
     internal bool HasConsumedReleases => _consumedReleases.Count != 0;
-    internal DropDownOpenRequest? Request => _request ?? _retiredRequest;
+    internal DropDownOpenRequest? Request => _request;
     internal LogicalBounds Bounds { get; private set; }
     internal ControlCoordinator? Controls => _controls;
     internal long TestingPopupGeneration
@@ -122,6 +122,7 @@ internal sealed class DatePickerSession : IDisposable
         TextContentMeasurer? measureText, Action changed)
     {
         _request = request ?? throw new ArgumentNullException(nameof(request));
+        request.Cancelled = RequestCancelled;
         _owner = request.Owner as DatePicker ?? throw new ArgumentException("The request must belong to a DatePicker.", nameof(request));
         _prepareText = prepareText;
         _measureText = measureText;
@@ -174,7 +175,6 @@ internal sealed class DatePickerSession : IDisposable
         {
             if (!opened)
             {
-                if (_request is { } failedRequest) failedRequest.Cancelled = null;
                 try { context.BeforeSelectionCommit(); }
                 catch
                 {
@@ -349,7 +349,6 @@ internal sealed class DatePickerSession : IDisposable
     {
         if (_busy) { _cancelRequested = true; return; }
         if (_controls is null && _request is null) return;
-        if (_request is { } request) request.Cancelled = null;
         _busy = true;
         try
         {
@@ -362,12 +361,11 @@ internal sealed class DatePickerSession : IDisposable
         finally { RetireOverlay(); ClearActiveState(); if (_disposed) FinalizeDisposed(); }
     }
 
-    internal void Commit(DropDownOperationContext context, DateOnly date, long version)
+    private void Commit(DropDownOperationContext context, DateOnly date, long version)
     {
         DatePicker? owner = _owner;
         DropDownOpenRequest? request = _request;
         if (_busy || owner is null || request is null || version != _sessionVersion) return;
-        request.Cancelled = null;
         _busy = true;
         bool selectionAttempted = false;
         try
@@ -411,10 +409,16 @@ internal sealed class DatePickerSession : IDisposable
         }
     }
 
+    internal void CommitPending(DropDownOperationContext context)
+    {
+        if (_pendingCommit is not { } pending) return;
+        _pendingCommit = null;
+        Commit(context, pending.Date, pending.Version);
+    }
+
     internal bool ConsumeMatchingRelease(MenuPointerButton button) => _consumedReleases.Remove(button);
     internal bool HasTrackedPointerPress => _controls?.HasMouseInteraction == true;
     internal void CancelConsumedReleases() => _consumedReleases.Clear();
-    internal DropDownOpenRequest? TakeRetiredRequest() { DropDownOpenRequest? request = _retiredRequest; _retiredRequest = null; return request; }
 
     private bool TryBuildOverlay(DropDownOperationContext context, LogicalBounds anchor)
     {
@@ -543,7 +547,8 @@ internal sealed class DatePickerSession : IDisposable
     {
         if (_pendingActivation is not { } date) return new(DatePickerRoute.Consumed);
         _pendingActivation = null;
-        return new(DatePickerRoute.Commit, date, _sessionVersion);
+        _pendingCommit = (date, _sessionVersion);
+        return new(DatePickerRoute.Commit);
     }
 
     private T RunGuarded<T>(DropDownOperationContext context, Func<T> operation, T fallback)
@@ -576,8 +581,8 @@ internal sealed class DatePickerSession : IDisposable
     {
         CancelConsumedReleases();
         RetireOverlay();
-        DropDownOpenRequest? request = _request ?? _retiredRequest;
-        _request = _retiredRequest = null;
+        DropDownOpenRequest? request = _request;
+        _request = null;
         _operation = null;
         request?.Dispose();
         _owner = null;
@@ -645,7 +650,7 @@ internal sealed class DatePickerSession : IDisposable
     {
         ControlCoordinator? controls = _controls; UiRoot? root = _root;
         if (_calendar is { } calendar) calendar.DayActivated = null;
-        _controls = null; _root = null; _calendar = null; _pendingActivation = null;
+        _controls = null; _root = null; _calendar = null; _pendingActivation = null; _pendingCommit = null;
         try { controls?.Dispose(); } finally { root?.Dispose(); }
     }
 
@@ -655,10 +660,11 @@ internal sealed class DatePickerSession : IDisposable
         if (_suspendedMainFocus && request is not null)
             request.Coordinator.RetireDropDownKeyboardFocusSuspension(request);
         if (request is not null) request.Cancelled = null;
-        _request = null; _retiredRequest = request; _operation = null; _geometryRevision = 0;
+        _request = null; _operation = null; _geometryRevision = 0;
         _suspendedMainFocus = _mainFocusSuspensionSucceeded = false;
         _suspendedFocusRevision = _restoredFocusRevision = 0;
         _busy = _opening = _cancelRequested = false;
+        request?.Dispose();
     }
 
     private static bool Finite(LogicalBounds b) => double.IsFinite(b.X) && double.IsFinite(b.Y) && double.IsFinite(b.Width) && double.IsFinite(b.Height);

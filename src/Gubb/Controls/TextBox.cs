@@ -152,8 +152,15 @@ public class TextBox : Control
     internal bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
         Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
         bool allowSelectAllFallback, TextCommandRoute route, out bool submitted)
+        => HandleTextKeyCommand(coordinator, key, shift, control, readClipboard, writeClipboard, submitIntent,
+            allowSelectAllFallback, route, out submitted, out _);
+
+    internal bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
+        Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
+        bool allowSelectAllFallback, TextCommandRoute route, out bool submitted, out bool defaultActionEligible)
     {
         submitted = false;
+        defaultActionEligible = false;
         if (key == EditorKey.SelectAll && !allowSelectAllFallback ||
             route == TextCommandRoute.FocusedFallback &&
                 key is (EditorKey.Tab or EditorKey.Copy or EditorKey.Cut or EditorKey.Paste) ||
@@ -172,7 +179,8 @@ public class TextBox : Control
         if (!Current()) return false;
         coordinator.PrepareTextCommandGeometry(this, Current);
         if (!Current()) return false;
-        if (IsSubmitIntent(key, shift, control, submitIntent) && Current() && RaiseSubmitted(shift))
+        bool submitIntentIsEligible = IsSubmitIntent(key, shift, control, submitIntent);
+        if (submitIntentIsEligible && Current() && RaiseSubmitted(shift))
         {
             submitted = true;
             return true;
@@ -185,12 +193,13 @@ public class TextBox : Control
             NotifyCaretMoved(result.PreviousCaret);
         else coordinator.PublishTextCommandChanged(rootAdmission, reservedInputRevision);
         PublishSelectionChanged(result.SelectionChange);
+        defaultActionEligible = result.Handled && submitIntentIsEligible && !shift && !submitted;
         return true;
     }
 
     internal override bool HandleTextClipboardCommand(ControlCoordinator coordinator, EditorKey key,
         Action<Action<string?, string?>>? readClipboard, Func<string, string?>? writeClipboard,
-        Control? expectedEditor, Func<bool>? stillAdmissible)
+        Control? expectedEditor, Func<bool>? stillAdmissible, Action? afterAcceptedEdit)
     {
         if (key is not (EditorKey.Copy or EditorKey.Cut or EditorKey.Paste)) return false;
         TextInputAdmission admission = CaptureTextInputAdmission(clipboard: true);
@@ -207,7 +216,8 @@ public class TextBox : Control
         if (!Current()) return false;
         Action<Action<string?, string?, Action<bool>>>? admittedRead = coordinator.CreateTextClipboardRead(
             rootAdmission, reservedInputRevision, readClipboard, stillAdmissible);
-        ClipboardKeyPressed(key, admittedRead, writeClipboard, Current);
+        ClipboardKeyPressed(key, admittedRead, writeClipboard, Current,
+            key == EditorKey.Paste ? afterAcceptedEdit : null);
         if (key != EditorKey.Paste) coordinator.PublishTextCommandChanged(rootAdmission, reservedInputRevision);
         return true;
     }
@@ -589,7 +599,7 @@ public class TextBox : Control
     };
     internal override void ClipboardKeyPressed(EditorKey key,
         Action<Action<string?, string?, Action<bool>>>? readClipboard,
-        Func<string, string?>? writeClipboard, Func<bool> stillCurrent)
+        Func<string, string?>? writeClipboard, Func<bool> stillCurrent, Action? afterAcceptedEdit)
     {
         VerifyOwnerThread();
         if (key == EditorKey.Copy || key == EditorKey.Cut)
@@ -638,8 +648,9 @@ public class TextBox : Control
                     value = value.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
                     if (hasContent && value.Length == 0) { reportCompletion(true); return; }
                     try { Validate(value); } catch (ArgumentException error) { Fail(error.Message); reportCompletion(true); return; }
-                    ReplaceRange(Math.Min(pasteAnchor, pasteCaret), Math.Max(pasteAnchor, pasteCaret), value,
-                        EditKind.Atomic, preflightHistory: true);
+                    if (ReplaceRange(Math.Min(pasteAnchor, pasteCaret), Math.Max(pasteAnchor, pasteCaret), value,
+                            EditKind.Atomic, preflightHistory: true))
+                        afterAcceptedEdit?.Invoke();
                     reportCompletion(true);
                 }
                 catch (Exception error) { completionException = error; throw; }

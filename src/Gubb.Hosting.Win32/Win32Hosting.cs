@@ -3098,6 +3098,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             {
                 bool submitted;
                 bool textCommandHandled;
+                bool defaultActionEligible;
                 bool previouslyOffered = false;
                 bool originalFocusCurrent = true;
                 bool handled;
@@ -3108,21 +3109,21 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         EditorKey.Home or EditorKey.End or EditorKey.Enter)
                         handled = c.HandlePreviouslyOfferedTextCommandFallback(offer.Focus, offer.Attachment,
                             offer.FocusRevision, ownerKey, shift, ctrl, focusedSubmitIntent,
-                            out submitted, out textCommandHandled, out originalFocusCurrent);
+                            out submitted, out textCommandHandled, out defaultActionEligible, out originalFocusCurrent);
                     else
                     {
-                        submitted = textCommandHandled = false;
+                        submitted = textCommandHandled = defaultActionEligible = false;
                         originalFocusCurrent = c.IsFocusedKeyOfferCurrent(offer.Focus, offer.Attachment, offer.FocusRevision);
                         handled = false;
                     }
                 }
                 else
-                    handled = c.HandleFocusedKey(ownerKey, out submitted, out textCommandHandled, repeat,
+                    handled = c.HandleFocusedKey(ownerKey, out submitted, out textCommandHandled, out defaultActionEligible, repeat,
                         shift, ctrl, alt, super, ctrl || super, focusedSubmitIntent);
                 if (handled)
                 {
-                    if (ownerKey == EditorKey.Enter && textCommandHandled)
-                        ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, focusedSubmitIntent);
+                    if (ownerKey == EditorKey.Enter && textCommandHandled && originalFocusCurrent)
+                        ordinary?.TryHandleDefaultButtonAfterTextEnter(defaultActionEligible);
                     return;
                 }
                 if (previouslyOffered && !originalFocusCurrent) return;
