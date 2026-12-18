@@ -115,9 +115,34 @@ internal static partial class Program
         {
             if (request.RequestId <= 0) return Failure(request, "RequestId must be positive.");
             if (string.Equals(request.Operation, "render", StringComparison.Ordinal)) return Render(request);
+            if (string.Equals(request.Operation, "probe", StringComparison.Ordinal)) return Probe(request);
             if (string.Equals(request.Operation, "drop", StringComparison.Ordinal)) return Drop(request);
             if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
-            return Failure(request, "Operation must be 'render', 'drop' or 'snippet'.");
+            return Failure(request, "Operation must be 'render', 'snippet', 'probe' or 'drop'.");
+        }
+
+        private CanvasResponse Probe(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before probing a drop.");
+            try
+            {
+                if (request.ControlKind is not ("label" or "button" or "textbox" or "container"))
+                    throw new InvalidOperationException("ControlKind must be label, button, textbox or container.");
+                if (!double.IsFinite(request.DropX) || !double.IsFinite(request.DropY))
+                    throw new InvalidOperationException("Drop coordinates must be finite.");
+                if (current.HasPartials)
+                    throw new InvalidOperationException("Drops into forms that use HTML partials are not supported.");
+                if (!CanvasDropResolver.TryResolve(current, request.DropX, request.DropY,
+                        out int parentIndex, out int? afterIndex, out int? beforeIndex, out CanvasDropHint? hint))
+                    throw new InvalidOperationException("Drop on an unambiguous ordinary div using block or non-wrapping flex layout.");
+                int offset = DesignerSourceEdits.ResolveInsertionOffset(current.SourceHtml, current.Description,
+                    parentIndex, afterIndex, beforeIndex);
+                return new CanvasResponse { RequestId = request.RequestId, Success = true, FrameId = current.FrameId,
+                    DropHint = hint, InsertionOffset = offset };
+            }
+            catch (Exception error) { return Failure(request, error.Message); }
         }
 
         private CanvasResponse GetSnippet(CanvasRequest request)
@@ -199,7 +224,7 @@ internal static partial class Program
                 if (fresh.Partials.Count != 0 || fresh.PartialNodes.Count != 0)
                     throw new InvalidOperationException("Drops into forms that use HTML partials are not supported.");
                 if (!CanvasDropResolver.TryResolve(current, request.DropX, request.DropY, out int parentIndex,
-                        out int? afterIndex, out int? beforeIndex))
+                        out int? afterIndex, out int? beforeIndex, out _))
                     throw new InvalidOperationException("Drop on an unambiguous ordinary div using block or non-wrapping flex layout.");
 
                 string markup = Snippet(request.ControlKind, current.Description,
@@ -449,10 +474,14 @@ internal static partial class Program
         private bool _disposed;
         internal long FrameId { get; }
         internal CompiledUiDescription Description { get; }
+        internal string SourceHtml => _html;
         internal IReadOnlyList<RelativeCssInput> Inputs { get; }
         internal int PixelWidth { get; }
         internal int PixelHeight { get; }
+        internal double Width => _width;
+        internal double Height => _height;
         internal IReadOnlySet<int> PartialNodes { get; }
+        internal bool HasPartials { get; }
 
         internal CanvasRenderState(CanvasRequest request, VisualStudioCanvasWorker.CompileResult compiled,
             ApplicationDocument document, GdiDesignerCanvas canvas)
@@ -467,6 +496,7 @@ internal static partial class Program
             Description = compiled.Description;
             Inputs = compiled.Inputs;
             PartialNodes = compiled.PartialNodes.Select(item => item.NodeIndex).ToHashSet();
+            HasPartials = compiled.Partials.Count != 0 || compiled.PartialNodes.Count != 0;
             _document = document;
             _canvas = canvas;
         }
@@ -501,9 +531,10 @@ internal static partial class Program
     private static class CanvasDropResolver
     {
         internal static bool TryResolve(CanvasRenderState state, double x, double y,
-            out int parentIndex, out int? afterIndex, out int? beforeIndex)
+            out int parentIndex, out int? afterIndex, out int? beforeIndex, out CanvasDropHint? hint)
         {
             parentIndex = -1; afterIndex = beforeIndex = null;
+            hint = null;
             if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
             CompiledUiDescription model = state.Description;
             var hits = new List<int>();
@@ -536,6 +567,13 @@ internal static partial class Program
                 if (childHits.Length == 0)
                 {
                     parentIndex = candidateParent;
+                    if (!state.Placements.TryGetValue(actualParent, out var parentPlacement)) return false;
+                    double left = Math.Max(0, Math.Max(parentPlacement.Bounds.X, parentPlacement.Clip.X));
+                    double top = Math.Max(0, Math.Max(parentPlacement.Bounds.Y, parentPlacement.Clip.Y));
+                    double right = Math.Min(state.Width, Math.Min(parentPlacement.Bounds.Right, parentPlacement.Clip.Right));
+                    double bottom = Math.Min(state.Height, Math.Min(parentPlacement.Bounds.Bottom, parentPlacement.Clip.Bottom));
+                    if (right <= left || bottom <= top) return false;
+                    hint = new CanvasDropHint { X = left, Y = top, Width = right - left, Height = bottom - top, Kind = "container" };
                     return true;
                 }
 
@@ -544,12 +582,24 @@ internal static partial class Program
                     !state.Placements.TryGetValue(state.ElementAt(referenceIndex), out var referencePlacement) ||
                     !TryGetCanvasInsertionLayout(state.DocumentForDrop, model, candidateParent, actualParent,
                         referenceIndex, out _, out bool horizontal, out bool reverse)) return false;
+                double visibleLeft = Math.Max(0, Math.Max(referencePlacement.Bounds.X, referencePlacement.Clip.X));
+                double visibleTop = Math.Max(0, Math.Max(referencePlacement.Bounds.Y, referencePlacement.Clip.Y));
+                double visibleRight = Math.Min(state.Width, Math.Min(referencePlacement.Bounds.Right, referencePlacement.Clip.Right));
+                double visibleBottom = Math.Min(state.Height, Math.Min(referencePlacement.Bounds.Bottom, referencePlacement.Clip.Bottom));
+                if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) return false;
                 bool leading = horizontal ? x < referencePlacement.Bounds.X + referencePlacement.Bounds.Width / 2
                     : y < referencePlacement.Bounds.Y + referencePlacement.Bounds.Height / 2;
                 bool before = reverse ? !leading : leading;
                 parentIndex = candidateParent;
+                bool physicalLeading = before != reverse;
                 if (before) beforeIndex = referenceIndex;
                 else afterIndex = referenceIndex;
+                double edge = horizontal
+                    ? (physicalLeading ? visibleLeft : visibleRight)
+                    : (physicalLeading ? visibleTop : visibleBottom);
+                hint = horizontal
+                    ? new CanvasDropHint { X = edge - 1, Y = visibleTop, Width = 2, Height = visibleBottom - visibleTop, Kind = "line" }
+                    : new CanvasDropHint { X = visibleLeft, Y = edge - 1, Width = visibleRight - visibleLeft, Height = 2, Kind = "line" };
                 return true;
             }
             return false;

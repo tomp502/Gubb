@@ -11,7 +11,7 @@ namespace Gubb.Designer.CanvasProtocol;
 internal sealed class CanvasRequest
 {
     [DataMember(Order = 1)] public long RequestId { get; set; }
-    // Expected values are "render" and "drop".
+    // Expected values are "render", "snippet", "probe" and "drop".
     [DataMember(Order = 2)] public string Operation { get; set; } = string.Empty;
     [DataMember(Order = 3)] public string FormPath { get; set; } = string.Empty;
     [DataMember(Order = 4)] public string ProjectRoot { get; set; } = string.Empty;
@@ -51,6 +51,18 @@ internal sealed class CanvasResponse
     [DataMember(Order = 8)] public List<string> CssPaths { get; set; } = new();
     [DataMember(Order = 9)] public int? InsertionOffset { get; set; }
     [DataMember(Order = 10)] public string InsertionMarkup { get; set; } = string.Empty;
+    [DataMember(Order = 11)] public CanvasDropHint? DropHint { get; set; }
+}
+
+[DataContract]
+internal sealed class CanvasDropHint
+{
+    [DataMember(Order = 1)] public double X { get; set; }
+    [DataMember(Order = 2)] public double Y { get; set; }
+    [DataMember(Order = 3)] public double Width { get; set; }
+    [DataMember(Order = 4)] public double Height { get; set; }
+    // "line" marks insertion beside a sibling; "container" marks an append target.
+    [DataMember(Order = 5)] public string Kind { get; set; } = string.Empty;
 }
 
 internal static class CanvasWire
