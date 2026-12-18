@@ -4,7 +4,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Gubb.UiPilot;
 
-/// <summary>Linux peer and exact-child primitives shared by local UiPilot and its WSLg relay.</summary>
+/// <summary>Linux peer and exact-child primitives used by local UiPilot.</summary>
 internal static class LinuxRelayNative
 {
     private const int PidFdOpenCall = 434;

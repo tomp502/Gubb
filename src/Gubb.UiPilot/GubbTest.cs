@@ -487,8 +487,8 @@ public sealed class GubbTestWindow
     /// <summary>Reads committed client geometry and verifies it against the exact Win32 window.</summary>
     /// <param name="cancellationToken">Cancels the bounded observation.</param>
     /// <returns>Current logical client size, physical pixel size, scale and geometry revision.</returns>
-    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process; WSLg does not implement this Win32 projection check.</remarks>
-    /// <exception cref="NotSupportedException">The selected test host does not expose Win32 projected-window geometry.</exception>
+    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process.</remarks>
+    /// <exception cref="NotSupportedException">The selected test host does not expose Win32 window geometry.</exception>
     public Task<GubbTestWindowGeometry> ReadGeometryAsync(CancellationToken cancellationToken = default)
     {
         if (_dialogToken is not null) throw new NotSupportedException("Window geometry is available for the ordinary main window only.");
@@ -1668,14 +1668,11 @@ public sealed record GubbTestReceipt(string Outcome, string Phase, string? Error
     /// <summary>Whether the application requested its own close during the script.</summary>
     public bool UserCloseRequested { get; init; }
 
-    /// <summary>Projection and relay facts when the run used WSLg.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public GubbTestWslgReceipt? Wslg { get; init; }
 }
 
 /// <summary>Authenticated identity and initial projected client facts for the main window.</summary>
 /// <param name="Id">Window identity used by the testing protocol.</param>
-/// <param name="Handle">The Win32 HWND, or zero for a Wayland window. For WSLg, the projected HWND is reported separately by <see cref="GubbTestWslgReceipt.ProjectedWindowHandle"/>.</param>
+/// <param name="Handle">The Win32 HWND, or zero for a Wayland window.</param>
 /// <param name="Host">Host name reported by the application.</param>
 /// <param name="Renderer">Renderer reported by the application.</param>
 /// <param name="Frame">Frame mode reported by the application.</param>
@@ -1688,7 +1685,7 @@ public sealed record GubbTestReceipt(string Outcome, string Phase, string? Error
 /// <param name="PixelWidth">Physical-pixel width of the full client surface.</param>
 /// <param name="PixelHeight">Physical-pixel height of the full client surface.</param>
 /// <param name="KeyboardLayout">Keyboard layout reported by Windows, or <c>unavailable</c> on Linux.</param>
-/// <remarks>For Wayland, <paramref name="Handle"/> is zero and the content offsets locate the viewport inside the surface. The WSLg receipt carries the separate projected HWND.</remarks>
+/// <remarks>For Wayland, <paramref name="Handle"/> is zero and the content offsets locate the viewport inside the surface.</remarks>
 public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, string Renderer, string Frame, string Title,
     double Scale, double ContentX, double ContentY, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight,
     string KeyboardLayout);
@@ -1819,7 +1816,7 @@ public sealed record GubbTestStep(string Action, string? Locator)
     /// <summary>Process ID expected to own the target window.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public uint? ExpectedProcessId { get; init; }
-    /// <summary>Wayland events collected for a WSLg input observation.</summary>
+    /// <summary>Wayland events collected for an input observation.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GubbTestWaylandInput? WaylandInput { get; init; }
 }

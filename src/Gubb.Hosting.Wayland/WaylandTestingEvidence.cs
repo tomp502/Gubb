@@ -129,20 +129,9 @@ internal sealed class WaylandTestingEvidence(WaylandNativeWindow window, uint su
 
     internal TestingWaylandObservation Observe(long? afterInputSequence)
     {
-        WaylandKeymap keymap = window.Context.Keymap;
-        keymap.ReadCtrlFTestMapping(out uint controlKeysym, out uint fKeysym, out bool modifiersClear);
-        keymap.ReadLatinABTestMapping(out uint aKeysym, out uint bKeysym, out bool latinModifiersClear);
-        keymap.ReadTextAreaEditTestMapping(out uint shiftKeysym, out uint homeKeysym, out uint xKeysym,
-            out uint textControlKeysym, out uint zKeysym, out bool textModifiersClear);
         return new TestingWaylandObservation(marker, changedTitle ?? marker, titleRevision,
             surfaceId, window.ReadTestingGeometry(), pointerEntered, keyboardEntered, sequence,
-            afterInputSequence is { } after ? ReadAfter(after) : null)
-        {
-            CtrlFKeymap = new TestingWaylandCtrlFKeymap(29, controlKeysym, 33, fKeysym, modifiersClear),
-            LatinABKeymap = new TestingWaylandLatinABKeymap(30, aKeysym, 48, bKeysym, latinModifiersClear),
-            TextAreaEditKeymap = new TestingWaylandTextAreaEditKeymap(42, shiftKeysym, 102, homeKeysym,
-                45, xKeysym, 29, textControlKeysym, 44, zKeysym, textModifiersClear)
-        };
+            afterInputSequence is { } after ? ReadAfter(after) : null);
     }
 
     private TestingWaylandInputBatch ReadAfter(long after)
