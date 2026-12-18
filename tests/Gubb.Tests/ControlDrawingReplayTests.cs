@@ -1421,6 +1421,89 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void ListViewRowSharedDecorationKeepsItsActualTranslucentBackgroundAndCells()
+    {
+        var background = new RgbaColor(73, 119, 167, 128);
+        using var root = new UiRoot();
+        var list = new ListView([new ListViewColumn("Value", 140)]);
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var item = new ListViewItem(["Shared row text"]);
+        list.AddItem(item);
+        root.AddChild(list);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 180, 100);
+        coordinator.Update(viewport);
+        ListViewRow row = UiNode.EnumerateAllElements(list).OfType<ListViewRow>()
+            .Single(candidate => ReferenceEquals(candidate.Item, item));
+        row.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
+        coordinator.Update(viewport);
+
+        using ControlFrame frame = coordinator.Capture();
+        CapturedControl capture = frame.DrawOrder.Single(control => ReferenceEquals(control.Origin, row));
+        Assert.That(((ListViewRowDrawing)capture.Drawing!).Background, Is.Null);
+        Assert.That(frame.DrawOrder.Count(control => control.Drawing is null && control.Bounds == capture.Bounds &&
+            control.Decoration?.Background == background), Is.EqualTo(1),
+            "The row background is emitted once as a separate shared decoration.");
+        var shared = new RecordingContext(allowPreparedText: true);
+        frame.Draw(shared, viewport);
+        Assert.That(shared.RgbaFills.Count(fill => fill.Colour == background), Is.EqualTo(1),
+            "The row's actual alpha-128 background is painted once by its shared decoration.");
+        Assert.That(shared.Texts.Any(text => text.Text.Contains("Shared row text", StringComparison.Ordinal)), Is.True);
+
+        ListViewRowDrawing legacy = (ListViewRowDrawing)row.CaptureDrawing(
+            new ControlDrawingCaptureContext(SeparateBlockDecoration: false));
+        Assert.That(legacy.Background, Is.EqualTo(background));
+        var fallback = new RecordingContext(allowPreparedText: true);
+        legacy.Draw(fallback, capture.ContentBounds.Width, capture.ContentBounds.Height);
+        Assert.That(fallback.RgbaFills.Count(fill => fill.Colour == background), Is.EqualTo(1),
+            "The direct legacy row capture still paints its own background once.");
+        Assert.That(fallback.Texts.Any(text => text.Text.Contains("Shared row text", StringComparison.Ordinal)), Is.True);
+    }
+
+    [Test]
+    public void TextEditorSharedSurfaceKeepsItsExplicitTrackAndPreparedText()
+    {
+        var background = new RgbaColor(73, 119, 167, 128);
+        var track = new RgbaColor(196, 128, 57, 128);
+        using var root = new UiRoot();
+        var editor = new TextEditor { Text = "0123456789abcdefghijklmnopqrstuv", ShowHorizontalScrollBar = true };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(96));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        editor.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
+        editor.LocalStyle.Set(StyleProperties.ScrollBarTrackColor, (RgbaColor?)track);
+        root.AddChild(editor);
+        Assert.That(new StyleResolver().Update(root), Is.True);
+        LogicalBounds bounds = new(0, 0, 96, 40);
+        editor.PrepareGeometry(bounds, static (text, fontSize, _, _, weight, _, fontFamily) =>
+            PrepareSelectionTextBox(text, fontFamily, fontSize, isPassword: false, weight));
+
+        var sharedCapture = new ControlDrawingCaptureContext(SeparateBlockDecoration: true);
+        TextEditorDrawing shared = (TextEditorDrawing)editor.CaptureDrawing(sharedCapture);
+        TextEditorViewportLayout layout = TextEditorDrawing.GetViewportLayout(bounds, false, true,
+            shared.ScrollBarMetrics ?? TextEditorScrollBarMetrics.CompiledDefaults, shared.FrameWidth);
+        Assert.That(shared.BackgroundColor, Is.Null);
+        Assert.That(shared.ScrollBarPaint?.TrackColour, Is.EqualTo(track));
+        Assert.That(shared.Geometry.ContentWidth, Is.GreaterThan(layout.Text.Width));
+        Assert.That(shared.Text, Is.EqualTo(editor.Text));
+
+        var sharedContext = new RecordingContext(allowTextEditor: true);
+        shared.Draw(sharedContext, bounds.Width, bounds.Height);
+        Assert.That(sharedContext.TextEditorCalls.Select(call => call.Text), Is.EqualTo([editor.Text]));
+        Assert.That(sharedContext.RgbaFills, Is.EqualTo([(layout.HorizontalTrack, track)]),
+            "The overflowing editor paints the explicit track once and does not repaint the shared translucent surface.");
+
+        TextEditorDrawing legacy = (TextEditorDrawing)editor.CaptureDrawing(
+            new ControlDrawingCaptureContext(SeparateBlockDecoration: false));
+        Assert.That(legacy.BackgroundColor, Is.EqualTo(background));
+        Assert.That(legacy.ScrollBarPaint?.TrackColour, Is.EqualTo(track));
+        Assert.That(legacy.Text, Is.EqualTo(shared.Text));
+        Assert.That(legacy.Geometry.ContentWidth, Is.EqualTo(shared.Geometry.ContentWidth));
+    }
+
+    [Test]
     public void TextBoxSelectionInkIsCapturedAndDrawnAcrossAuthorResetAndThemeChange()
     {
         var root = new UiRoot();
@@ -2658,6 +2741,68 @@ public sealed class ControlDrawingReplayTests
         Assert.That(legacyChoiceContext.Fills.Count(fill => fill.Colour == legacyChoice.Foreground &&
             fill.Bounds.X >= choiceCapture.ContentBounds.Width - 18 && fill.Bounds.Y > 0 && fill.Bounds.Height == 1),
             Is.EqualTo(4), "The legacy dropdown capture must retain each arrow row as well as its background and caption.");
+    }
+
+    [Test]
+    public void SharedListViewAndTextEditorCapturesKeepAlphaAndOverflowScrollTracks()
+    {
+        var rowBackground = new RgbaColor(38, 72, 106, 128);
+        var trackColour = new RgbaColor(194, 129, 58, 128);
+        using var root = new UiRoot();
+        var list = new ListView([new ListViewColumn("Value", 120)]) { CheckBoxes = false };
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(150));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        var item = new ListViewItem(["Retained row"]);
+        list.AddItem(item);
+        var editor = new TextEditor { Text = "0123456789abcdefghijklmnopqrstuv", ShowVerticalScrollBar = true,
+            ShowHorizontalScrollBar = true };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(96));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
+        editor.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)rowBackground);
+        editor.LocalStyle.Set(StyleProperties.ScrollBarTrackColor, (RgbaColor?)trackColour);
+        root.AddChild(list);
+        root.AddChild(editor);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText,
+            prepareEditor: static (text, fontSize, _, _, weight, _, fontFamily) =>
+                PrepareSelectionTextBox(text, fontFamily, fontSize, isPassword: false, weight));
+        var viewport = new LogicalBounds(0, 0, 260, 180);
+        coordinator.Update(viewport);
+
+        ListViewRow row = UiNode.EnumerateAllElements(list).OfType<ListViewRow>()
+            .Single(candidate => ReferenceEquals(candidate.Item, item));
+        row.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)rowBackground);
+        coordinator.Update(viewport);
+        using ControlFrame sharedFrame = coordinator.Capture();
+        CapturedControl capturedRow = sharedFrame.DrawOrder.Single(control => ReferenceEquals(control.Origin, row));
+        CapturedControl capturedEditor = sharedFrame.DrawOrder.Single(control => ReferenceEquals(control.Origin, editor));
+        Assert.That(((ListViewRowDrawing)capturedRow.Drawing!).Background, Is.Null,
+            "The shared row decoration owns its translucent background.");
+        Assert.That(((TextEditorDrawing)capturedEditor.Drawing!).BackgroundColor, Is.Null,
+            "The shared editor decoration must not be repainted by the text surface.");
+        Assert.That(((TextEditorDrawing)capturedEditor.Drawing!).Text, Is.EqualTo("0123456789abcdefghijklmnopqrstuv"));
+        Assert.That(capturedEditor.Bounds.Width, Is.EqualTo(96));
+
+        var shared = new RecordingContext(rejectNestedScopes: true, allowTextEditor: true, allowPreparedText: true);
+        sharedFrame.Draw(shared, viewport);
+        Assert.That(shared.Rounded.Count(box => box.Background == rowBackground), Is.EqualTo(2),
+            "The real ListView row and TextEditor each paint their shared translucent decoration once.");
+        Assert.That(shared.RgbaFills.Count(fill => fill.Colour == trackColour), Is.EqualTo(2),
+            "The overflowing editor paints one explicit track for each scrollbar.");
+        Assert.That(shared.Texts.Any(text => text.Text.Contains("Retained row", StringComparison.Ordinal)), Is.True);
+
+        ListViewRowDrawing legacyRow = (ListViewRowDrawing)row.CaptureDrawing(
+            new ControlDrawingCaptureContext(SeparateBlockDecoration: false));
+        TextEditorDrawing legacyEditor = (TextEditorDrawing)editor.CaptureDrawing(
+            new ControlDrawingCaptureContext(SeparateBlockDecoration: false));
+        Assert.That(legacyRow.Background, Is.EqualTo(rowBackground));
+        Assert.That(legacyEditor.BackgroundColor, Is.EqualTo(rowBackground));
+        Assert.That(legacyEditor.ScrollBarPaint?.TrackColour, Is.EqualTo(trackColour));
+        Assert.That(legacyEditor.Text, Is.EqualTo("0123456789abcdefghijklmnopqrstuv"));
+        Assert.That(legacyEditor.Geometry.ContentWidth, Is.GreaterThan(capturedEditor.ContentBounds.Width));
+        Assert.That(TextEditorDrawing.GetViewportLayout(capturedEditor.Bounds, true, true).VerticalTrack.Height, Is.GreaterThan(0));
+        Assert.That(TextEditorDrawing.GetViewportLayout(capturedEditor.Bounds, true, true).HorizontalTrack.Width, Is.GreaterThan(0));
     }
 
     [TestCase(255)]
