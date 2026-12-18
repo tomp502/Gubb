@@ -16,14 +16,15 @@ using Task = System.Threading.Tasks.Task;
 namespace Gubb.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1")]
+[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.7")]
+[ProvideEditorFactory(typeof(GubbDesignerEditorFactory), 101)]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]
 [Guid(PackageGuidString)]
 public sealed class GubbDesignerPackage : AsyncPackage
 {
     public const string PackageGuidString = "49b2c796-4078-475d-a85b-49f2bb93f781";
-    private static readonly Guid CommandSet = new("a0726243-80c1-4d6e-b03d-cb48a7e2ca42");
+    internal static readonly Guid CommandSetGuid = new("a0726243-80c1-4d6e-b03d-cb48a7e2ca42");
     private const int OpenInDesignerCommandId = 0x0100;
     private const int ShowToolboxCommandId = 0x0101;
     private IVsMonitorSelection? _monitorSelection;
@@ -32,23 +33,35 @@ public sealed class GubbDesignerPackage : AsyncPackage
     private IVsRunningDocumentTable? _runningDocuments;
     private IVsRunningDocumentTable4? _runningDocuments4;
     private IComponentModel? _componentModel;
+    internal ITextDocumentFactoryService? DocumentFactory => _documents;
+    internal IVsRunningDocumentTable? RunningDocumentTable => _runningDocuments;
 
     protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
     {
         await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
         _monitorSelection = await GetServiceAsync(typeof(SVsShellMonitorSelection)) as IVsMonitorSelection;
         _componentModel = await GetServiceAsync(typeof(SComponentModel)) as IComponentModel;
-        _editorAdapters = _componentModel?.GetService<IVsEditorAdaptersFactoryService>();
-        _documents = _componentModel?.GetService<ITextDocumentFactoryService>();
+        if (_componentModel is null)
+            throw new InvalidOperationException("Visual Studio did not provide its editor component model.");
+        _editorAdapters = _componentModel.GetService<IVsEditorAdaptersFactoryService>();
+        if (_editorAdapters is null)
+            throw new InvalidOperationException("Visual Studio did not provide its editor adapter service.");
+        _documents = _componentModel.GetService<ITextDocumentFactoryService>();
+        Microsoft.VisualStudio.Text.Operations.ITextUndoHistoryRegistry? undoHistories =
+            _componentModel.GetService<Microsoft.VisualStudio.Text.Operations.ITextUndoHistoryRegistry>();
+        if (undoHistories is null)
+            throw new InvalidOperationException("Visual Studio did not provide its text undo history registry.");
         _runningDocuments = await GetServiceAsync(typeof(SVsRunningDocumentTable)) as IVsRunningDocumentTable;
         _runningDocuments4 = _runningDocuments as IVsRunningDocumentTable4;
 
+        RegisterEditorFactory(new GubbDesignerEditorFactory(this, _editorAdapters, undoHistories));
+
         if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService commands)
         {
-            var command = new OleMenuCommand(OpenSelectedForm, new CommandID(CommandSet, OpenInDesignerCommandId));
+            var command = new OleMenuCommand(OpenSelectedForm, new CommandID(CommandSetGuid, OpenInDesignerCommandId));
             command.BeforeQueryStatus += UpdateCommandVisibility;
             commands.AddCommand(command);
-            commands.AddCommand(new OleMenuCommand(ShowToolbox, new CommandID(CommandSet, ShowToolboxCommandId)));
+            commands.AddCommand(new OleMenuCommand(ShowToolbox, new CommandID(CommandSetGuid, ShowToolboxCommandId)));
         }
     }
 
@@ -69,68 +82,30 @@ public sealed class GubbDesignerPackage : AsyncPackage
         {
             return;
         }
+        if (string.IsNullOrEmpty(projectRoot))
+        {
+            ShowDesignerUnavailable("Visual Studio did not provide the selected project's directory, so Gubb Designer cannot resolve its CSS files.");
+            return;
+        }
 
         try
         {
-            VsShellUtilities.OpenDocument(
-                this,
-                path,
-                VSConstants.LOGVIEWID_TextView,
-                out _,
-                out _,
-                out IVsWindowFrame windowFrame,
-                out _);
-            windowFrame.Show();
-
+            VsShellUtilities.OpenDocumentWithSpecificEditor(this, path, GetEditorFactoryGuid(), Guid.Empty,
+                out _, out _, out IVsWindowFrame windowFrame);
+            Marshal.ThrowExceptionForHR(windowFrame.Show());
             if (windowFrame.GetProperty((int)__VSFPROPID.VSFPROPID_pszMkDocument, out object monikerValue) < 0 ||
-                monikerValue is not string openedMoniker ||
-                string.IsNullOrWhiteSpace(openedMoniker))
+                monikerValue is not string openedMoniker || !SamePath(openedMoniker, path))
             {
-                ShowDesignerUnavailable("Visual Studio opened the form, but its editor frame did not provide a document path.");
+                ShowDesignerUnavailable("Visual Studio opened a different document from the selected form.");
                 return;
             }
-
-            if (!SamePath(openedMoniker, path))
+            if (windowFrame.GetProperty((int)__VSFPROPID.VSFPROPID_DocView, out object paneValue) < 0 ||
+                paneValue is not GubbDesignerDocumentPane pane || !SamePath(pane.FormPath, path))
             {
-                ShowDesignerUnavailable($"Visual Studio opened '{openedMoniker}' instead of the selected form '{path}'.");
+                ShowDesignerUnavailable("Visual Studio opened the form without the Gubb Designer document pane.");
                 return;
             }
-
-            IVsTextView? nativeView = VsShellUtilities.GetTextView(windowFrame);
-            if (nativeView is null)
-            {
-                ShowDesignerUnavailable("Visual Studio opened the form, but its frame did not provide a text view.");
-                return;
-            }
-
-            IWpfTextViewHost? host = _editorAdapters?.GetWpfTextViewHost(nativeView);
-            if (host is null)
-            {
-                ShowDesignerUnavailable("Visual Studio opened the form, but its text view has no WPF editor host.");
-                return;
-            }
-
-            if (_documents is not null &&
-                _documents.TryGetTextDocument(host.TextView.TextDataModel.DocumentBuffer, out ITextDocument openedDocument) &&
-                !SamePath(openedDocument.FilePath, path))
-            {
-                ShowDesignerUnavailable($"The Visual Studio editor buffer belongs to '{openedDocument.FilePath}', not the selected form '{path}'.");
-                return;
-            }
-
-            if (host.GetTextViewMargin(GubbDesignerMarginProvider.MarginName) is not DesignerMargin margin)
-            {
-                ShowDesignerUnavailable("Visual Studio opened the form, but the Gubb Designer margin is unavailable.");
-                return;
-            }
-
-            if (string.IsNullOrEmpty(projectRoot))
-            {
-                ShowDesignerUnavailable("Visual Studio did not provide the selected project's directory, so Gubb Designer cannot resolve its CSS files.");
-                return;
-            }
-            margin.ConfigureSource(path, projectRoot, _runningDocuments, _runningDocuments4, _editorAdapters, _documents);
-            margin.ShowDesigner();
+            pane.Configure(projectRoot, _runningDocuments, _runningDocuments4, _documents);
             ShowToolbox(this, EventArgs.Empty);
         }
         catch (Exception ex)
@@ -144,6 +119,8 @@ public sealed class GubbDesignerPackage : AsyncPackage
                 OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
         }
     }
+
+    private static Guid GetEditorFactoryGuid() => typeof(GubbDesignerEditorFactory).GUID;
 
     private void ShowToolbox(object sender, EventArgs args)
     {
