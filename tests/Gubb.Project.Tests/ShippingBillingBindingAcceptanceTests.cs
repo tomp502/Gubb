@@ -1826,6 +1826,74 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Save_as_rechecks_a_changed_file_after_overwrite_confirmation()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-save-as-overwrite-recheck-");
+        string path = Path.Combine(directory.FullName, "report.txt");
+        byte[] originalBytes = "original contents"u8.ToArray();
+        byte[] changedBytes = "changed contents that must remain intact"u8.ToArray();
+        File.WriteAllBytes(path, originalBytes);
+
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.SaveAs, startingDirectory: directory.FullName, suggestedFileName: "report.txt"));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                try
+                {
+                    UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+                    TextBox fileName = PickerPart<TextBox>(owner, child, revision, "FileName", null);
+                    Assert.That(fileName.Text, Is.EqualTo("report.txt"));
+                    Button save = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save");
+                    Assert.That(child.TryInvoke(save), Is.True);
+                    DrainPickerUntil(child, () => Field(child, "_prompt") is not null);
+                    object firstPrompt = Field(child, "_prompt");
+                    Assert.That(operation.IsCompleted, Is.False);
+                    Assert.That(File.ReadAllBytes(path), Is.EqualTo(originalBytes));
+
+                    File.WriteAllBytes(path, changedBytes);
+                    Button replace = PickerPart<Button>(owner, child, revision, "PickerOverwriteAction", "Replace");
+                    Assert.That(child.TryInvoke(replace), Is.True);
+                    DrainPickerUntil(child, () => Field(child, "_prompt") is { } prompt && !ReferenceEquals(prompt, firstPrompt));
+
+                    Assert.That(operation.IsCompleted, Is.False,
+                        "A changed target requires a new confirmation before Save As can complete.");
+                    Assert.That(File.ReadAllBytes(path), Is.EqualTo(changedBytes),
+                        "The stale confirmation cannot overwrite the file's newer contents.");
+                    object secondPrompt = Field(child, "_prompt");
+                    Assert.That(secondPrompt, Is.Not.SameAs(firstPrompt));
+                    Button cancelOverwrite = PickerPart<Button>(owner, child, revision,
+                        "PickerOverwriteAction", "Cancel");
+                    Assert.That(child.TryInvoke(cancelOverwrite), Is.True);
+                    Assert.That(Field(child, "_prompt"), Is.Null);
+                    Assert.That(operation.IsCompleted, Is.False,
+                        "Cancelling the fresh confirmation leaves the file picker open for an explicit choice.");
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+
+                    Button cancelPicker = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel");
+                    Assert.That(child.TryInvoke(cancelPicker), Is.True);
+                    Assert.That(operation.IsCompleted, Is.True);
+                    Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                    Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.False,
+                        "Cancelling the picker releases owner modality after the confirmation is dismissed.");
+                    Assert.That(File.ReadAllBytes(path), Is.EqualTo(changedBytes));
+                }
+                finally
+                {
+                    if (child.State == UiWindowState.Open) Close(child);
+                    if (owner.State == UiWindowState.Open) Close(owner);
+                }
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     [Platform("Win")]
     public void Hosted_file_picker_places_navigate_from_drives_and_preserve_history()
     {

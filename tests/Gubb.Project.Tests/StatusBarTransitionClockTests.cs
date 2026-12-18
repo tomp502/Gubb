@@ -102,6 +102,138 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Custom_popup_outside_press_consumes_its_release_without_clicking_through_or_stranding_capture()
+    {
+        var native = new CaptureTrackingNativeWindow();
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true, nativeWindow: native);
+        var anchor = new Button("Open");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        var neighbour = new Button("Neighbour");
+        neighbour.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        neighbour.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        neighbour.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        neighbour.LocalStyle.Set(LayoutProperties.MarginLeft, 180d);
+        fixture.Root.AddChild(anchor);
+        fixture.Root.AddChild(neighbour);
+        fixture.Window.Paint();
+
+        int neighbourClicks = 0;
+        neighbour.Click += (_, _) => neighbourClicks++;
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        AnchoredPopup? popup = null;
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, handle =>
+        {
+            popup = handle;
+            return new UiElement();
+        }), Is.True);
+        Assert.That(popup!.IsOpen, Is.True);
+        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+            .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
+        Assert.That(fixture.Window.Content.Root.TryGetLayoutBounds(neighbour, out LayoutBox neighbourBounds), Is.True);
+        double x = neighbourBounds.BorderBox.X + neighbourBounds.BorderBox.Width / 2;
+        double y = neighbourBounds.BorderBox.Y + neighbourBounds.BorderBox.Height / 2;
+        Assert.That(session.Bounds.Contains(x, y), Is.False,
+            "The underlying neighbour is outside the custom popup's actual bounds.");
+        var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(x, y, left), Is.True,
+            "The outside press dismisses the popup and is consumed by its release debt.");
+        Assert.That(popup.IsOpen, Is.False);
+        Assert.That(session.HasConsumedReleases, Is.True);
+        Assert.That(neighbour.IsPressed, Is.False);
+        Assert.That(neighbourClicks, Is.Zero, "The dismissal press cannot activate the underlying neighbour.");
+        Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+        Assert.That(fixture.Window.RouteOrdinaryPointerUp(x, y, left), Is.True);
+        Assert.That(session.HasConsumedReleases, Is.False);
+        Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
+        Assert.That(typeof(UiWindow).GetField("_nativePointerCaptureOwner", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window), Is.Null);
+
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(x, y, left), Is.True);
+        Assert.That(fixture.Window.RouteOrdinaryPointerUp(x, y, left), Is.True);
+        Assert.That(neighbourClicks, Is.EqualTo(1), "A new ordinary click works after the popup release is consumed.");
+        Assert.That(typeof(UiWindow).GetField("_nativePointerCaptureOwner", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window), Is.Null, "The later ordinary click also leaves no capture owner behind.");
+    }
+
+    [Test]
+    public void Text_editor_observation_matches_styled_input_geometry_and_keeps_range_when_horizontal_bar_is_hidden()
+    {
+        using var fixture = new ManagedWindowFixture(prepareEditor: (text, size, width, wrap, weight, runs, family) =>
+            PrepareAccessibilityEditorGeometry(text, size, width, wrap, weight, runs, family));
+        var editor = new TextEditor { Id = "styled-editor", Text = new string('W', 80), WordWrap = false };
+        editor.ShowHorizontalScrollBar = true;
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(90));
+        fixture.Root.AddChild(editor);
+        fixture.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#styled-editor",
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(7)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(19)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(5)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(11)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderLeftStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderRightStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderTopStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderLeftWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(2))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(4))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(3))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(6))))
+        ])]);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+        TestingObservation Observe() => fixture.Window.ObserveForTesting("test-window", new TestingRequest("styled-editor")
+        {
+            TextEditorScrollProtocol = TestingProtocol.TextEditorScrollProtocolName
+        }, CancellationToken.None);
+
+        TestingObservation shown = Observe();
+        Assert.That(shown.Status, Is.EqualTo("ok"));
+        TestingTextEditorScrollState shownScroll = shown.TextEditorScroll!;
+        Assert.That(shownScroll.HorizontalUpperBound, Is.GreaterThan(0));
+        Assert.That(shownScroll.HorizontalBarVisible, Is.True);
+        Assert.That(shownScroll.HorizontalTrack, Is.Not.Null);
+        Assert.That(shownScroll.HorizontalThumb, Is.Not.Null);
+        Assert.That(fixture.Window.Coordinator!.TryGetCompletedInputPlacement(editor, out LogicalBounds border,
+            out _, out LogicalBounds clip), Is.True);
+        Assert.That(editor.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> paddingLeft), Is.True);
+        Assert.That(editor.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> paddingRight), Is.True);
+        Assert.That((paddingLeft.Value, paddingRight.Value), Is.EqualTo((7d, 19d)));
+        LogicalBounds expectedViewport = editor.GetTextBounds(border, editor.ScrollBarMetrics);
+        Assert.That((shownScroll.ViewportLeft, shownScroll.ViewportTop, shownScroll.ViewportWidth, shownScroll.ViewportHeight),
+            Is.EqualTo((expectedViewport.X, expectedViewport.Y, expectedViewport.Width, expectedViewport.Height)));
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal, border, clip,
+            out TextEditor.ScrollBarGeometry expectedBar), Is.True);
+        LogicalBounds expectedTrackClip = expectedBar.Track.Intersect(clip);
+        Assert.That(shownScroll.HorizontalTrack,
+            Is.EqualTo(new TestingGeometry(expectedBar.Track.X, expectedBar.Track.Y, expectedBar.Track.Width,
+                expectedBar.Track.Height, expectedTrackClip.X, expectedTrackClip.Y,
+                expectedTrackClip.Width, expectedTrackClip.Height)));
+        LogicalBounds expectedThumb = ScrollBar.ThumbBounds(expectedBar.Track, expectedBar.Extent,
+            expectedBar.ViewportLength, editor.AccessibilityHorizontalScroll, ScrollBarOrientation.Horizontal,
+            expectedBar.Metrics.MinimumThumbLength);
+        LogicalBounds expectedThumbClip = expectedThumb.Intersect(clip);
+        Assert.That(shownScroll.HorizontalThumb,
+            Is.EqualTo(new TestingGeometry(expectedThumb.X, expectedThumb.Y, expectedThumb.Width,
+                expectedThumb.Height, expectedThumbClip.X, expectedThumbClip.Y,
+                expectedThumbClip.Width, expectedThumbClip.Height)));
+
+        editor.ShowHorizontalScrollBar = false;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        TestingObservation hidden = Observe();
+        Assert.That(hidden.Status, Is.EqualTo("ok"));
+        Assert.That(hidden.TextEditorScroll!.HorizontalUpperBound, Is.GreaterThan(0),
+            "Hiding the horizontal bar does not discard the unwrapped document's scroll range.");
+        Assert.That(hidden.TextEditorScroll.HorizontalBarVisible, Is.False);
+        Assert.That(hidden.TextEditorScroll.HorizontalTrack, Is.Null);
+        Assert.That(hidden.TextEditorScroll.HorizontalThumb, Is.Null);
+    }
+
+    [Test]
     public void Public_anchored_popup_uses_host_text_and_wheel_routes_to_finish_and_commit()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
@@ -3744,6 +3876,13 @@ public sealed class StatusBarTransitionClockTests
         public void SetContinuousRendering(bool enabled) => LastContinuousRendering = enabled;
         public void Destroy() { }
         public void CaptureCallbackError(Exception error) => throw error;
+    }
+
+    private sealed class CaptureTrackingNativeWindow : FakeNativeWindow, IUiNativeWindow
+    {
+        internal List<bool> MenuPointerCaptureChanges { get; } = [];
+
+        void IUiNativeWindow.SetMenuPointerCapture(bool required) => MenuPointerCaptureChanges.Add(required);
     }
 
     private sealed class FakeIconNativeWindow : FakeNativeWindow, IUiNativeFileIconSource
