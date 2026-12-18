@@ -829,6 +829,134 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Middle_click_on_an_internal_editor_reports_its_composite_and_keeps_editor_autoscroll()
+    {
+        UiElement? reported = null;
+        int eventCount = 0;
+        RunActualForm((UiForm)Activator.CreateInstance(HostedFormFixture.Value, "middle-editor", null, null, null, null)!, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ComboBox owner = FormInstance(window).Find<ComboBox>("owner-combo")!;
+            TextBox editor = owner.Editor;
+            editor.Text = new string('w', 200);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(editor, out LayoutBox bounds), Is.True);
+            window.MiddleClick += (_, args) => { eventCount++; reported = args.Element; };
+
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+            window.MiddleClickPointerPressed(x, y);
+            window.MiddleClickPointerReleased(x, y);
+
+            Assert.That(eventCount, Is.EqualTo(1));
+            Assert.That(reported, Is.SameAs(owner), "The Composite control remains the public owner of its editor.");
+            Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Not.Null,
+                "An unhandled middle click starts the actual editor's scroll gesture even when the event reports its composite owner.");
+            window.MiddleClickPointerMoved(1000, 1000);
+            Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Null,
+                "Leaving the window content ends the editor gesture.");
+        });
+    }
+
+    [Test]
+    public void Middle_click_on_a_private_derived_text_editor_keeps_application_first_refusal()
+    {
+        UiElement? reported = null;
+        bool handled = true;
+        RunActualForm((UiForm)Activator.CreateInstance(HostedFormFixture.Value, "middle-private-editor", null, null, null, null)!, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            var editor = new PrivateDerivedTextEditor { Text = string.Join('\n', Enumerable.Repeat("scrollable line", 40)) };
+            SetMenuFixtureSize(editor, 260, 56);
+            window.Content.Root.AddChild(editor);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(editor, out LayoutBox bounds), Is.True);
+            window.MiddleClick += (_, args) => { reported = args.Element; args.Handled = handled; };
+
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+            window.MiddleClickPointerPressed(x, y);
+            window.MiddleClickPointerReleased(x, y);
+            Assert.That(reported, Is.SameAs(editor), "The internal derived editor itself owns its middle-click event.");
+            Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Null,
+                "The app's handled event prevents the built-in scroll gesture.");
+
+            handled = false;
+            window.MiddleClickPointerPressed(x, y);
+            window.MiddleClickPointerReleased(x, y);
+            Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Not.Null,
+                "The unhandled event falls through to the same editor's built-in scroll gesture.");
+        });
+    }
+
+    [Test]
+    public void Clipboard_read_request_cancels_its_predecessor_and_ignores_its_late_result()
+    {
+        Task<ClipboardReadResult>? first = null;
+        Task<ClipboardReadResult>? second = null;
+        Task<ClipboardReadResult>? retired = null;
+        ClipboardTestNativeWindow? native = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), (window, _) =>
+        {
+            native = window.GetOpenNativeWindow<ClipboardTestNativeWindow>();
+            first = window.ReadClipboardTextAsync(default).AsTask();
+            second = window.ReadClipboardTextAsync(default).AsTask();
+            Assert.That(first.IsCompleted, Is.True);
+            Assert.That(first.Result.Status, Is.EqualTo(ClipboardStatus.Cancelled));
+            Assert.That(native.ClipboardReadCount, Is.EqualTo(2));
+            Assert.That(native.ClipboardCancelCount, Is.EqualTo(1));
+
+            native.CompleteClipboardRead(0, new(ClipboardStatus.Success, "stale"));
+            Assert.That(first.Result.Status, Is.EqualTo(ClipboardStatus.Cancelled));
+            native.CompleteClipboardRead(1, new(ClipboardStatus.Success, "current"));
+            Assert.That(second.IsCompleted, Is.True);
+            Assert.That(second.Result, Is.EqualTo(new ClipboardReadResult(ClipboardStatus.Success, "current")));
+
+            using var cancellation = new CancellationTokenSource();
+            Task<ClipboardReadResult> cancelled = window.ReadClipboardTextAsync(cancellation.Token).AsTask();
+            cancellation.Cancel();
+            Assert.That(cancelled.Result.Status, Is.EqualTo(ClipboardStatus.Cancelled));
+            Assert.That(native.ClipboardCancelCount, Is.EqualTo(2));
+            native.CompleteClipboardRead(2, new(ClipboardStatus.Success, "late"));
+            Assert.That(cancelled.Result.Status, Is.EqualTo(ClipboardStatus.Cancelled));
+
+            retired = window.ReadClipboardTextAsync(default).AsTask();
+        }, clipboardNative: true);
+        Assert.That(native, Is.Not.Null);
+        Assert.That(first!.Result.Status, Is.EqualTo(ClipboardStatus.Cancelled));
+        Assert.That(second!.Result.Text, Is.EqualTo("current"));
+        Assert.That(retired!.Result.Status, Is.EqualTo(ClipboardStatus.Cancelled),
+            "Closing the owning window completes its active clipboard request.");
+    }
+
+    [Test]
+    public void File_drop_registration_rechecks_its_current_owner_before_delivering()
+    {
+        int calls = 0;
+        IReadOnlyList<string>? received = null;
+        FileDropTestNativeWindow? native = null;
+        IDisposable? registration = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), (window, _) =>
+        {
+            native = window.GetOpenNativeWindow<FileDropTestNativeWindow>();
+            registration = window.RegisterFileDrop(paths => { calls++; received = paths; });
+            Action<IReadOnlyList<string>, double, double> capturedDelivery = native.CaptureDelivery();
+            IReadOnlyList<string> paths = Array.AsReadOnly(new[] { "C:\\files\\one.txt", "C:\\files\\two.txt" });
+
+            Assert.That(native.Offer(paths, 40, 40), Is.True);
+            Assert.That((calls, received), Is.EqualTo((1, paths)));
+            registration.Dispose();
+            Assert.That(native.Offer(paths, 40, 40), Is.False,
+                "A retired registration no longer accepts new drops.");
+            capturedDelivery(paths, 40, 40);
+            Assert.That(calls, Is.EqualTo(1),
+                "A callback captured before disposal cannot deliver after its registration stops owning the window.");
+        }, fileDropNative: true);
+        registration?.Dispose();
+        Assert.That(calls, Is.EqualTo(1));
+    }
+
+    [Test]
     public void Context_menu_unrelated_right_release_preserves_left_press_until_matching_release()
     {
         object form = CreateOwnerFixture();
@@ -1079,6 +1207,61 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 placement.HitX.Value, placement.HitY.Value), Is.True);
             Assert.That(editorActions, Is.EqualTo(1));
         });
+    }
+
+    [Test]
+    public void Context_menu_provider_replacement_cannot_open_its_retired_items()
+    {
+        int staleActions = 0;
+        int successorCalls = 0;
+        int successorActions = 0;
+        RunActualForm(CreateInteractionFormFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button button = FormInstance(window).Find<Button>("underlying-action")!;
+            IDisposable? original = null;
+            IDisposable? successor = null;
+            try
+            {
+                original = window.RegisterContextMenu(button, () =>
+                {
+                    original!.Dispose();
+                    successor = window.RegisterContextMenu(button, () =>
+                    {
+                        successorCalls++;
+                        return [new UiMenuAction("Current", true, () => successorActions++)];
+                    });
+                    return [new UiMenuAction("Retired", true, () => staleActions++)];
+                });
+                Assert.That(window.Content.Root.TryGetLayoutBounds(button, out LayoutBox bounds), Is.True);
+                double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+                double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+
+                Assert.That(window.TryOpenContextMenu(keyboard: false, x, y), Is.False,
+                    "The provider's returned items belong to a registration it retired during the callback.");
+                Assert.That(Field(window, "_menuSession"), Is.Null);
+                Assert.That(staleActions, Is.Zero);
+                Assert.That(successorCalls, Is.Zero);
+
+                ContextMenuSession session = OpenSiblingContextMenu(window, button);
+                Assert.That(session.Target, Is.SameAs(button));
+                Assert.That(successorCalls, Is.EqualTo(1));
+                TestingMenuRowPlacement placement = GetMenuActionPlacement(session, "Current");
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                    placement.HitX!.Value, placement.HitY!.Value), Is.True);
+                Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                    placement.HitX.Value, placement.HitY.Value), Is.True);
+                Assert.That(successorActions, Is.EqualTo(1));
+                Assert.That(staleActions, Is.Zero);
+            }
+            finally
+            {
+                successor?.Dispose();
+                original?.Dispose();
+            }
+        });
+        Assert.That((staleActions, successorActions), Is.EqualTo((0, 0)));
     }
 
     [Test]
@@ -4236,11 +4419,12 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
     internal static void RunActualForm(UiForm form, Action<UiWindow, Func<int>> exercise,
         Exception? independentLoopFailure = null, bool captureNativeFailures = false,
-        Action<UiWindow>? nativeShowObserved = null)
+        Action<UiWindow>? nativeShowObserved = null, bool clipboardNative = false, bool fileDropNative = false)
     {
         ArgumentNullException.ThrowIfNull(form);
         ArgumentNullException.ThrowIfNull(exercise);
-        var native = new TestNativeContext(exercise, independentLoopFailure, captureNativeFailures, nativeShowObserved);
+        var native = new TestNativeContext(exercise, independentLoopFailure, captureNativeFailures,
+            nativeShowObserved, clipboardNative, fileDropNative);
         var rendering = new UiRendering(new TestRenderFactory());
         MethodInfo run = typeof(UiForm).GetMethod("Run", BindingFlags.Instance | BindingFlags.NonPublic)!;
         try
@@ -5090,7 +5274,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     private sealed class TestNativeContext(Action<UiWindow, Func<int>> exercise,
-        Exception? independentLoopFailure, bool captureNativeFailures, Action<UiWindow>? nativeShowObserved) : IUiNativeContext
+        Exception? independentLoopFailure, bool captureNativeFailures, Action<UiWindow>? nativeShowObserved,
+        bool clipboardNative, bool fileDropNative) : IUiNativeContext
     {
         private UiWindow? _window;
         private readonly List<UiWindow> _windows = [];
@@ -5098,10 +5283,14 @@ public sealed class ShippingBillingBindingAcceptanceTests
         public void Open(IUiNativeWindowClient client)
         {
             UiWindow? observedWindow = null;
-            var nativeWindow = new TestNativeWindow(client.CreationOptions,
-                client.RunPosted, captureNativeFailures ? client.CaptureNativeFailure : null,
-                () => nativeShowObserved?.Invoke(observedWindow ??
-                    throw new InvalidOperationException("Native Show ran before the ordinary form window was available.")));
+            Action showObserved = () => nativeShowObserved?.Invoke(observedWindow ??
+                throw new InvalidOperationException("Native Show ran before the ordinary form window was available."));
+            Action<Exception>? captureFailure = captureNativeFailures ? client.CaptureNativeFailure : null;
+            TestNativeWindow nativeWindow = clipboardNative
+                ? new ClipboardTestNativeWindow(client.CreationOptions, client.RunPosted, captureFailure, showObserved)
+                : fileDropNative
+                    ? new FileDropTestNativeWindow(client.CreationOptions, client.RunPosted, captureFailure, showObserved)
+                    : new TestNativeWindow(client.CreationOptions, client.RunPosted, captureFailure, showObserved);
             client.Initialise(nativeWindow);
             UiWindow window = client.OrdinaryWindow ?? throw new InvalidOperationException("Form did not open an ordinary window.");
             observedWindow = window;
@@ -5131,7 +5320,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
         public void Dispose() { }
     }
 
-    private sealed class TestNativeWindow : IUiNativeWindow
+    private class TestNativeWindow : IUiNativeWindow
     {
         private readonly ManualResetEventSlim _postReady;
         public WindowPostQueue Posts { get; }
@@ -5239,6 +5428,43 @@ public sealed class ShippingBillingBindingAcceptanceTests
         }
     }
 
+    private sealed class ClipboardTestNativeWindow(UiWindowOptions options, Action<Action> runPosted,
+        Action<Exception>? captureNativeFailure, Action showObserved)
+        : TestNativeWindow(options, runPosted, captureNativeFailure, showObserved), IUiNativeClipboard
+    {
+        private readonly List<Action<ClipboardReadResult>> _callbacks = [];
+        public int ClipboardReadCount => _callbacks.Count;
+        public int ClipboardCancelCount { get; private set; }
+        ClipboardWriteResult IUiNativeClipboard.WriteClipboardText(string text) => new(ClipboardStatus.Success);
+        void IUiNativeClipboard.ReadClipboardText(Action<ClipboardReadResult> completed) => _callbacks.Add(completed);
+        void IUiNativeClipboard.CancelClipboardRead(Action<ClipboardReadResult> completed) => ClipboardCancelCount++;
+        internal void CompleteClipboardRead(int index, ClipboardReadResult result) => _callbacks[index](result);
+    }
+
+    private sealed class FileDropTestNativeWindow(UiWindowOptions options, Action<Action> runPosted,
+        Action<Exception>? captureNativeFailure, Action showObserved)
+        : TestNativeWindow(options, runPosted, captureNativeFailure, showObserved), IUiNativeFileDrop
+    {
+        private Func<double, double, bool>? _canAccept;
+        private Action<IReadOnlyList<string>, double, double>? _deliver;
+        void IUiNativeFileDrop.SetFileDropHandler(Func<double, double, bool>? canAccept,
+            Action<IReadOnlyList<string>, double, double>? handler)
+        {
+            _canAccept = canAccept;
+            _deliver = handler;
+        }
+
+        internal Action<IReadOnlyList<string>, double, double> CaptureDelivery() =>
+            _deliver ?? throw new InvalidOperationException("No file-drop callback is installed.");
+
+        internal bool Offer(IReadOnlyList<string> paths, double x, double y)
+        {
+            if (_canAccept?.Invoke(x, y) != true || _deliver is not { } deliver) return false;
+            deliver(paths, x, y);
+            return true;
+        }
+    }
+
     private sealed class TestRenderFactory : IUiRenderFactory
     {
         public void Validate(UiNativeTargetKind kind, UiFrameMode frame) { }
@@ -5256,6 +5482,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         public Control? ContinuousControl => null;
         public void ReleaseReservation() { }
     }
+
+    private sealed class PrivateDerivedTextEditor : TextEditor { }
 
     private sealed class TestRenderSession : IUiRenderSession
     {

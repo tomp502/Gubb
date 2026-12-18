@@ -58,14 +58,49 @@ public sealed partial class UiWindow
         Control? ReturnFocus, long AttachmentVersion, long OperationSerial, long RegistrationId,
         bool MenuBar, long OpenGeneration, ContentMenuOpening? ContentOpening = null);
 
-    private readonly record struct ContentMenuPathStamp(UiNode Node, UiElement? Parent,
-        long AttachmentVersion, long ParentLinkRevision);
-
-    private sealed record ContentMenuOpening(ContentMenuRegistration Registration, UiElement Target,
-        ContentMenuPathStamp[] Path, UiElement Source,
+    internal sealed record ContentMenuOpening(ContentMenuRegistration Registration, UiElement Target,
+        ContentMenuRegistration.PathStamp[] Path, UiElement Source,
         (Control? Control, long AttachmentVersion) OriginalFocus,
         long FocusRevision, long InputRevision, long InteractionGeneration, bool Keyboard,
-        double PointerX, double PointerY, long Generation, ContextMenuSession Session);
+        double PointerX, double PointerY, long Generation, ContextMenuSession Session)
+    {
+        internal bool IsCurrentIdentity(UiWindow window) =>
+            window._state == UiWindowState.Open && !window._interactionsStopped &&
+            ReferenceEquals(window._activeContentMenuOpening, this) && ReferenceEquals(window._menuSession, Session) &&
+            ReferenceEquals(Session.Target, Target) && Session.TargetRegistrationId == Registration.RegistrationId &&
+            Registration.IsCurrent(window) && !Target.IsDisposed && window.BelongsToContent(Target) &&
+            ContentMenuRegistration.IsCurrentPath(Path) && ReferenceEquals(Path[^1].Node, Target) && !Source.IsDisposed;
+
+        internal bool IsCurrent(UiWindow window)
+        {
+            ControlCoordinator? coordinator = window._coordinator;
+            if (coordinator is null || !IsCurrentIdentity(window)) return false;
+            var focus = coordinator.CaptureKeyboardFocus();
+            if (!ReferenceEquals(focus.Control, OriginalFocus.Control) ||
+                focus.AttachmentVersion != OriginalFocus.AttachmentVersion ||
+                focus.FocusRevision != FocusRevision || focus.InputRevision != InputRevision ||
+                coordinator.InteractionGeneration != InteractionGeneration) return false;
+            if (Keyboard) return ReferenceEquals(Source, focus.Control) && IsCurrentIdentity(window);
+            if (!coordinator.TryGetActualElementHitPlacement(PointerX, PointerY,
+                    out UiElement? hit, out _, out _, out _) || !ReferenceEquals(hit, Source) ||
+                !IsCurrentIdentity(window)) return false;
+            var focusAfterHit = coordinator.CaptureKeyboardFocus();
+            return ReferenceEquals(focusAfterHit.Control, OriginalFocus.Control) &&
+                focusAfterHit.AttachmentVersion == OriginalFocus.AttachmentVersion &&
+                focusAfterHit.FocusRevision == FocusRevision && focusAfterHit.InputRevision == InputRevision &&
+                coordinator.InteractionGeneration == InteractionGeneration;
+        }
+
+        internal IReadOnlyList<UiMenuItem>? GetActions(UiWindow window) =>
+            IsCurrent(window) ? Registration.Actions() : null;
+
+        internal bool Retire(UiWindow window)
+        {
+            if (!ReferenceEquals(window._activeContentMenuOpening, this)) return false;
+            window._activeContentMenuOpening = null;
+            return true;
+        }
+    }
 
     private long _contentMenuOpeningGeneration;
 
@@ -263,7 +298,7 @@ public sealed partial class UiWindow
         ContentMenuRegistration? registration = null;
         EventHandler<SplitButtonMenuRequestedEventArgs> onRequested = (_, args) =>
         {
-            if (registration is null || !IsCurrentContentMenuRegistration(registration)) return;
+            if (registration is null || !registration.IsCurrent(this)) return;
             if (args.Invocation == SplitButtonMenuInvocation.Keyboard)
             {
                 TryOpenContextMenu(keyboard: true, 0, 0, (Control)args.Anchor,
@@ -307,93 +342,6 @@ public sealed partial class UiWindow
         var registration = new ContentMenuRegistration(this, target, actions, registrationId, onInvalidated, splitButtonOnly);
         _contentMenuRegistrations.Add(target, registration);
         return registration;
-    }
-
-    private bool IsCurrentContentMenuRegistration(ContentMenuRegistration registration) =>
-        registration.IsOwnedBy(this) && !registration.Target.IsDisposed &&
-        _contentMenuRegistrations.TryGetValue(registration.Target, out ContentMenuRegistration? current) &&
-        ReferenceEquals(current, registration);
-
-    private bool TrySelectContentMenuRegistration(UiElement source, out ContentMenuRegistration? registration,
-        out ContentMenuPathStamp[] path)
-        => TryCaptureContentMenuPath(source, null, out registration, out path);
-
-    private bool TryCaptureContentMenuPath(UiElement source, UiElement? target,
-        out ContentMenuRegistration? registration, out ContentMenuPathStamp[] path)
-    {
-        registration = null;
-        var captured = new List<ContentMenuPathStamp>();
-        for (UiNode? node = source; node is not null; node = node.Parent)
-        {
-            captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
-            if (target is not null && ReferenceEquals(node, target))
-            {
-                path = captured.ToArray();
-                return true;
-            }
-            if (target is null && node is UiElement element && _contentMenuRegistrations.TryGetValue(element, out registration))
-            {
-                if (registration is { SplitButtonOnly: true })
-                {
-                    registration = null;
-                    continue;
-                }
-                if (registration is null || !IsCurrentContentMenuRegistration(registration))
-                {
-                    registration = null;
-                    path = [];
-                    return false;
-                }
-                path = captured.ToArray();
-                return true;
-            }
-        }
-        registration = null;
-        path = [];
-        return false;
-    }
-
-    private static bool IsContentMenuPathCurrent(IReadOnlyList<ContentMenuPathStamp> path)
-    {
-        foreach (ContentMenuPathStamp stamp in path)
-            if (stamp.Node.IsDisposed || stamp.Node.AttachmentVersion != stamp.AttachmentVersion ||
-                stamp.Node.ParentLinkRevision != stamp.ParentLinkRevision || !ReferenceEquals(stamp.Node.Parent, stamp.Parent))
-                return false;
-        return path.Count > 0 && path[^1].Node is UiElement;
-    }
-
-    private bool IsCurrentContentMenuOpeningIdentity(ContentMenuOpening opening)
-    {
-        return _state == UiWindowState.Open && !_interactionsStopped &&
-            ReferenceEquals(_activeContentMenuOpening, opening) && ReferenceEquals(_menuSession, opening.Session) &&
-            ReferenceEquals(opening.Session.Target, opening.Target) &&
-            opening.Session.TargetRegistrationId == opening.Registration.RegistrationId &&
-            IsCurrentContentMenuRegistration(opening.Registration) && !opening.Target.IsDisposed &&
-            BelongsToContent(opening.Target) &&
-            IsContentMenuPathCurrent(opening.Path) && ReferenceEquals(opening.Path[^1].Node, opening.Target) &&
-            !opening.Source.IsDisposed;
-    }
-
-    private bool IsCurrentContentMenuOpening(ContentMenuOpening opening)
-    {
-        ControlCoordinator? coordinator = _coordinator;
-        if (coordinator is null || !IsCurrentContentMenuOpeningIdentity(opening)) return false;
-
-        var focus = coordinator.CaptureKeyboardFocus();
-        if (!ReferenceEquals(focus.Control, opening.OriginalFocus.Control) ||
-            focus.AttachmentVersion != opening.OriginalFocus.AttachmentVersion ||
-            focus.FocusRevision != opening.FocusRevision || focus.InputRevision != opening.InputRevision ||
-            coordinator.InteractionGeneration != opening.InteractionGeneration) return false;
-        if (opening.Keyboard) return ReferenceEquals(opening.Source, focus.Control) &&
-            IsCurrentContentMenuOpeningIdentity(opening);
-        if (!coordinator.TryGetActualElementHitPlacement(opening.PointerX, opening.PointerY,
-                out UiElement? hit, out _, out _, out _) || !ReferenceEquals(hit, opening.Source) ||
-            !IsCurrentContentMenuOpeningIdentity(opening)) return false;
-        var focusAfterHit = coordinator.CaptureKeyboardFocus();
-        return ReferenceEquals(focusAfterHit.Control, opening.OriginalFocus.Control) &&
-            focusAfterHit.AttachmentVersion == opening.OriginalFocus.AttachmentVersion &&
-            focusAfterHit.FocusRevision == opening.FocusRevision && focusAfterHit.InputRevision == opening.InputRevision &&
-            coordinator.InteractionGeneration == opening.InteractionGeneration;
     }
 
     /// <summary>Registers an ordinary application button as this window's menu-bar header.</summary>
@@ -517,7 +465,7 @@ public sealed partial class UiWindow
                 _menuBarRegistrationToken?.OpenGeneration == scope.OpenGeneration && ReferenceEquals(_menuBarSession, scope.Session) &&
                 ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, scope.Session.Target)
             : scope.ContentOpening is { } opening && ReferenceEquals(opening.Session, scope.Session) &&
-                IsCurrentContentMenuOpening(opening);
+                opening.IsCurrent(this);
     }
 
     private bool BelongsToContent(UiElement target)
@@ -682,20 +630,19 @@ public sealed partial class UiWindow
             if (selectedSource is not null && !ReferenceEquals(source, selectedSource)) return false;
         }
         ContentMenuRegistration? registration = selectedRegistration;
-        ContentMenuPathStamp[] path;
+        ContentMenuRegistration.PathStamp[] path;
         if (registration is null)
         {
-            if (!TrySelectContentMenuRegistration(source, out registration, out path) || registration is null) return false;
+            if (!ContentMenuRegistration.TrySelect(this, source, out registration, out path) || registration is null) return false;
         }
-        else if (!IsCurrentContentMenuRegistration(registration) ||
-            !TryCaptureContentMenuPath(source, registration.Target, out _, out path)) return false;
+        else if (!registration.IsCurrent(this) || !registration.TryCapturePath(source, out path)) return false;
         UiElement target = registration.Target;
-        if (!IsContentMenuPathCurrent(path) || !BelongsToContent(target)) return false;
+        if (!ContentMenuRegistration.IsCurrentPath(path) || !BelongsToContent(target)) return false;
 
         long registrationId = registration.RegistrationId;
         if (_menuSession is { } priorSession)
         {
-            if (ReferenceEquals(_activeContentMenuOpening?.Session, priorSession)) _activeContentMenuOpening = null;
+            if (ReferenceEquals(_activeContentMenuOpening?.Session, priorSession)) _activeContentMenuOpening!.Retire(this);
             priorSession.Dispose();
             _menuSession = null;
         }
@@ -703,7 +650,7 @@ public sealed partial class UiWindow
         ContentMenuOpening? opening = null;
         session = new ContextMenuSession(target,
             focus => SnapshotMenuItemsForClipboardProvider(
-                opening is not null && IsCurrentContentMenuOpening(opening) ? registration.Actions : null,
+                opening is null ? null : () => opening.GetActions(this),
                 _coordinator, session!, focus, false, registrationId, opening?.Generation ?? 0, opening),
             () => Content.Root.ThemeStyleSheets, () => Content.Root.StyleSheets, () => _native?.Invalidate(),
             renderSession.PrepareText, renderSession.MeasureText, targetRegistrationId: registrationId);
@@ -718,15 +665,15 @@ public sealed partial class UiWindow
         MenuOperationContext context = CreateMenuOperationContext(keyboard ? MenuInvocation.Keyboard : MenuInvocation.Pointer, x, y, session) with
         {
             OperationSerial = operationSerial,
-            ValidateOpeningActivation = () => IsCurrentContentMenuOpening(opening),
-            ValidateOpeningFocus = (focus, attachment) => IsCurrentContentMenuOpening(opening) &&
+            ValidateOpeningActivation = () => opening.IsCurrent(this),
+            ValidateOpeningFocus = (focus, attachment) => opening.IsCurrent(this) &&
                 ReferenceEquals(focus, opening.OriginalFocus.Control) && attachment == opening.OriginalFocus.AttachmentVersion,
             RetireInvalidMenuTarget = target is Button menuButton ? receipt => RetireMenuForHeaderReconciliation(
                 session, menuButton, registrationId, menuBar: false, openingGeneration: generation, receipt: receipt) : null,
             PlacementAnchor = placementAnchor
         };
         bool opened = session.TryOpen(context) == MenuOpenResult.Opened;
-        if (!opened && ReferenceEquals(_activeContentMenuOpening, opening)) _activeContentMenuOpening = null;
+        if (!opened) opening.Retire(this);
         if (opened && !keyboard)
         {
             if (rememberRightRelease) session.RememberConsumedRelease(new MenuPointerButton(MenuPointerButtonKind.Right));
@@ -810,7 +757,7 @@ public sealed partial class UiWindow
         else
         {
             _menuSession = null;
-            _activeContentMenuOpening = null;
+            if (ReferenceEquals(_activeContentMenuOpening?.Session, session)) _activeContentMenuOpening!.Retire(this);
             if (_menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } contextDebt &&
                 ReferenceEquals(contextDebt.Session, session)) _menuKeyDebt = null;
         }
@@ -853,7 +800,7 @@ public sealed partial class UiWindow
         ContentMenuRegistration? pendingRegistration = _pendingPointerMenuRegistration;
         _pendingPointerMenuRegistration = null;
         ContentMenuRegistration.PendingPointerOpen? pending = pendingRegistration?.TakePendingPointerOpen();
-        if (pendingRegistration is not null && pending is not null && IsCurrentContentMenuRegistration(pendingRegistration))
+        if (pendingRegistration is not null && pending is not null && pendingRegistration.IsCurrent(this))
             TryOpenContextMenu(keyboard: false, pending.PointerX, pending.PointerY, (Control)pending.Anchor,
                 rememberRightRelease: false, selectedRegistration: pendingRegistration, selectedSource: (Control)pending.Source);
         if (_menuBarRegistrationToken?.HasPointerHandoff == true && _coordinator is { } coordinator)
@@ -877,7 +824,7 @@ public sealed partial class UiWindow
         bool registrationCurrent = menuBarSession
             ? _menuBarRegistrationAlive && ReferenceEquals(_menuBarSession, session) && ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, session.Target)
             : contentOpening is not null && ReferenceEquals(contentOpening.Session, session) &&
-                IsCurrentContentMenuOpeningIdentity(contentOpening);
+                contentOpening.IsCurrentIdentity(this);
         if (key == MenuKeyInput.Enter && !repeat && _menuKeyDebt is null && session.IsEnabledSubmenuSelected &&
             registrationCurrent && session.TargetRegistrationId == registrationId &&
             ReferenceEquals(ActiveMenuSession, session) && session.SessionVersion == sessionVersion &&
@@ -1045,7 +992,7 @@ public sealed partial class UiWindow
             else
             {
                 _menuSession = null;
-                if (ReferenceEquals(_activeContentMenuOpening?.Session, session)) _activeContentMenuOpening = null;
+                if (ReferenceEquals(_activeContentMenuOpening?.Session, session)) _activeContentMenuOpening!.Retire(this);
             }
             session.Dispose();
             return true;
@@ -1055,7 +1002,7 @@ public sealed partial class UiWindow
             _menuBarRegistrationToken?.RetireMenuBarMode();
         }
         bool completed = session.Dismiss(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, session), restoreFocus);
-        if (!session.IsOpen && ReferenceEquals(_activeContentMenuOpening?.Session, session)) _activeContentMenuOpening = null;
+        if (!session.IsOpen && ReferenceEquals(_activeContentMenuOpening?.Session, session)) _activeContentMenuOpening!.Retire(this);
         if (ActiveMenuSession is null || ReferenceEquals(ActiveMenuSession, session))
         {
             if (!restoreFocus) session.CancelConsumedReleases();
@@ -1070,7 +1017,7 @@ public sealed partial class UiWindow
         ContentMenuOpening? contentOpening = ReferenceEquals(session, _menuSession) ? _activeContentMenuOpening : null;
         bool contentCurrent = !ReferenceEquals(session, _menuSession) ||
             contentOpening is not null && ReferenceEquals(contentOpening.Session, session) &&
-                IsCurrentContentMenuOpeningIdentity(contentOpening);
+                contentOpening.IsCurrentIdentity(this);
         if (_state != UiWindowState.Open || !contentCurrent || !ReferenceEquals(ActiveMenuSession, session)) return false;
         MenuKeyDebt? actionDebt = _menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } debt &&
             ReferenceEquals(debt.Session, session) && debt.OperationSerial == session.OperationSerial ? debt : null;
@@ -1078,7 +1025,7 @@ public sealed partial class UiWindow
             finalAction: () =>
             {
                 MenuKeyDebt? prior = _menuActionInvocationDebt;
-                if (contentOpening is not null && !IsCurrentContentMenuOpeningIdentity(contentOpening)) return;
+                if (contentOpening is not null && !contentOpening.IsCurrentIdentity(this)) return;
                 _menuActionInvocationDebt = actionDebt;
                 try { action(); }
                 finally { _menuActionInvocationDebt = prior; }
@@ -2117,10 +2064,7 @@ public sealed partial class UiWindow
         }
 
         using var operation = EnterOperation();
-        if (ReferenceEquals(_pendingPointerMenuRegistration, registration)) _pendingPointerMenuRegistration = null;
-        registration.Invalidate();
-        _contentMenuRegistrations.Remove(registration.Target);
-        ContentMenuOpening? opening = _activeContentMenuOpening;
+        ContentMenuOpening? opening = registration.Retire(this);
         if (opening is null || !ReferenceEquals(opening.Registration, registration) ||
             !ReferenceEquals(_menuSession, opening.Session)) return;
 
@@ -2135,7 +2079,7 @@ public sealed partial class UiWindow
         if (_menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } menuDebt &&
             ReferenceEquals(menuDebt.Session, session)) _menuKeyDebt = null;
         _menuSession = null;
-        if (ReferenceEquals(_activeContentMenuOpening, opening)) _activeContentMenuOpening = null;
+        opening.Retire(this);
 
         Exception? failure = null;
         if (transferredSuspension && retirementReceipt is { } ownedReceipt)
@@ -2249,6 +2193,8 @@ public sealed partial class UiWindow
         bool splitButtonOnly = false) : IDisposable
     {
         internal sealed record PendingPointerOpen(UiElement Source, UiElement Anchor, double PointerX, double PointerY);
+        internal readonly record struct PathStamp(UiNode Node, UiElement? Parent,
+            long AttachmentVersion, long ParentLinkRevision);
 
         private UiWindow? _owner = owner;
         private Action? _onInvalidated = onInvalidated;
@@ -2258,6 +2204,78 @@ public sealed partial class UiWindow
         internal long RegistrationId { get; } = registrationId;
         internal bool SplitButtonOnly { get; } = splitButtonOnly;
         internal bool IsOwnedBy(UiWindow window) => ReferenceEquals(_owner, window);
+        internal bool IsCurrent(UiWindow window) => IsOwnedBy(window) && !Target.IsDisposed &&
+            window._contentMenuRegistrations.TryGetValue(Target, out ContentMenuRegistration? current) &&
+            ReferenceEquals(current, this);
+
+        internal static bool TrySelect(UiWindow window, UiElement source,
+            out ContentMenuRegistration? registration, out PathStamp[] path)
+        {
+            registration = null;
+            var captured = new List<PathStamp>();
+            for (UiNode? node = source; node is not null; node = node.Parent)
+            {
+                captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
+                if (node is not UiElement element || !window._contentMenuRegistrations.TryGetValue(element, out registration))
+                    continue;
+                if (registration.SplitButtonOnly)
+                {
+                    registration = null;
+                    continue;
+                }
+                if (!registration.IsCurrent(window))
+                {
+                    registration = null;
+                    path = [];
+                    return false;
+                }
+                path = captured.ToArray();
+                return true;
+            }
+            registration = null;
+            path = [];
+            return false;
+        }
+
+        internal bool TryCapturePath(UiElement source, out PathStamp[] path)
+        {
+            var captured = new List<PathStamp>();
+            for (UiNode? node = source; node is not null; node = node.Parent)
+            {
+                captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
+                if (!ReferenceEquals(node, Target)) continue;
+                path = captured.ToArray();
+                return true;
+            }
+            path = [];
+            return false;
+        }
+
+        internal ContentMenuOpening? Retire(UiWindow window)
+        {
+            if (!IsOwnedBy(window) || !window._contentMenuRegistrations.TryGetValue(Target,
+                    out ContentMenuRegistration? current) || !ReferenceEquals(current, this))
+            {
+                Invalidate();
+                return null;
+            }
+            if (ReferenceEquals(window._pendingPointerMenuRegistration, this))
+                window._pendingPointerMenuRegistration = null;
+            ContentMenuOpening? opening = ReferenceEquals(window._activeContentMenuOpening?.Registration, this)
+                ? window._activeContentMenuOpening : null;
+            window._contentMenuRegistrations.Remove(Target);
+            Invalidate();
+            return opening;
+        }
+
+        internal static bool IsCurrentPath(IReadOnlyList<PathStamp> path)
+        {
+            foreach (PathStamp stamp in path)
+                if (stamp.Node.IsDisposed || stamp.Node.AttachmentVersion != stamp.AttachmentVersion ||
+                    stamp.Node.ParentLinkRevision != stamp.ParentLinkRevision || !ReferenceEquals(stamp.Node.Parent, stamp.Parent))
+                    return false;
+            return path.Count > 0 && path[^1].Node is UiElement;
+        }
 
         internal void SetPendingPointerOpen(UiElement source, UiElement anchor, double x, double y)
         {

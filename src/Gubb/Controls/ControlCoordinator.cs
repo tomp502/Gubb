@@ -9186,8 +9186,10 @@ internal sealed class ControlCoordinator : IDisposable
     private UiElement? ResolveMiddleClickElement(Control hit)
     {
         if (ResolvePublicHitOwner(hit) is { } publicHitOwner) return publicHitOwner;
+        for (UiNode? current = hit.Parent; current is not null; current = current.Parent)
+            if (current is UiElement owner && owner.OwnsInputPart(hit)) return owner;
         if (hit.ResolveMiddleClickSelfFallback() is { } selfFallback) return selfFallback;
-        return hit.GetType().IsPublic ? hit : null;
+        return hit;
     }
 
     private UiElement? ResolvePublicHitOwner(Control hit, bool includeHit = false)

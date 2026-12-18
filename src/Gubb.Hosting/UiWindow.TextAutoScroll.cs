@@ -75,18 +75,14 @@ public sealed partial class UiWindow
         }
 
         bool wasMoving = state.Motion.CanMove;
-        session.PointerX = x;
-        session.PointerY = y;
-        if (!session.Target.TryCalculateTextAutoScrollMotion(session.Receipt, state.ContentBounds,
-                x - session.AnchorX, y - session.AnchorY, out TextAutoScrollMotion motion))
+        if (!session.TryMove(x, y, state.ContentBounds, out TextAutoScrollMotion motion))
         {
             CancelMiddleClickTextAutoScroll();
             return;
         }
-        bool isMoving = motion.CanMove;
-        if (isMoving && !wasMoving)
+        if (motion.CanMove && !wasMoving)
         {
-            session.LastTick = Stopwatch.GetTimestamp();
+            session.MarkAt(Stopwatch.GetTimestamp());
             _native?.Invalidate();
         }
         UpdateContinuousRendering();
@@ -117,14 +113,11 @@ public sealed partial class UiWindow
 
         if (!state.Motion.CanMove)
         {
-            session.LastTick = now;
+            session.MarkAt(now);
             return;
         }
 
-        long elapsedTicks = Math.Max(0, now - session.LastTick);
-        session.LastTick = now;
-        double elapsedSeconds = Math.Min(MiddleClickAutoScrollMaximumStepSeconds,
-            elapsedTicks / (double)Stopwatch.Frequency);
+        double elapsedSeconds = session.ElapsedSeconds(now);
         if (elapsedSeconds > 0)
             session.Target.ApplyTextAutoScroll(session.Receipt, state.ContentBounds, state.Motion, elapsedSeconds);
     }
@@ -196,9 +189,7 @@ public sealed partial class UiWindow
             _middleClickTextAutoScroll = null;
             return null;
         }
-        if (session.Target.CaptureTextAutoScrollMarker(session.AnchorX, session.AnchorY) is not { } captured) return null;
-        captured = captured with { Clip = state.VisibleViewport };
-        return new ControlFrame([captured]);
+        return session.CaptureMarker(state.VisibleViewport);
     }
 
     private bool IsInMiddleClickAutoScrollRootContent(double x, double y) =>
@@ -237,9 +228,33 @@ public sealed partial class UiWindow
         internal long KeyboardFocusRevision { get; } = keyboardFocusRevision;
         internal double AnchorX { get; } = anchorX;
         internal double AnchorY { get; } = anchorY;
-        internal double PointerX { get; set; } = pointerX;
-        internal double PointerY { get; set; } = pointerY;
-        internal long LastTick { get; set; } = lastTick;
+        internal double PointerX { get; private set; } = pointerX;
+        internal double PointerY { get; private set; } = pointerY;
+        private long LastTick { get; set; } = lastTick;
+
+        internal bool TryMove(double x, double y, LogicalBounds contentBounds, out TextAutoScrollMotion motion)
+        {
+            PointerX = x;
+            PointerY = y;
+            return Target.TryCalculateTextAutoScrollMotion(Receipt, contentBounds,
+                x - AnchorX, y - AnchorY, out motion);
+        }
+
+        internal double ElapsedSeconds(long now)
+        {
+            long elapsedTicks = Math.Max(0, now - LastTick);
+            LastTick = now;
+            return Math.Min(MiddleClickAutoScrollMaximumStepSeconds,
+                elapsedTicks / (double)Stopwatch.Frequency);
+        }
+
+        internal void MarkAt(long now) => LastTick = now;
+
+        internal ControlFrame? CaptureMarker(LogicalBounds clip)
+        {
+            if (Target.CaptureTextAutoScrollMarker(AnchorX, AnchorY) is not { } marker) return null;
+            return new ControlFrame([marker with { Clip = clip }]);
+        }
     }
 
     private readonly record struct AutoScrollState(LogicalBounds ContentBounds, LogicalBounds VisibleViewport,

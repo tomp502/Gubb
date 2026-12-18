@@ -61,7 +61,6 @@ public sealed partial class UiWindow
         ArgumentNullException.ThrowIfNull(action);
         VerifyOpen();
         if (_interactionsStopped) throw new InvalidOperationException("Window interactions have stopped.");
-        ValidateFunctionKey(number, modifiers);
         var key = (number, modifiers);
         if (_context.IsThemeSwapShortcut(number, modifiers))
             throw new InvalidOperationException("This shortcut is reserved by the UI context theme shortcut.");
@@ -137,17 +136,6 @@ public sealed partial class UiWindow
     {
         foreach (FunctionKeyRegistration registration in _functionKeys.Values) registration.ClearAction();
         _functionKeys.Clear();
-    }
-
-    private static void ValidateFunctionKey(int number, UiKeyModifiers modifiers)
-    {
-        if (!IsValidShortcutCode(number)) throw new ArgumentOutOfRangeException(nameof(number));
-        if (number is >= 13 and <= 15 && modifiers != UiKeyModifiers.None)
-            throw new ArgumentException("Named-key shortcuts do not accept modifiers.", nameof(modifiers));
-        if ((modifiers & ~(UiKeyModifiers.Shift | UiKeyModifiers.Control)) != 0)
-            throw new ArgumentOutOfRangeException(nameof(modifiers), "Only Shift and Control modifiers are supported.");
-        if (number == 10 && modifiers is UiKeyModifiers.None or UiKeyModifiers.Shift)
-            throw new ArgumentException("Plain F10 and Shift+F10 are reserved for native menu access.", nameof(number));
     }
 
     private static bool IsValidShortcutCode(int number) => number is >= 1 and <= 15 or >= '!' and <= '~';

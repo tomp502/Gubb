@@ -43,12 +43,6 @@ public sealed partial class UiWindow
         return facts.HostAlive && !facts.NativeGestureActive && !facts.NativeInputBlocked;
     }
 
-    private void DeliverFileDrop(FileDropRegistration registration, IReadOnlyList<string> paths, double x, double y)
-    {
-        if (!CanDeliverFileDrop(registration, x, y)) return;
-        registration.Callback(paths);
-    }
-
     private void RetireFileDropRegistration()
     {
         FileDropRegistration? registration = _fileDropRegistration;
@@ -63,20 +57,16 @@ public sealed partial class UiWindow
 
     private sealed class FileDropRegistration(UiWindow window, IUiNativeFileDrop native, Action<IReadOnlyList<string>> callback) : IDisposable
     {
-        private bool _disposed;
-
         internal Action<IReadOnlyList<string>> Callback { get; } = callback;
-        internal bool CanAccept(double x, double y) => !_disposed && window.CanDeliverFileDrop(this, x, y);
+        internal bool CanAccept(double x, double y) => window.CanDeliverFileDrop(this, x, y);
         internal void Deliver(IReadOnlyList<string> paths, double x, double y)
         {
-            if (!_disposed) window.DeliverFileDrop(this, paths, x, y);
+            if (window.CanDeliverFileDrop(this, x, y)) Callback(paths);
         }
 
         public void Dispose()
         {
             window.VerifyOwnerThread();
-            if (_disposed) return;
-            _disposed = true;
             if (!ReferenceEquals(window._fileDropRegistration, this)) return;
             window._fileDropRegistration = null;
             native.SetFileDropHandler(null, null);
