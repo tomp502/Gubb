@@ -112,9 +112,9 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 throw new InvalidOperationException($"Unsupported GubbStarterForm input '{candidateInputPath}'. Supported extensions are .html and .xaml.");
             }
             if (bindingPlan is not null && bindingPath is null)
-                throw new InvalidOperationException($"GubbStarterForm Identity='{declaredInput}' declares an HTML binding model and requires --bindings <fully-qualified-helper-class> <output.g.cs>.");
+                throw new InvalidOperationException($"Form '{declaredInput}' declares an HTML binding model but has no BindingClass. Add BindingClass=\"MyApp.FormBindings\" to its GubbForm item, or its GubbStarterForm item when using the source build targets.");
             if (bindingPlan is null && bindingPath is not null)
-                throw new InvalidOperationException($"GubbStarterForm Identity='{declaredInput}' does not declare an HTML binding model; remove --bindings.");
+                throw new InvalidOperationException($"Form '{declaredInput}' has a BindingClass but no HTML binding model; remove BindingClass from its GubbForm or GubbStarterForm item.");
             if (bindingPlan is not null)
                 _ = bindingPlan.GenerateCSharp(bindingClass!);
             try
