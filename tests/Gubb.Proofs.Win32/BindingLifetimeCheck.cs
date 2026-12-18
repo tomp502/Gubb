@@ -120,12 +120,12 @@ internal static class BindingLifetimeCheck
         static void CheckGetterReplacement()
         {
             var old = new LifetimeModel(10, "old"); var next = new LifetimeModel(11, "new"); var target = new Label();
-            OneWayLabelBinding<LifetimeModel>? binding = null; int setterCalls = 0;
+            UiBindingAttachment<LifetimeModel>? binding = null; int setterCalls = 0;
             try
             {
-                binding = new(target, old, nameof(LifetimeModel.Name), model =>
+                binding = UiBinding.BindOneWayAttachment(target, old, nameof(LifetimeModel.Name), model =>
                 {
-                    if (model == old && binding is not null) { binding.ReplaceSource(next); return "stale"; }
+                    if (model == old && binding is not null) { binding.TryReplaceSource(next); return "stale"; }
                     return model.Name;
                 }, (label, value) => { setterCalls++; label.Text = value; });
                 // The constructor getter cannot replace before the binding variable is assigned; trigger it now.
@@ -141,10 +141,10 @@ internal static class BindingLifetimeCheck
 
         static void CheckGetterTargetDisposal()
         {
-            var model = new LifetimeModel(12, "value"); var target = new Label(); OneWayLabelBinding<LifetimeModel>? binding = null; int setters = 0;
+            var model = new LifetimeModel(12, "value"); var target = new Label(); IDisposable? binding = null; int setters = 0;
             try
             {
-                binding = new(target, model, nameof(LifetimeModel.Name), source =>
+                binding = UiBinding.BindOneWay(target, model, nameof(LifetimeModel.Name), source =>
                 {
                     if (binding is not null) target.Dispose();
                     return source.Name;
@@ -161,10 +161,10 @@ internal static class BindingLifetimeCheck
         {
             var sentinel = new InvalidOperationException(getterFailure ? "getter sentinel" : "setter sentinel");
             var model = new LifetimeModel(13, "before"); var target = new Label();
-            OneWayLabelBinding<LifetimeModel>? binding = null; bool armed = false; int getters = 0, setters = 0;
+            IDisposable? binding = null; bool armed = false; int getters = 0, setters = 0;
             try
             {
-                binding = new(target, model, nameof(LifetimeModel.Name), source =>
+                binding = UiBinding.BindOneWay(target, model, nameof(LifetimeModel.Name), source =>
                 {
                     getters++;
                     if (armed && getterFailure) throw sentinel;
@@ -220,7 +220,7 @@ internal static class BindingLifetimeCheck
         private readonly int _threadId = Environment.CurrentManagedThreadId;
         private readonly LifetimeCounts _counts;
         private readonly UiRoot _root;
-        private OneWayLabelBinding<LifetimeModel>? _binding;
+        private UiBindingAttachment<LifetimeModel>? _binding;
         private LifetimeModel? _item;
         private bool _disposed;
         internal Label Label { get; } = new();
@@ -233,10 +233,10 @@ internal static class BindingLifetimeCheck
             if (_disposed) throw new ObjectDisposedException(nameof(BindingSlot));
             if (item is null) { RetireCore(); return; }
             if (_binding is null)
-                _binding = new OneWayLabelBinding<LifetimeModel>(Label, item, nameof(LifetimeModel.Name),
+                _binding = UiBinding.BindOneWayAttachment(Label, item, nameof(LifetimeModel.Name),
                     model => { _counts.Getter++; return model.Name; },
                     (target, value) => { _counts.Formatter++; var formatted = value; _counts.TargetWrites++; target.Text = formatted; });
-            else _binding.ReplaceSource(item);
+            else if (!_binding.TryReplaceSource(item)) throw new InvalidOperationException("The one-way binding refused a clean source replacement.");
             _item = item;
         }
 

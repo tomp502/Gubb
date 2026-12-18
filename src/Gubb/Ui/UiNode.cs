@@ -568,8 +568,7 @@ public abstract class UiNode : IDisposable
         {
             if (StillOwnedForDisposal(expectedParent, expectedOwnerThreadId)) return false;
             CancelAcceptedDispose();
-            if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
-            if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
+            ThrowDisposalErrors(errors);
             return true;
         }
         RunBeforeDisposeCallbacksInSubtree(ref errors, new HashSet<UiNode>(ReferenceEqualityComparer.Instance));
@@ -582,8 +581,7 @@ public abstract class UiNode : IDisposable
             if (_parent is not null || _ownerThreadId.HasValue)
             {
                 CancelAcceptedDispose();
-                if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
-                if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
+                ThrowDisposalErrors(errors);
                 return;
             }
             expectedParent = null;
@@ -592,8 +590,7 @@ public abstract class UiNode : IDisposable
         else if (_ownerThreadId.HasValue)
         {
             CancelAcceptedDispose();
-            if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
-            if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
+            ThrowDisposalErrors(errors);
             return;
         }
 

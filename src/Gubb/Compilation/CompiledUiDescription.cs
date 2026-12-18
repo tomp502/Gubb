@@ -318,25 +318,27 @@ internal static class CompiledComponentParameters
         return json;
     }
 
-    internal static bool IsValidSerialized(string? json)
+    internal static bool TryDeserialize(string? json, out IReadOnlyDictionary<string, string> values)
     {
+        values = Empty;
         if (json is null) return false;
         try
         {
             if (StrictUtf8.GetByteCount(json) > MaximumStringBytes) return false;
             using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 2 });
             if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
-            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            var parsed = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (JsonProperty property in document.RootElement.EnumerateObject())
             {
-                if (values.Count == MaximumCount || !IsValidName(property.Name) || property.Value.ValueKind != JsonValueKind.String) return false;
+                if (parsed.Count == MaximumCount || !IsValidName(property.Name) || property.Value.ValueKind != JsonValueKind.String) return false;
                 string value;
                 try { value = property.Value.GetString()!; }
                 catch (InvalidOperationException) { return false; }
                 try { if (StrictUtf8.GetByteCount(value) > MaximumStringBytes) return false; }
                 catch (EncoderFallbackException) { return false; }
-                if (!values.TryAdd(property.Name, value)) return false;
+                if (!parsed.TryAdd(property.Name, value)) return false;
             }
+            values = new ReadOnlyDictionary<string, string>(parsed);
             return true;
         }
         catch (Exception error) when (error is JsonException or EncoderFallbackException or InvalidOperationException)
@@ -345,14 +347,6 @@ internal static class CompiledComponentParameters
         }
     }
 
-    internal static IReadOnlyDictionary<string, string> Deserialize(string json)
-    {
-        if (!IsValidSerialized(json)) throw new InvalidDataException("A compiled component parameter map is malformed.");
-        using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 2 });
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (JsonProperty property in document.RootElement.EnumerateObject()) values.Add(property.Name, property.Value.GetString()!);
-        return new ReadOnlyDictionary<string, string>(values);
-    }
 }
 
 /// <summary>Stores one copied element description for a compiled UI tree.</summary>
@@ -753,7 +747,7 @@ public sealed class CompiledUiRegistry
         RegisterProperty("component", "component-key", CompiledValueKind.String, static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string key && CompiledComponentRegistration.IsValidKey(key));
         RegisterProperty("component", "component-parameters", CompiledValueKind.String, static (_, _) => { },
-            static value => value.Kind == CompiledValueKind.String && value.Value is string json && CompiledComponentParameters.IsValidSerialized(json));
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         return this;
     }
 
@@ -1184,16 +1178,16 @@ public sealed class CompiledUiRegistry
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
         registry.RegisterProperty("button", "icon-png", CompiledValueKind.String,
             static (element, value) => ((Button)element).Icon = CanonicalPngPayload.DecodeImage((string)value.Value!),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalPngPayload.IsValid(payload));
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         registry.RegisterProperty("label", "icon-png", CompiledValueKind.String,
             static (element, value) => ((Label)element).Icon = CanonicalPngPayload.DecodeImage((string)value.Value!),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalPngPayload.IsValid(payload));
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         registry.RegisterProperty("button", "icon-svg", CompiledValueKind.String,
             static (element, value) => ((Button)element).Icon = CanonicalSvgPayload.DecodeImage((string)value.Value!),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalSvgPayload.IsValid(payload));
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         registry.RegisterProperty("label", "icon-svg", CompiledValueKind.String,
             static (element, value) => ((Label)element).Icon = CanonicalSvgPayload.DecodeImage((string)value.Value!),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalSvgPayload.IsValid(payload));
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         registry.RegisterProperty("checkbox", "is-tab-stop", CompiledValueKind.Boolean,
             static (e, v) => ((CheckBox)e).IsTabStop = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);

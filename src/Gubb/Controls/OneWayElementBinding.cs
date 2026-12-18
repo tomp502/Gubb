@@ -17,7 +17,7 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
     private PropertyChangedEventHandler? _handler;
     private Func<bool>? _ownerCurrent;
     private UiBindingFaultReporter? _faultReporter;
-    private long _generation, _refreshAttempt;
+    private long _refreshAttempt;
     private bool _active = true, _sourceSubscriptionAttempted, _sourceSubscriptionInProgress, _deferredSourceUnsubscribe;
     private bool _faultReportingEnabled;
 
@@ -33,7 +33,7 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
         try
         {
             _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
-            ReplaceSource(source);
+            ConnectSource(source);
             _faultReportingEnabled = true;
         }
         catch (Exception error)
@@ -53,22 +53,13 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
         }
     }
 
-    internal void ReplaceSource(TSource source)
+    private void ConnectSource(TSource source)
     {
         ArgumentNullException.ThrowIfNull(source); VerifyThread();
         bool diagnosticsEnabled = _faultReporter is not null;
         if (!_active || !OwnerCurrent) throw new ObjectDisposedException(nameof(OneWayElementBinding<TTarget, TValue, TSource>));
-        TSource? oldSource = _source; PropertyChangedEventHandler? oldHandler = _handler;
-        _generation++; _source = null; _handler = null;
-        if (oldSource is not null && oldHandler is not null)
-        {
-            try { oldSource.PropertyChanged -= oldHandler; }
-            catch (Exception error) { Disconnect(); ExceptionDispatchInfo.Capture(error).Throw(); }
-        }
-
-        long generation = _generation;
-        PropertyChangedEventHandler handler = (_, args) => OnPropertyChanged(source, generation, args.PropertyName);
-        _source = source; _handler = handler;
+        PropertyChangedEventHandler handler = (_, args) => OnPropertyChanged(args.PropertyName);
+        _handler = handler;
         Exception? addError = null, deferredRemovalError = null;
         _sourceSubscriptionAttempted = true; _sourceSubscriptionInProgress = true;
         try { source.PropertyChanged += handler; } catch (Exception error) { addError = error; }
@@ -97,17 +88,17 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
             }
             ExceptionDispatchInfo.Capture(addError).Throw();
         }
-        Refresh(source, generation);
+        Refresh();
     }
 
     public void Dispose() { VerifyThread(); Disconnect(); }
 
-    private void OnPropertyChanged(TSource source, long generation, string? propertyName)
+    private void OnPropertyChanged(string? propertyName)
     {
         VerifyThread();
-        if (!_active || !OwnerCurrent || generation != _generation || !ReferenceEquals(_source, source)) return;
+        if (!_active || !OwnerCurrent) return;
         if (!string.IsNullOrEmpty(propertyName) && !StringComparer.Ordinal.Equals(propertyName, _propertyName)) return;
-        try { Refresh(source, generation); }
+        try { Refresh(); }
         catch (Exception error)
         {
             if (_faultReportingEnabled) _faultReporter?.Rethrow(error, UiBindingFaultDirection.ModelToTarget);
@@ -115,13 +106,12 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
         }
     }
 
-    private void Refresh(TSource source, long generation)
+    private void Refresh()
     {
-        if (!_active || !OwnerCurrent || generation != _generation || !ReferenceEquals(_source, source)) return;
+        if (!_active || !OwnerCurrent || _source is not { } source) return;
         long attempt = ++_refreshAttempt;
         TValue value = _getValue!(source);
-        if (!_active || !OwnerCurrent || generation != _generation || attempt != _refreshAttempt ||
-            !ReferenceEquals(_source, source) || _target is not { IsDisposed: false } target) return;
+        if (!_active || !OwnerCurrent || attempt != _refreshAttempt || _target is not { IsDisposed: false } target) return;
         VerifyThread();
         _setValue!(target, value);
     }
@@ -129,7 +119,7 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
     private void Disconnect()
     {
         if (!_active) return;
-        _active = false; _generation++;
+        _active = false;
         TSource? source = _source; PropertyChangedEventHandler? handler = _handler;
         IDisposable? registration = _targetDisposalRegistration;
         bool unsubscribeSource = _sourceSubscriptionAttempted;

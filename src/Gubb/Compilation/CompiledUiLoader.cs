@@ -723,18 +723,15 @@ public static class CompiledUiLoader
 
             bool DisposeIfStillOwned(UiNode node)
             {
-                if (attempted.Contains(node)) return false;
+                if (node.IsDisposed || node.OwnerThreadId.HasValue || node.Parent is not null ||
+                    !createdSet.Contains(node) || !attempted.Add(node)) return false;
                 try
                 {
-                    if (node.IsDisposed || node.OwnerThreadId.HasValue || node.Parent is not null ||
-                        !createdSet.Contains(node)) return false;
-                    if (!attempted.Add(node)) return false;
                     node.Dispose();
                     return true;
                 }
                 catch (Exception error)
                 {
-                    attempted.Add(node);
                     cleanupFailures.Add(error);
                     return true;
                 }
@@ -949,12 +946,8 @@ public static class CompiledUiLoader
                 string key = (string)definition.Properties.Single(property => property.Key == "component-key").Value.Value!;
                 if (!registry.Components.TryGetValue(key, out CompiledComponentRegistration? registration))
                     throw new InvalidDataException($"Compiled component key '{key}' has no registration in this form.");
-                IReadOnlyDictionary<string, string>? authoredParameters = definition.Properties.FirstOrDefault(property => property.Key == "component-parameters") is { } parameterProperty
-                    ? CompiledComponentParameters.Deserialize((string)parameterProperty.Value.Value!)
-                    : null;
-                IReadOnlyDictionary<string, string> resolvedParameters = registration.ResolveParameters(authoredParameters);
                 candidate = (registration.ParameterizedFactory is { } parameterizedFactory
-                    ? parameterizedFactory(resolvedParameters)
+                    ? parameterizedFactory(registration.ResolveParameters(loadingMetadata.GetComponentParameters(nodeIndex)))
                     : registration.Factory()) ?? throw new InvalidOperationException($"Component '{key}' (id '{definition.Id ?? "<none>"}') returned null.");
                 CaptureComponentSubtree(candidate, key, definition.Id, nodeIndex);
                 newlyCapturedComponent = candidate;

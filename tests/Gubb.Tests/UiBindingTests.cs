@@ -738,15 +738,15 @@ public sealed class UiBindingTests
     }
 
     [Test]
-    public void One_way_label_binding_refreshes_named_property_and_replaces_source()
+    public void One_way_attachment_refreshes_named_property_and_replaces_source()
     {
         var first = new TextModel("first"); var replacement = new TextModel("replacement"); var label = new Label();
-        using var binding = new OneWayLabelBinding<TextModel>(label, first, nameof(first.Value), source => source.Value,
+        using var binding = UiBinding.BindOneWayAttachment(label, first, nameof(first.Value), source => source.Value,
             (target, value) => target.Text = value);
         Assert.That(label.Text, Is.EqualTo("first"));
         first.Raise("Other");
         Assert.That(label.Text, Is.EqualTo("first"));
-        binding.ReplaceSource(replacement);
+        Assert.That(binding.TryReplaceSource(replacement), Is.True);
         Assert.That(label.Text, Is.EqualTo("replacement"));
         Assert.That(first.ListenerCount, Is.Zero);
         Assert.That(replacement.ListenerCount, Is.EqualTo(1));
@@ -760,7 +760,7 @@ public sealed class UiBindingTests
     public void One_way_target_disposal_unsubscribes_and_explicit_dispose_is_idempotent()
     {
         var model = new TextModel("initial"); var label = new Label();
-        var binding = new OneWayLabelBinding<TextModel>(label, model, nameof(model.Value), source => source.Value,
+        var binding = UiBinding.BindOneWay(label, model, nameof(model.Value), source => source.Value,
             (target, value) => target.Text = value);
         label.Dispose();
         Assert.That(model.ListenerCount, Is.Zero);
@@ -773,7 +773,7 @@ public sealed class UiBindingTests
     {
         var model = new TextModel("start"); var label = new Label(); bool failNextRead = false;
         var expected = new InvalidOperationException("getter");
-        using var binding = new OneWayLabelBinding<TextModel>(label, model, nameof(model.Value), source =>
+        using var binding = UiBinding.BindOneWay(label, model, nameof(model.Value), source =>
         {
             if (failNextRead) { failNextRead = false; throw expected; }
             return source.Value;
@@ -793,7 +793,7 @@ public sealed class UiBindingTests
         var label = new Label();
         bool failNextWrite = false;
         var expected = new InvalidOperationException("setter");
-        using var binding = new OneWayLabelBinding<TextModel>(label, model, nameof(model.Value), source => source.Value,
+        using var binding = UiBinding.BindOneWay(label, model, nameof(model.Value), source => source.Value,
             (target, value) =>
             {
                 if (failNextWrite) { failNextWrite = false; throw expected; }

@@ -291,13 +291,15 @@ public static class CompiledUiCodec
 
     internal sealed class LoadingMetadata(
         (int ParentIndex, int ContentIndex)[] authoredParents, Dictionary<int, int>? scrollBarTargets,
-        Dictionary<int, AuthoredMenuModel>? authoredMenus)
+        Dictionary<int, AuthoredMenuModel>? authoredMenus,
+        Dictionary<int, IReadOnlyDictionary<string, string>> componentParameters)
     {
         internal (int ParentIndex, int ContentIndex)[] AuthoredParents { get; } = authoredParents;
         internal IReadOnlyDictionary<int, AuthoredMenuModel>? AuthoredMenus { get; } = authoredMenus;
         internal int GetScrollBarTarget(int nodeIndex) => scrollBarTargets![nodeIndex];
         internal AuthoredMenuModel GetAuthoredMenu(int nodeIndex) => AuthoredMenus?.GetValueOrDefault(nodeIndex)
             ?? throw new InvalidDataException("Validated authored menu metadata is missing from the loading descriptor.");
+        internal IReadOnlyDictionary<string, string> GetComponentParameters(int nodeIndex) => componentParameters[nodeIndex];
     }
 
     internal static LoadingMetadata ValidateForLoading(CompiledUiDescription description, IReadOnlyDictionary<string, EventHandler> handlers, CompiledUiRegistry registry)
@@ -462,6 +464,7 @@ public static class CompiledUiCodec
         List<int>? scrollBars = null;
         Dictionary<int, string>? authoredMenuLayouts = null;
         Dictionary<int, AuthoredMenuModel>? authoredMenuHeaders = null;
+        Dictionary<int, IReadOnlyDictionary<string, string>>? componentParameters = collectLoadingMetadata ? [] : null;
         HashSet<int>? directTabViewPages = null;
         int autofocusCandidates = 0;
         bool IsRootOrDirectTabViewPage(int index) => index == description.RootNodeIndex ||
@@ -485,15 +488,18 @@ public static class CompiledUiCodec
                 if (componentKeys.Length != 1 || componentKeys[0]?.Value.Value is not string key || !CompiledComponentRegistration.IsValidKey(key))
                     throw new InvalidDataException("A compiled component requires one valid namespaced 'component-key'.");
                 CompiledPropertyValue[] parameterMaps = node.Properties.Where(property => property?.Key == "component-parameters").ToArray();
-                if (parameterMaps.Length > 1 || node.Properties.Count != 1 + parameterMaps.Length ||
-                    parameterMaps.Length == 1 && (parameterMaps[0]?.Value is not { Kind: CompiledValueKind.String, Value: string } ||
-                        !CompiledComponentParameters.IsValidSerialized((string)parameterMaps[0]!.Value.Value!)))
+                if (parameterMaps.Length > 1 || node.Properties.Count != 1 + parameterMaps.Length)
                     throw new InvalidDataException("A compiled component accepts only its 'component-key' and one valid 'component-parameters' map.");
+                IReadOnlyDictionary<string, string> authored = CompiledComponentParameters.Empty;
+                if (parameterMaps.Length == 1)
+                {
+                    if (parameterMaps[0]?.Value is not { Kind: CompiledValueKind.String, Value: string json } ||
+                        !CompiledComponentParameters.TryDeserialize(json, out authored))
+                        throw new InvalidDataException("A compiled component accepts only its 'component-key' and one valid 'component-parameters' map.");
+                }
+                if (componentParameters is not null) componentParameters.Add(i, authored);
                 if (registry.Components.TryGetValue(key, out CompiledComponentRegistration? registration))
                 {
-                    IReadOnlyDictionary<string, string> authored = parameterMaps.Length == 0
-                        ? CompiledComponentParameters.Empty
-                        : CompiledComponentParameters.Deserialize((string)parameterMaps[0].Value.Value!);
                     foreach (string name in authored.Keys)
                         if (!registration.ParameterDefaults.ContainsKey(name))
                             throw new InvalidDataException($"Compiled component '{key}' does not declare parameter '{name}'.");
@@ -774,7 +780,7 @@ public static class CompiledUiCodec
                     (location.Kind is CompiledSourceRecordKind.Node or CompiledSourceRecordKind.Rule) && location.ItemIndex != 0)
                     throw new InvalidDataException("A source-map record index is invalid.");
             }
-        return authoredParents is null ? null : new LoadingMetadata(authoredParents, scrollBarTargets, authoredMenuHeaders);
+        return authoredParents is null ? null : new LoadingMetadata(authoredParents, scrollBarTargets, authoredMenuHeaders, componentParameters!);
     }
 
     private static void ValidateAuthoredMenuTree(CompiledUiDescription description, CompiledUiRegistry registry,
@@ -1145,8 +1151,7 @@ public static class CompiledUiCodec
         bool label = node.Kind == "label" && string.Equals(node.Tag, "label", StringComparison.Ordinal);
         if (!button && !label)
             throw new InvalidDataException("Icon images are supported only on an ordinary Button or Label element.");
-        if (iconProperty.Value is not { Kind: CompiledValueKind.String, Value: string payload } ||
-            !(svg ? CanonicalSvgPayload.IsValid(payload) : CanonicalPngPayload.IsValid(payload)))
+        if (iconProperty.Value is not { Kind: CompiledValueKind.String, Value: string payload })
             throw new InvalidDataException($"A compiled icon-{(svg ? "svg" : "png")} must be one canonical image String.");
         if (node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text { Value: string caption } ||
             string.IsNullOrWhiteSpace(caption) || !CompiledUiRegistry.IsValidTextBoxText(caption))

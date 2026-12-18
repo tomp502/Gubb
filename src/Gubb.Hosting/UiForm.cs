@@ -284,11 +284,8 @@ public abstract class UiForm
         registry.ValidateControlFactoryType("filebrowser", typeof(UiFileBrowser));
         IReadOnlyList<CompiledComponentRegistration> suppliedComponents = GetCompiledComponents() ??
             throw new InvalidOperationException($"Form '{GetType().Name}' returned a null compiled component registration list.");
-        CompiledComponentRegistration[] componentRegistrations = suppliedComponents.Count == 0
-            ? Array.Empty<CompiledComponentRegistration>()
-            : suppliedComponents.ToArray();
         List<StyleSheet>? componentStyleSheets = null;
-        foreach (CompiledComponentRegistration registration in componentRegistrations)
+        foreach (CompiledComponentRegistration registration in suppliedComponents)
         {
             if (registration is null)
                 throw new InvalidOperationException($"Form '{GetType().Name}' returned a null compiled component registration.");

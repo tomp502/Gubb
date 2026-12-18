@@ -181,19 +181,18 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         b.AppendLine("    {");
         b.AppendLine("        private readonly int thread = global::System.Environment.CurrentManagedThreadId;");
         b.AppendLine("        private global::Gubb.Ui.UiInstance? form;");
-        b.Append("        private ").Append(modelType).AppendLine("? model;");
         b.Append("        private ").Append(stateName).AppendLine("? lifetime;");
         b.AppendLine("        private global::System.Action<global::Gubb.Controls.UiBindingFault>? faultCallback;");
         if (draftDeclarations.Count != 0) b.Append("        private ").Append(optionsTypeName).AppendLine("? options;");
         b.AppendLine("        private long generation;");
         b.AppendLine("        private readonly global::System.Collections.Generic.Dictionary<string, long> scopeGenerations = new();");
         b.AppendLine("        private bool disposed, replacing;");
-        b.Append("        internal ").Append(replacementTypeName).Append("(global::Gubb.Ui.UiInstance form, ").Append(modelType).Append(" model, ").Append(stateName).Append("? lifetime");
+        b.Append("        internal ").Append(replacementTypeName).Append("(global::Gubb.Ui.UiInstance form, ").Append(stateName).Append("? lifetime");
         if (draftDeclarations.Count != 0) b.Append(", ").Append(optionsTypeName).Append("? options");
         b.Append(", global::System.Action<global::Gubb.Controls.UiBindingFault>? faultCallback = null");
         b.AppendLine(")");
         b.AppendLine("        {");
-        b.AppendLine("            this.form = form; this.model = model; this.lifetime = lifetime; this.faultCallback = faultCallback;");
+        b.AppendLine("            this.form = form; this.lifetime = lifetime; this.faultCallback = faultCallback;");
         if (draftDeclarations.Count != 0) b.AppendLine("            this.options = options;");
         b.AppendLine("        }");
         b.AppendLine("        private void VerifyThread() { if (global::System.Environment.CurrentManagedThreadId != thread) throw new global::System.InvalidOperationException(\"A binding attachment can only be accessed from its creating UI thread.\"); }");
@@ -210,7 +209,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         b.AppendLine("        {");
         b.AppendLine("            VerifyUsable(); global::System.ArgumentNullException.ThrowIfNull(replacement); if (replacing) return false;");
         b.AppendLine("            if (lifetime is { } current && current.HasDirtyDrafts()) return false;");
-        b.AppendLine("            long reserved = unchecked(++generation); replacing = true; var old = lifetime; model = replacement;");
+        b.AppendLine("            long reserved = unchecked(++generation); replacing = true; var old = lifetime;");
         b.AppendLine("            try");
         b.AppendLine("            {");
         b.AppendLine("                old?.RetireAll(); EnsureCurrent(reserved);");
@@ -264,14 +263,14 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         }
         for (int i = 0; i < draftDeclarations.Count; i++)
             b.Append("        internal global::Gubb.Controls.UiTextDraftBinding? ").Append(draftDeclarations[i].Member).Append(" => lifetime?.GetDraft(").Append(Literal(draftDeclarations[i].Member)).AppendLine(");");
-        b.AppendLine("        public void Dispose() { VerifyThread(); if (disposed) return; disposed = true; unchecked { generation++; } form = null; model = null; faultCallback = null; var current = lifetime; lifetime = null; current?.Dispose(); }");
+        b.AppendLine("        public void Dispose() { VerifyThread(); if (disposed) return; disposed = true; unchecked { generation++; } form = null; faultCallback = null; var current = lifetime; lifetime = null; current?.Dispose(); }");
         b.AppendLine("    }");
         AppendAttachMethod(withDraftOptions: false);
         if (draftDeclarations.Count != 0) AppendAttachMethod(withDraftOptions: true);
         b.Append("    internal static ").Append(replacementTypeName).Append(' ').Append(replaceableAttachName)
             .Append("(global::Gubb.Ui.UiInstance form, ").Append(modelType).AppendLine(" model)");
         b.AppendLine("    {");
-        b.Append("        var owner = new ").Append(replacementTypeName).Append("(form, model, null");
+        b.Append("        var owner = new ").Append(replacementTypeName).Append("(form, null");
         if (draftDeclarations.Count != 0) b.Append(", null");
         b.AppendLine(");");
         b.AppendLine("        try");
@@ -284,7 +283,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             .Append(modelType).AppendLine(" model, global::System.Action<global::Gubb.Controls.UiBindingFault> onFault)");
         b.AppendLine("    {");
         b.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(onFault);");
-        b.Append("        var owner = new ").Append(replacementTypeName).Append("(form, model, null");
+        b.Append("        var owner = new ").Append(replacementTypeName).Append("(form, null");
         if (draftDeclarations.Count != 0) b.Append(", null");
         b.AppendLine(", onFault);");
         b.AppendLine("        try");
@@ -299,7 +298,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 .Append("(global::Gubb.Ui.UiInstance form, ").Append(modelType).Append(" model, ").Append(optionsTypeName).AppendLine(" options)");
             b.AppendLine("    {");
             b.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(options);");
-            b.Append("        var owner = new ").Append(replacementTypeName).AppendLine("(form, model, null, options);");
+            b.Append("        var owner = new ").Append(replacementTypeName).AppendLine("(form, null, options);");
             b.AppendLine("        try");
             b.AppendLine("        {");
             b.Append("            ").Append(draftAttachCoreName).AppendLine("(form, model, options, owner, 0); return owner;");
@@ -310,7 +309,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 .Append(modelType).Append(" model, ").Append(optionsTypeName).AppendLine(" options, global::System.Action<global::Gubb.Controls.UiBindingFault> onFault)");
             b.AppendLine("    {");
             b.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(options); global::System.ArgumentNullException.ThrowIfNull(onFault);");
-            b.Append("        var owner = new ").Append(replacementTypeName).AppendLine("(form, model, null, options, onFault);");
+            b.Append("        var owner = new ").Append(replacementTypeName).AppendLine("(form, null, options, onFault);");
             b.AppendLine("        try");
             b.AppendLine("        {");
             b.Append("            ").Append(draftAttachCoreName).AppendLine("(form, model, options, owner, 0, onFault); return owner;");
@@ -325,14 +324,13 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         b.AppendLine("    }");
         if (Partials.Count != 0)
         {
-            b.Append("    private static bool ").Append(isScopeCurrentName).AppendLine("(global::Gubb.Ui.UiInstance form, global::System.Collections.Generic.IReadOnlyList<global::Gubb.Ui.UiInstance> scopes, global::Gubb.Ui.GeneratedBindingCapture capture, string id)");
+            b.Append("    private static bool ").Append(isScopeCurrentName).AppendLine("(global::Gubb.Ui.UiInstance form, global::System.Collections.Generic.IReadOnlyList<global::Gubb.Ui.UiInstance> scopes, global::Gubb.Ui.GeneratedBindingCapture capture)");
             b.AppendLine("    {");
-            b.AppendLine("        var current = form.FindAll<global::Gubb.Ui.UiInstance>(id);");
-            b.Append("        return scopes.Count == 1 && current.Count == 1 && global::System.Object.ReferenceEquals(current[0], scopes[0]) && global::System.Object.ReferenceEquals(").Append(nearestScopeName).AppendLine("(scopes[0]), form) && capture.IsCurrent(form, scopes[0]);");
+            b.Append("        return scopes.Count == 1 && global::System.Object.ReferenceEquals(").Append(nearestScopeName).AppendLine("(scopes[0]), form) && capture.IsCurrent(form, scopes[0]);");
             b.AppendLine("    }");
             b.Append("    private static void ").Append(ensureScopeName).AppendLine("(global::Gubb.Ui.UiInstance form, global::System.Collections.Generic.IReadOnlyList<global::Gubb.Ui.UiInstance> scopes, global::Gubb.Ui.GeneratedBindingCapture capture, string id)");
             b.AppendLine("    {");
-            b.Append("        if (!").Append(isScopeCurrentName).AppendLine("(form, scopes, capture, id))");
+            b.Append("        if (!").Append(isScopeCurrentName).AppendLine("(form, scopes, capture))");
             b.AppendLine("            throw new global::System.InvalidOperationException(\"Partial binding scope '\" + id + \"' is no longer the captured scope in the prepared form.\");");
             b.AppendLine("    }");
             b.Append("    private static global::Gubb.Ui.UiInstance? ").Append(nearestScopeName).AppendLine("(global::Gubb.Ui.UiInstance scope)");
@@ -461,7 +459,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 AppendBinding(Partials[p].Declarations[i], Partials[p].RootId, "partialTarget_" + p + "_" + i,
                     "model_" + p, $"scopes_{p}[0]", "partialTargetCapture_" + p + "_" + i,
                     $"{ensureScopeName}(form, scopes_{p}, scopeCapture_{p}, {Literal(Partials[p].RootId)});",
-                    $"{isScopeCurrentName}(form, scopes_{p}, scopeCapture_{p}, {Literal(Partials[p].RootId)}) && partialTargetCapture_{p}_{i}.IsCurrent(scopes_{p}[0], partialTarget_{p}_{i})",
+                    $"{isScopeCurrentName}(form, scopes_{p}, scopeCapture_{p}) && partialTargetCapture_{p}_{i}.IsCurrent(scopes_{p}[0], partialTarget_{p}_{i})",
                     "partial:" + Partials[p].RootId);
 
             for (int i = 0; i < Declarations.Count; i++)
@@ -524,7 +522,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 b.Append("            ").Append(ensureTargetName).Append("(scope, ").Append(target).Append(", ").Append(capture).Append(", ").Append(Literal(declaration.TargetId)).Append("); owner.EnsureCurrent(generation, ").Append(Literal(group)).AppendLine(", scopeGeneration);");
                 AppendLineDirective(b, declaration.Line, declaration.Column, declaration.Column + Math.Max(1, declaration.PropertyName.Length), declaration.File);
                 var draft = draftDeclarations.FirstOrDefault(value => value.ScopeRoot == partial.RootId && value.Declaration.TargetId == declaration.TargetId);
-                string ownerCurrent = "() => owner.IsCurrent(generation, " + Literal(group) + ", scopeGeneration) && (!" + setupFlagName + " || (" + isScopeCurrentName + "(form, scopes, scopeCapture, " + Literal(partial.RootId) + ") && " + capture + ".IsCurrent(scope, " + target + ")))";
+                string ownerCurrent = "() => owner.IsCurrent(generation, " + Literal(group) + ", scopeGeneration) && (!" + setupFlagName + " || (" + isScopeCurrentName + "(form, scopes, scopeCapture) && " + capture + ".IsCurrent(scope, " + target + ")))";
                 if (draft.Member is not null && draftDeclarations.Count != 0)
                 {
                     string policy = "policy_" + i;

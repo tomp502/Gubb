@@ -187,15 +187,15 @@ internal static class PublicationCheck
         internal readonly LatestPublisher Publisher;
         internal readonly SnapshotModel Model = new();
         internal readonly Label First = new(), Second = new();
-        private readonly OneWayLabelBinding<SnapshotModel> _firstBinding, _secondBinding;
+        private readonly IDisposable _firstBinding, _secondBinding;
         internal int FirstWrites { get; private set; }
         internal int SecondWrites { get; private set; }
         internal Harness(Func<bool>? wake = null)
         {
             Queue = new WindowPostQueue(wake ?? (() => WakeOk));
             Publisher = new LatestPublisher(Queue, Model);
-            _firstBinding = new(First, Model, nameof(SnapshotModel.First), m => m.First.ToString(), (l, s) => { FirstWrites++; l.Text = s; });
-            _secondBinding = new(Second, Model, nameof(SnapshotModel.Second), m => m.Second.ToString(), (l, s) => { SecondWrites++; l.Text = s; });
+            _firstBinding = UiBinding.BindOneWay(First, Model, nameof(SnapshotModel.First), m => m.First.ToString(), (l, s) => { FirstWrites++; l.Text = s; });
+            _secondBinding = UiBinding.BindOneWay(Second, Model, nameof(SnapshotModel.Second), m => m.Second.ToString(), (l, s) => { SecondWrites++; l.Text = s; });
         }
         internal void Drain() => Queue.AcknowledgeWake(() => Queue.RunBatch(static action => action()));
         internal void CloseBindingsAndStopPublisher() { Publisher.Stop(); _firstBinding.Dispose(); _secondBinding.Dispose(); }
