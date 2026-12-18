@@ -829,11 +829,11 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
-    public void Middle_click_on_an_internal_editor_reports_its_composite_and_keeps_editor_autoscroll()
+    public void Middle_click_on_an_internal_editor_reports_its_composite_and_respects_autoscroll_exclusion()
     {
         UiElement? reported = null;
         int eventCount = 0;
-        RunActualForm((UiForm)Activator.CreateInstance(HostedFormFixture.Value, "middle-editor", null, null, null, null)!, window =>
+        RunActualForm((UiForm)Activator.CreateInstance(HostedFormFixture.Value, "middle", null, null, null, null)!, window =>
         {
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             ComboBox owner = FormInstance(window).Find<ComboBox>("owner-combo")!;
@@ -841,6 +841,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
             editor.Text = new string('w', 200);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.Content.Root.TryGetLayoutBounds(editor, out LayoutBox bounds), Is.True);
+            Assert.That(editor.AutoScrollMaximumHorizontalOffset(bounds.ContentBox), Is.GreaterThan(0),
+                "The ComboBox editor has real horizontal overflow for the middle-click exclusion check.");
             window.MiddleClick += (_, args) => { eventCount++; reported = args.Element; };
 
             double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
@@ -850,12 +852,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
             Assert.That(eventCount, Is.EqualTo(1));
             Assert.That(reported, Is.SameAs(owner), "The Composite control remains the public owner of its editor.");
-            Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Not.Null,
-                "An unhandled middle click starts the actual editor's scroll gesture even when the event reports its composite owner.");
-            window.MiddleClickPointerMoved(1000, 1000);
             Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Null,
-                "Leaving the window content ends the editor gesture.");
-        });
+                "ComboBox excludes its embedded editor from built-in middle-click autoscroll.");
+        }, prepareTextGeometry: true);
     }
 
     [Test]
@@ -868,7 +867,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             var editor = new PrivateDerivedTextEditor { Text = string.Join('\n', Enumerable.Repeat("scrollable line", 40)) };
             SetMenuFixtureSize(editor, 260, 56);
-            window.Content.Root.AddChild(editor);
+            FormInstance(window).InsertChild(0, editor);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.Content.Root.TryGetLayoutBounds(editor, out LayoutBox bounds), Is.True);
             window.MiddleClick += (_, args) => { reported = args.Element; args.Handled = handled; };
@@ -885,8 +884,11 @@ public sealed class ShippingBillingBindingAcceptanceTests
             window.MiddleClickPointerPressed(x, y);
             window.MiddleClickPointerReleased(x, y);
             Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Not.Null,
-                "The unhandled event falls through to the same editor's built-in scroll gesture.");
-        });
+                "The unhandled event falls through to the derived editor's built-in scroll gesture.");
+            window.MiddleClickPointerMoved(1000, 1000);
+            Assert.That(Field(window, "_middleClickTextAutoScroll"), Is.Null,
+                "Leaving the content ends the derived editor gesture.");
+        }, prepareTextGeometry: true);
     }
 
     [Test]
@@ -1261,7 +1263,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 original?.Dispose();
             }
         });
-        Assert.That((staleActions, successorActions), Is.EqualTo((0, 0)));
+        Assert.That((staleActions, successorActions), Is.EqualTo((0, 1)));
     }
 
     [Test]
@@ -1292,7 +1294,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 DropDownListSession original = CurrentDropDownSession(popupWindow);
                 (double oldX, double oldY) = PopupRowCentre(original, "Beta");
                 var left = new MenuPointerButton(MenuPointerButtonKind.Left);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, oldX, oldY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, oldX, oldY), Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
 
@@ -1317,16 +1319,16 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 DropDownListSession replacement = CurrentDropDownSession(popupWindow);
                 Assert.That(replacement, Is.Not.SameAs(original));
                 Assert.That(replacement.IsOpen, Is.True);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, oldX, oldY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, oldX, oldY), Is.True);
                 Assert.That(choices.SelectedIndex, Is.Zero);
                 Assert.That(selectionChanges, Is.Zero);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
 
                 (double newX, double newY) = PopupRowCentre(replacement, "Beta");
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, newX, newY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, newX, newY), Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, newX, newY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, newX, newY), Is.True);
                 Assert.That(choices.SelectedIndex, Is.EqualTo(1));
                 Assert.That(selectionChanges, Is.EqualTo(1));
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
@@ -1369,7 +1371,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 DropDownListSession originalSession = CurrentDropDownSession(popupWindow);
                 (double oldX, double oldY) = PopupRowCentre(originalSession, "Beta");
                 var left = new MenuPointerButton(MenuPointerButtonKind.Left);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, oldX, oldY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, oldX, oldY), Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
 
@@ -1399,7 +1401,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(replacementSession, Is.Not.SameAs(originalSession));
                 Assert.That(replacementSession.IsOpen, Is.True);
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, oldX, oldY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, oldX, oldY), Is.True);
                 Assert.That(choices.SelectedIndex, Is.Zero,
                     "A release from the retired popup cannot select its matching row in the replacement popup.");
                 Assert.That(selectionChanges, Is.Zero);
@@ -1408,9 +1410,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
 
                 (double newX, double newY) = PopupRowCentre(replacementSession, "Beta");
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, newX, newY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, newX, newY), Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, newX, newY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, newX, newY), Is.True);
                 Assert.That(choices.SelectedIndex, Is.EqualTo(1));
                 Assert.That(selectionChanges, Is.EqualTo(1));
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
@@ -1460,16 +1462,16 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 var left = new MenuPointerButton(MenuPointerButtonKind.Left);
                 var right = new MenuPointerButton(MenuPointerButtonKind.Right);
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, choiceX, choiceY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, choiceX, choiceY), Is.True);
                 Assert.That(choiceSession.HasTrackedPointerPress, Is.True);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(choices.SelectedIndex, Is.Zero);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, right, choiceX, choiceY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, right, choiceX, choiceY), Is.True);
                 Assert.That(choiceSession.HasTrackedPointerPress, Is.True);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, choiceX, choiceY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, right, choiceX, choiceY), Is.True);
                 Assert.That(choiceSession.HasTrackedPointerPress, Is.True,
                     "An unrelated button release leaves the original popup row press tracked.");
                 Assert.That(choices.SelectedIndex, Is.Zero);
@@ -1478,7 +1480,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, choiceX, choiceY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, choiceX, choiceY), Is.True);
                 Assert.That(choices.SelectedIndex, Is.EqualTo(1));
                 Assert.That(choices.SelectedValue, Is.EqualTo("beta"));
                 Assert.That(choiceChanges.Select(args => (args.OldIndex, args.OldValue, args.NewIndex, args.NewValue)),
@@ -1506,17 +1508,17 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     out _, out _, out bool hitDay), Is.True);
                 Assert.That(hitDay, Is.True, "The selected point belongs to the current visible date button.");
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, dateX, dateY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, dateX, dateY), Is.True);
                 Assert.That(dateSession.HasTrackedPointerPress, Is.True);
                 Assert.That(picker.SelectedDate, Is.EqualTo(initialDate));
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, right, dateX, dateY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, right, dateX, dateY), Is.True);
                 Assert.That(dateSession.HasTrackedPointerPress, Is.True);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, dateX, dateY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, right, dateX, dateY), Is.True);
                 Assert.That(dateSession.HasTrackedPointerPress, Is.True);
                 Assert.That(picker.SelectedDate, Is.EqualTo(initialDate));
                 Assert.That(dateChanges, Is.Empty);
@@ -1524,7 +1526,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, dateX, dateY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, dateX, dateY), Is.True);
                 Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
                 Assert.That(dateChanges.Select(args => (args.OldDate, args.NewDate)),
                     Is.EqualTo(new[] { ((DateOnly?)initialDate, (DateOnly?)selectedDate) }));
@@ -1578,23 +1580,23 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 var right = new MenuPointerButton(MenuPointerButtonKind.Right);
 
                 Assert.That(choices.SelectedIndex, Is.EqualTo(-1));
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, pressX, pressY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, pressX, pressY), Is.True);
                 Assert.That(session.HasTrackedPointerPress, Is.True);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
                 Assert.That(choices.SelectedIndex, Is.EqualTo(-1));
                 Assert.That(choiceChanges, Is.Empty);
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, right, pressX, pressY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, right, pressX, pressY), Is.True);
                 Assert.That(session.HasTrackedPointerPress, Is.True);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, pressX, pressY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, right, pressX, pressY), Is.True);
                 Assert.That(session.HasTrackedPointerPress, Is.True,
                     "The unrelated right release leaves the actual thumb press tracked.");
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
                 Assert.That(choices.SelectedIndex, Is.EqualTo(-1));
                 Assert.That(choiceChanges, Is.Empty);
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, pressX, pressY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, pressX, pressY), Is.True);
                 Assert.That(session.HasTrackedPointerPress, Is.False);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
                 Assert.That(session.IsOpen, Is.True);
@@ -1732,23 +1734,23 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 OpenPopupBySpace(popupWindow, picker);
                 DatePickerSession original = CurrentDatePickerSession(popupWindow);
-                DropDownOpenRequest originalRequest = CurrentDatePickerRequest(original)
+                PopupOpenRequest originalRequest = CurrentDatePickerRequest(original)
                     ?? throw new InvalidOperationException("The open DatePicker session has no request.");
                 DateOnly? initial = picker.SelectedDate;
                 (double outsideX, double outsideY) = PopupOutsidePoint(original.Bounds, 640, 500);
                 var left = new MenuPointerButton(MenuPointerButtonKind.Left);
                 var right = new MenuPointerButton(MenuPointerButtonKind.Right);
 
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, outsideX, outsideY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, outsideX, outsideY), Is.True);
                 Assert.That(original.IsOpen, Is.False);
                 Assert.That(picker.SelectedDate, Is.EqualTo(initial));
                 Assert.That(selectionChanges, Is.Zero);
                 Assert.That(original.HasConsumedReleases, Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, outsideX, outsideY), Is.False,
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, right, outsideX, outsideY), Is.False,
                     "An unrelated release is not consumed as the cancelled left press's release debt.");
                 Assert.That(original.HasConsumedReleases, Is.True);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, outsideX, outsideY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, outsideX, outsideY), Is.True);
                 Assert.That(original.HasConsumedReleases, Is.False);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
                 Assert.That((bool)Field(originalRequest, "_disposed"), Is.True,
@@ -1793,7 +1795,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 OpenPopupBySpace(popupWindow, picker);
                 DatePickerSession original = CurrentDatePickerSession(popupWindow);
-                DropDownOpenRequest originalRequest = CurrentDatePickerRequest(original)
+                PopupOpenRequest originalRequest = CurrentDatePickerRequest(original)
                     ?? throw new InvalidOperationException("The open DatePicker session has no request.");
                 DateOnly initialDate = picker.SelectedDate!.Value;
 
@@ -2012,8 +2014,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 popupWindow.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
                 TextBox editor = combo.Children.OfType<TextBox>().Single();
                 Assert.That(popupWindow.TryFocus(editor), Is.True);
-                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
-                Assert.That(popupWindow.ConsumeDropDownKeyRelease(DropDownKey.Down), Is.False,
+                Assert.That(popupWindow.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(popupWindow.ConsumePopupKeyRelease(PopupKey.Down), Is.False,
                     "Down opens the ComboBox without creating Space or Enter release debt.");
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 DropDownListSession session = CurrentDropDownSession(popupWindow);
@@ -2032,8 +2034,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 double y = authoredRow.Visible.Y + authoredRow.Visible.Height / 2;
                 Assert.That(authoredRow.Visible.Contains(x, y), Is.True);
                 var left = new MenuPointerButton(MenuPointerButtonKind.Left);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, x, y), Is.True);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, x, y), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, x, y), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, x, y), Is.True);
                 Assert.That(combo.SelectedIndex, Is.EqualTo(1));
                 Assert.That(combo.Text, Is.EqualTo("A deliberately wider option"));
                 Assert.That(valueChanges, Is.EqualTo(1));
@@ -2044,8 +2046,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 popupWindow.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
                 Assert.That(popupWindow.TryFocus(editor), Is.True);
-                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
-                Assert.That(popupWindow.ConsumeDropDownKeyRelease(DropDownKey.Down), Is.False,
+                Assert.That(popupWindow.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(popupWindow.ConsumePopupKeyRelease(PopupKey.Down), Is.False,
                     "Down opens the ComboBox without creating Space or Enter release debt.");
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 DropDownListSession reset = CurrentDropDownSession(popupWindow);
@@ -2054,7 +2056,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     "Clearing the author sheet restores the stock 28-pixel minimum row height for both rows.");
                 Assert.That(combo.SelectedIndex, Is.EqualTo(1));
                 Assert.That(valueChanges, Is.EqualTo(1));
-                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(popupWindow.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
                 Close(popupWindow);
@@ -2115,8 +2117,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     x, y, out _, out _, out bool hit), Is.True);
                 Assert.That(hit, Is.True, "The chosen point is inside the current visible date button.");
                 var left = new MenuPointerButton(MenuPointerButtonKind.Left);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, x, y), Is.True);
-                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, x, y), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, x, y), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, x, y), Is.True);
                 Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
                 Assert.That(changes.Select(args => (args.OldDate, args.NewDate)),
                     Is.EqualTo(new[] { ((DateOnly?)new DateOnly(2026, 12, 10), (DateOnly?)selectedDate) }));
@@ -2132,7 +2134,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     "Clearing the author sheet restores the stock calendar dimensions.");
                 Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
                 Assert.That(changes.Count, Is.EqualTo(1));
-                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(popupWindow.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
@@ -2155,8 +2157,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         root.AddChild(picker);
         DatePickerSession? successor = null;
         DatePickerSession? original = null;
-        DropDownOpenRequest? originalRequest = null;
-        DropDownOpenRequest? successorRequest = null;
+        PopupOpenRequest? originalRequest = null;
+        PopupOpenRequest? successorRequest = null;
         int selectionChanges = 0;
 
         RunActualForm((UiForm)CreateOwnerFixture(), owner =>
@@ -3123,7 +3125,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             UiInstance instance = FormInstance(owner);
             Button prior = instance.Find<Button>("button")!;
-            Button newer = instance.Find<Button>("link")!;
+            LinkLabel newer = instance.Find<LinkLabel>("link")!;
             owner.HandleInput(coordinator =>
             {
                 coordinator.SetKeyboardFocus(true);
@@ -4491,18 +4493,20 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     internal static void RunActualForm(UiForm form, Action<UiWindow> exercise,
-        Action<UiWindow>? nativeShowObserved = null)
-        => RunActualForm(form, (window, _) => exercise(window), nativeShowObserved: nativeShowObserved);
+        Action<UiWindow>? nativeShowObserved = null, bool prepareTextGeometry = false)
+        => RunActualForm(form, (window, _) => exercise(window), nativeShowObserved: nativeShowObserved,
+            prepareTextGeometry: prepareTextGeometry);
 
     internal static void RunActualForm(UiForm form, Action<UiWindow, Func<int>> exercise,
         Exception? independentLoopFailure = null, bool captureNativeFailures = false,
-        Action<UiWindow>? nativeShowObserved = null, bool clipboardNative = false, bool fileDropNative = false)
+        Action<UiWindow>? nativeShowObserved = null, bool clipboardNative = false, bool fileDropNative = false,
+        bool prepareTextGeometry = false)
     {
         ArgumentNullException.ThrowIfNull(form);
         ArgumentNullException.ThrowIfNull(exercise);
         var native = new TestNativeContext(exercise, independentLoopFailure, captureNativeFailures,
             nativeShowObserved, clipboardNative, fileDropNative);
-        var rendering = new UiRendering(new TestRenderFactory());
+        var rendering = new UiRendering(new TestRenderFactory(prepareTextGeometry));
         MethodInfo run = typeof(UiForm).GetMethod("Run", BindingFlags.Instance | BindingFlags.NonPublic)!;
         try
         {
@@ -4980,8 +4984,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
         UiElement focusTarget = owner is DatePicker picker ? picker.Children.OfType<Button>().Single() : owner;
         Assert.That(window.TryFocus(focusTarget), Is.True);
-        Assert.That(window.RouteDropDownKey(DropDownKey.Space, repeat: false, UiKeyModifiers.None), Is.True);
-        Assert.That(window.ConsumeDropDownKeyRelease(DropDownKey.Space), Is.True);
+        Assert.That(window.RoutePopupKey(PopupKey.Space, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(window.ConsumePopupKeyRelease(PopupKey.Space), Is.True);
         Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
     }
 
@@ -4991,8 +4995,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
     private static DatePickerSession CurrentDatePickerSession(UiWindow window) =>
         window.TestingDatePickerSession ?? throw new InvalidOperationException("The window has no active calendar popup session.");
 
-    private static DropDownOpenRequest? CurrentDatePickerRequest(DatePickerSession session) =>
-        Field(session, "_request") as DropDownOpenRequest;
+    private static PopupOpenRequest? CurrentDatePickerRequest(DatePickerSession session) =>
+        Field(session, "_request") as PopupOpenRequest;
 
     private static (double X, double Y) PopupRowCentre(DropDownListSession session, string caption)
     {
@@ -5606,13 +5610,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
         }
     }
 
-    private sealed class TestRenderFactory : IUiRenderFactory
+    private sealed class TestRenderFactory(bool prepareTextGeometry = false) : IUiRenderFactory
     {
         public void Validate(UiNativeTargetKind kind, UiFrameMode frame) { }
         public void ValidatePreview(UiNativeTargetKind kind) { }
         public void ValidatePreviewCompatible(IUiRenderFactory parentFactory, UiNativeTargetKind kind) { }
         public IUiContentBinding PrepareContent(UiRoot root) => new EmptyBinding();
-        public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding) => new TestRenderSession();
+        public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding) => new TestRenderSession(prepareTextGeometry);
         public IUiDirectRenderSession CreateDirect(UiNativeTarget target) => throw new NotSupportedException();
         public IUiPreviewRenderSession CreatePreviewSession() => throw new NotSupportedException();
     }
@@ -5629,10 +5633,12 @@ public sealed class ShippingBillingBindingAcceptanceTests
     private sealed class TestRenderSession : IUiRenderSession
     {
         private readonly TextPreparation _text = new(new DeterministicTextShaper());
+        private readonly bool _prepareTextGeometry;
+        internal TestRenderSession(bool prepareTextGeometry) => _prepareTextGeometry = prepareTextGeometry;
         public PlainTextPreparer? PrepareText => _text.Prepare;
         public InlineTextPreparer? PrepareInline => _text.PrepareInline;
-        public TextEditorGeometryPreparer? PrepareEditor => null;
-        public TextBoxGeometryPreparer? PrepareTextBox => null;
+        public TextEditorGeometryPreparer? PrepareEditor => _prepareTextGeometry ? _text.PrepareEditor : null;
+        public TextBoxGeometryPreparer? PrepareTextBox => _prepareTextGeometry ? _text.PrepareTextBox : null;
         public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _) => _text.MeasureText(text, family, size, wrap, weight);
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;

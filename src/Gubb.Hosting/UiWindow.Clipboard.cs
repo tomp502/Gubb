@@ -35,7 +35,7 @@ public sealed partial class UiWindow
                 if (result.Text is { } text)
                 {
                     completed(text, null);
-                    if (acceptedPaste) CompletePendingDropDownRequest(coordinator, focusedAtStart, focusRevisionAtStart);
+                    if (acceptedPaste) CompletePendingPopupRequest(coordinator, focusedAtStart, focusRevisionAtStart);
                 }
                 else completed(null, "Clipboard read succeeded without text.");
             }

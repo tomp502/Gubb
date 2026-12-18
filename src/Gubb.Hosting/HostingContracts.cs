@@ -2527,7 +2527,7 @@ public sealed partial class UiWindow : IDisposable
         return facts.HostAlive && facts.Active && facts.KeyboardFocused && !facts.NativeGestureActive && !facts.NativeInputBlocked;
     }
 
-    private bool HasFocusOverlayBlocker => _dropDownActivationInProgress || IsMenuBarModeActive ||
+    private bool HasFocusOverlayBlocker => _popupActivationInProgress || IsMenuBarModeActive ||
         HasPendingMenuBarOpen || _menuKeyDebt is not null ||
         _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
         _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
@@ -2737,7 +2737,7 @@ public sealed partial class UiWindow : IDisposable
             if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(menu, ActiveMenuSession))
                 return AbortedPaintOutcome();
         }
-        IDropDownPopupSession? popup = _popupSession;
+        IPopupSession? popup = _popupSession;
         if (menu?.IsModal != true && popup?.IsModal == true)
         {
             long captureGeneration = _nativePointerCaptureGeneration;
@@ -3450,7 +3450,7 @@ public sealed partial class UiWindow : IDisposable
             menuBarRegistration.OpenSession = null;
         }
         DisposePopupInteractions(ref failure);
-        _dropDownKeyReleaseDebt.Clear();
+        _popupKeyReleaseDebt.Clear();
         try { _frameThemeSampler?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
         _frameThemeSampler = null;
         try { _captionLayoutResolver?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
@@ -3484,8 +3484,8 @@ public sealed partial class UiWindow : IDisposable
             CancelMiddleClickGestureIfBlocked();
             TryAuthoredAutofocus();
             RefreshFormDefaultCue();
-            CompletePendingDropDownRequest(coordinator, focusedAtInputStart, focusRevisionAtInputStart);
-            CompleteDropDownActivation();
+            CompletePendingPopupRequest(coordinator, focusedAtInputStart, focusRevisionAtInputStart);
+            CompletePopupActivation();
         }
         catch (Exception error) { if (_native is not null) _native.CaptureCallbackError(error); else _context.CaptureFailure(error); }
     }

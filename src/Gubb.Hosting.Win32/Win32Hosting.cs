@@ -1611,7 +1611,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         footerWindow.Coordinator?.InvalidateTextWordClickCandidate();
                         if (footerWindow.RouteMenuPointer(UiMenuPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
-                        if (footerWindow.RoutePopupPointer(DropDownPointerEvent.Press,
+                        if (footerWindow.RoutePopupPointer(PopupPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
                         return 0;
                     }
@@ -1620,7 +1620,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         bandWindow.Coordinator?.InvalidateTextWordClickCandidate();
                         if (bandWindow.RouteMenuPointer(UiMenuPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
-                        if (bandWindow.RoutePopupPointer(DropDownPointerEvent.Press,
+                        if (bandWindow.RoutePopupPointer(PopupPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
                         return 0;
                     }
@@ -1757,7 +1757,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     {
                         if (_window.OrdinaryWindow?.RoutePromptPointerLeave() == true) route = "prompt-leave";
                         else if (_window.OrdinaryWindow?.RouteMenuPointer(UiMenuPointerEvent.Leave, default, 0, 0) == true) route = "menu-leave";
-                        else if (_window.OrdinaryWindow?.RoutePopupPointer(DropDownPointerEvent.Leave, default, 0, 0) == true) route = "dropdown-leave";
+                        else if (_window.OrdinaryWindow?.RoutePopupPointer(PopupPointerEvent.Leave, default, 0, 0) == true) route = "dropdown-leave";
                         else
                         {
                             route = "coordinator-pointer-left";
@@ -1863,7 +1863,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     try { NativeMethods.ReleaseCapture(); }
                     finally { _expectedContentReleaseCaptureChange = false; }
                 }
-                if (releasedOrdinaryContent) _window.OrdinaryWindow?.CompleteDropDownActivation(pointerReleaseCompleted: true);
+                if (releasedOrdinaryContent) _window.OrdinaryWindow?.CompletePopupActivation(pointerReleaseCompleted: true);
                 if (releasedOrdinaryContent) _window.OrdinaryWindow?.CompleteMenuBarInput();
                 return 0;
             }
@@ -1878,7 +1878,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (ordinary?.RoutePromptPointerDown(p.X, p.Y, primary: false, button: MenuPointerButtonKind.Right) == true) return 0;
                     bool wasModal = ordinary?.IsMenuInputBlocked == true;
                     if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
-                    if (ordinary?.RoutePopupPointer(DropDownPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
+                    if (ordinary?.RoutePopupPointer(PopupPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
                     if (ordinary?.IsStatusBarBandPoint(p.X, p.Y) == true) return 0;
                     if (wasModal) return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
                 }
@@ -1891,7 +1891,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (ordinary?.RoutePromptPointerUp(p.X, p.Y, MenuPointerButtonKind.Right) == true) return 0;
                     bool wasModal = ordinary?.IsMenuInputBlocked == true;
                     if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
-                    if (ordinary?.RoutePopupPointer(DropDownPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
+                    if (ordinary?.RoutePopupPointer(PopupPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
                     if (!wasModal && !FrameGestureActive && ordinary?.TryOpenContextMenu(keyboard: false, p.X, p.Y) == true)
                     {
                         ordinary.RouteMenuPointer(UiMenuPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y);
@@ -1954,7 +1954,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (ordinary?.RouteMenuWheel(p.X, p.Y, horizontalPixels, verticalPixels,
                         NativeMethods.GetKeyState(NativeMethods.VkShift) < 0) == true)
                         return 0;
-                    if (ordinary?.RouteDropDownWheel(p.X, p.Y, horizontalPixels, verticalPixels,
+                    if (ordinary?.RoutePopupWheel(p.X, p.Y, horizontalPixels, verticalPixels,
                         NativeMethods.GetKeyState(NativeMethods.VkShift) < 0) == true)
                         return 0;
                     if (ordinary?.IsStatusBarBandPoint(p.X, p.Y) == true) return 0;
@@ -2024,8 +2024,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     NativeMethods.GetKeyState(NativeMethods.VkControl) >= 0 &&
                     NativeMethods.GetKeyState(NativeMethods.VkLWin) >= 0 &&
                     NativeMethods.GetKeyState(NativeMethods.VkRWin) >= 0 &&
-                    _window.OrdinaryWindow is { IsDropDownInputBlocked: false } systemKeyWindow &&
-                    systemKeyWindow.RouteDropDownKey(DropDownKey.Down,
+                    _window.OrdinaryWindow is { IsModalInputBlocked: false } systemKeyWindow &&
+                    systemKeyWindow.RoutePopupKey(PopupKey.Down,
                         (unchecked((long)lParam) & (1L << 30)) != 0, UiKeyModifiers.Alt)) return 0;
                 if (_created && !FrameGestureActive && wParam is NativeMethods.VkLeft or NativeMethods.VkRight)
                 {
@@ -2096,14 +2096,14 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         wParam == NativeMethods.VkLeft ? MenuKeyInput.Left : wParam == NativeMethods.VkRight ? MenuKeyInput.Right :
                         wParam == NativeMethods.VkReturn ? MenuKeyInput.Enter : wParam == NativeMethods.VkTab ? MenuKeyInput.Tab :
                         wParam == NativeMethods.VkSpace ? MenuKeyInput.Space : MenuKeyInput.Other;
-                    DropDownKey dropDownKey = wParam == NativeMethods.VkSpace ? DropDownKey.Space :
-                        wParam == NativeMethods.VkReturn ? DropDownKey.Enter : wParam == NativeMethods.VkEscape ? DropDownKey.Escape :
-                        wParam == NativeMethods.VkUp ? DropDownKey.Up : wParam == NativeMethods.VkDown ? DropDownKey.Down :
-                        wParam == NativeMethods.VkLeft ? DropDownKey.Left : wParam == NativeMethods.VkRight ? DropDownKey.Right :
-                        wParam == NativeMethods.VkHome ? DropDownKey.Home : wParam == NativeMethods.VkEnd ? DropDownKey.End :
-                        wParam == NativeMethods.VkBack ? DropDownKey.Backspace : wParam == NativeMethods.VkDelete ? DropDownKey.Delete :
-                        wParam == NativeMethods.VkPrior ? DropDownKey.PageUp : wParam == NativeMethods.VkNext ? DropDownKey.PageDown :
-                        wParam == NativeMethods.VkTab ? DropDownKey.Tab : DropDownKey.Other;
+                    PopupKey dropDownKey = wParam == NativeMethods.VkSpace ? PopupKey.Space :
+                        wParam == NativeMethods.VkReturn ? PopupKey.Enter : wParam == NativeMethods.VkEscape ? PopupKey.Escape :
+                        wParam == NativeMethods.VkUp ? PopupKey.Up : wParam == NativeMethods.VkDown ? PopupKey.Down :
+                        wParam == NativeMethods.VkLeft ? PopupKey.Left : wParam == NativeMethods.VkRight ? PopupKey.Right :
+                        wParam == NativeMethods.VkHome ? PopupKey.Home : wParam == NativeMethods.VkEnd ? PopupKey.End :
+                        wParam == NativeMethods.VkBack ? PopupKey.Backspace : wParam == NativeMethods.VkDelete ? PopupKey.Delete :
+                        wParam == NativeMethods.VkPrior ? PopupKey.PageUp : wParam == NativeMethods.VkNext ? PopupKey.PageDown :
+                        wParam == NativeMethods.VkTab ? PopupKey.Tab : PopupKey.Other;
                     UiKeyModifiers dropDownModifiers = (shift ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
                         (control ? UiKeyModifiers.Control : UiKeyModifiers.None) | (alt ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
                         (super ? UiKeyModifiers.Super : UiKeyModifiers.None);
@@ -2112,7 +2112,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         ordinary?.HandleMenuBarAccess(repeat) == true) return 0;
                     if (ordinary?.RouteMenuKey(menuKey, repeat, dropDownModifiers) == true) return 0;
                     if (ordinary?.HandleMenuBarModeKey(menuKey, repeat, dropDownModifiers) == true) return 0;
-                    if (ordinary?.IsDropDownInputBlocked == true)
+                    if (ordinary?.IsModalInputBlocked == true)
                     {
                         EditorKey? popupEditorKey = control && !alt && !super
                             ? wParam switch
@@ -2128,8 +2128,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                             }
                             : null;
                         if (popupEditorKey is EditorKey editorKey &&
-                            ordinary.RouteDropDownEditorKey(editorKey, repeat, dropDownModifiers)) return 0;
-                        if (ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
+                            ordinary.RoutePopupEditorKey(editorKey, repeat, dropDownModifiers)) return 0;
+                        if (ordinary.RoutePopupKey(dropDownKey, repeat, dropDownModifiers)) return 0;
                     }
                     if (ordinary is { CanRouteOrdinaryKeyInput: false }) return 0;
                     if (wParam == NativeMethods.VkReturn && ordinary?.HasEnterShortcutReleaseDebt == true) return 0;
@@ -2181,8 +2181,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         int namedKey = wParam == NativeMethods.VkReturn ? 13 : wParam == NativeMethods.VkEscape ? 14 : 15;
                         if (ordinary.DispatchFunctionKey(namedKey, dropDownModifiers, repeat)) return 0;
                     }
-                    if (ordinary is { IsDropDownInputBlocked: false } &&
-                        ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
+                    if (ordinary is { IsModalInputBlocked: false } &&
+                        ordinary.RoutePopupKey(dropDownKey, repeat, dropDownModifiers)) return 0;
                     if (ordinary is not null && wParam == (nuint)'L' &&
                         ordinary.PickerEditShortcutPressed('L', dropDownModifiers, repeat)) return 0;
                     if (ordinary is not null && control && !alt && !super &&
@@ -2244,7 +2244,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 if (_created && _window.OrdinaryWindow?.ConsumePromptKeyRelease(MenuKeyInput.Space) == true) return 0;
                 if (_created && !FrameGestureActive)
                 {
-                    if (_window.OrdinaryWindow?.ConsumeDropDownKeyRelease(DropDownKey.Space) == true) return 0;
+                    if (_window.OrdinaryWindow?.ConsumePopupKeyRelease(PopupKey.Space) == true) return 0;
                     if (_window.DirectFrameInput is { } direct) direct.SpaceReleased();
                     else
                     {
@@ -2260,7 +2260,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     _window.OrdinaryWindow.CompleteMenuBarInput();
                     return 0;
                 }
-                if (_created && _window.OrdinaryWindow?.ConsumeDropDownKeyRelease(DropDownKey.Enter) == true) return 0;
+                if (_created && _window.OrdinaryWindow?.ConsumePopupKeyRelease(PopupKey.Enter) == true) return 0;
                 if (_created && _window.OrdinaryWindow?.ConsumeFormActionKeyRelease(MenuKeyInput.Enter) == true) return 0;
                 return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
             case NativeMethods.WmKeyUp when _created && wParam == NativeMethods.VkEscape &&
@@ -2274,9 +2274,9 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ConsumePromptCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ConsumeFormActionCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ShouldSuppressMenuBarCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
-                if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ShouldSuppressDropDownCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
+                if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ShouldSuppressPopupCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && !FrameGestureActive && wParam <= 0xFFFF &&
-                    _window.OrdinaryWindow is { IsDropDownInputBlocked: true } popupWindow)
+                    _window.OrdinaryWindow is { IsModalInputBlocked: true } popupWindow)
                 {
                     char popupCharacter = unchecked((char)wParam);
                     bool repeat = (unchecked((long)lParam) & (1L << 30)) != 0;
@@ -2285,7 +2285,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     bool super = NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0;
                     if (!control && !alt && !super && popupCharacter >= ' ' &&
                         !char.IsControl(popupCharacter) && popupCharacter is not ('\u2028' or '\u2029') &&
-                        !char.IsSurrogate(popupCharacter) && popupWindow.RouteDropDownText(popupCharacter.ToString(), repeat,
+                        !char.IsSurrogate(popupCharacter) && popupWindow.RoutePopupText(popupCharacter.ToString(), repeat,
                             NativeMethods.GetKeyState(NativeMethods.VkShift) < 0 ? UiKeyModifiers.Shift : UiKeyModifiers.None))
                     { DiscardPendingTextSurrogate(); return 0; }
                 }

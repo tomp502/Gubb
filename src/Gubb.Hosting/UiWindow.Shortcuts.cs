@@ -9,7 +9,7 @@ public sealed partial class UiWindow
     internal bool HasCharacterShortcuts => _functionKeys.Keys.Any(key => (key.Number is >= '!' and <= '~') && key.Modifiers == UiKeyModifiers.None);
     internal bool HasCharacterShortcut(char character) => character is >= '!' and <= '~' &&
         _functionKeys.TryGetValue((character, UiKeyModifiers.None), out FunctionKeyRegistration? registration) && registration.Action is not null;
-    internal bool HasEnterShortcutReleaseDebt => _menuKeyDebt is not null || HasDropDownKeyReleaseDebt(DropDownKey.Enter);
+    internal bool HasEnterShortcutReleaseDebt => _menuKeyDebt is not null || HasPopupKeyReleaseDebt(PopupKey.Enter);
 
     internal (Control? Control, long AttachmentVersion, long FocusRevision) CapturePickerInputFocus()
     {

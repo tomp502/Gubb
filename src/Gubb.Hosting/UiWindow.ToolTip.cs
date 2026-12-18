@@ -418,8 +418,8 @@ public sealed partial class UiWindow
 
     private bool HasWindowInputOverlayPriority => _menuSession?.IsModal == true || _menuBarSession?.IsModal == true ||
         IsPopupInputBlocked || HasPendingMenuBarOpen || IsMenuBarModeActive || _menuKeyDebt is not null ||
-        _dropDownActivationInProgress ||
-        _dropDownKeyReleaseDebt.Count != 0 ||
+        _popupActivationInProgress ||
+        _popupKeyReleaseDebt.Count != 0 ||
         _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true;
 
     private void RecordToolTipTestingDiagnostic(Control target, string stage) =>

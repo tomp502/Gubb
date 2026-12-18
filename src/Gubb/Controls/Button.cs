@@ -561,7 +561,7 @@ public class Button : Control
         if (_ownedButtonPressIdentity != identity || _ownedButtonPressOwner is not { } owner ||
             _ownedButtonPressReceipt is not { } receipt) return false;
 
-        DropDownOpenRequest? preparedRequest = null;
+        PopupOpenRequest? preparedRequest = null;
         bool requestOwnershipTransferred = false;
         try
         {
@@ -606,13 +606,13 @@ public class Button : Control
             if (!ActivePressCurrent()) return true;
 
             if (releaseState.Owner == ControlCoordinator.InputOwner.Mouse &&
-                root.TryGetDropDownOwnerPlacement(owner, out LogicalBounds requestAnchor, out LogicalBounds requestClip) &&
+                root.TryGetPopupOwnerPlacement(owner, out LogicalBounds requestAnchor, out LogicalBounds requestClip) &&
                 ActivePressCurrent())
             {
-                preparedRequest = owner.PrepareOwnedButtonDropDownOpen(this, identity, receipt, root,
+                preparedRequest = owner.PrepareOwnedButtonPopupOpen(this, identity, receipt, root,
                     requestAnchor, requestClip, releaseState.FocusRevision);
                 if (preparedRequest is not null && (!ActivePressCurrent() ||
-                    !root.IsDropDownRequestCurrent(preparedRequest) || !ActivePressCurrent()))
+                    !root.IsPopupRequestCurrent(preparedRequest) || !ActivePressCurrent()))
                     CancelPreparedRequest();
             }
             if (!ActivePressCurrent()) return true;
@@ -680,11 +680,11 @@ public class Button : Control
                 if (preparedRequest is null || !activate || !ActivationCurrent() || !OriginalOwnerCurrent() ||
                     !ReferenceEquals(root.FocusedControlForOwner, preparedRequest.FocusTarget) ||
                     root.KeyboardFocusRevisionForOwner != preparedRequest.FocusRevision) return false;
-                bool requestCurrent = root.IsDropDownRequestCurrent(preparedRequest);
+                bool requestCurrent = root.IsPopupRequestCurrent(preparedRequest);
                 if (!RetiredPressCurrent() || !OriginalOwnerCurrent() || !ActivationCurrent() ||
                     !ReferenceEquals(root.FocusedControlForOwner, preparedRequest.FocusTarget) ||
                     root.KeyboardFocusRevisionForOwner != preparedRequest.FocusRevision || !requestCurrent) return false;
-                root.QueueValidatedDropDownRequest(preparedRequest, ref requestOwnershipTransferred);
+                root.QueueValidatedPopupRequest(preparedRequest, ref requestOwnershipTransferred);
                 return requestOwnershipTransferred;
             }
 
@@ -723,7 +723,7 @@ public class Button : Control
         void CancelPreparedRequest()
         {
             if (preparedRequest is null) return;
-            DropDownOpenRequest request = preparedRequest;
+            PopupOpenRequest request = preparedRequest;
             preparedRequest = null;
             try { request.Cancel(); }
             finally { request.Dispose(); }

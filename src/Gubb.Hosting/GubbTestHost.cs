@@ -994,12 +994,6 @@ public static partial class GubbTestHost
                     { ToolTipProtocol = protocol }
                     : new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
                     { ToolTipProtocol = protocol };
-            if (!window.IsTestingToolTipTargetRegistered(this, optedTarget))
-                return pin is null
-                    ? new TestingObservation("denied", Detail: "The opted-in tool-tip target is no longer registered.")
-                    { ToolTipProtocol = protocol }
-                    : new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
-                    { ToolTipProtocol = protocol };
             if (window.State != UiWindowState.Open)
                 return new TestingObservation("closed") { ToolTipProtocol = protocol };
 

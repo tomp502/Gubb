@@ -386,7 +386,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(window.TryGetAccessibilityDropDownChoice(combo, 1, out _, out _, out _, out _, out _, out _),
                 Is.False, "A filtered-out source index must not be mistaken for a visible ordinal.");
 
-            Assert.That(window.RouteDropDownText("p", repeat: false, UiKeyModifiers.None), Is.False,
+            Assert.That(window.RoutePopupText("p", repeat: false, UiKeyModifiers.None), Is.False,
                 "A printable key in suggestion mode must continue to the focused editor.");
             window.HandleInput(coordinator => coordinator.InputText("p"));
             Assert.That(combo.Editor.Text, Is.EqualTo("Alp"));
@@ -394,9 +394,9 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 "Typing into the editor must replace the suggestion snapshot without closing the popup.");
             Assert.That(VisibleChoices(window, combo, [0, 2, 3]), Is.EqualTo(new[] { "Alpha", "ALpine", "Alpha" }));
 
-            Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
-            Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
-            Assert.That(window.RouteDropDownKey(DropDownKey.Enter, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RoutePopupKey(PopupKey.Enter, repeat: false, UiKeyModifiers.None), Is.True);
             Assert.That(combo.SelectedIndex, Is.EqualTo(3), "The duplicate caption must commit its original item index.");
             Assert.That(combo.Text, Is.EqualTo("Alpha"));
 
@@ -409,15 +409,15 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             window.HandleInput(_ => combo.Text = string.Empty);
             Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
             Assert.That(VisibleChoices(window, combo, [0, 1, 2, 3, 4]), Is.EqualTo(new[] { "Alpha", "beta", "ALpine", "Alpha", "Gamma" }));
-            Assert.That(window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
             Assert.That(combo.Text, Is.Empty);
             Assert.That(combo.SelectedIndex, Is.EqualTo(-1));
 
-            Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.Alt), Is.True,
+            Assert.That(window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.Alt), Is.True,
                 "Alt+Down from the closed editor must explicitly open the full list.");
             Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
             Assert.That(VisibleChoices(window, combo, [0, 1, 2, 3, 4]), Is.EqualTo(new[] { "Alpha", "beta", "ALpine", "Alpha", "Gamma" }));
-            Assert.That(window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
 
             combo.SuggestionsEnabled = false;
             window.HandleInput(coordinator => coordinator.InputText("b"));
@@ -648,7 +648,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(undoRequested, Is.Zero);
             Assert.That(redoRequested, Is.Zero);
 
-            Assert.That(window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
             Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.False);
             Assert.That(window.DispatchUndoRedo(redo: false), Is.True);
             Assert.That(undoRequested, Is.EqualTo(1));
@@ -1786,7 +1786,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True,
                     $"{backend} completing Save All returns focus to the primary face.");
 
-                Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True,
+                Assert.That(window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None), Is.True,
                     $"{backend} Down on the focused primary face must open the registered menu.");
                 Assert.That(splitReadout.Text, Is.EqualTo("Save All"),
                     $"{backend} opening the menu from the keyboard must not invoke Save.");
@@ -1795,7 +1795,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True);
 
                 // This managed route checks modifier-aware dispatch; Win32 WM_SYSKEYDOWN remains a separate native check.
-                Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.Alt), Is.True,
+                Assert.That(window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.Alt), Is.True,
                     $"{backend} Alt+Down on the focused primary face must open the registered menu.");
                 Assert.That(splitReadout.Text, Is.EqualTo("Save All"),
                     $"{backend} Alt+Down must open the menu without invoking Save.");

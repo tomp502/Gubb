@@ -19,7 +19,7 @@ public sealed class DropDownSessionTests
         internal UiRoot Root { get; } = new();
         private readonly bool _usesRootLayout;
         internal ControlCoordinator Coordinator { get; }
-        internal DropDownOpenRequest Request { get; }
+        internal PopupOpenRequest Request { get; }
         internal DropDownListSession Session { get; }
 
         internal Harness(StyleSheet[]? authors = null, IReadOnlyList<DropDownOption>? options = null)
@@ -48,13 +48,13 @@ public sealed class DropDownSessionTests
             Assert.That(Coordinator.SetKeyboardTarget(Owner), Is.True);
             Coordinator.SetKeyboardFocus(true);
             Assert.That(Coordinator.TryGetDisplayPlacement(Owner, out LogicalBounds actualBounds, out LogicalBounds actualClip), Is.True);
-            Request = new(Owner, Owner, Coordinator, DropDownInvocation.Pointer, actualBounds, actualClip,
+            Request = new(Owner, Owner, Coordinator, PopupInvocation.Pointer, actualBounds, actualClip,
                 Coordinator.KeyboardFocusRevision);
-            Assert.That(Coordinator.IsDropDownRequestCurrent(Request), Is.True);
+            Assert.That(Coordinator.IsPopupRequestCurrent(Request), Is.True);
             Session = new(Request, null, null, () => { });
         }
 
-        internal DropDownOperationContext Context() => new(Coordinator, Content, true, 1,
+        internal PopupOperationContext Context() => new(Coordinator, Content, true, 1,
             () => new(true, true, true, false, false, true, 1),
             UpdateLayout,
             () => { }, () => { }, () => { });
@@ -67,7 +67,7 @@ public sealed class DropDownSessionTests
 
         internal void Open()
         {
-            Assert.That(Session.TryOpen(Context()), Is.EqualTo(DropDownOpenResult.Opened));
+            Assert.That(Session.TryOpen(Context()), Is.EqualTo(PopupOpenResult.Opened));
         }
 
         public void Dispose()
@@ -86,10 +86,10 @@ public sealed class DropDownSessionTests
         fixture.Open();
         Assert.That(fixture.Session.IsOpen, Is.True);
 
-        DropDownRouteResult next = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Down, false);
-        Assert.That(next.Route, Is.EqualTo(DropDownRoute.Consumed));
-        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
-        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        PopupRouteResult next = fixture.Session.RouteKey(fixture.Context(), PopupKey.Down, false);
+        Assert.That(next.Route, Is.EqualTo(PopupRoute.Consumed));
+        PopupRouteResult commit = fixture.Session.RouteKey(fixture.Context(), PopupKey.Enter, false);
+        Assert.That(commit.Route, Is.EqualTo(PopupRoute.Commit));
         Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(1));
         Assert.That(fixture.Session.IsOpen, Is.False);
@@ -101,8 +101,8 @@ public sealed class DropDownSessionTests
         using var fixture = new Harness();
         fixture.Open();
         Assert.That(fixture.Coordinator.CaptureMenuInputState().KeyboardFocused, Is.False);
-        DropDownRouteResult escape = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Escape, false);
-        Assert.That(escape.Route, Is.EqualTo(DropDownRoute.Cancel));
+        PopupRouteResult escape = fixture.Session.RouteKey(fixture.Context(), PopupKey.Escape, false);
+        Assert.That(escape.Route, Is.EqualTo(PopupRoute.Cancel));
         Assert.That(fixture.Session.Dismiss(fixture.Context(), restoreFocus: true), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
         Assert.That(fixture.Coordinator.CaptureMenuInputState().KeyboardFocused, Is.True);
@@ -115,10 +115,10 @@ public sealed class DropDownSessionTests
         fixture.Open();
         Assert.That(fixture.Session.RouteText(fixture.Context(), "ga", repeat: false,
                 control: false, alt: false, super: false).Route,
-            Is.EqualTo(DropDownRoute.Consumed));
+            Is.EqualTo(PopupRoute.Consumed));
         Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(2));
-        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
-        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        PopupRouteResult commit = fixture.Session.RouteKey(fixture.Context(), PopupKey.Enter, false);
+        Assert.That(commit.Route, Is.EqualTo(PopupRoute.Commit));
         Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
     }
@@ -132,7 +132,7 @@ public sealed class DropDownSessionTests
         fixture.Open();
 
         Assert.That(fixture.Session.RouteText(fixture.Context(), "g", repeat: false,
-            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+            control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
         Assert.That(fixture.Session.IsOpen, Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
 
@@ -142,9 +142,9 @@ public sealed class DropDownSessionTests
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
         Assert.That(changes, Is.Empty);
         Assert.That(fixture.Session.RouteText(fixture.Context(), "a", repeat: false,
-            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
-        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
-        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+            control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
+        PopupRouteResult commit = fixture.Session.RouteKey(fixture.Context(), PopupKey.Enter, false);
+        Assert.That(commit.Route, Is.EqualTo(PopupRoute.Commit));
         Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
 
         Assert.That(fixture.Session.IsOpen, Is.False);
@@ -163,10 +163,10 @@ public sealed class DropDownSessionTests
         fixture.Open();
 
         Assert.That(fixture.Session.RouteText(fixture.Context(), "g", repeat: false,
-            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+            control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
         int selected = fixture.Session.TestingTentativeIndex;
         Assert.That(fixture.Session.RouteText(fixture.Context(), "g", repeat: true,
-            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+            control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
 
         Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(selected),
             "A held key must not cycle to another option that starts with the same character.");
@@ -205,9 +205,9 @@ public sealed class DropDownSessionTests
     {
         using var fixture = new Harness();
         fixture.Open();
-        fixture.Session.RouteKey(fixture.Context(), DropDownKey.Down, false);
-        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
-        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        fixture.Session.RouteKey(fixture.Context(), PopupKey.Down, false);
+        PopupRouteResult commit = fixture.Session.RouteKey(fixture.Context(), PopupKey.Enter, false);
+        Assert.That(commit.Route, Is.EqualTo(PopupRoute.Commit));
         fixture.Owner.SelectedIndex = 2;
         Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.False);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));

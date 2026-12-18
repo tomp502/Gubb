@@ -577,7 +577,7 @@ public sealed partial class UiWindow
     private long _frameThemeWriteGeneration;
     private FrameThemeSampler? _frameThemeSampler;
 
-    internal bool IsMenuInputBlocked => _interactionsStopped || _dropDownActivationInProgress ||
+    internal bool IsMenuInputBlocked => _interactionsStopped || _popupActivationInProgress ||
         _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || IsPopupInputBlocked;
 
     internal bool IsPointerWheelInputCurrent(ControlCoordinator coordinator)
@@ -599,7 +599,7 @@ public sealed partial class UiWindow
         CancelMiddleClickGesture();
         InvalidatePendingInputActivations();
         RetireToolTipForInput();
-        if (_state != UiWindowState.Open || _interactionsStopped || _dropDownActivationInProgress || _menuKeyDebt is not null ||
+        if (_state != UiWindowState.Open || _interactionsStopped || _popupActivationInProgress || _menuKeyDebt is not null ||
             (!keyboard && (IsDiagnosticsFooterPoint(x, y) || IsStatusBarBandPoint(x, y))) ||
             IsPopupInputBlocked ||
             _menuSession?.HasConsumedReleases == true || HasPendingMenuBarOpen || _menuBarSession?.IsModal == true ||

@@ -1331,7 +1331,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         bool modalBlocked = window.OrdinaryWindow?.IsOwnerModalInputBlocked == true;
         bool promptHandled = !modalBlocked && window.OrdinaryWindow?.RoutePromptPointerLeave() == true;
         bool menuHandled = !modalBlocked && !promptHandled && window.OrdinaryWindow?.RouteMenuPointer(UiMenuPointerEvent.Leave, default, 0, 0) == true;
-        bool dropDownHandled = !modalBlocked && !promptHandled && window.OrdinaryWindow?.RoutePopupPointer(DropDownPointerEvent.Leave, default, 0, 0) == true;
+        bool dropDownHandled = !modalBlocked && !promptHandled && window.OrdinaryWindow?.RoutePopupPointer(PopupPointerEvent.Leave, default, 0, 0) == true;
         pointerInside = false; enterSerial = 0; pointerContent = false; context.Cursor?.Clear(0, 0);
         if (!modalBlocked && !promptHandled && !menuHandled && !dropDownHandled) window.HandleInput(c => c.PointerLeft());
         if (pendingTitleMove)
@@ -1454,7 +1454,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 if (ordinary?.RoutePromptPointerUp(ContentX, ContentY, MenuPointerButtonKind.Right) == true) return;
                 bool wasModal = ordinary?.IsMenuInputBlocked == true;
                 if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) == true) return;
-                if (ordinary?.RoutePopupPointer(DropDownPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) == true) return;
+                if (ordinary?.RoutePopupPointer(PopupPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) == true) return;
                 if (wasModal) return;
                 if (PointerHitsContent && !frameGesture && !nativeFrameGesture && !pendingTitleMove && pressedButton == 0 && spaceKey is null &&
                     ordinary?.TryOpenContextMenu(false, ContentX, ContentY) == true)
@@ -1462,7 +1462,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 return;
             }
             if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) != true)
-                ordinary?.RoutePopupPointer(DropDownPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY);
+                ordinary?.RoutePopupPointer(PopupPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY);
             if (down && ordinary?.IsStatusBarBandPoint(ContentX, ContentY) == true) return;
             return;
         }
@@ -1580,7 +1580,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             contentGesture = false;
             window.HandleInput(c => c.PointerReleased(ContentX, ContentY, context.Keymap.HasShiftModifier,
                 context.Keymap.HasControlModifier, context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier));
-            window.OrdinaryWindow?.CompleteDropDownActivation(pointerReleaseCompleted: true);
+            window.OrdinaryWindow?.CompletePopupActivation(pointerReleaseCompleted: true);
             window.OrdinaryWindow?.CompleteMenuBarInput();
         }
     });
@@ -1596,7 +1596,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (window.OrdinaryWindow?.RoutePromptWheel(ContentX, ContentY, horizontal, vertical,
             context.Keymap.HasShiftModifier, distance: true) == true) return;
         if (window.OrdinaryWindow?.RouteMenuWheel(ContentX, ContentY, horizontal, vertical, context.Keymap.HasShiftModifier) == true) return;
-        if (window.OrdinaryWindow?.RouteDropDownWheel(ContentX, ContentY, horizontal, vertical, context.Keymap.HasShiftModifier) == true) return;
+        if (window.OrdinaryWindow?.RoutePopupWheel(ContentX, ContentY, horizontal, vertical, context.Keymap.HasShiftModifier) == true) return;
         if (window.OrdinaryWindow?.IsMenuInputBlocked == true) return;
         if (axis is 0 or 1 && PointerHitsContent &&
             window.OrdinaryWindow?.IsStatusBarBandPoint(ContentX, ContentY) != true &&
@@ -1639,12 +1639,12 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 window.OrdinaryWindow.CompleteMenuBarInput();
                 return;
             }
-            if (context.Keymap.IsSpace(key) && window.OrdinaryWindow?.ConsumeDropDownKeyRelease(DropDownKey.Space) == true)
+            if (context.Keymap.IsSpace(key) && window.OrdinaryWindow?.ConsumePopupKeyRelease(PopupKey.Space) == true)
             {
                 if (spaceKey == key) spaceKey = null;
                 return;
             }
-            if (context.Keymap.IsReturn(key) && window.OrdinaryWindow?.ConsumeDropDownKeyRelease(DropDownKey.Enter) == true)
+            if (context.Keymap.IsReturn(key) && window.OrdinaryWindow?.ConsumePopupKeyRelease(PopupKey.Enter) == true)
                 return;
             if ((context.Keymap.IsReturn(key) && window.OrdinaryWindow?.ConsumeFormActionKeyRelease(MenuKeyInput.Enter) == true) ||
                 (context.Keymap.IsEscape(key) && window.OrdinaryWindow?.ConsumeFormActionKeyRelease(MenuKeyInput.Escape) == true))
@@ -1678,14 +1678,14 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             context.Keymap.IsLeft(key) ? MenuKeyInput.Left : context.Keymap.IsRight(key) ? MenuKeyInput.Right :
             context.Keymap.IsReturn(key) ? MenuKeyInput.Enter : context.Keymap.IsTab(key) ? MenuKeyInput.Tab :
             context.Keymap.IsSpace(key) ? MenuKeyInput.Space : MenuKeyInput.Other;
-        DropDownKey dropDownKey = context.Keymap.IsSpace(key) ? DropDownKey.Space :
-            context.Keymap.IsReturn(key) ? DropDownKey.Enter : context.Keymap.IsEscape(key) ? DropDownKey.Escape :
-            context.Keymap.IsUp(key) ? DropDownKey.Up : context.Keymap.IsDown(key) ? DropDownKey.Down :
-            context.Keymap.IsLeft(key) ? DropDownKey.Left : context.Keymap.IsRight(key) ? DropDownKey.Right :
-            context.Keymap.IsHome(key) ? DropDownKey.Home : context.Keymap.IsEnd(key) ? DropDownKey.End :
-            context.Keymap.IsBackspace(key) ? DropDownKey.Backspace : context.Keymap.IsDelete(key) ? DropDownKey.Delete :
-            context.Keymap.KeysymForKey(key) == 0xFF55 ? DropDownKey.PageUp : context.Keymap.KeysymForKey(key) == 0xFF56 ? DropDownKey.PageDown :
-            context.Keymap.IsTab(key) ? DropDownKey.Tab : DropDownKey.Other;
+        PopupKey dropDownKey = context.Keymap.IsSpace(key) ? PopupKey.Space :
+            context.Keymap.IsReturn(key) ? PopupKey.Enter : context.Keymap.IsEscape(key) ? PopupKey.Escape :
+            context.Keymap.IsUp(key) ? PopupKey.Up : context.Keymap.IsDown(key) ? PopupKey.Down :
+            context.Keymap.IsLeft(key) ? PopupKey.Left : context.Keymap.IsRight(key) ? PopupKey.Right :
+            context.Keymap.IsHome(key) ? PopupKey.Home : context.Keymap.IsEnd(key) ? PopupKey.End :
+            context.Keymap.IsBackspace(key) ? PopupKey.Backspace : context.Keymap.IsDelete(key) ? PopupKey.Delete :
+            context.Keymap.KeysymForKey(key) == 0xFF55 ? PopupKey.PageUp : context.Keymap.KeysymForKey(key) == 0xFF56 ? PopupKey.PageDown :
+            context.Keymap.IsTab(key) ? PopupKey.Tab : PopupKey.Other;
         UiKeyModifiers dropDownModifiers = (shiftDown ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
             (controlDown ? UiKeyModifiers.Control : UiKeyModifiers.None) | (altDown ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
             (superDown ? UiKeyModifiers.Super : UiKeyModifiers.None);
@@ -1710,7 +1710,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         { CancelRepeatForConsumedInput(); return; }
         if (ordinary?.HandleMenuBarModeKey(menuKey, false, dropDownModifiers) == true)
         { CancelRepeatForConsumedInput(); return; }
-        if (ordinary?.IsDropDownInputBlocked == true)
+        if (ordinary?.IsModalInputBlocked == true)
         {
             ControlCoordinator? popupCoordinator = ordinary.PublicPopupCoordinatorForInput;
             EditorKey? popupEditorKey = controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier
@@ -1720,18 +1720,18 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         ? shiftDown ? EditorKey.Redo : EditorKey.Undo : context.Keymap.IsRedoKey(key) ? EditorKey.Redo : null
                 : null;
             if (popupEditorKey is EditorKey editorKey &&
-                ordinary.RouteDropDownEditorKey(editorKey, repeat: false, dropDownModifiers))
+                ordinary.RoutePopupEditorKey(editorKey, repeat: false, dropDownModifiers))
             { CancelRepeatForConsumedInput(); return; }
             if (popupCoordinator is not null && !controlDown && !altDown && !superDown &&
-                (dropDownKey == DropDownKey.Other || dropDownKey == DropDownKey.Space))
+                (dropDownKey == PopupKey.Other || dropDownKey == PopupKey.Space))
             {
                 string text = TextForKeyOnce();
                 var before = popupCoordinator.CaptureTextRepeatTarget();
                 if (text.Length != 0 && !text.Any(char.IsControl) &&
                     !text.Contains('\u2028') && !text.Contains('\u2029') &&
-                    ordinary.RouteDropDownText(text, repeat: false, dropDownModifiers))
+                    ordinary.RoutePopupText(text, repeat: false, dropDownModifiers))
                 {
-                    if (dropDownKey == DropDownKey.Space)
+                    if (dropDownKey == PopupKey.Space)
                     {
                         if (!ordinary.IsPublicPopupCoordinator(popupCoordinator))
                         { CancelRepeatForConsumedInput(); return; }
@@ -1752,7 +1752,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                     context.Keymap.IsDown(key) ? EditorKey.Down : context.Keymap.IsHome(key) ? EditorKey.Home :
                     context.Keymap.IsEnd(key) ? EditorKey.End : null;
                 var before = popupCoordinator.CaptureTextRepeatTarget();
-                if (ordinary.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers))
+                if (ordinary.RoutePopupKey(dropDownKey, repeat: false, dropDownModifiers))
                 {
                     if (repeatAction is EditorKey action && !controlDown && !altDown && !superDown)
                         context.ArmTextRepeat(this, popupCoordinator, before, key, text: null, action, shiftDown);
@@ -1760,14 +1760,14 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                     return;
                 }
             }
-            if (dropDownKey == DropDownKey.Other && !controlDown && !altDown && !superDown)
+            if (dropDownKey == PopupKey.Other && !controlDown && !altDown && !superDown)
             {
                 string text = TextForKeyOnce();
                 if (text.Length != 0 && !text.Any(char.IsControl) &&
-                    !text.Contains('\u2028') && !text.Contains('\u2029') && ordinary.RouteDropDownText(text, false, dropDownModifiers))
+                    !text.Contains('\u2028') && !text.Contains('\u2029') && ordinary.RoutePopupText(text, false, dropDownModifiers))
                 { CancelRepeatForConsumedInput(); return; }
             }
-            if (ordinary.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers))
+            if (ordinary.RoutePopupKey(dropDownKey, repeat: false, dropDownModifiers))
             { CancelRepeatForConsumedInput(); return; }
         }
         if (ordinary is { CanRouteOrdinaryKeyInput: false })
@@ -1858,8 +1858,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 ordinary.DispatchCharacterShortcut(text[0], shiftDown ? UiKeyModifiers.Shift : UiKeyModifiers.None, repeat: false))
             { CancelRepeatForConsumedInput(); return; }
         }
-        if (ordinary is { IsDropDownInputBlocked: false } &&
-            ordinary.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers))
+        if (ordinary is { IsModalInputBlocked: false } &&
+            ordinary.RoutePopupKey(dropDownKey, repeat: false, dropDownModifiers))
         { CancelRepeatForConsumedInput(); return; }
         bool composeCancelKey = context.Keymap.IsBackspace(key) || context.Keymap.IsDelete(key) ||
             context.Keymap.IsEscape(key) || context.Keymap.IsReturn(key) || context.Keymap.IsTab(key) ||
@@ -2076,7 +2076,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         UiWindow? ordinary = window.OrdinaryWindow;
         bool publicPopup = ordinary?.IsPublicPopupCoordinator(coordinator) == true;
         if (ordinary is null || !ordinary.IsTextRepeatCoordinatorCurrent(coordinator) ||
-            ordinary.IsPromptInputBlocked || !publicPopup && (ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked) ||
+            ordinary.IsPromptInputBlocked || !publicPopup && (ordinary.IsMenuInputBlocked || ordinary.IsModalInputBlocked) ||
             coordinator.HasInputInteraction || !coordinator.IsOrdinaryTextRepeatTarget(target)) return false;
         if (!publicPopup && action == EditorKey.Backspace && !context.Keymap.HasShiftModifier && !context.Keymap.HasControlModifier &&
             !context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier &&
@@ -2112,7 +2112,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         UiWindow? ordinary = window.OrdinaryWindow;
         bool publicPopup = ordinary?.IsPublicPopupCoordinator(coordinator) == true;
         return ordinary is not null && !ordinary.IsPromptInputBlocked && ordinary.IsTextRepeatCoordinatorCurrent(coordinator) &&
-            (publicPopup || !ordinary.IsMenuInputBlocked && !ordinary.IsDropDownInputBlocked) &&
+            (publicPopup || !ordinary.IsMenuInputBlocked && !ordinary.IsModalInputBlocked) &&
             (publicPopup || string.IsNullOrEmpty(text) || text.Length != 1 || text[0] is < '!' or > '~' ||
                 !ordinary.HasCharacterShortcut(text[0]));
     }

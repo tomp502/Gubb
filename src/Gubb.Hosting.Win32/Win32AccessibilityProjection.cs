@@ -311,7 +311,7 @@ internal sealed class Win32AccessibilityProjection
             _ => null
         };
         if (_window.IsAccessibilityInputBlocked(dropdownOwner)) return false;
-        if (_window.IsDropDownInputBlocked && !dropdownAction) return false;
+        if (_window.IsModalInputBlocked && !dropdownAction) return false;
         switch (action)
         {
             case Win32AccessibleAction.Invoke when target is CustomControl custom:

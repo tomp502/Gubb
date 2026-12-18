@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -14,6 +15,17 @@ namespace Gubb.Controls;
 /// prefix. An empty prefix matches every item.</remarks>
 public partial class ComboBox : UiElement
 {
+    private sealed class SuggestionOpenRequest(ComboBox owner, TextBox editor, ControlCoordinator coordinator,
+        PopupInvocation invocation, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision,
+        int[] sourceIndices, long editorInputRevision, long itemsRevision, string editorText)
+        : PopupOpenRequest(owner, editor, coordinator, invocation, anchorBounds, anchorClip, focusRevision)
+    {
+        internal int[] SourceIndices { get; } = (int[])sourceIndices.Clone();
+        internal long EditorInputRevision { get; } = editorInputRevision;
+        internal long ItemsRevision { get; } = itemsRevision;
+        internal string EditorText { get; } = editorText;
+    }
+
     internal override string TestingControlKind => "ComboBox";
 
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
@@ -397,37 +409,50 @@ public partial class ComboBox : UiElement
         return result.ToString();
     }
     internal long ValueRevision { get { VerifyOwnerThread(); return _valueRevision; } }
-    internal override long DropDownOpenRevision => _valueRevision;
-    internal override bool OwnsDropDownKeyboardTarget(Control focused) => focused is TextBox editor && IsEditor(editor);
-    internal override bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
+    internal override long PopupOpenRevision => _valueRevision;
+    internal override bool OwnsPopupKeyboardTarget(Control focused) => focused is TextBox editor && IsEditor(editor);
+    internal override bool HandleClosedPopupKey(Control focused, ControlCoordinator coordinator, PopupKey key,
         bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
     {
         activationRequested = false;
-        if (!OwnsDropDownKeyboardTarget(focused) || repeat || key != DropDownKey.Down ||
+        if (!OwnsPopupKeyboardTarget(focused) || repeat || key != PopupKey.Down ||
             shift || control || super) return false;
-        bool handled = TryCreateDropDownOpenRequest(focused, coordinator, out DropDownOpenRequest? request);
+        bool handled = TryCreatePopupOpenRequest(focused, coordinator, out PopupOpenRequest? request);
         if (!handled) return false;
-        if (request is not null) coordinator.QueueKeyboardDropDownRequest(request);
+        if (request is not null) coordinator.QueueKeyboardPopupRequest(request);
         activationRequested = true;
         return true;
     }
-    internal override bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
-        out DropDownOpenRequest? request)
+    internal override bool TryCreatePopupOpenRequest(Control focused, ControlCoordinator coordinator,
+        out PopupOpenRequest? request)
     {
         request = null;
-        if (!OwnsDropDownKeyboardTarget(focused)) return false;
+        if (!OwnsPopupKeyboardTarget(focused)) return false;
         coordinator.EnsureCurrentForOwner();
         if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
-            !OwnsDropDownKeyboardTarget(focused)) return false;
+            !OwnsPopupKeyboardTarget(focused)) return false;
         if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
         return TryCreateComboArrowRequest(focused, coordinator, repeat: false,
             coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration, out request);
     }
-    internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
-        ReferenceEquals(request.Owner, this) && ReferenceEquals(request.FocusTarget, _editor) && PartsAlive &&
-        ReferenceEquals(_editor.Parent, this) && request.SelectionRevision == _valueRevision &&
-        (!request.IsSuggestions || SuggestionsRequestIsCurrent(request));
+    internal override bool IsCurrentPopupOpenRequest(PopupOpenRequest request)
+    {
+        if (!ReferenceEquals(request.Owner, this) || !ReferenceEquals(request.FocusTarget, _editor) ||
+            !PartsAlive || !ReferenceEquals(_editor.Parent, this) || request.OwnerRevision != _valueRevision) return false;
+
+        return request is not SuggestionOpenRequest suggestions || SuggestionsRequestIsCurrent(suggestions);
+    }
+
+    internal override IPopupSession CreatePopupSession(PopupOpenRequest request,
+        PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed)
+    {
+        if (request is SuggestionOpenRequest suggestions)
+            return new DropDownListSession(request, prepareText, measureText, changed,
+                suggestions.SourceIndices, keepAnchorEditorFocus: true, continueToAnchorHit: IsFullListArrowHit);
+
+        return new DropDownListSession(request, prepareText, measureText, changed);
+    }
     internal override bool SupportsDropDownTypeAhead => true;
     internal override int DropDownChoiceCount => Items.Count;
     internal override string GetDropDownChoiceCaption(int index) => Items[index];
@@ -438,22 +463,22 @@ public partial class ComboBox : UiElement
         !IsDisposed && OwnerThreadId == target.OwnerThreadId && IsEnabled && PartsAlive &&
         target is TextBox editor && IsEditor(editor);
     internal override Control? ResolveLabelAssociationFocusTarget() => PartsAlive ? _editor : null;
-    internal override IDisposable RegisterDropDownOpenCancellation(Action cancel) => RegisterPickerCancellation(cancel);
+    internal override IDisposable RegisterPopupOpenCancellation(Action cancel) => RegisterPickerCancellation(cancel);
     private bool TryCreateComboArrowRequest(Control focused, ControlCoordinator coordinator,
-        bool repeat, long focusRevision, long interactionGeneration, out DropDownOpenRequest? request)
+        bool repeat, long focusRevision, long interactionGeneration, out PopupOpenRequest? request)
     {
         request = null;
-        if (!OwnsDropDownKeyboardTarget(focused)) return false;
+        if (!OwnsPopupKeyboardTarget(focused)) return false;
         if (repeat) return true;
         ArrowOpenIntent? intent = CaptureArrowOpenIntent();
         if (intent is null ||
-            !coordinator.TryGetDropDownOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
+            !coordinator.TryGetPopupOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
         long startingFocusRevision = focusRevision;
-        DropDownOpenRequest candidate = new(this, _editor, coordinator, DropDownInvocation.Keyboard, bounds, clip, startingFocusRevision);
+        PopupOpenRequest candidate = new(this, _editor, coordinator, PopupInvocation.Keyboard, bounds, clip, startingFocusRevision);
         bool transferred = false;
         try
         {
-            if (candidate.SelectionRevision == intent.ValueRevision && IsCurrentArrowOpenIntent(intent) &&
+            if (candidate.OwnerRevision == intent.ValueRevision && IsCurrentArrowOpenIntent(intent) &&
                 coordinator.KeyboardFocusRevision == startingFocusRevision &&
                 coordinator.InteractionGeneration == interactionGeneration && candidate.IsAnchorCurrent())
             {
@@ -508,11 +533,11 @@ public partial class ComboBox : UiElement
     internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
         ReferenceEquals(button, _arrow) && receipt is ArrowPress press && ReferenceEquals(press.Arrow, button) &&
         IsCurrentArrowPress(press) ? press : null;
-    internal override DropDownOpenRequest? PrepareOwnedButtonDropDownOpen(Button button, long identity, object receipt,
+    internal override PopupOpenRequest? PrepareOwnedButtonPopupOpen(Button button, long identity, object receipt,
         ControlCoordinator coordinator, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision) =>
         ReferenceEquals(button, _arrow) && receipt is ArrowPress press && ReferenceEquals(press.Arrow, button) &&
         IsCurrentArrowPress(press) && ReferenceEquals(_activeArrowPress, press)
-            ? new DropDownOpenRequest(this, _editor, coordinator, DropDownInvocation.Pointer, anchorBounds, anchorClip, focusRevision)
+            ? new PopupOpenRequest(this, _editor, coordinator, PopupInvocation.Pointer, anchorBounds, anchorClip, focusRevision)
             : null;
     internal override bool ReleaseOwnedButtonBeforePathCleanup(Button button, long identity, object receipt,
         ControlCoordinator root, ControlCoordinator.OwnedControlInputRetirement retirement)
@@ -736,8 +761,8 @@ public partial class ComboBox : UiElement
                 transition.CommittedRevision, _editor.InputRevision, _itemsRevision, _editor.Text);
     }
 
-    internal override bool CompleteDropDownRequest(Control focused, ControlCoordinator coordinator, long expectedFocusRevision,
-        out DropDownOpenRequest? request)
+    internal override bool CompletePopupRequest(Control focused, ControlCoordinator coordinator, long expectedFocusRevision,
+        out PopupOpenRequest? request)
     {
         request = null;
         PendingSuggestions? pending = _pendingSuggestions;
@@ -751,14 +776,14 @@ public partial class ComboBox : UiElement
             pending.EditorAttachment != _editor.AttachmentVersion || pending.ValueRevision != _valueRevision ||
             pending.EditorInputRevision != _editor.InputRevision || pending.ItemsRevision != _itemsRevision ||
             !string.Equals(pending.Text, _editor.Text, StringComparison.Ordinal)) return true;
-        if (!coordinator.TryGetDropDownOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
+        if (!coordinator.TryGetPopupOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
 
         int[] matches = Enumerable.Range(0, _items.Count)
             .Where(index => _items[index].StartsWith(pending.Text, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (matches.Length == 0) return true;
-        var candidate = new DropDownOpenRequest(this, _editor, coordinator, DropDownInvocation.Keyboard,
+        var candidate = new SuggestionOpenRequest(this, _editor, coordinator, PopupInvocation.Keyboard,
             bounds, clip, expectedFocusRevision, matches, pending.EditorInputRevision, pending.ItemsRevision, pending.Text);
-        if (!IsCurrentDropDownOpenRequest(candidate) || !candidate.IsAnchorCurrent())
+        if (!IsCurrentPopupOpenRequest(candidate) || !candidate.IsAnchorCurrent())
         {
             candidate.Cancel();
             candidate.Dispose();
@@ -768,12 +793,12 @@ public partial class ComboBox : UiElement
         return true;
     }
 
-    private bool SuggestionsRequestIsCurrent(DropDownOpenRequest request)
+    private bool SuggestionsRequestIsCurrent(SuggestionOpenRequest request)
     {
-        if (!_suggestionsEnabled || request.SourceIndices is not { Length: > 0 } indices ||
-            request.EditorInputRevision != _editor.InputRevision || request.ItemsRevision != _itemsRevision ||
-            !string.Equals(request.EditorText, _editor.Text, StringComparison.Ordinal)) return false;
-        return true;
+        if (!_suggestionsEnabled || request.SourceIndices.Length == 0) return false;
+        if (request.EditorInputRevision != _editor.InputRevision) return false;
+        if (request.ItemsRevision != _itemsRevision) return false;
+        return string.Equals(request.EditorText, _editor.Text, StringComparison.Ordinal);
     }
 
     private bool IsCurrentEditorOwner() => !IsDisposed && IsEditor(_editor) && ReferenceEquals(_editor.Parent, this);

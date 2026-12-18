@@ -192,31 +192,31 @@ public sealed class PickerStateTests
         var changes = new List<ComboBoxValueChangedEventArgs>();
         combo.ValueChanged += (_, change) => changes.Add(change);
 
-        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: true,
+        Assert.That(coordinator.RouteClosedPopupKey(PopupKey.Down, repeat: true,
             shift: false, control: false, alt: false, super: false, out bool repeatedActivation), Is.False);
         Assert.That(repeatedActivation, Is.False);
-        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
-        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: false,
+        Assert.That(coordinator.TakePopupOpenRequest(), Is.Null);
+        Assert.That(coordinator.RouteClosedPopupKey(PopupKey.Down, repeat: false,
             shift: false, control: true, alt: false, super: false, out bool modifiedActivation), Is.False);
         Assert.That(modifiedActivation, Is.False);
-        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(coordinator.TakePopupOpenRequest(), Is.Null);
 
-        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: false,
+        Assert.That(coordinator.RouteClosedPopupKey(PopupKey.Down, repeat: false,
             shift: false, control: false, alt: false, super: false, out bool firstActivation), Is.True);
         Assert.That(firstActivation, Is.True);
-        DropDownOpenRequest? firstRequest = coordinator.TakeDropDownOpenRequest();
+        PopupOpenRequest? firstRequest = coordinator.TakePopupOpenRequest();
         Assert.That(firstRequest, Is.Not.Null);
         Assert.That(firstRequest!.Owner, Is.SameAs(combo));
         Assert.That(firstRequest.FocusTarget, Is.SameAs(combo.Editor));
-        Assert.That(coordinator.IsDropDownRequestCurrent(firstRequest), Is.True);
+        Assert.That(coordinator.IsPopupRequestCurrent(firstRequest), Is.True);
         using (var firstSession = new DropDownListSession(firstRequest, null, MeasureText, static () => { }))
         {
-            DropDownOperationContext context = new(coordinator, PickerContent, true, 1,
+            PopupOperationContext context = new(coordinator, PickerContent, true, 1,
                 static () => new(true, true, true, false, false, true, 1),
                 () => coordinator.Update(PickerContent), static () => { }, static () => { }, static () => { });
-            Assert.That(firstSession.TryOpen(context), Is.EqualTo(DropDownOpenResult.Opened));
-            Assert.That(firstSession.RouteKey(context, DropDownKey.Escape, repeat: false).Route,
-                Is.EqualTo(DropDownRoute.Cancel));
+            Assert.That(firstSession.TryOpen(context), Is.EqualTo(PopupOpenResult.Opened));
+            Assert.That(firstSession.RouteKey(context, PopupKey.Escape, repeat: false).Route,
+                Is.EqualTo(PopupRoute.Cancel));
             Assert.That(firstSession.Dismiss(context, restoreFocus: true), Is.True);
         }
 
@@ -225,23 +225,23 @@ public sealed class PickerStateTests
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(combo.Editor));
         Assert.That(changes, Is.Empty);
 
-        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: false,
+        Assert.That(coordinator.RouteClosedPopupKey(PopupKey.Down, repeat: false,
             shift: false, control: false, alt: false, super: false, out bool secondActivation), Is.True);
         Assert.That(secondActivation, Is.True);
-        DropDownOpenRequest? secondRequest = coordinator.TakeDropDownOpenRequest();
+        PopupOpenRequest? secondRequest = coordinator.TakePopupOpenRequest();
         Assert.That(secondRequest, Is.Not.Null);
         Assert.That(secondRequest!.Owner, Is.SameAs(combo));
         Assert.That(secondRequest.FocusTarget, Is.SameAs(combo.Editor));
-        Assert.That(coordinator.IsDropDownRequestCurrent(secondRequest), Is.True);
+        Assert.That(coordinator.IsPopupRequestCurrent(secondRequest), Is.True);
         using var session = new DropDownListSession(secondRequest, null, MeasureText, static () => { });
-        DropDownOperationContext commitContext = new(coordinator, PickerContent, true, 1,
+        PopupOperationContext commitContext = new(coordinator, PickerContent, true, 1,
             static () => new(true, true, true, false, false, true, 1),
             () => coordinator.Update(PickerContent), static () => { }, static () => { }, static () => { });
-        Assert.That(session.TryOpen(commitContext), Is.EqualTo(DropDownOpenResult.Opened));
-        Assert.That(session.RouteKey(commitContext, DropDownKey.Down, repeat: false).Route,
-            Is.EqualTo(DropDownRoute.Consumed));
-        DropDownRouteResult commit = session.RouteKey(commitContext, DropDownKey.Enter, repeat: false);
-        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        Assert.That(session.TryOpen(commitContext), Is.EqualTo(PopupOpenResult.Opened));
+        Assert.That(session.RouteKey(commitContext, PopupKey.Down, repeat: false).Route,
+            Is.EqualTo(PopupRoute.Consumed));
+        PopupRouteResult commit = session.RouteKey(commitContext, PopupKey.Enter, repeat: false);
+        Assert.That(commit.Route, Is.EqualTo(PopupRoute.Commit));
         Assert.That(session.CommitPending(commitContext), Is.True);
 
         Assert.That(combo.Text, Is.EqualTo("Beta"));

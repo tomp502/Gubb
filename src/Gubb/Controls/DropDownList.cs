@@ -343,58 +343,58 @@ public class DropDownList : Control
     }
 
     internal long SelectionRevision { get { VerifyOwnerThread(); return _selectionRevision; } }
-    internal override long DropDownOpenRevision => _selectionRevision;
+    internal override long PopupOpenRevision => _selectionRevision;
     internal override bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) =>
         isCurrentRootMember && !IsDisposed && IsEnabled;
-    internal override bool OwnsDropDownKeyboardTarget(Control focused) => ReferenceEquals(focused, this);
-    internal override bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
+    internal override bool OwnsPopupKeyboardTarget(Control focused) => ReferenceEquals(focused, this);
+    internal override bool HandleClosedPopupKey(Control focused, ControlCoordinator coordinator, PopupKey key,
         bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
     {
         activationRequested = false;
-        if (!OwnsDropDownKeyboardTarget(focused) || shift || control || alt || super) return false;
-        if (key is DropDownKey.Space or DropDownKey.Enter)
+        if (!OwnsPopupKeyboardTarget(focused) || shift || control || alt || super) return false;
+        if (key is PopupKey.Space or PopupKey.Enter)
         {
             if (repeat)
             {
                 bool Current() => coordinator.IsKeyboardFocusedForOwner &&
                     ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
                     coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
-                    OwnsDropDownKeyboardTarget(focused);
+                    OwnsPopupKeyboardTarget(focused);
                 coordinator.EnsureCurrentForOwner();
                 if (!Current()) return false;
                 activationRequested = true;
                 return true;
             }
-            bool handled = TryCreateDropDownOpenRequest(focused, coordinator, out DropDownOpenRequest? request);
+            bool handled = TryCreatePopupOpenRequest(focused, coordinator, out PopupOpenRequest? request);
             if (!handled) return false;
-            if (request is not null) coordinator.QueueKeyboardDropDownRequest(request);
+            if (request is not null) coordinator.QueueKeyboardPopupRequest(request);
             activationRequested = true;
             return true;
         }
-        if (!repeat && key is (DropDownKey.Down or DropDownKey.Up))
+        if (!repeat && key is (PopupKey.Down or PopupKey.Up))
         {
             bool Current() => coordinator.IsKeyboardFocusedForOwner &&
                 ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
                 coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
-                OwnsDropDownKeyboardTarget(focused);
+                OwnsPopupKeyboardTarget(focused);
             if (!Current()) return false;
             ResetOwnedTypeAhead();
             coordinator.EnsureCurrentForOwner();
             if (!Current() || !coordinator.InputOwnerIsNone) return false;
-            MoveSelection(forward: key == DropDownKey.Down);
+            MoveSelection(forward: key == PopupKey.Down);
             return true;
         }
         return false;
     }
-    internal override bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
-        out DropDownOpenRequest? request)
+    internal override bool TryCreatePopupOpenRequest(Control focused, ControlCoordinator coordinator,
+        out PopupOpenRequest? request)
     {
         request = null;
-        if (!OwnsDropDownKeyboardTarget(focused)) return false;
+        if (!OwnsPopupKeyboardTarget(focused)) return false;
         bool Current() => coordinator.IsKeyboardFocusedForOwner &&
             ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
             coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
-            OwnsDropDownKeyboardTarget(focused);
+            OwnsPopupKeyboardTarget(focused);
         coordinator.EnsureCurrentForOwner();
         if (!Current()) return false;
         ResetOwnedTypeAhead();
@@ -405,9 +405,12 @@ public class DropDownList : Control
             coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration, out request);
     }
     internal override bool RequiresPreRefreshClosedTypeAhead => true;
-    internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
+    internal override bool IsCurrentPopupOpenRequest(PopupOpenRequest request) =>
         ReferenceEquals(request.Owner, this) && ReferenceEquals(request.FocusTarget, this) &&
-        request.SelectionRevision == _selectionRevision && _interactionCancellation is not null;
+        request.OwnerRevision == _selectionRevision && _interactionCancellation is not null;
+    internal override IPopupSession CreatePopupSession(PopupOpenRequest request,
+        PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed) =>
+        new DropDownListSession(request, prepareText, measureText, changed);
     internal override bool SupportsDropDownTypeAhead => true;
     internal override bool IsDropDownPointerPressActive => IsPressed;
     internal override int DropDownChoiceCount => _options.Count;
@@ -415,19 +418,19 @@ public class DropDownList : Control
     internal override int DropDownSelectedIndex => _selectedIndex;
     internal override bool TryCommitDropDownSelection(int index, long expectedRevision, long expectedAttachment,
         Func<bool> disableRevisionCurrent) => TryCommitSelection(index, expectedRevision, expectedAttachment, disableRevisionCurrent);
-    internal override IDisposable RegisterDropDownOpenCancellation(Action cancel) => RegisterInteractionCancellation(cancel);
+    internal override IDisposable RegisterPopupOpenCancellation(Action cancel) => RegisterInteractionCancellation(cancel);
     private bool TryCreateDropDownActivationRequest(Control focused, ControlCoordinator coordinator,
-        bool repeat, long focusRevision, long interactionGeneration, out DropDownOpenRequest? request)
+        bool repeat, long focusRevision, long interactionGeneration, out PopupOpenRequest? request)
     {
         request = null;
-        if (!OwnsDropDownKeyboardTarget(focused)) return false;
-        if (repeat || !coordinator.TryGetDropDownOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
+        if (!OwnsPopupKeyboardTarget(focused)) return false;
+        if (repeat || !coordinator.TryGetPopupOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
         long attachment = AttachmentVersion, selectionRevision = _selectionRevision;
-        DropDownOpenRequest candidate = new(this, this, coordinator, DropDownInvocation.Keyboard, bounds, clip, focusRevision);
+        PopupOpenRequest candidate = new(this, this, coordinator, PopupInvocation.Keyboard, bounds, clip, focusRevision);
         bool transferred = false;
         try
         {
-            if (candidate.AttachmentVersion == attachment && candidate.SelectionRevision == selectionRevision &&
+            if (candidate.AttachmentVersion == attachment && candidate.OwnerRevision == selectionRevision &&
                 coordinator.KeyboardFocusRevision == focusRevision && coordinator.InteractionGeneration == interactionGeneration &&
                 candidate.IsAnchorCurrent())
             {
@@ -557,7 +560,7 @@ public class DropDownList : Control
     {
         if (token is not PointerPress press || reservation is not PointerRelease release ||
             !ReferenceEquals(release.Press, press) || !ReferenceEquals(_pointerPress, press)) return true;
-        DropDownOpenRequest? request = null;
+        PopupOpenRequest? request = null;
         bool transferred = false;
         bool physicalRetired = false;
         ControlCoordinator.MenuInputState retiredState = default;
@@ -576,13 +579,13 @@ public class DropDownList : Control
 
             if (root.IsPlacementHitForOwner(this, release.X, release.Y) &&
                 root.IsCurrentKeyboardTargetForOwner(this, press.Admission.AttachmentVersion) &&
-                root.TryGetDropDownOwnerPlacement(this, out LogicalBounds anchor, out LogicalBounds clip) && Current())
+                root.TryGetPopupOwnerPlacement(this, out LogicalBounds anchor, out LogicalBounds clip) && Current())
             {
-                DropDownOpenRequest candidate = new(this, this, root, DropDownInvocation.Pointer, anchor, clip,
+                PopupOpenRequest candidate = new(this, this, root, PopupInvocation.Pointer, anchor, clip,
                     press.Capture.FocusRevision);
                 request = candidate;
-                if (candidate.SelectionRevision != press.Admission.SelectionRevision ||
-                    !candidate.IsAnchorCurrent() || !root.IsDropDownRequestCurrent(candidate) || !Current())
+                if (candidate.OwnerRevision != press.Admission.SelectionRevision ||
+                    !candidate.IsAnchorCurrent() || !root.IsPopupRequestCurrent(candidate) || !Current())
                 {
                     request = null;
                     try { candidate.Cancel(); }
@@ -609,9 +612,9 @@ public class DropDownList : Control
             bool PublishCurrent() => physicalRetired && root.IsRetiredPhysicalPointerGrantCurrent(
                 press.Capture, retiredState) && _pointerPress is null && !IsDisposed && IsAttached &&
                 AttachmentVersion == press.Admission.AttachmentVersion && _selectionRevision == press.Admission.SelectionRevision;
-            if (request is not null && PublishCurrent() && root.IsDropDownRequestCurrent(request) &&
+            if (request is not null && PublishCurrent() && root.IsPopupRequestCurrent(request) &&
                 PublishCurrent() && !request.IsCancelled)
-                root.QueueValidatedDropDownRequest(request, ref transferred);
+                root.QueueValidatedPopupRequest(request, ref transferred);
             return true;
         }
         finally

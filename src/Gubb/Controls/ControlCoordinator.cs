@@ -194,7 +194,7 @@ internal sealed class ControlCoordinator : IDisposable
     private long _explicitFocusRequestSerial;
     private PendingFocusRepair? _pendingFocusRepair;
     private long _keyboardFocusRevision;
-    private DropDownOpenRequest? _dropDownKeyboardFocusSuspension;
+    private PopupOpenRequest? _popupKeyboardFocusSuspension;
     private long _inputRevision;
     private long _clipboardReadSerial;
     private UiElement? _activeControl;
@@ -285,7 +285,7 @@ internal sealed class ControlCoordinator : IDisposable
     private long _fullBlockCalculationCount;
     private long _localLabelPrepareTicks;
     private long _fullBlockCalculationTicks;
-    private DropDownOpenRequest? _queuedDropDownRequest;
+    private PopupOpenRequest? _queuedPopupOpenRequest;
     private UiDragDrop? _dragDrop;
     private IControlPointerGestureTarget? _hostedPointerTarget;
     private Control? _hostedPointerControl;
@@ -1356,26 +1356,26 @@ internal sealed class ControlCoordinator : IDisposable
     internal long MenuOperationSerial { get { VerifyOwnerThread(); return _menuOperationSerial; } }
     internal bool SemanticInvocationIsActive => _semanticInvocation;
 
-    internal bool RouteClosedDropDownKey(DropDownKey key, bool repeat, bool shift, bool control, bool alt, bool super,
+    internal bool RouteClosedPopupKey(PopupKey key, bool repeat, bool shift, bool control, bool alt, bool super,
         out bool activationRequested)
     {
         VerifyOwnerThread();
         activationRequested = false;
         if (_disposed || !_keyboardFocused || _focusedControl is not Control focused ||
             !IsCurrentKeyboardTarget(focused)) return false;
-        UiElement? owner = FindDropDownKeyboardOwner(focused);
-        return owner is not null && owner.HandleClosedDropDownKey(focused, this, key, repeat,
+        UiElement? owner = FindPopupKeyboardOwner(focused);
+        return owner is not null && owner.HandleClosedPopupKey(focused, this, key, repeat,
             shift, control, alt, super, out activationRequested);
     }
 
-    private UiElement? FindDropDownKeyboardOwner(Control focused)
+    private UiElement? FindPopupKeyboardOwner(Control focused)
     {
         for (UiNode? node = focused; node is UiElement element; node = element.Parent)
-            if (element.OwnsDropDownKeyboardTarget(focused)) return element;
+            if (element.OwnsPopupKeyboardTarget(focused)) return element;
         return null;
     }
 
-    internal bool RequestDropDownOpen(UiElement owner)
+    internal bool RequestPopupOpen(UiElement owner)
     {
         VerifyOwnerThread();
         if (_disposed || !_keyboardFocused || _inputOwner != InputOwner.None || _semanticInvocation ||
@@ -1383,17 +1383,17 @@ internal sealed class ControlCoordinator : IDisposable
         EnsureCurrent();
         if (_disposed || !_keyboardFocused || _inputOwner != InputOwner.None || _semanticInvocation ||
             _focusedControl is not Control current || !ReferenceEquals(current, focused) ||
-            !IsCurrentKeyboardTarget(focused) || !ReferenceEquals(FindDropDownKeyboardOwner(focused), owner)) return false;
+            !IsCurrentKeyboardTarget(focused) || !ReferenceEquals(FindPopupKeyboardOwner(focused), owner)) return false;
 
-        if (!owner.TryCreateDropDownOpenRequest(focused, this, out DropDownOpenRequest? request) || request is null)
+        if (!owner.TryCreatePopupOpenRequest(focused, this, out PopupOpenRequest? request) || request is null)
             return false;
-        QueueKeyboardDropDownRequest(request);
-        return ReferenceEquals(_queuedDropDownRequest, request);
+        QueueKeyboardPopupRequest(request);
+        return ReferenceEquals(_queuedPopupOpenRequest, request);
     }
 
     internal bool IsCompletingPointerClick => _completingPointerClick;
 
-    internal bool QueuePublicPopupOpenRequest(DropDownOpenRequest request)
+    internal bool QueuePublicPopupOpenRequest(PopupOpenRequest request)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(request);
@@ -1401,9 +1401,9 @@ internal sealed class ControlCoordinator : IDisposable
         bool transferred = false;
         try
         {
-            if (!IsDropDownRequestCurrent(request)) return false;
-            QueueValidatedDropDownRequest(request, ref transferred);
-            return ReferenceEquals(_queuedDropDownRequest, request);
+            if (!IsPopupRequestCurrent(request)) return false;
+            QueueValidatedPopupRequest(request, ref transferred);
+            return ReferenceEquals(_queuedPopupOpenRequest, request);
         }
         finally
         {
@@ -1422,12 +1422,12 @@ internal sealed class ControlCoordinator : IDisposable
             owner.ResetOwnedTypeAhead();
     }
 
-    internal void QueueKeyboardDropDownRequest(DropDownOpenRequest request)
+    internal void QueueKeyboardPopupRequest(PopupOpenRequest request)
     {
         bool ownershipTransferred = false;
         try
         {
-            if (IsDropDownRequestCurrent(request)) QueueValidatedDropDownRequest(request, ref ownershipTransferred);
+            if (IsPopupRequestCurrent(request)) QueueValidatedPopupRequest(request, ref ownershipTransferred);
         }
         finally
         {
@@ -1439,68 +1439,68 @@ internal sealed class ControlCoordinator : IDisposable
         }
     }
 
-    internal DropDownOpenRequest? TakeDropDownOpenRequest(bool includePointer = false)
+    internal PopupOpenRequest? TakePopupOpenRequest(bool includePointer = false)
     {
         VerifyOwnerThread();
         if (_disposed) return null;
-        DropDownOpenRequest? request = _queuedDropDownRequest;
-        if (request?.Invocation == DropDownInvocation.Pointer && !includePointer) return null;
-        _queuedDropDownRequest = null;
+        PopupOpenRequest? request = _queuedPopupOpenRequest;
+        if (request?.Invocation == PopupInvocation.Pointer && !includePointer) return null;
+        _queuedPopupOpenRequest = null;
         if (request is not null) request.Cancelled = null;
         return request;
     }
 
-    internal bool CompletePendingDropDownRequest(Control? focusedAtInputStart, long expectedFocusRevision)
+    internal bool CompletePendingPopupRequest(Control? focusedAtInputStart, long expectedFocusRevision)
     {
         VerifyOwnerThread();
         if (_disposed || focusedAtInputStart is null || focusedAtInputStart.IsDisposed) return false;
-        UiElement? owner = FindDropDownKeyboardOwner(focusedAtInputStart);
-        if (owner is null || !owner.CompleteDropDownRequest(focusedAtInputStart, this, expectedFocusRevision,
-                out DropDownOpenRequest? request)) return false;
-        if (request is not null) QueueKeyboardDropDownRequest(request);
+        UiElement? owner = FindPopupKeyboardOwner(focusedAtInputStart);
+        if (owner is null || !owner.CompletePopupRequest(focusedAtInputStart, this, expectedFocusRevision,
+                out PopupOpenRequest? request)) return false;
+        if (request is not null) QueueKeyboardPopupRequest(request);
         return true;
     }
 
-    internal bool IsDropDownRequestCurrent(DropDownOpenRequest request)
+    internal bool IsPopupRequestCurrent(PopupOpenRequest request)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(request);
         if (_disposed) return false;
         EnsureCurrent();
-        return IsDropDownRequestCurrentCompleted(request, out _, out _);
+        return IsPopupRequestCurrentCompleted(request, out _, out _);
     }
 
-    internal bool IsDropDownRequestCurrentCompleted(DropDownOpenRequest request,
+    internal bool IsPopupRequestCurrentCompleted(PopupOpenRequest request,
         out LogicalBounds bounds, out LogicalBounds clip, long? expectedFocusRevision = null)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(request);
         bounds = clip = default;
-        if (!HasCompletedObservationLayout || !IsCurrentDropDownRequestAdmission(request, expectedFocusRevision) ||
-            !TryGetDropDownOwnerPlacement(request.Owner, out bounds, out clip, completedLayoutOnly: true) ||
+        if (!HasCompletedObservationLayout || !IsCurrentPopupRequestAdmission(request, expectedFocusRevision) ||
+            !TryGetPopupOwnerPlacement(request.Owner, out bounds, out clip, completedLayoutOnly: true) ||
             bounds != request.AnchorBounds || clip != request.AnchorClip || !request.AncestorsMatchCurrentTree()) return false;
         return true;
     }
 
-    internal bool IsDropDownRequestAdmissionCurrent(DropDownOpenRequest request, long? expectedFocusRevision = null)
+    internal bool IsPopupRequestAdmissionCurrent(PopupOpenRequest request, long? expectedFocusRevision = null)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(request);
-        return IsCurrentDropDownRequestAdmission(request, expectedFocusRevision);
+        return IsCurrentPopupRequestAdmission(request, expectedFocusRevision);
     }
 
-    private bool IsCurrentDropDownRequestAdmission(DropDownOpenRequest request, long? expectedFocusRevision = null)
+    private bool IsCurrentPopupRequestAdmission(PopupOpenRequest request, long? expectedFocusRevision = null)
     {
         if (_disposed || !request.IsLifetimeCurrent || !ReferenceEquals(request.Coordinator, this) ||
-            !IsCurrentDropDownOwnerAdmission(request) ||
+            !IsCurrentPopupOwnerAdmission(request) ||
             !ReferenceEquals(_focusedControl, request.FocusTarget) ||
             _focusedAttachmentVersion != request.FocusAttachmentVersion ||
-            DropDownOwnerRevision(request.Owner) != request.SelectionRevision ||
+            PopupOwnerRevision(request.Owner) != request.OwnerRevision ||
             _keyboardFocusRevision != (expectedFocusRevision ?? request.FocusRevision)) return false;
         return true;
     }
 
-    private bool IsCurrentDropDownOwnerAdmission(DropDownOpenRequest request)
+    private bool IsCurrentPopupOwnerAdmission(PopupOpenRequest request)
     {
         if (_disposed || request.Owner.IsDisposed || request.Owner.AttachmentVersion != request.AttachmentVersion ||
             !request.Owner.OwnerThreadId.HasValue || request.Owner.OwnerThreadId != _ownerThreadId ||
@@ -1513,7 +1513,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool ownerRegistered = request.Owner is Control ownerControl
             ? _controls.Contains(ownerControl, ReferenceEqualityComparer.Instance)
             : _elements.Contains(request.Owner, ReferenceEqualityComparer.Instance);
-        return ownerRegistered && request.Owner.IsCurrentDropDownOpenRequest(request);
+        return ownerRegistered && request.Owner.IsCurrentPopupOpenRequest(request);
     }
 
     internal bool RevealAndSetKeyboardTarget(Control control)
@@ -1604,7 +1604,7 @@ internal sealed class ControlCoordinator : IDisposable
         return IsMenuInputStateCurrent(completed) ? MenuInputCompletion.Completed : MenuInputCompletion.Superseded;
     }
 
-    internal bool TrySuspendDropDownKeyboardFocus(DropDownOpenRequest request,
+    internal bool TrySuspendPopupKeyboardFocus(PopupOpenRequest request,
         long expectedFocusRevision, out long suspendedFocusRevision, out bool suspensionApplied)
     {
         VerifyOwnerThread();
@@ -1613,7 +1613,7 @@ internal sealed class ControlCoordinator : IDisposable
         suspensionApplied = false;
         if (_disposed || _keyboardFocusRevision != expectedFocusRevision || !_keyboardFocused ||
             !ReferenceEquals(_focusedControl, focusTarget) || _focusedAttachmentVersion != request.FocusAttachmentVersion ||
-            !IsCurrentDropDownOwnerAdmission(request)) return false;
+            !IsCurrentPopupOwnerAdmission(request)) return false;
         if (_disposed || request.Owner.IsDisposed || !request.Owner.OwnerThreadId.HasValue || request.Owner.AttachmentVersion != request.AttachmentVersion ||
             focusTarget.IsDisposed || focusTarget.AttachmentVersion != request.FocusAttachmentVersion ||
             !_keyboardFocused || _keyboardFocusRevision != expectedFocusRevision ||
@@ -1622,36 +1622,36 @@ internal sealed class ControlCoordinator : IDisposable
             TabView.TryGetHiddenPageOwner(this, focusTarget, out _) || !ReferenceEquals(_focusedControl, focusTarget) ||
             _focusedAttachmentVersion != request.FocusAttachmentVersion) return false;
         SetKeyboardFocus(false, NumericFocusDisposition.Preserve, request, expectedFocusRevision);
-        bool transitionApplied = !_disposed && ReferenceEquals(_dropDownKeyboardFocusSuspension, request) && !_keyboardFocused;
+        bool transitionApplied = !_disposed && ReferenceEquals(_popupKeyboardFocusSuspension, request) && !_keyboardFocused;
         if (!transitionApplied)
         {
-            if (ReferenceEquals(_dropDownKeyboardFocusSuspension, request)) _dropDownKeyboardFocusSuspension = null;
+            if (ReferenceEquals(_popupKeyboardFocusSuspension, request)) _popupKeyboardFocusSuspension = null;
             return false;
         }
         suspendedFocusRevision = unchecked(expectedFocusRevision + 1);
         suspensionApplied = true;
-        return IsCurrentDropDownOwnerAdmission(request);
+        return IsCurrentPopupOwnerAdmission(request);
     }
 
-    internal void RetireDropDownKeyboardFocusSuspension(DropDownOpenRequest request)
+    internal void RetirePopupKeyboardFocusSuspension(PopupOpenRequest request)
     {
         VerifyOwnerThread();
-        if (ReferenceEquals(_dropDownKeyboardFocusSuspension, request)) _dropDownKeyboardFocusSuspension = null;
+        if (ReferenceEquals(_popupKeyboardFocusSuspension, request)) _popupKeyboardFocusSuspension = null;
     }
 
-    internal bool TryRestoreDropDownKeyboardFocus(DropDownOpenRequest request, out long restoredFocusRevision)
+    internal bool TryRestorePopupKeyboardFocus(PopupOpenRequest request, out long restoredFocusRevision)
     {
         VerifyOwnerThread();
         restoredFocusRevision = _keyboardFocusRevision;
-        if (_disposed || _keyboardFocused || !ReferenceEquals(_dropDownKeyboardFocusSuspension, request)) return false;
-        _dropDownKeyboardFocusSuspension = null;
+        if (_disposed || _keyboardFocused || !ReferenceEquals(_popupKeyboardFocusSuspension, request)) return false;
+        _popupKeyboardFocusSuspension = null;
         long expectedFocusRevision = unchecked(_keyboardFocusRevision + 1);
         SetKeyboardFocus(true);
         restoredFocusRevision = _keyboardFocusRevision;
         return !_disposed && _keyboardFocused && restoredFocusRevision == expectedFocusRevision;
     }
 
-    internal bool IsCurrentDropDownOwner(DropDownOpenRequest request)
+    internal bool IsCurrentPopupOwner(PopupOpenRequest request)
     {
         VerifyOwnerThread();
         if (_disposed || request.Owner.IsDisposed || request.Owner.AttachmentVersion != request.AttachmentVersion || !request.Owner.OwnerThreadId.HasValue ||
@@ -1662,12 +1662,12 @@ internal sealed class ControlCoordinator : IDisposable
         bool ownerRegistered = request.Owner is Control ownerControl
             ? _controls.Contains(ownerControl, ReferenceEqualityComparer.Instance)
             : _elements.Contains(request.Owner, ReferenceEqualityComparer.Instance);
-        return ownerRegistered && request.Owner.IsCurrentDropDownOpenRequest(request);
+        return ownerRegistered && request.Owner.IsCurrentPopupOpenRequest(request);
     }
 
-    internal long DropDownOwnerRevision(UiElement owner) => owner.DropDownOpenRevision;
+    internal long PopupOwnerRevision(UiElement owner) => owner.PopupOpenRevision;
 
-    internal bool TryGetDropDownOwnerPlacement(UiElement owner, out LogicalBounds bounds, out LogicalBounds clip,
+    internal bool TryGetPopupOwnerPlacement(UiElement owner, out LogicalBounds bounds, out LogicalBounds clip,
         bool completedLayoutOnly = false)
     {
         VerifyOwnerThread();
@@ -1685,22 +1685,22 @@ internal sealed class ControlCoordinator : IDisposable
         return !_disposed && !owner.IsDisposed && right > left && bottom > top;
     }
 
-    internal bool IsDropDownAnchorCurrent(DropDownOpenRequest request)
+    internal bool IsPopupAnchorCurrent(PopupOpenRequest request)
     {
         VerifyOwnerThread();
-        if (_disposed || !TryGetDropDownOwnerPlacement(request.Owner, out LogicalBounds bounds, out LogicalBounds clip) ||
-            bounds != request.AnchorBounds || clip != request.AnchorClip || DropDownOwnerRevision(request.Owner) != request.SelectionRevision) return false;
+        if (_disposed || !TryGetPopupOwnerPlacement(request.Owner, out LogicalBounds bounds, out LogicalBounds clip) ||
+            bounds != request.AnchorBounds || clip != request.AnchorClip || PopupOwnerRevision(request.Owner) != request.OwnerRevision) return false;
         return request.AncestorsMatchCurrentTree();
     }
 
-    internal void QueueValidatedDropDownRequest(DropDownOpenRequest request, ref bool ownershipTransferred)
+    internal void QueueValidatedPopupRequest(PopupOpenRequest request, ref bool ownershipTransferred)
     {
         bool coordinatorOwnsRequest = false;
         try
         {
-            DropDownOpenRequest? previous = _queuedDropDownRequest;
-            _queuedDropDownRequest = request;
-            request.Cancelled = () => { if (ReferenceEquals(_queuedDropDownRequest, request)) _queuedDropDownRequest = null; };
+            PopupOpenRequest? previous = _queuedPopupOpenRequest;
+            _queuedPopupOpenRequest = request;
+            request.Cancelled = () => { if (ReferenceEquals(_queuedPopupOpenRequest, request)) _queuedPopupOpenRequest = null; };
             coordinatorOwnsRequest = true;
             ownershipTransferred = true;
             if (previous is not null)
@@ -2181,14 +2181,14 @@ internal sealed class ControlCoordinator : IDisposable
             if (_focusedControl is not Control initialFocus || initialFocus.ResolveLogicalFocusOwner() is not { } initialOwner)
                 return false;
             bool InitialRootEligible() => !_updating && _keyboardFocused && _inputOwner == InputOwner.None && !_semanticInvocation &&
-                !ReferenceEquals(_queuedDropDownRequest?.Owner, initialOwner) && IsTypeAheadOwnerEligible(initialOwner) &&
+                !ReferenceEquals(_queuedPopupOpenRequest?.Owner, initialOwner) && IsTypeAheadOwnerEligible(initialOwner) &&
                 IsTypeAheadControlEligible(initialFocus) && IsCurrentKeyboardTarget(initialFocus, _focusedAttachmentVersion);
             if (initialOwner.IsTypeAheadFocusCandidate(initialFocus, InitialRootEligible())) return true;
             if (initialOwner.RequiresPreRefreshClosedTypeAhead) return false;
             EnsureCurrent();
             if (_focusedControl is not Control focused || focused.ResolveLogicalFocusOwner() is not { } owner) return false;
             bool rootEligible = _keyboardFocused && _inputOwner == InputOwner.None && IsCurrentKeyboardTarget(focused) &&
-                !_semanticInvocation && !ReferenceEquals(_queuedDropDownRequest?.Owner, owner) &&
+                !_semanticInvocation && !ReferenceEquals(_queuedPopupOpenRequest?.Owner, owner) &&
                 IsTypeAheadOwnerEligible(owner) && IsTypeAheadControlEligible(focused);
             return owner.IsTypeAheadFocusCandidate(focused, rootEligible);
         }
@@ -2221,7 +2221,7 @@ internal sealed class ControlCoordinator : IDisposable
             bool ClosedListRootCurrent()
             {
                 bool rootEligible = !_disposed && !_updating && _keyboardFocused && _inputOwner == InputOwner.None && !_semanticInvocation &&
-                    !ReferenceEquals(_queuedDropDownRequest?.Owner, initialOwner) && IsTypeAheadOwnerEligible(initialOwner) &&
+                    !ReferenceEquals(_queuedPopupOpenRequest?.Owner, initialOwner) && IsTypeAheadOwnerEligible(initialOwner) &&
                     IsTypeAheadControlEligible(initialFocus) && IsCurrentKeyboardTarget(initialFocus, closedListAttachment);
                 return rootEligible && ReferenceEquals(_focusedControl, initialFocus) && _focusedAttachmentVersion == closedListAttachment &&
                     initialFocus.AttachmentVersion == closedListAttachment && _keyboardFocusRevision == closedListFocusRevision &&
@@ -2249,7 +2249,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool RootCurrent() => !_disposed && !_updating && _keyboardFocused && ReferenceEquals(_focusedControl, focused) &&
             _focusedAttachmentVersion == attachment && focused.AttachmentVersion == attachment &&
             _keyboardFocusRevision == focusRevision && _inputRevision == inputRevision && _interactionGeneration == interaction &&
-            _inputOwner == InputOwner.None && !_semanticInvocation && !ReferenceEquals(_queuedDropDownRequest?.Owner, owner) &&
+            _inputOwner == InputOwner.None && !_semanticInvocation && !ReferenceEquals(_queuedPopupOpenRequest?.Owner, owner) &&
             IsCurrentKeyboardTarget(focused, attachment) && IsTypeAheadControlEligible(focused) &&
             IsTypeAheadOwnerEligible(owner) && IsTypeAheadAncestryCurrent(ancestry) && disableStamp.IsCurrent;
         owner.RouteClosedTypeAheadText(focused, text, static () => true, RootCurrent);
@@ -4880,15 +4880,15 @@ internal sealed class ControlCoordinator : IDisposable
     internal void SetKeyboardFocus(bool focused, NumericFocusDisposition disposition = NumericFocusDisposition.Commit) =>
         SetKeyboardFocus(focused, disposition, suspensionOwner: null, expectedSuspensionFocusRevision: null);
 
-    private void SetKeyboardFocus(bool focused, NumericFocusDisposition disposition, DropDownOpenRequest? suspensionOwner,
+    private void SetKeyboardFocus(bool focused, NumericFocusDisposition disposition, PopupOpenRequest? suspensionOwner,
         long? expectedSuspensionFocusRevision)
     {
         VerifyOwnerThread(); ThrowIfDisposed();
-        if (focused) _dropDownKeyboardFocusSuspension = null;
+        if (focused) _popupKeyboardFocusSuspension = null;
         bool requestSuspension = !focused && suspensionOwner is not null;
         long expectedSuspensionRevision = expectedSuspensionFocusRevision.GetValueOrDefault();
         if (requestSuspension && (!expectedSuspensionFocusRevision.HasValue ||
-            !IsCurrentDropDownFocusSuspension(suspensionOwner!, expectedSuspensionRevision))) return;
+            !IsCurrentPopupFocusSuspension(suspensionOwner!, expectedSuspensionRevision))) return;
         if (!focused)
         {
             long pressSequence = _primaryPointerPressSequence;
@@ -4907,7 +4907,7 @@ internal sealed class ControlCoordinator : IDisposable
                 (!ReferenceEquals(_activePhysicalPointerOwner, physicalOwnerBeforePickerInvalidation) ||
                  !ReferenceEquals(_activePhysicalPointerToken, physicalTokenBeforePickerInvalidation))) return;
         }
-        if (requestSuspension && !IsCurrentDropDownFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
+        if (requestSuspension && !IsCurrentPopupFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
         if (_keyboardFocused == focused)
         {
             if (!focused && disposition == NumericFocusDisposition.Commit)
@@ -4924,21 +4924,21 @@ internal sealed class ControlCoordinator : IDisposable
             _inputRevision++;
         }
         if (!focused) ResetFocusedOwnedTypeAhead();
-        if (!focused && _queuedDropDownRequest is { } queued)
+        if (!focused && _queuedPopupOpenRequest is { } queued)
         {
-            _queuedDropDownRequest = null;
+            _queuedPopupOpenRequest = null;
             queued.Cancel();
             queued.Dispose();
         }
         if (requestSuspension)
         {
-            if (!IsCurrentDropDownFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
+            if (!IsCurrentPopupFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
             _logicalFocusOwner?.ResetLogicalFocusTypeAhead();
-            if (!IsCurrentDropDownFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
+            if (!IsCurrentPopupFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
             _keyboardFocusRevision++;
             _inputRevision++;
             _keyboardFocused = false;
-            _dropDownKeyboardFocusSuspension = suspensionOwner;
+            _popupKeyboardFocusSuspension = suspensionOwner;
         }
         if (!focused)
         {
@@ -4948,9 +4948,9 @@ internal sealed class ControlCoordinator : IDisposable
                 _keyboardFocused = false;
             }
             _dragDrop?.Cancel(DragCompletionReason.Deactivated);
-            if (requestSuspension && !ReferenceEquals(_dropDownKeyboardFocusSuspension, suspensionOwner)) return;
+            if (requestSuspension && !ReferenceEquals(_popupKeyboardFocusSuspension, suspensionOwner)) return;
             CancelInput(cancelDrag: false);
-            if (_disposed || requestSuspension && !ReferenceEquals(_dropDownKeyboardFocusSuspension, suspensionOwner)) return;
+            if (_disposed || requestSuspension && !ReferenceEquals(_popupKeyboardFocusSuspension, suspensionOwner)) return;
             _focusedControl?.NotifyFocusChanged();
             RefreshFocusStates();
             if (requestSuspension)
@@ -4972,20 +4972,20 @@ internal sealed class ControlCoordinator : IDisposable
         _changed();
     }
 
-    private bool IsCurrentDropDownFocusSuspension(DropDownOpenRequest request, long focusRevision) =>
+    private bool IsCurrentPopupFocusSuspension(PopupOpenRequest request, long focusRevision) =>
         !_disposed && _keyboardFocused && _keyboardFocusRevision == focusRevision &&
         !request.Owner.IsDisposed && request.Owner.AttachmentVersion == request.AttachmentVersion &&
         !request.FocusTarget.IsDisposed && request.FocusTarget.AttachmentVersion == request.FocusAttachmentVersion &&
         ReferenceEquals(_focusedControl, request.FocusTarget) && _focusedAttachmentVersion == request.FocusAttachmentVersion &&
         _controls.Contains(request.FocusTarget, ReferenceEqualityComparer.Instance) && request.IsAnchorCurrent();
 
-    private void ReassertKeyboardFocusLost(DropDownOpenRequest? suspensionOwner = null)
+    private void ReassertKeyboardFocusLost(PopupOpenRequest? suspensionOwner = null)
     {
         if (_disposed) return;
-        if (suspensionOwner is not null && !ReferenceEquals(_dropDownKeyboardFocusSuspension, suspensionOwner)) return;
+        if (suspensionOwner is not null && !ReferenceEquals(_popupKeyboardFocusSuspension, suspensionOwner)) return;
         _logicalFocusOwner?.ResetLogicalFocusTypeAhead();
         ResetFocusedOwnedTypeAhead();
-        if (suspensionOwner is not null && !ReferenceEquals(_dropDownKeyboardFocusSuspension, suspensionOwner)) return;
+        if (suspensionOwner is not null && !ReferenceEquals(_popupKeyboardFocusSuspension, suspensionOwner)) return;
         if (!_keyboardFocused && _inputOwner == InputOwner.None) return;
         if (_keyboardFocused) { _keyboardFocusRevision++; _inputRevision++; }
         _keyboardFocused = false;
@@ -6589,7 +6589,7 @@ internal sealed class ControlCoordinator : IDisposable
         if (!ReferenceEquals(receipt.Coordinator, this) || receipt.OperationSerial != expected.OperationSerial ||
             !RegistrationCurrent() || !IsMenuInputStateCurrent(expected)) return MenuInputCompletion.Superseded;
         if (_inputOwner != InputOwner.None || _activeControl is not null || _activeButton is not null ||
-            _queuedDropDownRequest is not null) return MenuInputCompletion.Unavailable;
+            _queuedPopupOpenRequest is not null) return MenuInputCompletion.Unavailable;
 
         _pointerInside = false;
         _inputRevision++;
@@ -6733,7 +6733,7 @@ internal sealed class ControlCoordinator : IDisposable
         VerifyOwnerThread();
         if (_disposed) return;
         List<Exception>? errors = null;
-        try { CancelQueuedDropDownRequest(); } catch (Exception error) { (errors ??= []).Add(error); }
+        try { CancelQueuedPopupRequest(); } catch (Exception error) { (errors ??= []).Add(error); }
         try { CancelTransitions(); } catch (Exception error) { (errors ??= []).Add(error); }
         try { CancelInput(); } catch (Exception error) { (errors ??= []).Add(error); }
         try { ClearHover(); } catch (Exception error) { (errors ??= []).Add(error); }
@@ -6867,7 +6867,7 @@ internal sealed class ControlCoordinator : IDisposable
         try
         {
             _dragDrop?.ObserveTreeChanged();
-            CancelQueuedDropDownRequest();
+            CancelQueuedPopupRequest();
             _modelDirty = true;
             _blockInvalidation |= kind;
             _blockChangeVersion++;
@@ -8936,7 +8936,7 @@ internal sealed class ControlCoordinator : IDisposable
         _inputRevision++;
         long reservedInputRevision = _inputRevision;
         long interactionBeforeQueueCancel = _interactionGeneration;
-        CancelQueuedDropDownRequest();
+        CancelQueuedPopupRequest();
         if (_disposed || _keyboardFocusRevision != reservedFocusRevision || _inputRevision != reservedInputRevision ||
             _interactionGeneration != interactionBeforeQueueCancel || !MenuOperationCurrent()) return false;
         bool cancelInput = _inputOwner == InputOwner.Space ||
@@ -9870,11 +9870,11 @@ internal sealed class ControlCoordinator : IDisposable
         if (_disposed) throw new ObjectDisposedException(nameof(ControlCoordinator));
     }
 
-    private void CancelQueuedDropDownRequest()
+    private void CancelQueuedPopupRequest()
     {
-        DropDownOpenRequest? queued = _queuedDropDownRequest;
+        PopupOpenRequest? queued = _queuedPopupOpenRequest;
         if (queued is null) return;
-        _queuedDropDownRequest = null;
+        _queuedPopupOpenRequest = null;
         queued.Cancel();
         queued.Dispose();
     }

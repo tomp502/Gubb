@@ -172,19 +172,19 @@ public class SplitButton : UiElement
         return Current() && choose(_primary, Current);
     }
 
-    internal override bool OwnsDropDownKeyboardTarget(Control focused) =>
+    internal override bool OwnsPopupKeyboardTarget(Control focused) =>
         ReferenceEquals(focused, _primary) && OwnsInputPart(_primary);
 
-    internal override bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
+    internal override bool HandleClosedPopupKey(Control focused, ControlCoordinator coordinator, PopupKey key,
         bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
     {
         activationRequested = false;
-        if (!OwnsDropDownKeyboardTarget(focused) || key != DropDownKey.Down || repeat ||
+        if (!OwnsPopupKeyboardTarget(focused) || key != PopupKey.Down || repeat ||
             shift || control || super || _menuRequested is null) return false;
         coordinator.EnsureCurrentForOwner();
         if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
-            !OwnsDropDownKeyboardTarget(focused) || !coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
+            !OwnsPopupKeyboardTarget(focused) || !coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
             return false;
         _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Keyboard, _primary, _arrow));
         return true;

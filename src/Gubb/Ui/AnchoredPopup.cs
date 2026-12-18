@@ -26,18 +26,18 @@ public sealed class AnchoredPopup
     }
 }
 
-internal sealed class AnchoredPopupSession : IDropDownPopupSession
+internal sealed class AnchoredPopupSession : IPopupSession
 {
     private Func<AnchoredPopup, UiElement>? _createContent;
     private PlainTextPreparer? _prepareText;
     private TextContentMeasurer? _measureText;
     private Action? _changed;
     private readonly HashSet<MenuPointerButton> _consumedReleases = [];
-    private DropDownOpenRequest? _request;
+    private PopupOpenRequest? _request;
     private UiRoot? _root;
     private UiElement? _content;
     private ControlCoordinator? _controls;
-    private DropDownOperationContext? _operation;
+    private PopupOperationContext? _operation;
     private Action? _pendingCommit;
     private Action<AnchoredPopupSession>? _dismissFromHost, _commitFromHost;
     private Func<AnchoredPopupSession, bool>? _isCurrentInHost;
@@ -45,7 +45,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
     private bool _mainFocusSuspended, _suspendedFocusSucceeded;
     private long _suspendedFocusRevision, _geometryRevision;
 
-    internal AnchoredPopupSession(DropDownOpenRequest request, Func<AnchoredPopup, UiElement> createContent,
+    internal AnchoredPopupSession(PopupOpenRequest request, Func<AnchoredPopup, UiElement> createContent,
         PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed)
     {
         _request = request;
@@ -71,46 +71,46 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
     public ControlCoordinator? Controls => _controls;
     public LogicalBounds Bounds { get; private set; }
     public long GeometryRevision => _geometryRevision;
-    public bool CanContinueContentInput(DropDownOperationContext context) => false;
+    public bool CanContinueContentInput(PopupOperationContext context) => false;
 
-    public DropDownOpenResult TryOpen(DropDownOperationContext context)
+    public PopupOpenResult TryOpen(PopupOperationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        DropDownOpenRequest? request = _request;
-        if (_disposed || request is null || !request.IsPublicPopup) return DropDownOpenResult.Unavailable;
-        if (_busy || _controls is not null || HasConsumedReleases) return DropDownOpenResult.Busy;
+        PopupOpenRequest? request = _request;
+        if (_disposed || request is null || !request.IsPublicPopup) return PopupOpenResult.Unavailable;
+        if (_busy || _controls is not null || HasConsumedReleases) return PopupOpenResult.Busy;
         _busy = _opening = true;
         _operation = context;
         _geometryRevision = context.GeometryRevision;
         bool opened = false;
         try
         {
-            if (!IsCurrent(context, checkFocus: true)) return DropDownOpenResult.Unavailable;
-            DropDownHostFacts facts = context.ReadHostFacts();
+            if (!IsCurrent(context, checkFocus: true)) return PopupOpenResult.Unavailable;
+            PopupHostFacts facts = context.ReadHostFacts();
             if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || facts.NativeGestureActive || facts.NativeInputBlocked)
-                return DropDownOpenResult.Unavailable;
+                return PopupOpenResult.Unavailable;
             context.UpdateMainLayout();
             if (!IsCurrent(context, checkFocus: true) ||
-                !context.MainCoordinator.TryGetDropDownOwnerPlacement(request.Owner, out LogicalBounds anchor, out LogicalBounds clip,
+                !context.MainCoordinator.TryGetPopupOwnerPlacement(request.Owner, out LogicalBounds anchor, out LogicalBounds clip,
                     completedLayoutOnly: true) || anchor != request.AnchorBounds || clip != request.AnchorClip)
-                return DropDownOpenResult.InvalidOwner;
+                return PopupOpenResult.InvalidOwner;
             if (!TryBuildOverlay(context, anchor, out bool insufficientRoom))
-                return insufficientRoom ? DropDownOpenResult.InsufficientRoom : DropDownOpenResult.InvalidOwner;
+                return insufficientRoom ? PopupOpenResult.InsufficientRoom : PopupOpenResult.InvalidOwner;
 
             _mainFocusSuspended = true;
             _suspendedFocusSucceeded = request.TrySuspendMainKeyboardFocus();
             _suspendedFocusRevision = request.FocusRevision;
-            if (!_suspendedFocusSucceeded || !IsCurrent(context, checkFocus: false)) return DropDownOpenResult.Unavailable;
+            if (!_suspendedFocusSucceeded || !IsCurrent(context, checkFocus: false)) return PopupOpenResult.Unavailable;
             ControlCoordinator? controls = _controls;
-            if (controls is null) return DropDownOpenResult.Unavailable;
+            if (controls is null) return PopupOpenResult.Unavailable;
             controls.SetKeyboardFocus(true);
             controls.FocusNext(backwards: false);
-            if (!ReferenceEquals(_controls, controls) || !IsCurrent(context, checkFocus: false)) return DropDownOpenResult.Unavailable;
+            if (!ReferenceEquals(_controls, controls) || !IsCurrent(context, checkFocus: false)) return PopupOpenResult.Unavailable;
             context.RequestRepaint();
-            if (!IsCurrent(context, checkFocus: false)) return DropDownOpenResult.Unavailable;
+            if (!IsCurrent(context, checkFocus: false)) return PopupOpenResult.Unavailable;
             opened = true;
             _opening = _busy = false;
-            return DropDownOpenResult.Opened;
+            return PopupOpenResult.Opened;
         }
         finally
         {
@@ -130,7 +130,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         }
     }
 
-    public bool Observe(DropDownOperationContext context)
+    public bool Observe(PopupOperationContext context)
     {
         if (_busy) return true;
         if (_controls is null) return false;
@@ -152,7 +152,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
     public ControlFrame? Capture(Func<bool> isCurrentSession)
     {
         ArgumentNullException.ThrowIfNull(isCurrentSession);
-        DropDownOperationContext? context = _operation;
+        PopupOperationContext? context = _operation;
         if (context is null || _controls is null) return null;
         ControlCoordinator controls = _controls;
         ControlFrame? frame = null;
@@ -172,36 +172,36 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         finally { frame?.Dispose(); }
     }
 
-    public DropDownRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat,
+    public PopupRouteResult RouteKey(PopupOperationContext context, PopupKey key, bool repeat,
         bool shift, bool control, bool alt, bool super)
     {
-        if (_busy) return new(DropDownRoute.Consumed);
-        if (!IsOpen) return new(DropDownRoute.ContinueContent);
-        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? DropDownRoute.Cancel : DropDownRoute.Consumed);
+        if (_busy) return new(PopupRoute.Consumed);
+        if (!IsOpen) return new(PopupRoute.ContinueContent);
+        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try
         {
-            DropDownHostFacts facts = context.ReadHostFacts();
+            PopupHostFacts facts = context.ReadHostFacts();
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
-                return new(DropDownRoute.Consumed);
-            if (key == DropDownKey.Escape && !repeat) return new(DropDownRoute.Cancel);
-            if (key == DropDownKey.Tab && !repeat)
+                return new(PopupRoute.Consumed);
+            if (key == PopupKey.Escape && !repeat) return new(PopupRoute.Cancel);
+            if (key == PopupKey.Tab && !repeat)
             {
                 _controls!.FocusNext(shift);
                 return PendingRoute();
             }
-            if (repeat && key is not (DropDownKey.Backspace or DropDownKey.Delete or DropDownKey.Up or DropDownKey.Down or
-                DropDownKey.Left or DropDownKey.Right or DropDownKey.Home or DropDownKey.End or DropDownKey.PageUp or DropDownKey.PageDown))
-                return new(DropDownRoute.Consumed);
+            if (repeat && key is not (PopupKey.Backspace or PopupKey.Delete or PopupKey.Up or PopupKey.Down or
+                PopupKey.Left or PopupKey.Right or PopupKey.Home or PopupKey.End or PopupKey.PageUp or PopupKey.PageDown))
+                return new(PopupRoute.Consumed);
             ControlCoordinator controls = _controls!;
             Control? focused = controls.FocusedControlForOwner;
-            if (key == DropDownKey.Space) controls.SpacePressed(repeat);
+            if (key == PopupKey.Space) controls.SpacePressed(repeat);
             else if (TryMapKey(key, out EditorKey editorKey))
             {
                 bool handled = controls.HandleFocusedKey(editorKey, repeat, shift, control, alt, super,
                     shortcut: control || alt || super);
-                if (!handled && key == DropDownKey.Enter && !repeat && !shift && !control && !alt && !super &&
+                if (!handled && key == PopupKey.Enter && !repeat && !shift && !control && !alt && !super &&
                     focused is Button button && button.IsOrdinaryFormActionCandidate &&
                     ReferenceEquals(controls.FocusedControlForOwner, button) &&
                     controls.IsFocusedControlForOwner(button) && IsOpen && ReferenceEquals(_controls, controls) &&
@@ -216,38 +216,38 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         finally { EndBusy(); }
     }
 
-    public DropDownRouteResult RouteKeyRelease(DropDownOperationContext context, DropDownKey key)
+    public PopupRouteResult RouteKeyRelease(PopupOperationContext context, PopupKey key)
     {
-        if (key != DropDownKey.Space) return new(DropDownRoute.ContinueContent);
-        if (_controls is null || !ObserveBeforeInput(context)) return new(_cancelRequested ? DropDownRoute.Cancel : DropDownRoute.Consumed);
+        if (key != PopupKey.Space) return new(PopupRoute.ContinueContent);
+        if (_controls is null || !ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try { _controls.SpaceReleased(); return PendingRoute(); }
         finally { EndBusy(); }
     }
 
-    internal DropDownRouteResult RouteEditorKey(DropDownOperationContext context, EditorKey key, bool repeat,
+    internal PopupRouteResult RouteEditorKey(PopupOperationContext context, EditorKey key, bool repeat,
         bool shift, bool control, bool alt, bool super,
         Func<ControlCoordinator, EditorKey, Func<bool>, bool>? clipboardCommand)
     {
-        if (_busy) return new(DropDownRoute.Consumed);
-        if (!IsOpen) return new(DropDownRoute.ContinueContent);
-        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? DropDownRoute.Cancel : DropDownRoute.Consumed);
+        if (_busy) return new(PopupRoute.Consumed);
+        if (!IsOpen) return new(PopupRoute.ContinueContent);
+        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try
         {
-            DropDownHostFacts facts = context.ReadHostFacts();
+            PopupHostFacts facts = context.ReadHostFacts();
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
-                return new(DropDownRoute.Consumed);
+                return new(PopupRoute.Consumed);
             if (key is not (EditorKey.SelectAll or EditorKey.Undo or EditorKey.Redo or EditorKey.Copy or EditorKey.Cut or EditorKey.Paste))
-                return new(DropDownRoute.Consumed);
+                return new(PopupRoute.Consumed);
             if (key is EditorKey.Copy or EditorKey.Cut or EditorKey.Paste)
             {
                 ControlCoordinator controls = _controls!;
                 bool ClipboardTargetCurrent()
                 {
-                    DropDownHostFacts current = context.ReadHostFacts();
+                    PopupHostFacts current = context.ReadHostFacts();
                     return IsOpen && ReferenceEquals(_controls, controls) && IsCurrent(context, false) &&
                         current.KeyboardFocused && !current.NativeGestureActive && !current.NativeInputBlocked;
                 }
@@ -261,15 +261,15 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         finally { EndBusy(); }
     }
 
-    internal DropDownRouteResult RepeatTextInput(DropDownOperationContext context, Control target,
+    internal PopupRouteResult RepeatTextInput(PopupOperationContext context, Control target,
         long attachment, long focusRevision, long interactionGeneration, string? text, EditorKey? key,
         bool shift, Func<bool> nativeEligibility, ControlCoordinator.DisableRevisionStamp? disableStamp,
         out bool accepted)
     {
         accepted = false;
-        if (_busy || !IsOpen || !ObserveBeforeInput(context)) return new(_cancelRequested ? DropDownRoute.Cancel : DropDownRoute.Consumed);
+        if (_busy || !IsOpen || !ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         ControlCoordinator? controls = _controls;
-        if (controls is null || !ReferenceEquals(controls.FocusedControlForOwner, target)) return new(DropDownRoute.Consumed);
+        if (controls is null || !ReferenceEquals(controls.FocusedControlForOwner, target)) return new(PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try
@@ -282,56 +282,56 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         finally { EndBusy(); }
     }
 
-    public DropDownRouteResult RouteText(DropDownOperationContext? context, string text, bool repeat,
+    public PopupRouteResult RouteText(PopupOperationContext? context, string text, bool repeat,
         bool control, bool alt, bool super)
     {
-        if (_controls is null || context is null) return new(DropDownRoute.ContinueContent);
-        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? DropDownRoute.Cancel : DropDownRoute.Consumed);
+        if (_controls is null || context is null) return new(PopupRoute.ContinueContent);
+        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try { _controls.InputText(text); return PendingRoute(); }
         finally { EndBusy(); }
     }
 
-    public DropDownRouteResult RoutePointer(DropDownOperationContext context, DropDownPointerEvent input,
+    public PopupRouteResult RoutePointer(PopupOperationContext context, PopupPointerEvent input,
         MenuPointerButton button, double x, double y, bool canContinueNativeInput)
     {
-        if (!_busy && input == DropDownPointerEvent.Release && ConsumeMatchingRelease(button))
-            return new(DropDownRoute.Consumed);
-        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? DropDownRoute.Cancel : DropDownRoute.Consumed);
+        if (!_busy && input == PopupPointerEvent.Release && ConsumeMatchingRelease(button))
+            return new(PopupRoute.Consumed);
+        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         ControlCoordinator? controls = _controls;
-        if (controls is null) return new(DropDownRoute.Consumed);
+        if (controls is null) return new(PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try
         {
-        if (input == DropDownPointerEvent.Move) { controls.PointerMoved(x, y); return PendingRoute(); }
-        if (input == DropDownPointerEvent.Leave) { controls.PointerLeft(); return PendingRoute(); }
-        if (input == DropDownPointerEvent.Press)
+        if (input == PopupPointerEvent.Move) { controls.PointerMoved(x, y); return PendingRoute(); }
+        if (input == PopupPointerEvent.Leave) { controls.PointerLeft(); return PendingRoute(); }
+        if (input == PopupPointerEvent.Press)
         {
             if (!Bounds.Contains(x, y))
             {
                 bool inside = context.ContentBounds.Contains(x, y);
                 if (inside) _consumedReleases.Add(button);
-                return new(inside ? DropDownRoute.Cancel : DropDownRoute.CancelContinueNative);
+                return new(inside ? PopupRoute.Cancel : PopupRoute.CancelContinueNative);
             }
             if (button.Kind == MenuPointerButtonKind.Left) controls.PointerPressed(x, y);
             return PendingRoute();
         }
-        if (input == DropDownPointerEvent.Release && button.Kind == MenuPointerButtonKind.Left)
+        if (input == PopupPointerEvent.Release && button.Kind == MenuPointerButtonKind.Left)
         {
             controls.PointerReleased(x, y);
             return PendingRoute();
         }
-        return new(DropDownRoute.Consumed);
+        return new(PopupRoute.Consumed);
         }
         finally { EndBusy(); }
     }
 
-    public DropDownRouteResult RouteWheel(DropDownOperationContext context, double x, double y,
+    public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y,
         double dx, double dy, bool shift)
     {
-        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? DropDownRoute.Cancel : DropDownRoute.Consumed);
+        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         _busy = true;
         _operation = context;
         try { _controls?.PointerWheel(x, y, dx, dy, shift); return PendingRoute(); }
@@ -342,7 +342,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
     public bool HasConsumedRelease(MenuPointerButton button) => _consumedReleases.Contains(button);
     public void CancelConsumedReleases() => _consumedReleases.Clear();
 
-    public bool Dismiss(DropDownOperationContext context, bool restoreFocus)
+    public bool Dismiss(PopupOperationContext context, bool restoreFocus)
     {
         if (_busy) { _cancelRequested = true; return false; }
         if (_controls is null && _request is null) return false;
@@ -364,7 +364,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         return true;
     }
 
-    public bool CommitPending(DropDownOperationContext context)
+    public bool CommitPending(PopupOperationContext context)
     {
         Action? applySelection = _pendingCommit;
         if (applySelection is null) return false;
@@ -423,10 +423,10 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         if (!_busy && _commitFromHost is { } commit) commit(this);
     }
 
-    private bool TryBuildOverlay(DropDownOperationContext context, LogicalBounds anchor, out bool insufficientRoom)
+    private bool TryBuildOverlay(PopupOperationContext context, LogicalBounds anchor, out bool insufficientRoom)
     {
         insufficientRoom = false;
-        DropDownOpenRequest? request = _request;
+        PopupOpenRequest? request = _request;
         UiRoot? ownerRoot = FindOwnerRoot(request?.Owner);
         if (request is null || ownerRoot is null || !IsCurrent(context, true) ||
             !Finite(context.ContentBounds) || context.ContentBounds.Width <= 0 || context.ContentBounds.Height <= 0)
@@ -491,7 +491,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         return null;
     }
 
-    private bool UpdateOverlay(DropDownOperationContext context, out ControlFrame? frame, out long contentRevision)
+    private bool UpdateOverlay(PopupOperationContext context, out ControlFrame? frame, out long contentRevision)
     {
         frame = null;
         contentRevision = 0;
@@ -513,7 +513,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         finally { captured?.Dispose(); }
     }
 
-    private bool ObserveBeforeInput(DropDownOperationContext context)
+    private bool ObserveBeforeInput(PopupOperationContext context)
     {
         context.UpdateMainLayout();
         if (!IsCurrent(context, false) || !UpdateLayout(context) || !IsCurrent(context, false))
@@ -521,7 +521,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         return !_cancelRequested;
     }
 
-    private bool UpdateLayout(DropDownOperationContext context)
+    private bool UpdateLayout(PopupOperationContext context)
     {
         ControlCoordinator? controls = _controls;
         if (controls is null) return false;
@@ -531,8 +531,8 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
             Bounds.Right <= context.ContentBounds.Right && Bounds.Bottom <= context.ContentBounds.Bottom;
     }
 
-    private DropDownRouteResult PendingRoute() => _pendingCommit is not null
-        ? new(DropDownRoute.Commit) : _cancelRequested ? new(DropDownRoute.Cancel) : new(DropDownRoute.Consumed);
+    private PopupRouteResult PendingRoute() => _pendingCommit is not null
+        ? new(PopupRoute.Commit) : _cancelRequested ? new(PopupRoute.Cancel) : new(PopupRoute.Consumed);
 
     private void EndBusy()
     {
@@ -548,24 +548,24 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         else Dismiss(context, restoreFocus: false);
     }
 
-    private bool IsCurrent(DropDownOperationContext context, bool checkFocus)
+    private bool IsCurrent(PopupOperationContext context, bool checkFocus)
     {
-        DropDownOpenRequest? request = _request;
+        PopupOpenRequest? request = _request;
         if (_disposed || _cancelRequested || request is null || request.IsCancelled || _isCurrentInHost?.Invoke(this) != true ||
             !ReferenceEquals(context.MainCoordinator, request.Coordinator) || !request.IsAnchorCurrent()) return false;
-        DropDownHostFacts facts = context.ReadHostFacts();
+        PopupHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent ||
             facts.GeometryRevision != _geometryRevision) return false;
         var focus = context.MainCoordinator.CaptureKeyboardFocus();
         if (focus.FocusRevision != request.FocusRevision || !ReferenceEquals(focus.Control, request.FocusTarget) ||
             focus.AttachmentVersion != request.FocusAttachmentVersion) return false;
-        return !checkFocus || request.Invocation != DropDownInvocation.Keyboard || facts.KeyboardFocused;
+        return !checkFocus || request.Invocation != PopupInvocation.Keyboard || facts.KeyboardFocused;
     }
 
-    private bool IsOwnerCurrentAfterRetirement(DropDownOperationContext context)
+    private bool IsOwnerCurrentAfterRetirement(PopupOperationContext context)
     {
-        DropDownOpenRequest? request = _request;
-        DropDownHostFacts facts = context.ReadHostFacts();
+        PopupOpenRequest? request = _request;
+        PopupHostFacts facts = context.ReadHostFacts();
         if (request is null || request.IsCancelled || request.Owner.IsDisposed || !request.Owner.IsEnabled ||
             request.Owner.AttachmentVersion != request.AttachmentVersion || !request.IsAnchorCurrent() ||
             !facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || !facts.KeyboardFocused) return false;
@@ -574,19 +574,19 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
             ReferenceEquals(focus.Control, request.FocusTarget) && focus.AttachmentVersion == request.FocusAttachmentVersion;
     }
 
-    private bool IsHostCurrent(DropDownOperationContext context)
+    private bool IsHostCurrent(PopupOperationContext context)
     {
         if (_disposed || _cancelRequested || _isCurrentInHost?.Invoke(this) != true) return false;
-        DropDownHostFacts facts = context.ReadHostFacts();
+        PopupHostFacts facts = context.ReadHostFacts();
         return facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent && facts.GeometryRevision == _geometryRevision;
     }
 
-    private bool RestoreMainFocus(DropDownOperationContext context, bool restore)
+    private bool RestoreMainFocus(PopupOperationContext context, bool restore)
     {
-        DropDownOpenRequest? request = _request;
+        PopupOpenRequest? request = _request;
         if (!_mainFocusSuspended || request is null) return IsHostCurrent(context);
         _mainFocusSuspended = false;
-        DropDownHostFacts facts = context.ReadHostFacts();
+        PopupHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || !facts.KeyboardFocused ||
             !ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator)) return false;
         var focus = context.MainCoordinator.CaptureKeyboardFocus();
@@ -594,7 +594,7 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
             request.Owner.AttachmentVersion == request.AttachmentVersion &&
             focus.FocusRevision == _suspendedFocusRevision && ReferenceEquals(focus.Control, request.FocusTarget) &&
             focus.AttachmentVersion == request.FocusAttachmentVersion;
-        if (!request.Coordinator.TryRestoreDropDownKeyboardFocus(request, out long restoredFocusRevision)) return false;
+        if (!request.Coordinator.TryRestorePopupKeyboardFocus(request, out long restoredFocusRevision)) return false;
         _suspendedFocusRevision = restoredFocusRevision;
         if (!restore) return true;
         facts = context.ReadHostFacts();
@@ -617,14 +617,14 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
         finally
         {
             try { root?.Dispose(); }
-            finally { if (content is { Parent: null, IsDisposed: false }) content.Dispose(); }
+            finally { if (content is { IsDisposed: false } && content.Parent is null) content.Dispose(); }
         }
     }
 
     private void ClearActiveState()
     {
-        DropDownOpenRequest? request = _request;
-        if (_mainFocusSuspended && request is not null) request.Coordinator.RetireDropDownKeyboardFocusSuspension(request);
+        PopupOpenRequest? request = _request;
+        if (_mainFocusSuspended && request is not null) request.Coordinator.RetirePopupKeyboardFocusSuspension(request);
         if (request is not null) request.Cancelled = null;
         _request = null;
         _operation = null;
@@ -666,16 +666,16 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
             throw new InvalidOperationException("Anchored popup operations are owner-thread-only.");
     }
 
-    private static bool TryMapKey(DropDownKey key, out EditorKey editorKey)
+    private static bool TryMapKey(PopupKey key, out EditorKey editorKey)
     {
         EditorKey? mapped = key switch
         {
-            DropDownKey.Up => EditorKey.Up, DropDownKey.Down => EditorKey.Down,
-            DropDownKey.Left => EditorKey.Left, DropDownKey.Right => EditorKey.Right,
-            DropDownKey.Home => EditorKey.Home, DropDownKey.End => EditorKey.End,
-            DropDownKey.PageUp => EditorKey.PageUp, DropDownKey.PageDown => EditorKey.PageDown,
-            DropDownKey.Enter => EditorKey.Enter, DropDownKey.Backspace => EditorKey.Backspace,
-            DropDownKey.Delete => EditorKey.Delete, _ => null
+            PopupKey.Up => EditorKey.Up, PopupKey.Down => EditorKey.Down,
+            PopupKey.Left => EditorKey.Left, PopupKey.Right => EditorKey.Right,
+            PopupKey.Home => EditorKey.Home, PopupKey.End => EditorKey.End,
+            PopupKey.PageUp => EditorKey.PageUp, PopupKey.PageDown => EditorKey.PageDown,
+            PopupKey.Enter => EditorKey.Enter, PopupKey.Backspace => EditorKey.Backspace,
+            PopupKey.Delete => EditorKey.Delete, _ => null
         };
         editorKey = mapped.GetValueOrDefault();
         return mapped.HasValue;

@@ -152,20 +152,20 @@ public partial class DatePicker : UiElement
 
     internal Button Part => _button ?? throw new InvalidOperationException("A masked DatePicker has no calendar button.");
     internal bool IsMasked => _maskedEditor is not null;
-    internal override long DropDownOpenRevision => _revision;
-    internal override bool OwnsDropDownKeyboardTarget(Control focused) => ReferenceEquals(focused, _button) && OwnsInputPart(focused);
-    internal override bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
+    internal override long PopupOpenRevision => _revision;
+    internal override bool OwnsPopupKeyboardTarget(Control focused) => ReferenceEquals(focused, _button) && OwnsInputPart(focused);
+    internal override bool HandleClosedPopupKey(Control focused, ControlCoordinator coordinator, PopupKey key,
         bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
     {
         activationRequested = false;
         if (_maskedEditor is not null) return false;
-        if (!OwnsDropDownKeyboardTarget(focused) || shift || control || alt || super) return false;
-        if (key is DropDownKey.Space or DropDownKey.Enter)
+        if (!OwnsPopupKeyboardTarget(focused) || shift || control || alt || super) return false;
+        if (key is PopupKey.Space or PopupKey.Enter)
         {
             bool Current() => coordinator.IsKeyboardFocusedForOwner &&
                 ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
                 coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
-                OwnsDropDownKeyboardTarget(focused);
+                OwnsPopupKeyboardTarget(focused);
             coordinator.EnsureCurrentForOwner();
             if (!Current()) return false;
             if (!repeat) ResetOwnedTypeAhead();
@@ -176,32 +176,32 @@ public partial class DatePicker : UiElement
             { activationRequested = true; return true; }
             bool handled = TryCreateDropDownActivationRequest(focused, coordinator, repeat,
                 coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration,
-                out DropDownOpenRequest? request);
+                out PopupOpenRequest? request);
             if (!handled) return false;
-            if (request is not null) coordinator.QueueKeyboardDropDownRequest(request);
+            if (request is not null) coordinator.QueueKeyboardPopupRequest(request);
             activationRequested = true;
             return true;
         }
-        if (repeat || key != DropDownKey.Delete) return false;
+        if (repeat || key != PopupKey.Delete) return false;
         coordinator.EnsureCurrentForOwner();
         if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
-            !OwnsDropDownKeyboardTarget(focused)) return false;
+            !OwnsPopupKeyboardTarget(focused)) return false;
         if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
         SelectedDate = null;
         return true;
     }
-    internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
+    internal override bool IsCurrentPopupOpenRequest(PopupOpenRequest request) =>
         ReferenceEquals(request.Owner, this) && IsCurrentOpeningRequest(request.AttachmentVersion,
-            request.SelectionRevision, request.FocusTarget);
-    internal override IDropDownPopupSession CreateDropDownPopupSession(DropDownOpenRequest request,
+            request.OwnerRevision, request.FocusTarget);
+    internal override IPopupSession CreatePopupSession(PopupOpenRequest request,
         PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed) =>
         new DatePickerSession(request, prepareText, measureText, changed);
-    internal override IDisposable RegisterDropDownOpenCancellation(Action cancel) => RegisterPickerCancellation(cancel);
+    internal override IDisposable RegisterPopupOpenCancellation(Action cancel) => RegisterPickerCancellation(cancel);
     private bool TryCreateDropDownActivationRequest(Control focused, ControlCoordinator coordinator,
-        bool repeat, long focusRevision, long interactionGeneration, out DropDownOpenRequest? request)
+        bool repeat, long focusRevision, long interactionGeneration, out PopupOpenRequest? request)
     {
-        if (!OwnsDropDownKeyboardTarget(focused)) { request = null; return false; }
+        if (!OwnsPopupKeyboardTarget(focused)) { request = null; return false; }
         return TryCreateKeyboardOpenRequest(coordinator, repeat, focusRevision, interactionGeneration, out request);
     }
     internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive &&
@@ -333,15 +333,15 @@ public partial class DatePicker : UiElement
         !IsDisposed && IsEnabled && PartsAlive && AttachmentVersion == attachment && _revision == valueRevision &&
         _button is not null && ReferenceEquals(focusTarget, _button) && OwnsInputPart(_button);
 
-    internal DropDownOpenRequest? PreparePointerOpenRequest(PointerPress press, ControlCoordinator coordinator,
+    internal PopupOpenRequest? PreparePointerOpenRequest(PointerPress press, ControlCoordinator coordinator,
         LogicalBounds bounds, LogicalBounds clip, long focusRevision)
     {
         if (!IsCurrentPointerPress(press)) return null;
-        DropDownOpenRequest request = new(this, _button!, coordinator, DropDownInvocation.Pointer, bounds, clip, focusRevision);
+        PopupOpenRequest request = new(this, _button!, coordinator, PopupInvocation.Pointer, bounds, clip, focusRevision);
         bool transferred = false;
         try
         {
-            if (request.SelectionRevision == press.ValueRevision && request.AttachmentVersion == press.OwnerAttachment &&
+            if (request.OwnerRevision == press.ValueRevision && request.AttachmentVersion == press.OwnerAttachment &&
                 request.IsAnchorCurrent())
             {
                 transferred = true;
@@ -359,7 +359,7 @@ public partial class DatePicker : UiElement
         }
     }
 
-    internal override DropDownOpenRequest? PrepareOwnedButtonDropDownOpen(Button button, long identity, object receipt,
+    internal override PopupOpenRequest? PrepareOwnedButtonPopupOpen(Button button, long identity, object receipt,
         ControlCoordinator coordinator, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision) =>
         receipt is PointerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Part, button) &&
         ReferenceEquals(press.Coordinator, coordinator) && IsOwnedButtonPressCurrent(button, identity, press)
@@ -370,18 +370,18 @@ public partial class DatePicker : UiElement
         ReferenceEquals(press.Part.Parent, this);
 
     internal bool TryCreateKeyboardOpenRequest(ControlCoordinator coordinator, bool repeat, long focusRevision,
-        long interactionGeneration, out DropDownOpenRequest? request)
+        long interactionGeneration, out PopupOpenRequest? request)
     {
         if (_maskedEditor is not null) { request = null; return false; }
         request = null;
         if (repeat) return true;
         long attachment = AttachmentVersion, revision = _revision;
-        if (!PartsAlive || !IsEnabled || !coordinator.TryGetDropDownOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
-        DropDownOpenRequest candidate = new(this, _button!, coordinator, DropDownInvocation.Keyboard, bounds, clip, focusRevision);
+        if (!PartsAlive || !IsEnabled || !coordinator.TryGetPopupOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
+        PopupOpenRequest candidate = new(this, _button!, coordinator, PopupInvocation.Keyboard, bounds, clip, focusRevision);
         bool transferred = false;
         try
         {
-            if (candidate.AttachmentVersion == attachment && candidate.SelectionRevision == revision &&
+            if (candidate.AttachmentVersion == attachment && candidate.OwnerRevision == revision &&
                 coordinator.KeyboardFocusRevision == focusRevision && coordinator.InteractionGeneration == interactionGeneration &&
                 candidate.IsAnchorCurrent())
             {

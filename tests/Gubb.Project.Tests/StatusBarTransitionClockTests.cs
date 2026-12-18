@@ -61,11 +61,11 @@ public sealed class StatusBarTransitionClockTests
         double anchorY = anchorBounds.Y + anchorBounds.Height / 2;
         Assert.That(controls.PointerPressed(anchorX, anchorY), Is.True);
         controls.PointerReleased(anchorX, anchorY);
-        fixture.Window.CompleteDropDownActivation(pointerReleaseCompleted: true);
+        fixture.Window.CompletePopupActivation(pointerReleaseCompleted: true);
 
         Assert.That(factoryCalls, Is.EqualTo(1));
         Assert.That(firstHandle!.IsOpen, Is.True);
-        IDropDownPopupSession session = (IDropDownPopupSession)(typeof(UiWindow)
+        IPopupSession session = (IPopupSession)(typeof(UiWindow)
             .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!);
         Assert.That(session.Controls!.TryGetDisplayBounds(choiceButton!, out LogicalBounds choiceBounds), Is.True);
         double choiceX = choiceBounds.X + choiceBounds.Width / 2;
@@ -82,7 +82,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, popup =>
         {
             directHandle = popup;
-            return new UiElement();
+            return CreateBlockPopupContent();
         }), Is.True);
         directHandle!.Commit(() =>
         {
@@ -90,14 +90,14 @@ public sealed class StatusBarTransitionClockTests
             Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, popup =>
             {
                 successorHandle = popup;
-                return new UiElement();
+                return CreateBlockPopupContent();
             }), Is.True);
         });
         Assert.That(commits, Is.EqualTo(2));
         Assert.That(directHandle.IsOpen, Is.False);
         directHandle.Commit(() => Assert.Fail("A retired handle must not invoke a selection or close its successor."));
         Assert.That(successorHandle!.IsOpen, Is.True);
-        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(successorHandle.IsOpen, Is.False);
     }
 
@@ -118,6 +118,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.Root.AddChild(anchor);
         fixture.Root.AddChild(neighbour);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         int neighbourClicks = 0;
         neighbour.Click += (_, _) => neighbourClicks++;
@@ -126,10 +127,10 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, handle =>
         {
             popup = handle;
-            return new UiElement();
+            return CreateBlockPopupContent();
         }), Is.True);
         Assert.That(popup!.IsOpen, Is.True);
-        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+        IPopupSession session = (IPopupSession)typeof(UiWindow)
             .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
         Assert.That(fixture.Window.Content.Root.TryGetLayoutBounds(neighbour, out LayoutBox neighbourBounds), Is.True);
         double x = neighbourBounds.BorderBox.X + neighbourBounds.BorderBox.Width / 2;
@@ -151,9 +152,13 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(typeof(UiWindow).GetField("_nativePointerCaptureOwner", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(fixture.Window), Is.Null);
 
-        Assert.That(fixture.Window.RouteOrdinaryPointerDown(x, y, left), Is.True);
-        Assert.That(fixture.Window.RouteOrdinaryPointerUp(x, y, left), Is.True);
-        Assert.That(neighbourClicks, Is.EqualTo(1), "A new ordinary click works after the popup release is consumed.");
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(x, y, left), Is.False);
+        Assert.That(fixture.Window.RouteOrdinaryPointerUp(x, y, left), Is.False);
+        bool ordinaryPress = false;
+        fixture.Window.HandleInput(coordinator => ordinaryPress = coordinator.PointerPressed(x, y));
+        Assert.That(ordinaryPress, Is.True, "The ordinary window route accepts a fresh press after popup dismissal.");
+        fixture.Window.HandleInput(coordinator => coordinator.PointerReleased(x, y));
+        Assert.That(neighbourClicks, Is.EqualTo(1), "The later ordinary click activates the neighbour.");
         Assert.That(typeof(UiWindow).GetField("_nativePointerCaptureOwner", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(fixture.Window), Is.Null, "The later ordinary click also leaves no capture owner behind.");
     }
@@ -199,14 +204,17 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(shownScroll.HorizontalTrack, Is.Not.Null);
         Assert.That(shownScroll.HorizontalThumb, Is.Not.Null);
         Assert.That(fixture.Window.Coordinator!.TryGetCompletedInputPlacement(editor, out LogicalBounds border,
-            out _, out LogicalBounds clip), Is.True);
+            out LogicalBounds content, out LogicalBounds clip), Is.True);
         Assert.That(editor.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> paddingLeft), Is.True);
         Assert.That(editor.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> paddingRight), Is.True);
         Assert.That((paddingLeft.Value, paddingRight.Value), Is.EqualTo((7d, 19d)));
-        LogicalBounds expectedViewport = editor.GetTextBounds(border, editor.ScrollBarMetrics);
+        Assert.That((content.X, content.Y, content.Width, content.Height),
+            Is.EqualTo((border.X + 9, border.Y + 8, border.Width - 32, border.Height - 25)),
+            "The completed content box keeps the authored asymmetric border and padding edges.");
+        LogicalBounds expectedViewport = editor.GetTextBounds(content, editor.ScrollBarMetrics);
         Assert.That((shownScroll.ViewportLeft, shownScroll.ViewportTop, shownScroll.ViewportWidth, shownScroll.ViewportHeight),
             Is.EqualTo((expectedViewport.X, expectedViewport.Y, expectedViewport.Width, expectedViewport.Height)));
-        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal, border, clip,
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal, content, clip,
             out TextEditor.ScrollBarGeometry expectedBar), Is.True);
         LogicalBounds expectedTrackClip = expectedBar.Track.Intersect(clip);
         Assert.That(shownScroll.HorizontalTrack,
@@ -243,6 +251,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
         TextBox? editor = null;
@@ -262,24 +271,24 @@ public sealed class StatusBarTransitionClockTests
             return editor;
         }), Is.True);
 
-        Assert.That(fixture.Window.RouteDropDownText(" ", repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupText(" ", repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(editor!.Text, Is.EqualTo(" "));
-        Assert.That(fixture.Window.RouteDropDownText("x", repeat: true, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupText("x", repeat: true, UiKeyModifiers.None), Is.True);
         Assert.That(editor.Text, Is.EqualTo(" x"), "A held character still reaches editable popup content.");
-        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(editor.Text, Is.EqualTo(" "));
-        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(editor.Text, Is.Empty);
         editor.Text = "abc";
         editor.Select(editor.Text.Length, 0);
-        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
-        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: true, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Backspace, repeat: true, UiKeyModifiers.None), Is.True);
         Assert.That(editor.Text, Is.EqualTo("a"));
         editor.Select(0, 1);
-        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Delete, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Delete, repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(editor.Text, Is.Empty);
 
-        Assert.That(fixture.Window.RouteDropDownText("finish", repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupText("finish", repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(textCommits, Is.EqualTo(1), "Text completion is returned to UiWindow and committed after the text callback unwinds.");
         Assert.That(handle!.IsOpen, Is.False);
 
@@ -295,12 +304,12 @@ public sealed class StatusBarTransitionClockTests
             content.PointerWheel += (_, _) => popup.Commit(() => wheelCommits++);
             return content;
         }), Is.True);
-        Assert.That(fixture.Window.Coordinator!.TryGetDropDownOwnerPlacement(anchor, out _, out _), Is.True);
-        var popupSession = (IDropDownPopupSession)typeof(UiWindow)
+        Assert.That(fixture.Window.Coordinator!.TryGetPopupOwnerPlacement(anchor, out _, out _), Is.True);
+        var popupSession = (IPopupSession)typeof(UiWindow)
             .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
         double wheelX = popupSession.Bounds.X + 20;
         double wheelY = popupSession.Bounds.Y + 20;
-        Assert.That(fixture.Window.RouteDropDownWheel(wheelX, wheelY, 0, 1, shift: false), Is.True);
+        Assert.That(fixture.Window.RoutePopupWheel(wheelX, wheelY, 0, 1, shift: false), Is.True);
         Assert.That(wheelCommits, Is.EqualTo(1), "Wheel completion is returned to UiWindow and committed after its callback unwinds.");
         Assert.That(wheelHandle!.IsOpen, Is.False);
     }
@@ -315,6 +324,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
         Button? action = null;
@@ -335,7 +345,7 @@ public sealed class StatusBarTransitionClockTests
             return action;
         }), Is.True);
 
-        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+        IPopupSession session = (IPopupSession)typeof(UiWindow)
             .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
         Assert.That(session.Controls!.TryGetDisplayBounds(action!, out LogicalBounds bounds), Is.True);
         double x = bounds.X + bounds.Width / 2;
@@ -361,6 +371,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
         Button? action = null;
@@ -381,16 +392,16 @@ public sealed class StatusBarTransitionClockTests
             return action;
         }), Is.True);
 
-        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+        IPopupSession session = (IPopupSession)typeof(UiWindow)
             .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
         Assert.That(session.Controls!.SetKeyboardTarget(action!), Is.True);
-        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Enter, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Enter, repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(clicks, Is.EqualTo(1));
         Assert.That(commits, Is.EqualTo(1));
         Assert.That(handle!.IsOpen, Is.False);
         Assert.That(action!.IsDisposed, Is.True);
-        Assert.That(fixture.Window.HasDropDownKeyReleaseDebt(DropDownKey.Enter), Is.True);
-        Assert.That(fixture.Window.ConsumeDropDownKeyRelease(DropDownKey.Enter), Is.True);
+        Assert.That(fixture.Window.HasPopupKeyReleaseDebt(PopupKey.Enter), Is.True);
+        Assert.That(fixture.Window.ConsumePopupKeyRelease(PopupKey.Enter), Is.True);
     }
 
     [Test]
@@ -403,6 +414,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         AnchoredPopup? handle = null;
         Button? action = null;
@@ -423,7 +435,7 @@ public sealed class StatusBarTransitionClockTests
             return action;
         }), Is.True);
 
-        IDropDownPopupSession session = (IDropDownPopupSession)typeof(UiWindow)
+        IPopupSession session = (IPopupSession)typeof(UiWindow)
             .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
         Assert.That(session.Controls!.TryGetDisplayBounds(action!, out LogicalBounds bounds), Is.True);
         double x = bounds.X + bounds.Width / 2;
@@ -452,6 +464,7 @@ public sealed class StatusBarTransitionClockTests
         var foreignContent = new UiElement();
         foreignParent.AddChild(foreignContent);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
 
         Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, _ => foreignContent), Is.True);
         Assert.That(fixture.Window.Coordinator!.CaptureKeyboardFocus().Control, Is.SameAs(anchor));
@@ -471,6 +484,7 @@ public sealed class StatusBarTransitionClockTests
         anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         fixture.Root.AddChild(anchor);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
         Assert.That(fixture.Window.TryFocus(anchor), Is.True);
         var returned = new UiElement();
 
@@ -703,19 +717,24 @@ public sealed class StatusBarTransitionClockTests
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
         var combo = new ComboBox(["Alpha", "Beta"], text: "", suggestionsEnabled: false) { Id = "choice" };
-        combo.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
         combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
         fixture.Root.AddChild(combo);
         fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
         Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(combo, expanded: true), Is.True,
             "Opening through the existing window route creates the real ComboBox popup session.");
+        fixture.Window.Paint();
 
         TestingObservation initial = fixture.Window.ObserveForTesting("test-window", new TestingRequest("choice")
         {
-            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1
+            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+            ComboBoxPopupLabel = "Alpha"
         }, CancellationToken.None);
+        Assert.That(initial.Status, Is.EqualTo("ok"));
         TestingComboBoxPopupState state = initial.ComboBoxPopup!;
+        Assert.That(state.Rows.Select(row => row.Label), Is.EqualTo(new[] { "Alpha" }),
+            "The initial request resolves the exact visible label before key-target requests omit it.");
         var current = new TestingComboBoxPopupKeyTarget(state.OwnerIdentity, state.OwnerAttachment,
             state.PopupGeneration, "Escape");
         TestingObservation admitted = fixture.Window.ObserveForTesting("test-window", new TestingRequest("choice")
@@ -747,7 +766,8 @@ public sealed class StatusBarTransitionClockTests
             long at = Stopwatch.Frequency * 2L + index * spacing;
             handle.RecordDraw(at, at, at, succeeded: true);
         }
-        long firstObservedAt = Stopwatch.Frequency * 2L + 519 * spacing;
+        long lastDrawAt = Stopwatch.Frequency * 2L + 519 * spacing;
+        long firstObservedAt = lastDrawAt + Stopwatch.Frequency / 4;
         handle.RecordPostWait(25, firstObservedAt);
         UiTimingSnapshot first = handle.ReadLatest()!;
 
@@ -756,15 +776,16 @@ public sealed class StatusBarTransitionClockTests
             "The 512-entry ring reports its 2-second draw rate after wrapping.");
         Assert.That(first.DrawRateIsLowerBound, Is.True,
             "The oldest sample is still within the two-second window when the ring is full.");
-        Assert.That(first.LastSuccessfulDrawTimestamp, Is.EqualTo(firstObservedAt));
+        Assert.That(first.LastSuccessfulDrawTimestamp, Is.EqualTo(lastDrawAt));
         Assert.That(first.SampledPostWait, Is.EqualTo(UiTimingReadHandle.ToDuration(25)));
 
-        long laterObservedAt = firstObservedAt + 300 * spacing;
+        long secondDrawStart = firstObservedAt + spacing;
         for (int index = 520; index < 820; index++)
         {
-            long at = Stopwatch.Frequency * 2L + index * spacing;
+            long at = secondDrawStart + (index - 520) * spacing;
             handle.RecordDraw(at, at, at, succeeded: true);
         }
+        long laterObservedAt = secondDrawStart + 299 * spacing + Stopwatch.Frequency / 4;
         handle.RecordPostWait(40, laterObservedAt);
         UiTimingSnapshot second = handle.ReadLatest()!;
 
@@ -3392,6 +3413,12 @@ public sealed class StatusBarTransitionClockTests
         }
     }
 
+    private static UiElement CreateBlockPopupContent()
+    {
+        var content = new UiElement { Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        return content;
+    }
     private sealed class ManagedWindowFixture : IDisposable
     {
         private readonly FakeNativeContext _contextNative;
@@ -3985,9 +4012,17 @@ public sealed class StatusBarTransitionClockTests
         public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
             bool needsBold, out string? canonicalFamily, out string? error)
         {
+            string? reportedFamily = supportedFontFamilies?.FirstOrDefault(name =>
+                name.Equals(singleFamilyRequest, StringComparison.OrdinalIgnoreCase));
+            if (reportedFamily is null)
+            {
+                canonicalFamily = null;
+                error = $"The renderer does not report '{singleFamilyRequest}'.";
+                return false;
+            }
             if (prepareEditorFontFamily is null) { canonicalFamily = null; error = "No test font was configured."; return false; }
-            var result = prepareEditorFontFamily(singleFamilyRequest, fontSize, weight, needsBold);
-            canonicalFamily = result.Success ? supportedFontFamilies?.FirstOrDefault(name => name.Equals(singleFamilyRequest, StringComparison.OrdinalIgnoreCase)) : null;
+            var result = prepareEditorFontFamily(reportedFamily, fontSize, weight, needsBold);
+            canonicalFamily = result.Success ? reportedFamily : null;
             error = result.Error;
             return result.Success;
         }

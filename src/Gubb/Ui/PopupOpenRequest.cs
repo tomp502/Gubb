@@ -4,14 +4,12 @@ using Gubb.Layout;
 
 namespace Gubb.Ui;
 
-internal enum DropDownInvocation { Pointer, Keyboard }
-
-internal sealed class DropDownOpenRequest : IDisposable
+internal class PopupOpenRequest : IDisposable
 {
     private readonly (UiElement Element, long AttachmentVersion, double ScrollX, double ScrollY)[] _ancestors;
     private readonly long _ownerDisableRevision;
     private readonly long _focusTargetDisableRevision;
-    private readonly IDisposable _controlRegistration;
+    private readonly IDisposable? _controlRegistration;
     private long _expectedFocusRevision;
     private bool _focusSuspensionAttempted;
     private Action? _cancelled;
@@ -20,27 +18,18 @@ internal sealed class DropDownOpenRequest : IDisposable
     private Func<AnchoredPopup, UiElement>? _popupContentFactory;
     private double _popupWidth, _popupHeight;
 
-    internal DropDownOpenRequest(DatePicker owner, ControlCoordinator coordinator, DropDownInvocation invocation,
-        LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision)
-        : this(owner, owner.Part, coordinator, invocation, anchorBounds, anchorClip, focusRevision) { }
-
-    internal DropDownOpenRequest(UiElement owner, Control focusTarget, ControlCoordinator coordinator,
-        DropDownInvocation invocation, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision,
-        int[]? sourceIndices = null, long editorInputRevision = 0, long itemsRevision = 0, string? editorText = null)
+    internal PopupOpenRequest(UiElement owner, Control focusTarget, ControlCoordinator coordinator,
+        PopupInvocation invocation, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision)
     {
         Owner = owner;
         FocusTarget = focusTarget;
         Coordinator = coordinator;
         Invocation = invocation;
-        SourceIndices = sourceIndices is null ? null : (int[])sourceIndices.Clone();
-        EditorInputRevision = editorInputRevision;
-        ItemsRevision = itemsRevision;
-        EditorText = editorText;
         AttachmentVersion = owner.AttachmentVersion;
         FocusAttachmentVersion = focusTarget.AttachmentVersion;
         _ownerDisableRevision = owner.DisableRevision;
         _focusTargetDisableRevision = focusTarget.DisableRevision;
-        SelectionRevision = owner.DropDownOpenRevision;
+        OwnerRevision = owner.PopupOpenRevision;
         _expectedFocusRevision = focusRevision;
         AnchorBounds = anchorBounds;
         AnchorClip = anchorClip;
@@ -48,10 +37,10 @@ internal sealed class DropDownOpenRequest : IDisposable
         for (UiNode? node = owner.Parent; node is UiElement element; node = node.Parent)
             ancestors.Add((element, element.AttachmentVersion, element.ScrollOffsetX, element.ScrollOffsetY));
         _ancestors = ancestors.ToArray();
-        _controlRegistration = owner.RegisterDropDownOpenCancellation(Cancel);
+        _controlRegistration = owner.RegisterPopupOpenCancellation(Cancel);
     }
 
-    internal DropDownOpenRequest(Control anchor, ControlCoordinator coordinator, DropDownInvocation invocation,
+    internal PopupOpenRequest(Control anchor, ControlCoordinator coordinator, PopupInvocation invocation,
         LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision, double width, double height,
         Func<AnchoredPopup, UiElement> createContent)
         : this(anchor, anchor, coordinator, invocation, anchorBounds, anchorClip, focusRevision)
@@ -65,18 +54,13 @@ internal sealed class DropDownOpenRequest : IDisposable
     internal UiElement Owner { get; }
     internal Control FocusTarget { get; }
     internal ControlCoordinator Coordinator { get; }
-    internal DropDownInvocation Invocation { get; }
-    internal bool IsSuggestions => SourceIndices is not null;
+    internal PopupInvocation Invocation { get; }
     internal bool IsPublicPopup => _isPublicPopup;
     internal double PopupWidth => _popupWidth;
     internal double PopupHeight => _popupHeight;
-    internal int[]? SourceIndices { get; }
-    internal long EditorInputRevision { get; }
-    internal long ItemsRevision { get; }
-    internal string? EditorText { get; }
     internal long AttachmentVersion { get; }
     internal long FocusAttachmentVersion { get; }
-    internal long SelectionRevision { get; }
+    internal long OwnerRevision { get; }
     internal long FocusRevision => _expectedFocusRevision;
     internal LogicalBounds AnchorBounds { get; }
     internal LogicalBounds AnchorClip { get; }
@@ -112,9 +96,9 @@ internal sealed class DropDownOpenRequest : IDisposable
     {
         if (_focusSuspensionAttempted) { Cancel(); return false; }
         _focusSuspensionAttempted = true;
-        if (!Coordinator.IsDropDownRequestCurrentCompleted(this, out _, out _) ||
+        if (!Coordinator.IsPopupRequestCurrentCompleted(this, out _, out _) ||
             _expectedFocusRevision != Coordinator.KeyboardFocusRevision) { Cancel(); return false; }
-        bool current = Coordinator.TrySuspendDropDownKeyboardFocus(this, _expectedFocusRevision,
+        bool current = Coordinator.TrySuspendPopupKeyboardFocus(this, _expectedFocusRevision,
             out long suspendedFocusRevision, out bool suspensionApplied);
         if (!current)
         {
@@ -129,27 +113,27 @@ internal sealed class DropDownOpenRequest : IDisposable
             Cancel();
             return false;
         }
-        if (Coordinator.IsDropDownRequestCurrentCompleted(this, out _, out _) &&
+        if (Coordinator.IsPopupRequestCurrentCompleted(this, out _, out _) &&
             _expectedFocusRevision == Coordinator.KeyboardFocusRevision) return true;
         Cancel();
         return false;
     }
 
-    internal bool IsAnchorCurrent() => IsCurrent() && Coordinator.IsDropDownAnchorCurrent(this);
+    internal bool IsAnchorCurrent() => IsCurrent() && Coordinator.IsPopupAnchorCurrent(this);
     internal bool IsDisableRevisionCurrent => Owner.DisableRevision == _ownerDisableRevision &&
         FocusTarget.DisableRevision == _focusTargetDisableRevision;
 
-    internal IDropDownPopupSession CreateSession(PlainTextPreparer? prepareText,
+    internal IPopupSession CreateSession(PlainTextPreparer? prepareText,
         TextContentMeasurer? measureText, Action changed)
     {
-        if (!IsPublicPopup) return Owner.CreateDropDownPopupSession(this, prepareText, measureText, changed);
+        if (!IsPublicPopup) return Owner.CreatePopupSession(this, prepareText, measureText, changed);
         Func<AnchoredPopup, UiElement> createContent = _popupContentFactory ??
-            throw new ObjectDisposedException(nameof(DropDownOpenRequest));
+            throw new ObjectDisposedException(nameof(PopupOpenRequest));
         _popupContentFactory = null;
         return new AnchoredPopupSession(this, createContent, prepareText, measureText, changed);
     }
 
-    private bool IsCurrent() => IsLifetimeCurrent && Coordinator.IsCurrentDropDownOwner(this);
+    private bool IsCurrent() => IsLifetimeCurrent && Coordinator.IsCurrentPopupOwner(this);
 
     public void Dispose()
     {
@@ -157,6 +141,6 @@ internal sealed class DropDownOpenRequest : IDisposable
         _disposed = true;
         _cancelled = null;
         _popupContentFactory = null;
-        _controlRegistration.Dispose();
+        _controlRegistration?.Dispose();
     }
 }

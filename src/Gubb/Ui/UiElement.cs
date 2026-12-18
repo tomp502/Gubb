@@ -198,7 +198,7 @@ public class UiElement : UiNode
     internal virtual object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start) => null;
     internal virtual object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) => null;
     internal virtual object? CaptureOwnedButtonInputEligibility(Button button, long identity, object releaseSnapshot) => null;
-    internal virtual DropDownOpenRequest? PrepareOwnedButtonDropDownOpen(Button button, long identity, object receipt,
+    internal virtual PopupOpenRequest? PrepareOwnedButtonPopupOpen(Button button, long identity, object receipt,
         ControlCoordinator coordinator, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision) => null;
     internal virtual bool ReleaseOwnedButtonBeforePathCleanup(Button button, long identity, object receipt,
         ControlCoordinator root, ControlCoordinator.OwnedControlInputRetirement retirement) => false;
@@ -264,22 +264,22 @@ public class UiElement : UiNode
     internal virtual void RouteTypeAheadText(Control focused, string text) { }
     internal virtual void RouteClosedTypeAheadText(Control focused, string text, Func<bool> refreshRoot, Func<bool> rootCurrent)
     { if (refreshRoot() && rootCurrent()) RouteTypeAheadText(focused, text); }
-    internal virtual bool OwnsDropDownKeyboardTarget(Control focused) => false;
-    internal virtual bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
+    internal virtual bool OwnsPopupKeyboardTarget(Control focused) => false;
+    internal virtual bool HandleClosedPopupKey(Control focused, ControlCoordinator coordinator, PopupKey key,
         bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
     { activationRequested = false; return false; }
-    internal virtual bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
-        out DropDownOpenRequest? request)
+    internal virtual bool TryCreatePopupOpenRequest(Control focused, ControlCoordinator coordinator,
+        out PopupOpenRequest? request)
     { request = null; return false; }
-    internal virtual bool CompleteDropDownRequest(Control focused, ControlCoordinator coordinator,
-        long expectedFocusRevision, out DropDownOpenRequest? request)
+    internal virtual bool CompletePopupRequest(Control focused, ControlCoordinator coordinator,
+        long expectedFocusRevision, out PopupOpenRequest? request)
     { request = null; return false; }
-    internal virtual long DropDownOpenRevision => -1;
-    internal virtual bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) => request.IsPublicPopup;
+    internal virtual long PopupOpenRevision => -1;
+    internal virtual bool IsCurrentPopupOpenRequest(PopupOpenRequest request) => request.IsPublicPopup;
 
-    internal virtual IDropDownPopupSession CreateDropDownPopupSession(DropDownOpenRequest request,
+    internal virtual IPopupSession CreatePopupSession(PopupOpenRequest request,
         PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed) =>
-        new DropDownListSession(request, prepareText, measureText, changed);
+        throw new InvalidOperationException("This element does not own a popup session.");
     internal virtual bool IsCurrentLabelAssociationTarget(Control target) => ReferenceEquals(this, target);
     internal virtual Control? ResolveLabelAssociationFocusTarget() => this as Control;
     internal virtual bool SupportsDropDownTypeAhead => false;
@@ -290,8 +290,7 @@ public class UiElement : UiNode
     internal virtual int DropDownSelectedIndex => -1;
     internal virtual bool TryCommitDropDownSelection(int index, long expectedRevision, long expectedAttachment,
         Func<bool> disableRevisionCurrent) => false;
-    internal virtual IDisposable RegisterDropDownOpenCancellation(Action cancel) =>
-        throw new InvalidOperationException("This element does not own a dropdown opening request.");
+    internal virtual IDisposable? RegisterPopupOpenCancellation(Action cancel) => null;
     internal virtual void ResetOwnedTypeAhead() { }
     internal virtual bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
         bool shift, bool control) => false;

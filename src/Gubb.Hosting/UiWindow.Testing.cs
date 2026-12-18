@@ -470,10 +470,10 @@ public sealed partial class UiWindow
     internal bool CanAdmitTestingComboBoxPopup(DropDownListSession session, ControlCoordinator coordinator,
         UiNativeInputFacts facts, bool surfaceVisible) => ReferenceEquals(_dropDownSession, session) && session.IsOpen &&
         _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
-        !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
+        !_popupActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
         !_retiredPopupCaptureGeneration.Keys.Any(retired => retired.HasConsumedReleases) &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null && _popupKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         !session.HasTestingPointerOwner && !session.HasConsumedReleases && _nativePointerCaptureOwner is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
@@ -481,10 +481,10 @@ public sealed partial class UiWindow
 
     internal bool CanAdmitTestingComboBoxDisclosure(ControlCoordinator coordinator, UiNativeInputFacts facts,
         bool surfaceVisible) => _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped &&
-        _nativeClosing is null && !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
+        _nativeClosing is null && !_popupActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
         !IsPopupInputBlocked && _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _popupSession?.IsOpen != true &&
-        !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null && _popupKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked;
@@ -493,10 +493,10 @@ public sealed partial class UiWindow
         ContextMenuSession activeSession, bool allowOpenSubmenu = false) =>
         (ReferenceEquals(activeSession, _menuBarOpenSession) ? _menuSession?.IsModal != true : _menuBarSession?.IsModal != true) &&
         _state == UiWindowState.Open && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
-        !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsPopupInputBlocked &&
+        !_popupActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsPopupInputBlocked &&
         _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.HasConsumedReleases != true && _menuBarSession?.HasConsumedReleases != true &&
-        _menuKeyDebt is null && !HasPendingMenuBarOpen && _dropDownKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
+        _menuKeyDebt is null && !HasPendingMenuBarOpen && _popupKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
