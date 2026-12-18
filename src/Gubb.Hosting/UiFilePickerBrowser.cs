@@ -11,6 +11,9 @@ internal sealed record FilePickerBrowserFilter(string Label, IReadOnlyList<strin
 /// <summary>Chooser adapter around the embeddable directory browser.</summary>
 internal sealed class UiFilePickerBrowser : IDisposable
 {
+    internal sealed record ValidationSelection(string Directory, string[] FileNames, long Revision,
+        UiFileBrowserSelectionSnapshot? MultipleSnapshot, string[]? ExpectedPaths);
+
     private const int HistoryLimit = 64;
     private readonly UiFilePickerMode _mode;
     private readonly bool _multipleSelection;
@@ -21,6 +24,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private readonly Action<UiFilePickerBrowser> _onAccept;
     private readonly Func<UiFilePickerBrowser, UiWindow, bool> _isCurrentRequest;
     private readonly Func<bool> _saveValidationPending;
+    private readonly Action<UiFilePickerBrowser>? _selectionChanged;
     private readonly UiRoot _root;
     private readonly PickerInputOwner _contentRoot;
     private readonly UiFileBrowser _browser;
@@ -42,8 +46,6 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private readonly HashSet<string> _fileIconIdentities = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string?> _history = [];
     private readonly Dictionary<string, DecodedRasterImage?> _fileIconResults = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, List<ListItem>> _fileRowsByExtension = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<ListItem> _folderRows = [];
     private UiWindow? _child;
     private Func<bool>? _compositionEnterHandler;
     private Func<bool, UiKeyModifiers, bool, bool>? _historyShortcutHandler;
@@ -73,13 +75,13 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private bool _newFolderRowVisible;
     private CancellationTokenSource? _folderCreationCancellation;
 
-    internal event Action? SelectionRevisionChanged;
     internal string? LastEligibleUserNavigation { get; private set; }
 
     internal UiFilePickerBrowser(UiFilePickerMode mode, string acceptCaption, string? startDirectory,
         string? rememberedStartDirectory, Action<string>? onRememberedStartFailed, string? suggestedFileName,
         IReadOnlyList<FilePickerBrowserFilter> filters, Action<UiFilePickerBrowser> onAccept,
         Func<UiFilePickerBrowser, UiWindow, bool> isCurrentRequest, Func<bool> saveValidationPending,
+        Action<UiFilePickerBrowser>? selectionChanged = null,
         bool multipleSelection = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(acceptCaption);
@@ -97,6 +99,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _onAccept = onAccept;
         _isCurrentRequest = isCurrentRequest;
         _saveValidationPending = saveValidationPending;
+        _selectionChanged = selectionChanged;
         FilePickerBrowserFilter[] supplied = filters.ToArray();
         int existingAllFiles = Array.FindIndex(supplied, filter => filter.Extensions.Count == 0);
         if (existingAllFiles >= 0)
@@ -229,6 +232,47 @@ internal sealed class UiFilePickerBrowser : IDisposable
     internal bool IsCurrentMultipleSelectionSnapshot(UiFileBrowserSelectionSnapshot snapshot) =>
         _multipleSelection && _child is { } child && _isCurrentRequest(this, child) &&
         _browser.IsCurrentMultipleSelectionSnapshot(snapshot, child);
+    internal ValidationSelection? CaptureSelectionForValidation()
+    {
+        if (_multipleSelection)
+        {
+            UiFileBrowserSelectionSnapshot? snapshot = CaptureMultipleSelectionSnapshot();
+            if (snapshot is null) return null;
+            FilePickerDirectoryEntry[] candidates = snapshot.SelectedEntries.Where(entry => !entry.IsDirectory)
+                .DistinctBy(entry => entry.FullPath, OperatingSystem.IsWindows()
+                    ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+                .ToArray();
+            if (candidates.Length == 0)
+            {
+                ShowError("Select one or more files.");
+                return null;
+            }
+            if (candidates.Length > 512)
+            {
+                ShowError("Select no more than 512 files at once.");
+                return null;
+            }
+            return new ValidationSelection(snapshot.Directory, candidates.Select(entry => entry.Name).ToArray(),
+                SelectionRevision, snapshot, candidates.Select(entry => entry.FullPath).ToArray());
+        }
+
+        string? directory = DirectoryPath;
+        string fileName = FileName;
+        if (directory is null || string.IsNullOrEmpty(fileName))
+        {
+            ShowError(directory is null ? "Choose a folder." : "Enter a file name.");
+            return null;
+        }
+        return new ValidationSelection(directory, [fileName], SelectionRevision, null, null);
+    }
+
+    internal bool IsCurrentValidationSelection(ValidationSelection selection)
+    {
+        if (selection.MultipleSnapshot is { } snapshot) return IsCurrentMultipleSelectionSnapshot(snapshot);
+        return _child is { } child && _isCurrentRequest(this, child) && SelectionRevision == selection.Revision &&
+            string.Equals(DirectoryPath, selection.Directory, StringComparison.Ordinal) &&
+            string.Equals(FileName, selection.FileNames[0], StringComparison.Ordinal);
+    }
     internal TextBox FileNameControl => _fileName;
     internal TextBox LocationControl => _browser.Location;
     internal IReadOnlyList<Button> TestingButtons => _testingButtons;
@@ -419,8 +463,6 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _iconSession = null;
         _fileIconIdentities.Clear();
         _fileIconResults.Clear();
-        _fileRowsByExtension.Clear();
-        _folderRows.Clear();
         _folderIcon = null;
     }
 
@@ -444,47 +486,38 @@ internal sealed class UiFilePickerBrowser : IDisposable
 
     private void RefreshRowIcons()
     {
-        _fileRowsByExtension.Clear();
-        _folderRows.Clear();
-        List<string> requests = [];
-        foreach ((ListItem row, FilePickerDirectoryEntry entry) in _browser.CurrentRows)
-        {
-            if (_iconSession is null) continue;
-            if (entry.IsDirectory)
+        if (_iconSession is null || _browsingStopped) return;
+        bool folderRequested = false;
+        HashSet<string> requestedFiles = new(StringComparer.OrdinalIgnoreCase);
+        _browser.RefreshIcons(
+            () =>
             {
-                _folderRows.Add(row);
-                if (_folderIcon is not null) _browser.SetRowIcon(row, _folderIcon, folder: true);
-                continue;
-            }
+                if (_folderIconReady) return _folderIcon;
+                folderRequested = true;
+                return null;
+            },
+            extension =>
+            {
+                string? key = NormaliseFileExtension(extension);
+                if (key is null) return null;
+                if (_fileIconResults.TryGetValue(key, out DecodedRasterImage? cached)) return cached;
+                if (!_fileIconIdentities.Contains(key) && _fileIconIdentities.Count + requestedFiles.Count < 64)
+                    requestedFiles.Add(key);
+                return null;
+            });
 
-            string? extension = NormaliseFileExtension(Path.GetExtension(entry.Name));
-            if (extension is null) continue;
-            if (_fileIconResults.TryGetValue(extension, out DecodedRasterImage? cached))
-            {
-                if (cached is not null) _browser.SetRowIcon(row, cached, folder: false);
-                continue;
-            }
-            if (!_fileIconIdentities.Contains(extension))
-            {
-                if (_fileIconIdentities.Count >= 64) continue;
-                _fileIconIdentities.Add(extension);
-                requests.Add(extension);
-            }
-            if (!_fileRowsByExtension.TryGetValue(extension, out List<ListItem>? groupedRows))
-                _fileRowsByExtension.Add(extension, groupedRows = []);
-            groupedRows.Add(row);
-        }
-
-        if (_iconSession is not { } session || _child is not { } child || _browsingStopped) return;
-        UiPostHandle? posts = _iconPosts;
-        if (posts is null) return;
-        if (_browser.HasFolderRows && !_folderIconReady && !_folderIconRequested)
+        if (_browsingStopped || _iconSession is not { } session || _child is not { State: UiWindowState.Open } child ||
+            !IsCurrentFor(child) || _iconPosts is not { } posts || Volatile.Read(ref _iconCallbacksEnabled) == 0) return;
+        if (folderRequested && !_folderIconReady && !_folderIconRequested)
         {
             _folderIconRequested = true;
             session.RequestFolderIcon(image => PostIconResult(posts, child, session, null, image));
         }
-        foreach (string extension in requests)
+        foreach (string extension in requestedFiles)
+        {
+            if (!_fileIconIdentities.Add(extension)) continue;
             session.RequestFileIcon(extension, image => PostIconResult(posts, child, session, extension, image));
+        }
     }
 
     private static string? NormaliseFileExtension(string? extension)
@@ -510,14 +543,13 @@ internal sealed class UiFilePickerBrowser : IDisposable
                 _folderIcon = image;
                 _folderIconReady = true;
                 if (_browser.NavigationPending == false && image is not null)
-                    foreach (ListItem row in _folderRows) _browser.SetRowIcon(row, image, folder: true);
+                    _browser.ApplyFolderIcon(image);
             }
             else
             {
                 _fileIconResults[extension] = image;
-                if (!_browser.NavigationPending && image is not null &&
-                    _fileRowsByExtension.TryGetValue(extension, out List<ListItem>? rows))
-                    foreach (ListItem row in rows) _browser.SetRowIcon(row, image, folder: false);
+                if (!_browser.NavigationPending && image is not null)
+                    _browser.ApplyFileIcon(extension, image);
             }
         });
     }
@@ -819,7 +851,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         ClearDroppedFolderCreation();
         unchecked { _selectionRevision++; }
         _folderCreationCancellation?.Cancel();
-        SelectionRevisionChanged?.Invoke();
+        _selectionChanged?.Invoke(this);
     }
 
     private void ClearDroppedFolderCreation()

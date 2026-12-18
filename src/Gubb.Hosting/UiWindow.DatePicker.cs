@@ -14,24 +14,9 @@ public sealed partial class UiWindow
     private bool IsDatePickerInputBlocked => _datePickerSession?.IsModal == true ||
         _datePickerSession?.HasConsumedReleases == true || _retiredDatePickerSessions.Any(session => session.HasConsumedReleases);
 
-    private void CompleteDatePickerActivation(DropDownOpenRequest request, ControlCoordinator coordinator)
+    private void CompleteDatePickerActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
     {
-        if (request.Owner is not DatePicker) { request.Cancel(); request.Dispose(); return; }
-        if (_state != UiWindowState.Open || _interactionsStopped || _context.IsRetained || _geometry is null ||
-            _renderSession is null || !ReferenceEquals(coordinator, _coordinator) ||
-            _menuSession?.IsModal == true || _menuSession?.HasConsumedReleases == true ||
-            _menuBarSession?.IsModal == true || _menuBarSession?.HasConsumedReleases == true ||
-            _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
-            _dropDownSession?.IsModal == true || _dropDownSession?.HasConsumedReleases == true ||
-            IsDatePickerInputBlocked || _dropDownActivationInProgress)
-        {
-            request.Cancel();
-            request.Dispose();
-            return;
-        }
-
-        coordinator.ReserveMenuOperation();
-        DatePickerSession session = new(request, _renderSession.PrepareText, _renderSession.MeasureText,
+        DatePickerSession session = new(request, renderSession.PrepareText, renderSession.MeasureText,
             () => _native?.Invalidate());
         _datePickerSession = session;
         request.Cancelled = () =>
@@ -40,33 +25,25 @@ public sealed partial class UiWindow
             EnterDatePickerTerminal(session);
             if (!_dropDownActivationInProgress) RetireInactiveDatePickerSession(session);
         };
-        _dropDownActivationInProgress = true;
-        try
-        {
-            DropDownOpenResult result = session.TryOpen(CreateDatePickerOperationContext(session));
-            if (result != DropDownOpenResult.Opened)
-            {
-                EnterDatePickerTerminal(session);
-                request.Cancel();
-                session.Dispose();
-                request.Dispose();
-                session.TakeRetiredRequest()?.Dispose();
-                _retiredDatePickerSessions.Remove(session);
-                _datePickerRetiredCaptureGeneration.Remove(session);
-            }
-        }
+        DropDownOpenResult result;
+        try { result = session.TryOpen(CreateDatePickerOperationContext(session)); }
         catch
         {
-            EnterDatePickerTerminal(session);
-            request.Cancel();
-            session.Dispose();
-            request.Dispose();
-            session.TakeRetiredRequest()?.Dispose();
-            _retiredDatePickerSessions.Remove(session);
-            _datePickerRetiredCaptureGeneration.Remove(session);
+            AbandonDatePickerActivation(session, request);
             throw;
         }
-        finally { _dropDownActivationInProgress = false; }
+        if (result != DropDownOpenResult.Opened) AbandonDatePickerActivation(session, request);
+    }
+
+    private void AbandonDatePickerActivation(DatePickerSession session, DropDownOpenRequest request)
+    {
+        EnterDatePickerTerminal(session);
+        request.Cancel();
+        session.Dispose();
+        request.Dispose();
+        session.TakeRetiredRequest()?.Dispose();
+        _retiredDatePickerSessions.Remove(session);
+        _datePickerRetiredCaptureGeneration.Remove(session);
     }
 
     private void EnterDatePickerTerminal(DatePickerSession session)
@@ -216,20 +193,26 @@ public sealed partial class UiWindow
         }
     }
 
-    private bool RouteDatePickerPointer(DropDownPointerEvent input, MenuPointerButton button, double x, double y)
+    private bool RouteDatePickerPointer(DropDownPointerEvent input, MenuPointerButton button, double x, double y,
+        DatePickerSession? capturedOwner = null)
     {
-        foreach (DatePickerSession retired in _retiredDatePickerSessions.ToArray())
+        if (input == DropDownPointerEvent.Release)
         {
-            long retiredCaptureGeneration = _nativePointerCaptureGeneration;
-            if (input != DropDownPointerEvent.Release || !retired.ConsumeMatchingRelease(button)) continue;
-            if (!retired.HasConsumedReleases && !retired.HasTrackedPointerPress)
+            foreach (DatePickerSession retired in _retiredDatePickerSessions.ToArray())
             {
-                ReleaseOwnedMenuPointerCapture(retired, retiredCaptureGeneration);
-                RetireDatePickerReleaseDebt(retired);
+                if (capturedOwner is not null && !ReferenceEquals(retired, capturedOwner)) continue;
+                long retiredCaptureGeneration = _nativePointerCaptureGeneration;
+                if (!retired.ConsumeMatchingRelease(button)) continue;
+                if (!retired.HasConsumedReleases && !retired.HasTrackedPointerPress)
+                {
+                    ReleaseOwnedMenuPointerCapture(retired, retiredCaptureGeneration);
+                    RetireDatePickerReleaseDebt(retired);
+                }
+                return true;
             }
-            return true;
         }
         DatePickerSession? session = _datePickerSession;
+        if (capturedOwner is not null && !ReferenceEquals(session, capturedOwner)) return false;
         long captureGeneration = _nativePointerCaptureGeneration;
         if (input == DropDownPointerEvent.Release && session?.ConsumeMatchingRelease(button) == true)
         {
@@ -240,7 +223,7 @@ public sealed partial class UiWindow
             }
             return true;
         }
-        if (session?.IsModal != true) return false;
+        if (session?.IsModal != true) return capturedOwner is not null;
         if (_state != UiWindowState.Open || _interactionsStopped) return true;
         captureGeneration = _nativePointerCaptureGeneration;
         DatePickerRouteResult route = session.RoutePointer(CreateDatePickerOperationContext(session), input, button, x, y);

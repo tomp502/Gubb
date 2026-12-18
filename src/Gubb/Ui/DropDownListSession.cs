@@ -183,8 +183,7 @@ internal sealed class DropDownListSession : IDisposable
         if (!IsModal || _request is not { IsSuggestions: true } request || _owner is null || _busy) return false;
         DropDownHostFacts facts = context.ReadHostFacts();
         return facts.HostAlive && facts.AcceptingInput && facts.KeyboardFocused && !facts.NativeGestureActive &&
-            !facts.NativeInputBlocked && facts.MainCoordinatorCurrent && IsCurrent(context, checkFocus: true) &&
-            ReferenceEquals(context.MainCoordinator.FocusedControlForOwner, request.FocusTarget);
+            !facts.NativeInputBlocked && facts.MainCoordinatorCurrent && IsCurrent(context, checkFocus: true);
     }
     internal bool IsTransitioning => _busy;
     internal bool IsOpening => _busy && _opening;
@@ -254,9 +253,9 @@ internal sealed class DropDownListSession : IDisposable
     }
 
     internal bool TryGetAccessibilityChoice(int index, out string caption, out LogicalBounds bounds,
-        out LogicalBounds visible, out long rowAttachment, out long sessionVersion)
+        out LogicalBounds visible, out int displayedRowIndex, out long rowAttachment, out long sessionVersion)
     {
-        caption = string.Empty; bounds = visible = default; rowAttachment = sessionVersion = 0;
+        caption = string.Empty; bounds = visible = default; displayedRowIndex = -1; rowAttachment = sessionVersion = 0;
         int rowIndex = Array.IndexOf(_choiceIndices, index);
         if (!IsOpen || _controls is not { HasCompletedObservationLayout: true } controls ||
             _operation is not { } operation || !IsCurrent(operation, checkFocus: false) ||
@@ -269,15 +268,10 @@ internal sealed class DropDownListSession : IDisposable
         if (!controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _, completedLayoutOnly: true) ||
             !ReferenceEquals(hit, _rows[rowIndex]) || !IsCurrent(operation, checkFocus: false)) return false;
         caption = _choiceCaptions[rowIndex];
+        displayedRowIndex = rowIndex;
         rowAttachment = _rows[rowIndex].AttachmentVersion;
         sessionVersion = _sessionVersion;
         return true;
-    }
-
-    internal bool TryGetPopupRowForSourceIndex(int sourceIndex, out int rowIndex)
-    {
-        rowIndex = Array.IndexOf(_choiceIndices, sourceIndex);
-        return IsOpen && rowIndex >= 0;
     }
 
     internal bool TryGetTestingComboBoxRow(PopupComboTestingTarget target,
@@ -489,7 +483,7 @@ internal sealed class DropDownListSession : IDisposable
         long typeAheadRevision = _typeAheadRevision;
         string prefix = _typeAheadPrefix;
         long lastInputAt = _typeAheadLastInputAt;
-        if (!context.MainCoordinator.TryAdvancePopupInputRevision()) return new(DropDownRoute.Consumed);
+        if (!context.MainCoordinator.TryAdvanceInputRevision()) return new(DropDownRoute.Consumed);
         if (!PageRoutePartsAlive(viewport, column, root)) return new(DropDownRoute.Consumed);
         UiElement? grid = viewport!.Parent;
         if (grid is null || grid.IsDisposed || grid.IsDetaching) return new(DropDownRoute.Consumed);
@@ -617,7 +611,7 @@ internal sealed class DropDownListSession : IDisposable
             ResetTypeAhead();
             return new(DropDownRoute.Consumed);
         }
-        if (!context.MainCoordinator.TryAdvancePopupInputRevision()) return new(DropDownRoute.Consumed);
+        if (!context.MainCoordinator.TryAdvanceInputRevision()) return new(DropDownRoute.Consumed);
         string[] captions = _choiceCaptions;
         int anchor = _tentativeIndex;
         UiElement owner = _owner!;
@@ -850,6 +844,7 @@ internal sealed class DropDownListSession : IDisposable
     }
 
     internal void RememberConsumedRelease(MenuPointerButton button) => _consumedReleases.Add(button);
+    internal bool HasConsumedRelease(MenuPointerButton button) => _consumedReleases.Contains(button);
     internal bool ConsumeMatchingRelease(MenuPointerButton button) => _consumedReleases.Remove(button);
     internal bool HasTrackedPointerPress => _controls?.HasMouseInteraction == true;
     internal void CancelConsumedReleases() => _consumedReleases.Clear();

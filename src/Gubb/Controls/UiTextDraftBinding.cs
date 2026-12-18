@@ -382,6 +382,7 @@ public sealed class UiTextDraftBinding : IDisposable
         string formatted = _policy!.Format(modelValue);
         if (!IsCurrent(draftRevision, modelRevision) || !ReferenceEquals(_source, source) ||
             !ReferenceEquals(_target, target)) return _acceptedDisplay;
+        TextBox.Validate(formatted);
         return formatted;
     }
 

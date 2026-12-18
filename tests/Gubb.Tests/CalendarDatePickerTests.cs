@@ -106,6 +106,45 @@ public sealed class CalendarDatePickerTests
     }
 
     [Test]
+    public void BrowsingAwayDoesNotMarkAnAdjacentBlankSelectedDateAndReturningDoesNotRaiseSelectionChanged()
+    {
+        DateOnly selected = new(2024, 1, 31);
+        using var calendar = new Calendar(selected) { SelectedDate = selected };
+        var changes = new List<CalendarSelectionChangedEventArgs>();
+        calendar.SelectionChanged += (_, args) => changes.Add(args);
+
+        calendar.Browse(1);
+
+        Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2024, 2, 1)));
+        Button januaryCell = calendar.Children.OfType<UiElement>()
+            .SelectMany(row => row.Children.OfType<Button>())
+            .Single(button => calendar.TryGetPartDate(button, out DateOnly date) && date == selected);
+        Assert.That(januaryCell.Caption, Is.Empty);
+        Assert.That(januaryCell.IsEnabled, Is.False);
+        Assert.That(januaryCell.HasClass("calendar-day-selected"), Is.False);
+        Assert.That(januaryCell.HasClass("calendar-day-today"), Is.False);
+        Button[] blankCells = calendar.Children.OfType<UiElement>()
+            .SelectMany(row => row.Children.OfType<Button>())
+            .Where(button => button.Caption.Length == 0)
+            .ToArray();
+        Assert.That(blankCells, Is.Not.Empty);
+        Assert.That(blankCells.All(button => !button.HasClass("calendar-day-selected") &&
+            !button.HasClass("calendar-day-today")), Is.True);
+        Assert.That(calendar.SelectedDate, Is.EqualTo(selected), "Browsing changes the displayed month, not the selected value.");
+        Assert.That(changes, Is.Empty);
+
+        calendar.Browse(-1);
+
+        Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2024, 1, 1)));
+        Assert.That(calendar.TryGetVisibleDay(selected, out Button? returnedCell), Is.True);
+        Assert.That(returnedCell!.Caption, Is.EqualTo("31"));
+        Assert.That(calendar.TryGetPartDate(returnedCell, out DateOnly returnedDate), Is.True);
+        Assert.That(returnedDate, Is.EqualTo(selected));
+        Assert.That(returnedCell.HasClass("calendar-day-selected"), Is.True);
+        Assert.That(changes, Is.Empty, "Showing the selected date again does not publish another selection event.");
+    }
+
+    [Test]
     public void CalendarSpaceReleaseCannotSelectAFormerlyEligibleDayAfterRangeChanges()
     {
         DateOnly initial = new(2026, 1, 10);

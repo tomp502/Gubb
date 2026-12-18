@@ -73,27 +73,8 @@ public sealed partial class UiWindow
         LogicalBounds visible = bounds.Intersect(clip).Intersect(viewport);
         if (visible.Width <= 0 || visible.Height <= 0 || visible != bounds) return null;
 
-        (double X, double Y)? hit = null;
-        bool TryHit(double x, double y)
-        {
-            if (!visible.Contains(x, y) || !coordinator.TryGetActualHitPlacement(x, y,
-                out Control? actual, out _, out _, out _, completedLayoutOnly: true) ||
-                !ReferenceEquals(actual, caption)) return false;
-            hit = (x, y);
-            return true;
-        }
-
-        if (!inputBlocked)
-        {
-            if (requestedX is double x && requestedY is double y) _ = TryHit(x, y);
-            else
-            {
-                foreach (double fy in TestingHitFractions)
-                foreach (double fx in TestingHitFractions)
-                    if (TryHit(visible.X + visible.Width * fx, visible.Y + visible.Height * fy)) goto FoundHit;
-            }
-        }
-        FoundHit:
+        (double X, double Y)? hit = inputBlocked ? null :
+            FindTestHit(coordinator, caption, visible, new TestingRequest(X: requestedX, Y: requestedY));
         if (hit is not { } point) return null;
         return new TestingTreeViewActionGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height,
             visible.X, visible.Y, visible.Width, visible.Height, point.X, point.Y, _interactionGeometryRevision);

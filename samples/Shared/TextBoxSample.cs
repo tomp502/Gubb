@@ -33,10 +33,10 @@ internal sealed class TextBoxSample
             Text = $"Selection: {TextBox.SelectionStart} + {TextBox.SelectionLength}",
             FontSize = 18
         };
+        TextBox.SelectionChanged += (_, _) => selection.Text = $"Selection: {TextBox.SelectionStart} + {TextBox.SelectionLength}";
         ReadButton.Click += (_, _) =>
         {
             echo.Text = TextBox.Text;
-            selection.Text = $"Selection: {TextBox.SelectionStart} + {TextBox.SelectionLength}";
         };
         SelectButton.Click += (_, _) =>
         {
@@ -51,14 +51,11 @@ internal sealed class TextBoxSample
                 break;
             }
             TextBox.Select(0, end);
-            selection.Text = $"Selection: {TextBox.SelectionStart} + {TextBox.SelectionLength}";
         };
         ReplaceButton.Click += (_, _) =>
         {
             TextBox.ReplaceSelection("Gubb");
-            selection.Text = $"Selection: {TextBox.SelectionStart} + {TextBox.SelectionLength}";
         };
-        TextBox.TextChanged += (_, _) => selection.Text = $"Selection: {TextBox.SelectionStart} + {TextBox.SelectionLength}";
         TextBox.OperationFailed += (_, args) => echo.Text = args.Message;
         Placements = Array.AsReadOnly<ControlPlacement>(
         [

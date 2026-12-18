@@ -60,7 +60,7 @@ public class ToggleButton : Control
     public string Caption
     {
         get => GetPlainTextContent();
-        set { VerifyOwnerThread(); SetPlainTextContent(value); }
+        set => SetPlainTextContent(value);
     }
 
     /// <summary>Gets or sets the checked state, independently of enabled state.</summary>

@@ -140,15 +140,8 @@ public sealed partial class UiWindow
 
             CancelMiddleClickGesture();
             if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
-            coordinator.InvalidatePendingEditorClipboardRead();
-            RetireToolTipForInput();
-            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
-            CancelMenuInput(restoreFocus: false);
-            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
-            coordinator.CancelInput(cancelDrag: false);
-            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
-            _dragDrop.Cancel(DragCompletionReason.CompetingInput);
-            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
+            if (!CancelCompetingInput(coordinator, Current))
+                throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
 
             initiallyEnabled = isEnabled();
             if (initiallyEnabled)
@@ -235,15 +228,7 @@ public sealed partial class UiWindow
             _ownerModalRestoreAttachment = 0;
             _ownerModalRestorePending = false;
             _ownerModalRestorePreserveCurrentFocus = false;
-            coordinator.InvalidatePendingEditorClipboardRead();
-            RetireToolTipForInput();
-            if (!Current()) return null;
-            CancelMenuInput(restoreFocus: false);
-            if (!Current()) return null;
-            coordinator.CancelInput(cancelDrag: false);
-            if (!Current()) return null;
-            _dragDrop.Cancel(DragCompletionReason.CompetingInput);
-            if (!Current()) return null;
+            if (!CancelCompetingInput(coordinator, Current)) return null;
             UiWindow child = _context.OpenWindowForOwnerModal(content, options with { Owner = this }, opened =>
             {
                 if (Current())
@@ -265,12 +250,6 @@ public sealed partial class UiWindow
             reservation.Started = true;
             started = true;
             return child;
-        }
-        catch
-        {
-            if (ReferenceEquals(_ownerModalReservation, reservation))
-                ClearOwnerModalReservation(reservation, restoreFocus: false);
-            throw;
         }
         finally
         {

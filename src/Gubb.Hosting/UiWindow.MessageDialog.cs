@@ -301,11 +301,11 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
         return (minimumWidth, minimumHeight);
     }
 
-    internal void MarkPrepared(LogicalBounds bounds, IReadOnlyList<StyleSheet> themes, IReadOnlyList<StyleSheet> authors)
+    internal void MarkPrepared(LogicalBounds bounds, StyleSheet[] themes, StyleSheet[] authors)
     {
         _preparedBounds = bounds;
-        _preparedThemes = themes.ToArray();
-        _preparedAuthors = authors.ToArray();
+        _preparedThemes = themes;
+        _preparedAuthors = authors;
     }
 
     private readonly record struct MessageDialogStyleMetrics(double ShellPaddingLeft, double ShellPaddingRight,

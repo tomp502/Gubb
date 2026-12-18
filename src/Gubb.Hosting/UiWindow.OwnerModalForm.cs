@@ -47,15 +47,8 @@ public sealed partial class UiWindow
             _ownerModalRestoreAttachment = focus.AttachmentVersion;
             _ownerModalRestorePending = false;
             _ownerModalRestorePreserveCurrentFocus = false;
-            coordinator.InvalidatePendingEditorClipboardRead();
-            RetireToolTipForInput();
-            if (!Current()) throw new InvalidOperationException("The owner changed while opening the modal form.");
-            CancelMenuInput(restoreFocus: false);
-            if (!Current()) throw new InvalidOperationException("The owner changed while opening the modal form.");
-            coordinator.CancelInput(cancelDrag: false);
-            if (!Current()) throw new InvalidOperationException("The owner changed while opening the modal form.");
-            _dragDrop.Cancel(DragCompletionReason.CompetingInput);
-            if (!Current()) throw new InvalidOperationException("The owner changed while opening the modal form.");
+            if (!CancelCompetingInput(coordinator, Current))
+                throw new InvalidOperationException("The owner changed while opening the modal form.");
 
             UiWindow child = form.OpenOwnerModal(this, session, opened =>
             {
@@ -83,17 +76,25 @@ public sealed partial class UiWindow
             started = true;
             return session.Handle;
         }
-        catch
-        {
-            if (ReferenceEquals(_ownerModalReservation, reservation))
-                ClearOwnerModalReservation(reservation, restoreFocus: false);
-            throw;
-        }
         finally
         {
             if (ReferenceEquals(_ownerModalReservation, reservation) && (!started || _context.IsRetained))
                 ClearOwnerModalReservation(reservation, restoreFocus: false);
         }
+    }
+
+    private bool CancelCompetingInput(ControlCoordinator coordinator, Func<bool> current)
+    {
+        coordinator.InvalidatePendingEditorClipboardRead();
+        if (!current()) return false;
+        RetireToolTipForInput();
+        if (!current()) return false;
+        CancelMenuInput(restoreFocus: false);
+        if (!current()) return false;
+        coordinator.CancelInput(cancelDrag: false);
+        if (!current()) return false;
+        _dragDrop.Cancel(DragCompletionReason.CompetingInput);
+        return current();
     }
 
     internal void InvokeOwnerModalFormCompletion(Action completed) => Invoke(completed);

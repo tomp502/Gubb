@@ -392,12 +392,7 @@ public partial class DataGrid : UiElement
         internal string Text
         {
             get { VerifyOwnerThread(); return GetPlainTextContent(); }
-            set
-            {
-                VerifyOwnerThread();
-                if (string.Equals(GetPlainTextContent(), value, StringComparison.Ordinal)) return;
-                SetPlainTextContent(value);
-            }
+            set => SetPlainTextContent(value);
         }
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {

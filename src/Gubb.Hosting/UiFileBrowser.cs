@@ -336,13 +336,10 @@ public class UiFileBrowser : UiElement
     {
         VerifyOwnerThread();
         if (_disposed || _browsingStopped || _child is null || _navigationCancellation is not null ||
-            string.IsNullOrWhiteSpace(_currentDirectory) || string.IsNullOrWhiteSpace(absolutePath) ||
-            !Path.IsPathFullyQualified(absolutePath)) return false;
+            string.IsNullOrWhiteSpace(absolutePath) || !Path.IsPathFullyQualified(absolutePath)) return false;
         Navigate(Path.GetFullPath(absolutePath), initial: false, userInitiated: true);
         return true;
     }
-    internal void SetRowIcon(ListItem row, DecodedRasterImage image, bool folder) =>
-        _entries.SetRowDecoration(row, image, folder ? ListBoxRowDecorationKind.Folder : ListBoxRowDecorationKind.File);
     internal bool SetRowIconIfCurrent(ListItem row, DecodedRasterImage image, bool folder)
     {
         if (_disposed || _browsingStopped || !_entryByRow.ContainsKey(row) || !_entries.Owns(row)) return false;
