@@ -92,7 +92,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         wayland = currentWayland;
         hitX = currentHitX;
         hitY = currentHitY;
-        (int x, int y) = map.ToInput(hitX, hitY);
+        (int x, int y) = map.ToInput(hitX, hitY, currentWayland.Geometry);
         (TestingObservation before, double actualX, double actualY, TestingWaylandInputReceipt motion) =
             await ConfirmPointerTargetAsync(id, currentElement, hitX, hitY, window, wayland, attempt, token, x, y)
             .ConfigureAwait(false);
@@ -244,9 +244,11 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             }
         }
         if (first is not { } origin || origin.Observation.Window is not { } originWindow ||
-            originWindow.PointerX is not { } originX || originWindow.PointerY is not { } originY || origin.Motion.ContentX is not { } contentX ||
-            origin.Motion.ContentY is not { } contentY || origin.Observation.Wayland is not { } originWayland ||
-            contentX - originWayland.Geometry.ViewportX != originX || contentY - originWayland.Geometry.ViewportY != originY)
+            originWindow.PointerX is not { } originX || originWindow.PointerY is not { } originY ||
+            origin.Motion.ContentX is not { } originContentX || origin.Motion.ContentY is not { } originContentY ||
+            origin.Observation.Wayland is not { } originWayland ||
+            originContentX - originWayland.Geometry.ViewportX != originX ||
+            originContentY - originWayland.Geometry.ViewportY != originY)
             throw new InvalidOperationException("Bounded movement-only probes near the desktop centre did not enter the authenticated Wayland surface.");
 
         int xDelta = originX < originWindow.ContentWidth / 2 ? 256 : -256;
@@ -260,17 +262,19 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         (TestingObservation yObservation, TestingWaylandInputReceipt yMotion) = await MoveAndObserveAsync(origin.X, yProbe,
             xObservation.Wayland!, xObservation.Wayland!.InputSequence, requireEntry: true, token).ConfigureAwait(false);
         if (xObservation.Window?.PointerX is not { } xSurface || yObservation.Window?.PointerY is not { } ySurface ||
-            xMotion.ContentX is not { } xContent || yMotion.ContentY is not { } yContent ||
-            xContent - xObservation.Wayland!.Geometry.ViewportX != xSurface ||
-            yContent - yObservation.Wayland!.Geometry.ViewportY != ySurface)
+            xMotion.ContentX is not { } xContentX || xMotion.ContentY is not { } xContentY ||
+            yMotion.ContentX is not { } yContentX || yMotion.ContentY is not { } yContentY ||
+            xContentX - xObservation.Wayland!.Geometry.ViewportX != xSurface ||
+            yContentY - yObservation.Wayland.Geometry.ViewportY != ySurface)
             throw new InvalidOperationException("The separated local pointer probes did not return current surface-local positions.");
-        double xScale = (xSurface - originX) / (xProbe - origin.X);
-        double yScale = (ySurface - originY) / (yProbe - origin.Y);
+        double xScale = (xContentX - originContentX) / (xProbe - origin.X);
+        double yScale = (yContentY - originContentY) / (yProbe - origin.Y);
         if (!double.IsFinite(xScale) || !double.IsFinite(yScale) || Math.Abs(xScale) < 0.000001 || Math.Abs(yScale) < 0.000001 ||
             Math.Abs(xObservation.Window!.PointerY!.Value - originY) > 1 ||
             Math.Abs(yObservation.Window!.PointerX!.Value - originX) > 1)
             throw new InvalidOperationException("The movement-only local Wayland mapping probes were not separable on both axes.");
-        _map = new PointerMap(xScale, yScale, originX - origin.X * xScale, originY - origin.Y * yScale);
+        _map = new PointerMap(xScale, yScale,
+            originContentX - origin.X * xScale, originContentY - origin.Y * yScale);
         _lastPointer = (origin.X, yProbe);
         return _map;
     }
@@ -578,10 +582,12 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
     private sealed record PointerMap(double ScaleX, double ScaleY, double OffsetX, double OffsetY)
     {
-        internal (int X, int Y) ToInput(double surfaceX, double surfaceY)
+        internal (int X, int Y) ToInput(double viewportX, double viewportY, TestingWaylandGeometry geometry)
         {
-            int x = checked((int)Math.Round((surfaceX - OffsetX) / ScaleX));
-            int y = checked((int)Math.Round((surfaceY - OffsetY) / ScaleY));
+            double contentX = viewportX + geometry.ViewportX;
+            double contentY = viewportY + geometry.ViewportY;
+            int x = checked((int)Math.Round((contentX - OffsetX) / ScaleX));
+            int y = checked((int)Math.Round((contentY - OffsetY) / ScaleY));
             if ((uint)x > 65535 || (uint)y > 65535) throw new InvalidOperationException("The selected hit point is outside the calibrated uinput range.");
             return (x, y);
         }
