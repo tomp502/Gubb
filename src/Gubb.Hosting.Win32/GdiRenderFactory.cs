@@ -315,9 +315,9 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
         IUiDirectDrawing? direct, UiGeometrySnapshot geometry, int width, int height, uint dpi)
     {
         if (frame is not ControlFrame controls || overlay is not null || direct is not null || controls.HasActiveTransitions ||
-            controls.Controls.Any(control => control.Origin is UiElement element && element.HasCustomContentDrawing) ||
             geometry.Frame is not null || geometry.DiagnosticsFooter is not null || geometry.StatusBarHeight != 0 ||
-            geometry.StatusBarWidth != 0 || geometry.ContentOffsetX != 0 || geometry.ContentOffsetY != 0)
+            geometry.StatusBarWidth != 0 || geometry.ContentOffsetX != 0 || geometry.ContentOffsetY != 0 ||
+            controls.Controls.Any(control => control.Origin is UiElement element && element.HasCustomContentDrawing))
             return null;
         CapturedControl control = default;
         TextBox? source = null;

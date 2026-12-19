@@ -26,10 +26,7 @@ internal sealed partial class GdiDrawingContext
         }
 
         ReadOnlySpan<byte> sourcePixels = source.RgbaPixels;
-        bool hasAlpha = false;
-        for (int i = 3; i < sourcePixels.Length; i += 4)
-            if (sourcePixels[i] != 0) { hasAlpha = true; break; }
-        if (!hasAlpha) return;
+        if (!HasVisibleAlpha(sourcePixels)) return;
 
         GdiAlphaSurface surface = GdiAlphaSurface.CreateImage(deviceContext, source, _retirementOwner);
         Exception? failure = null;
@@ -73,6 +70,14 @@ internal sealed partial class GdiDrawingContext
 
     private static byte Premultiply(byte channel, int alpha) => (byte)((channel * alpha + 127) / 255);
 
+    private static bool HasVisibleAlpha(ReadOnlySpan<byte> rgbaPixels)
+    {
+        for (int index = 3; index < rgbaPixels.Length; index += 4)
+            if (rgbaPixels[index] != 0) return true;
+
+        return false;
+    }
+
     internal sealed class CaptionRasterCache : IDisposable
     {
         private DecodedRasterImage? _source;
@@ -98,9 +103,7 @@ internal sealed partial class GdiDrawingContext
                 }
                 _source = source;
                 ReadOnlySpan<byte> pixels = source.RgbaPixels;
-                _hasAlpha = false;
-                for (int i = 3; i < pixels.Length; i += 4)
-                    if (pixels[i] != 0) { _hasAlpha = true; break; }
+                _hasAlpha = HasVisibleAlpha(pixels);
             }
             if (!_hasAlpha) return null;
             return _surface ??= GdiAlphaSurface.CreateImage(compatibleDc, source, retirementOwner);
