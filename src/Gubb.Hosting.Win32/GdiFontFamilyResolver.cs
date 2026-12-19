@@ -40,6 +40,12 @@ internal sealed class GdiFontFamilyResolver
 
     internal bool IsFamilyAvailable(nint deviceContext, string family) => IsAvailable(deviceContext, family);
 
+    internal string? ResolveRepresentableFamily(nint deviceContext, string requestedFamily)
+    {
+        string? actualFamily = FindAvailableFamily(deviceContext, requestedFamily);
+        return actualFamily is not null && IsRepresentableSingleFamily(actualFamily) ? actualFamily : null;
+    }
+
     internal static bool IsRepresentableSingleFamily(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Any(c => !char.IsLetterOrDigit(c) && c is not (' ' or '-' or '_')))
@@ -123,9 +129,11 @@ internal sealed class GdiFontFamilyResolver
         return true;
     }
 
-    private static bool IsAvailable(nint deviceContext, string family)
+    private static bool IsAvailable(nint deviceContext, string family) => FindAvailableFamily(deviceContext, family) is not null;
+
+    private static string? FindAvailableFamily(nint deviceContext, string family)
     {
-        if (family.Length is 0 or > 31 || family.Contains('\0') || !IsValidUtf16(family)) return false;
+        if (family.Length is 0 or > 31 || family.Contains('\0') || !IsValidUtf16(family)) return null;
 
         var query = new NativeMethods.LogFont
         {
@@ -133,7 +141,7 @@ internal sealed class GdiFontFamilyResolver
             CharacterSet = 1,
             PitchAndFamily = 0
         };
-        bool found = false;
+        string? actualFamily = null;
         Exception? callbackFailure = null;
         NativeMethods.EnumFontFamExProc callback = (ref NativeMethods.LogFont actual, nint textMetric, uint fontType, nint parameter) =>
         {
@@ -141,7 +149,7 @@ internal sealed class GdiFontFamilyResolver
             {
                 if (string.Equals(actual.FaceName, family, StringComparison.OrdinalIgnoreCase))
                 {
-                    found = true;
+                    actualFamily = actual.FaceName.Trim();
                     return 0;
                 }
                 return 1;
@@ -156,7 +164,7 @@ internal sealed class GdiFontFamilyResolver
         GC.KeepAlive(callback);
         if (callbackFailure is not null)
             throw new InvalidOperationException("Font-family enumeration failed inside its callback.", callbackFailure);
-        return found;
+        return actualFamily;
     }
 
     private sealed record Resolution(string? Family);

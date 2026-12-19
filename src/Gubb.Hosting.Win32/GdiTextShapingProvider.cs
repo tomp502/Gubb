@@ -128,9 +128,8 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
             error = "The TextEditor font size is outside the GDI shaping range.";
             return false;
         }
-        IReadOnlyList<string> available = _families.EnumerateRepresentableFamilies(_dc);
-        string? canonical = available.FirstOrDefault(candidate => candidate.Equals(family, StringComparison.OrdinalIgnoreCase));
-        if (canonical is null)
+        string? resolvedFamily = _families.ResolveRepresentableFamily(_dc, family);
+        if (resolvedFamily is null)
         {
             error = $"The GDI renderer does not report '{family}' as an available text family.";
             return false;
@@ -138,10 +137,10 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
 
         FontWeight[] requiredWeights = needsBold && weight == FontWeight.Normal
             ? [FontWeight.Normal, FontWeight.Bold] : [weight];
-        int newFaces = requiredWeights.Count(required => !_faceIds.ContainsKey((canonical, required)));
+        int newFaces = requiredWeights.Count(required => !_faceIds.ContainsKey((resolvedFamily, required)));
         if (_faces.Count + newFaces > MaximumFaces)
         {
-            error = $"The GDI text session uses {_faces.Count} of 32 retained font faces; selecting '{canonical}' needs {newFaces} new face(s).";
+            error = $"The GDI text session uses {_faces.Count} of 32 retained font faces; selecting '{resolvedFamily}' needs {newFaces} new face(s).";
             return false;
         }
 
@@ -150,10 +149,10 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
             int size = (int)requestedSize26;
             foreach (FontWeight required in requiredWeights)
             {
-                int faceId = ResolveExactFaceId(canonical, required);
+                int faceId = ResolveExactFaceId(resolvedFamily, required);
                 ShapeResolved(" ", size, faceId);
             }
-            canonicalFamily = canonical;
+            canonicalFamily = resolvedFamily;
             return true;
         }
         catch (NotSupportedException refusal)
