@@ -123,6 +123,7 @@ internal static partial class Program
             if (string.Equals(request.Operation, "set-css-property", StringComparison.Ordinal)) return SetCssProperty(request);
             if (string.Equals(request.Operation, "code-behind", StringComparison.Ordinal)) return CodeBehind(request);
             if (string.Equals(request.Operation, "set-event", StringComparison.Ordinal)) return SetEvent(request);
+            if (string.Equals(request.Operation, "set-css-property", StringComparison.Ordinal)) return SetCssProperty(request);
             if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
             return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop', 'select', 'properties', 'set-property', 'set-css-property', 'code-behind' or 'set-event'.");
         }
@@ -1403,6 +1404,7 @@ internal static partial class Program
                 LayoutLengthKind.None => "none",
                 _ => string.Empty
             };
+        }
         private static List<CanvasAuthoredEvent> ReadAuthoredEvents(CompiledNodeDefinition node)
         {
             var events = new List<CanvasAuthoredEvent>();
