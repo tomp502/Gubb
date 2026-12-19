@@ -12,6 +12,7 @@
 - The optional native folder picker selects one existing folder on Win32 and Wayland. Multiple-file selection and file-open/save modes remain on the Gubb-drawn picker; the Win32 native picker cannot be cancelled with a cancellation token.
 - UiPilot's `ReadGeometryAsync` now reads committed main-window geometry on Win32 and Wayland. Wayland checks use the local desktop and require the source-built Linux runner; no Linux UiPilot package is provided.
 - The Linux UiPilot runner checks dialog ownership before delivering input, uses the current Wayland keymap for key input, and includes assertion failures alongside the run receipt. These routes still require a local Wayland desktop; this source change is not a runtime acceptance claim.
+- UiPilot keeps the completed input receipt when a later assertion fails, so the attempted and inserted input counts remain available with the failure.
 
 ### Performance
 
@@ -58,6 +59,7 @@
 - Applications can open an in-window popup next to a focusable control with `UiWindow.TryOpenPopup`. `AnchoredPopup.Commit` closes it before applying the selected value; Escape and an outside press dismiss it without changing the selection.
 - The Combined Themes gallery and control guides now show Rating, RangeSlider and SplitButton, plus a segmented Day/Week/Month choice built from associated labels, a `RadioButtonGroup` and scoped CSS.
 - A captured Windows popup release over the status bar reaches its owner, and resizing a window closes an open DatePicker calendar popup. Repeating `DropDownList.SelectedIndex` at its current value preserves type-ahead text; filtered ComboBox accessibility actions select the displayed source item, and blank Calendar cells do not receive the selected-day style.
+- Message dialogs size themselves for wrapped action rows and honour an authored action-row height after style changes.
 - The file picker includes Drives, Home and Documents. During overwrite confirmation, Save As rechecks the destination if it changes. Formatted text that the target editor cannot accept leaves its draft intact; a failed binding Cancel reload preserves the draft.
 - Tooltip hit testing uses the current target after layout changes. UiPilot can read Rating and RangeSlider values and report a TextEditor’s styled viewport and horizontal range even when the scroll bar is hidden.
 - Derived controls created by compiled factories can subscribe to events in their constructors. Initial property notifications are sent before the entire form is ready, so handlers should not assume sibling controls have already been created.
@@ -77,12 +79,13 @@
 - Designer Inspector edits can change linked form field values and headings. Saving and reopening preserves switch and mixed CheckBoxes, ComboBox suggestions and options. Stale Inspector edits require a preview refresh.
 - Edit and save a shared HTML partial from its containing form in Designer. Applying the containing form refreshes every placement of the partial.
 - Project Workbench resets Undo when switching files, even when the text is identical.
+- Project Workbench can cancel a folder scan and open a folder again after cancelling the picker. A successful retry replaces the folder tree and clears the sample editor without changing the sample file; closing the window cancels the scan and prevents a late result from changing the view.
 - Project binding preflight identifies the `BindingClass` form item that needs attention, and unsupported CSS at-rule diagnostics name the actual rule.
 - The Shipping/Billing sample uses replaceable bindings, default and cancel keys and Replace order in package mode with Gubb 0.8.1.
 - Designer can edit the new control examples in HTML. The current `Gubb.CustomControls` source sample demonstrates an application-owned popup through `UiWindow.TryOpenPopup` and `AnchoredPopup`. Build it from current source or with matching packages. The 0.8.1 SDK predates this API.
 - The source includes a Gubb Designer VSIX project for 64-bit Visual Studio Community 2026. It provides Design, Split and Source views, dockable Toolbox, Properties and Document Tree windows, supported HTML and CSS edits and bounded C# control and event-handler generation through Visual Studio undo and save. Build the extension from source; code-behind actions require a resolved target framework.
 - The Visual Studio extension can be built and installed into an existing Visual Studio 2026 Community instance. The build and install steps are documented in the Designer guide; installation requires the instance ID reported by `vswhere` on the developer's machine.
-- Standalone Designer can insert a `Rating` control. Visual Studio Designer keeps an unapplied Properties edit for the same selected control after resize, tracks only CSS files resolved by the form compiler, applies both corner-resize dimensions, and remaps a copied scrollbar to its copied viewport. Generated C# updates refuse malformed region markers instead of replacing nearby handwritten members.
+- Standalone Designer can insert a `Rating` control, edit its values in the source editor and save and reopen them. Its preserve-source mode offers a single Label drag source without palette paging. Visual Studio Designer keeps an unapplied Properties edit for the same selected control after resize, reports the full measured border box in Properties rather than its clipped visible size, tracks only CSS files resolved by the form compiler, applies both corner-resize dimensions, and remaps a copied scrollbar to its copied viewport. Generated C# updates refuse malformed region markers instead of replacing nearby handwritten members.
 - Project Workbench's `--native-folder-picker` option requests the platform folder chooser. On Windows it omits a cancellation token because the native dialog cannot be cancelled while open; Workbench retains its own cancellation for folder scans and result delivery.
 - SearchField package configurations now require an explicit SDK version and package feed. The sample uses source project references by default; public 0.8.1 packages do not contain APIs required by the current source examples.
 
