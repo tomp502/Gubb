@@ -6,6 +6,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using Gubb.Assets;
+using Gubb.Designer.CanvasProtocol;
 using Gubb.Compilation;
 using Gubb.Contracts.Hosting;
 using Gubb.Controls;
@@ -22,7 +23,7 @@ using Gubb.Ui;
 
 namespace Gubb.Designer;
 
-internal static class Program
+internal static partial class Program
 {
     private const string NoopHandler = "designer-noop";
     private const string SelectionChangedHandler = "selection-changed";
@@ -46,6 +47,8 @@ internal static class Program
     {
         try
         {
+            if (args.Length == 1 && args[0] == "--visual-studio-canvas")
+                return RunVisualStudioCanvas();
             if (args.Length > 0 && args[0] == "--run")
             {
                 if (args.Length == 2) return RunCompiled(args[1]);
@@ -587,32 +590,15 @@ internal static class Program
         private readonly Button _promptCancel = new("Cancel");
         private const int DragPageSize = 6;
         private const string ImageStarterPayload = "iVBORw0KGgoAAAANSUhEUgAAAIAAAABQCAYAAADRAH3kAAABD0lEQVR42u3bsQ2AMAwAwexCkyaTMASrMB4NQ9CwAXWgQrQIFAl8ln4B60o7LaXUyOWpD10CAAAAAAAAAAAAAAAAAAAAAIBLbw0AZ6lxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAgBAAAAADASRgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPwCQh7VGbpu70AEAAAAAAAAAAAAAAAAAAHyv8UnHEu4GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeA0DAAAAAAAAAAAAAAAAAABo2g4J7kixcHQ2LgAAAABJRU5ErkJggg==";
-        private static readonly (string Kind, string Caption)[] PaletteKinds =
-        [
-            ("label", "Label"), ("button", "Button"), ("textbox", "TextBox"),
-            ("slider", "Slider"), ("rangeslider", "RangeSlider"), ("progress", "ProgressBar"), ("rating", "Rating"), ("checkbox", "CheckBox"),
-            ("select", "DropDownList"), ("listbox", "ListBox"), ("treeview", "TreeView"),
-            ("groupbox", "GroupBox"), ("expander", "Expander"), ("scrollpanel", "ScrollPanel"),
-            ("timepicker", "TimePicker"), ("colourpicker", "ColourPicker"), ("datepicker", "DatePicker"),
-            ("domainupdown", "DomainUpDown"), ("barchart", "BarChart"),
-            ("numericupdown", "NumericUpDown"), ("togglebutton", "ToggleButton"),
-            ("linklabel", "LinkLabel"), ("combobox", "ComboBox"),
-            ("listview", "ListView"), ("toolbar", "ToolBar"),
-            ("textarea", "TextEditor"), ("colourfield", "ColourField"),
-            ("tabview", "TabView"), ("splitcontainer", "SplitContainer"),
-            ("propertygrid", "PropertyGrid"), ("datagrid", "DataGrid"),
-            ("richtextview", "RichTextView"), ("statusbar", "StatusBar"),
-            ("calendar", "Calendar"), ("filebrowser", "FileBrowser"), ("image", "Image"), ("radiobutton", "RadioButton group"),
-            ("scrollbar", "ScrollBar with viewport")
-        ];
-        private static readonly (string Key, string Caption, string[] Kinds)[] ToolboxGroups =
-        [
-            ("inputs", "Inputs", ["textbox", "textarea", "slider", "rangeslider", "progress", "rating", "numericupdown", "domainupdown"]),
-            ("choices", "Choices and pickers", ["checkbox", "radiobutton", "select", "listbox", "combobox", "togglebutton", "linklabel", "timepicker", "colourpicker", "datepicker", "calendar"]),
-            ("containers", "Containers and navigation", ["groupbox", "expander", "scrollpanel", "filebrowser", "tabview", "splitcontainer", "toolbar", "scrollbar"]),
-            ("data", "Data", ["treeview", "listview", "propertygrid", "datagrid", "barchart"]),
-            ("display", "Display", ["label", "button", "image", "colourfield", "richtextview", "statusbar"])
-        ];
+        private static readonly (string Kind, string Caption)[] PaletteKinds = DesignerToolboxCatalogue.Entries
+            .Where(entry => entry.Standalone)
+            .Select(entry => (entry.Kind, entry.Caption))
+            .ToArray();
+        private static readonly (string Key, string Caption, string[] Kinds)[] ToolboxGroups = DesignerToolboxCatalogue.GroupDefinitions
+            .Select(group => (group.Key, group.Caption, PaletteKinds
+                .Where(item => DesignerToolboxCatalogue.Entries.Any(entry => entry.Kind == item.Kind && entry.GroupKey == group.Key))
+                .Select(item => item.Kind).ToArray()))
+            .ToArray();
         private static readonly StyleSheet DesignerChromeStyles = CreateDesignerChromeStyles();
         private readonly Button[] _dragButtons = Enumerable.Range(0, DragPageSize).Select(_ => new Button("")).ToArray();
         private readonly Button[] _dragRepresentations = Enumerable.Range(0, DragPageSize).Select(_ => new Button("New control")).ToArray();
@@ -3839,6 +3825,13 @@ internal static class Program
             return CreateAddedNodeAt(model, kind, parent, selected, DropPosition.After, out addedIndex, out sourceIndexMap);
         }
 
+        internal static CompiledUiDescription CreateVisualStudioStarter(CompiledUiDescription model,
+            string kind, int parentIndex, out int addedIndex)
+        {
+            return CreateAddedNodeAt(model, kind, parentIndex, null, DropPosition.Append,
+                out addedIndex, out _);
+        }
+
         private static CompiledUiDescription CreateAddedNodeAt(CompiledUiDescription model, string kind, int parent,
             int? referenceNodeIndex, DropPosition position, out int addedIndex, out Dictionary<int, int> sourceIndexMap)
         {
@@ -4689,7 +4682,7 @@ internal static class Program
         }
 
         private static bool SameCompiledNodes(CompiledUiDescription expected, CompiledUiDescription actual) =>
-            SameCompiledNodes(expected, actual, allowJoinedTextAt: null);
+            DesignerSourceEdits.SameCompiledNodes(expected, actual);
 
         private static bool SameCompiledNodes(CompiledUiDescription expected, CompiledUiDescription actual,
             (int NodeIndex, int ContentIndex)? allowJoinedTextAt)
@@ -4753,41 +4746,7 @@ internal static class Program
 
         private static bool InspectorCandidateMatches(CompiledUiDescription original, CompiledUiDescription candidate,
             int index, string source, string id, string classes, string width, string height)
-        {
-            if (original.RootNodeIndex != candidate.RootNodeIndex || original.Nodes.Count != candidate.Nodes.Count ||
-                (uint)index >= (uint)candidate.Nodes.Count) return false;
-            CompiledNodeDefinition before = original.Nodes[index];
-            CompiledNodeDefinition after = candidate.Nodes[index];
-            string? expectedId = id.Length == 0 ? null : id;
-            if (!string.Equals(after.Id, expectedId, StringComparison.Ordinal) ||
-                !string.Equals(DesignerSourceEdits.ReadAuthoredClassText(source, candidate, index), classes, StringComparison.Ordinal)) return false;
-            string[] expectedClasses = classes.Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries)
-                .Distinct(StringComparer.Ordinal).ToArray();
-            expectedClasses = expectedClasses.Concat(after.Kind switch
-            {
-                "slider" => ["gubb-slider"],
-                "rangeslider" => ["gubb-slider", "gubb-range-slider"],
-                "progress" => ["gubb-progress"],
-                "rating" => ["gubb-rating"],
-                "splitbutton" => ["gubb-split-button"],
-                "scrollbar" => ["gubb-scrollbar"],
-                _ => Array.Empty<string>()
-            }).Distinct(StringComparer.Ordinal).ToArray();
-            if (!expectedClasses.SequenceEqual(after.Classes, StringComparer.Ordinal)) return false;
-
-            foreach ((string property, string requested) in new[] { ("width", width), ("height", height) })
-            {
-                int count = after.InlineStyle.Count(declaration => declaration.Key == property);
-                if (count > 1 || (!string.IsNullOrWhiteSpace(requested)) != (count == 1)) return false;
-            }
-            if (!before.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height"))
-                    .SequenceEqual(after.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height")))) return false;
-
-            var expectedNode = new CompiledNodeDefinition(before.Kind, after.Id, before.Tag, after.Classes,
-                before.Properties, after.InlineStyle, before.Content, before.Events, before.IsInstanceBoundary);
-            return SameCompiledNodes(ReplaceNode(original, index, expectedNode), candidate);
-
-        }
+            => DesignerSourceEdits.InspectorCandidateMatches(original, candidate, index, source, id, classes, width, height);
 
         private void ReplaceSourceBeforePreviewRetirement(string expectedText, string replacementText)
         {
@@ -5728,8 +5687,8 @@ internal static class Program
                 catch (ArgumentException) { }
             }
             _authoredClasses.Text = classes;
-            _inlineWidth.Text = InlineDimensionText(node, "width");
-            _inlineHeight.Text = InlineDimensionText(node, "height");
+            _inlineWidth.Text = DesignerSourceEdits.InlineDimensionText(node, "width");
+            _inlineHeight.Text = DesignerSourceEdits.InlineDimensionText(node, "height");
         }
 
         private void RefreshMeasuredSize()
@@ -5800,18 +5759,6 @@ internal static class Program
             _ => false
         };
 
-        private static string InlineDimensionText(CompiledNodeDefinition node, string property)
-        {
-            CompiledStyleValue? declaration = node.InlineStyle.FirstOrDefault(value => value.Key == property);
-            if (declaration is null) return string.Empty;
-            string formatted = HtmlSourceWriter.FormatDeclarations([declaration]);
-            int separator = formatted.IndexOf(':');
-            if (separator < 0) return string.Empty;
-            string value = formatted[(separator + 1)..].Trim();
-            int important = value.LastIndexOf("!important", StringComparison.OrdinalIgnoreCase);
-            return important < 0 ? value : value[..important].TrimEnd();
-        }
-
         private void ApplyInspectorFields()
         {
             if (!TryCurrent(out CompiledUiDescription model) || _document is not { } document) return;
@@ -5837,50 +5784,10 @@ internal static class Program
 
             try
             {
-                string authoredClasses = DesignerSourceEdits.ReadAuthoredClassText(_source.Text, model, index);
-                string source = _source.Text;
-                (string Property, CompiledSourceLocation Location)[] existingDimensions = new[] { "width", "height" }
-                    .Where(property => node.InlineStyle.Any(value => value.Key == property))
-                    .Select(property =>
-                    {
-                        int itemIndex = Array.FindIndex(node.InlineStyle.ToArray(), value => value.Key == property);
-                        CompiledSourceLocation[] locations = model.SourceMap?.Locations.Where(location =>
-                            location.Kind == CompiledSourceRecordKind.InlineDeclaration && location.OwnerIndex == index &&
-                            location.ItemIndex == itemIndex).ToArray() ?? [];
-                        if (locations.Length != 1) throw new InvalidDataException($"The inline {property} source location is ambiguous.");
-                        return (Property: property, Location: locations[0]);
-                    })
-                    .OrderByDescending(item => item.Location.Line)
-                    .ThenByDescending(item => item.Location.Column)
-                    .ToArray();
-                foreach (var item in existingDimensions)
-                {
-                    string requested = item.Property == "width" ? width : height;
-                    string previous = InlineDimensionText(node, item.Property);
-                    if (!string.Equals(previous, requested, StringComparison.Ordinal))
-                        source = DesignerSourceEdits.SetInlineStyleProperty(source, model, index, item.Property, requested);
-                }
-                foreach (string property in new[] { "width", "height" })
-                {
-                    if (node.InlineStyle.Any(value => value.Key == property)) continue;
-                    string requested = property == "width" ? width : height;
-                    if (!string.IsNullOrWhiteSpace(requested))
-                        source = DesignerSourceEdits.SetInlineStyleProperty(source, model, index, property, requested);
-                }
-
-                if (!string.Equals(existingId, replacementId, StringComparison.Ordinal))
-                    source = DesignerSourceEdits.SetAuthoredIdOrClass(source, model, index, "id",
-                        replacementId.Length == 0 ? null : replacementId);
-                if (!string.Equals(authoredClasses, classes, StringComparison.Ordinal))
-                {
-                    CompiledUiDescription identityUpdatedModel = string.Equals(existingId, replacementId, StringComparison.Ordinal)
-                        ? model
-                        : RelativeCssEditMode
-                            ? CompileRelativeHtmlEdit(source, _sourcePath ?? _path.Text.Trim()).Description
-                            : CompileSource(source, _sourcePath ?? _path.Text.Trim()).Description;
-                    source = DesignerSourceEdits.SetAuthoredIdOrClass(source, identityUpdatedModel, index, "class",
-                        classes.Length == 0 ? null : classes);
-                }
+                string source = DesignerSourceEdits.ApplyIdentitySizeFields(_source.Text, model, index,
+                    replacementId, classes, width, height, identitySource => RelativeCssEditMode
+                        ? CompileRelativeHtmlEdit(identitySource, _sourcePath ?? _path.Text.Trim()).Description
+                        : CompileSource(identitySource, _sourcePath ?? _path.Text.Trim()).Description);
                 if (string.Equals(source, _source.Text, StringComparison.Ordinal))
                 {
                     SetStatus("Inspector fields are unchanged.");
@@ -6689,76 +6596,10 @@ internal static class Program
             int parentIndex, UiElement actualParent, int? referenceNodeIndex, out int rawContentIndex,
             out DropAxis axis, out bool reverse)
         {
-            rawContentIndex = -1;
-            axis = default;
-            reverse = false;
-            if ((uint)parentIndex >= (uint)model.Nodes.Count) return false;
-            IReadOnlyList<CompiledContent> content = model.Nodes[parentIndex].Content;
-            IReadOnlyList<UiNode> actualChildren = actualParent.Children;
-            if (actualChildren.Count != content.Count) return false;
-            if (content.Any(item => item is CompiledContent.Text) &&
-                (!actualParent.TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> whiteSpace) ||
-                 whiteSpace.Value is not (WhiteSpaceMode.Normal or WhiteSpaceMode.NoWrap))) return false;
-
-            for (int index = 0; index < content.Count; index++)
-            {
-                switch (content[index])
-                {
-                    case CompiledContent.Text text:
-                        if (!IsAsciiCssWhitespace(text.Value) || actualChildren[index] is not UiText actualText ||
-                            !string.Equals(actualText.Text, text.Value, StringComparison.Ordinal)) return false;
-                        break;
-                    case CompiledContent.Node node:
-                        if (actualChildren[index] is not UiElement child ||
-                            !ReferenceEquals(child, document.ElementAt(node.Index)) ||
-                            !child.TryGetEffectiveStyle(LayoutProperties.Position, out var position) || position.Value != PositionMode.Static ||
-                            !child.TryGetEffectiveStyle(LayoutProperties.Order, out var order) || order.Value != 0) return false;
-                        if (node.Index == referenceNodeIndex) rawContentIndex = index;
-                        break;
-                    default:
-                        return false;
-                }
-            }
-            if (referenceNodeIndex is null) rawContentIndex = content.Count;
-            else if (rawContentIndex < 0) return false;
-
-            if (!actualParent.TryGetEffectiveStyle(LayoutProperties.Display, out var display)) return false;
-            if (display.Value == LayoutDisplay.Block)
-            {
-                axis = DropAxis.Vertical;
-                return true;
-            }
-            if (display.Value != LayoutDisplay.Flex ||
-                !actualParent.TryGetEffectiveStyle(LayoutProperties.Direction, out var direction) ||
-                !actualParent.TryGetEffectiveStyle(LayoutProperties.Wrap, out var wrap) || wrap.Value != FlexWrap.NoWrap)
-                return false;
-            switch (direction.Value)
-            {
-                case FlexDirection.Row:
-                    axis = DropAxis.Horizontal;
-                    break;
-                case FlexDirection.RowReverse:
-                    axis = DropAxis.Horizontal;
-                    reverse = true;
-                    break;
-                case FlexDirection.Column:
-                    axis = DropAxis.Vertical;
-                    break;
-                case FlexDirection.ColumnReverse:
-                    axis = DropAxis.Vertical;
-                    reverse = true;
-                    break;
-                default:
-                    return false;
-            }
-            return true;
-        }
-
-        private static bool IsAsciiCssWhitespace(string value)
-        {
-            foreach (char character in value)
-                if (character is not (' ' or '\t' or '\r' or '\n' or '\f')) return false;
-            return true;
+            bool supported = TryGetCanvasInsertionLayout(document, model, parentIndex, actualParent,
+                referenceNodeIndex, out rawContentIndex, out bool horizontal, out reverse);
+            axis = horizontal ? DropAxis.Horizontal : DropAxis.Vertical;
+            return supported;
         }
 
         private bool IsDropDestinationCurrent(DropDestination destination)

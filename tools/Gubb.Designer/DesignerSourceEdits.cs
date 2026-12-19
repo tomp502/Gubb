@@ -10,6 +10,151 @@ namespace Gubb.Designer;
 /// <summary>Small source-preserving edits for the authored shapes exposed by the Designer.</summary>
 internal static partial class DesignerSourceEdits
 {
+    private static readonly (string Kind, string EventName, string AttributeName)[] VisualStudioAuthoredEvents =
+    [
+        ("button", "Click", "data-gubb-on-click"),
+        ("splitbutton", "Click", "data-gubb-on-click"),
+        ("linklabel", "Click", "data-gubb-on-click"),
+        ("textbox", "TextChanged", "data-gubb-on-text-changed"),
+        ("textarea", "TextChanged", "data-gubb-on-text-changed"),
+        ("select", "SelectionChanged", "data-gubb-on-selection-changed"),
+        ("rangeslider", "SelectionChanged", "data-gubb-on-selection-changed"),
+        ("numericupdown", "ValueChanged", "data-gubb-on-value-changed"),
+        ("combobox", "ValueChanged", "data-gubb-on-value-changed")
+    ];
+
+    internal static IReadOnlyList<string> GetVisualStudioAuthoredEvents(string kind) =>
+        VisualStudioAuthoredEvents.Where(item => item.Kind == kind).Select(item => item.EventName).ToArray();
+
+    internal static bool TryGetVisualStudioEventAttribute(string kind, string eventName, out string attributeName)
+    {
+        foreach (var item in VisualStudioAuthoredEvents)
+        {
+            if (item.Kind != kind || item.EventName != eventName) continue;
+            attributeName = item.AttributeName;
+            return true;
+        }
+
+        attributeName = string.Empty;
+        return false;
+    }
+
+    internal static bool SameCompiledNodes(CompiledUiDescription expected, CompiledUiDescription actual)
+    {
+        if (expected.RootNodeIndex != actual.RootNodeIndex || expected.Nodes.Count != actual.Nodes.Count) return false;
+        for (int index = 0; index < expected.Nodes.Count; index++)
+        {
+            CompiledNodeDefinition left = expected.Nodes[index];
+            CompiledNodeDefinition right = actual.Nodes[index];
+            if (left.Kind != right.Kind || left.Id != right.Id || left.Tag != right.Tag ||
+                left.IsInstanceBoundary != right.IsInstanceBoundary ||
+                !left.Classes.SequenceEqual(right.Classes, StringComparer.Ordinal) ||
+                !left.Properties.SequenceEqual(right.Properties) || !left.InlineStyle.SequenceEqual(right.InlineStyle) ||
+                !left.Content.SequenceEqual(right.Content) || !left.Events.SequenceEqual(right.Events)) return false;
+        }
+        return true;
+    }
+
+    internal static bool InspectorCandidateMatches(CompiledUiDescription original, CompiledUiDescription candidate,
+        int index, string source, string id, string classes, string width, string height)
+    {
+        if (original.RootNodeIndex != candidate.RootNodeIndex || original.Nodes.Count != candidate.Nodes.Count ||
+            (uint)index >= (uint)candidate.Nodes.Count) return false;
+        CompiledNodeDefinition before = original.Nodes[index];
+        CompiledNodeDefinition after = candidate.Nodes[index];
+        string? expectedId = id.Length == 0 ? null : id;
+        if (!string.Equals(after.Id, expectedId, StringComparison.Ordinal) ||
+            !string.Equals(ReadAuthoredClassText(source, candidate, index), classes, StringComparison.Ordinal)) return false;
+        string[] expectedClasses = classes.Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        expectedClasses = expectedClasses.Concat(after.Kind switch
+        {
+            "slider" => ["gubb-slider"],
+            "rangeslider" => ["gubb-slider", "gubb-range-slider"],
+            "progress" => ["gubb-progress"],
+            "rating" => ["gubb-rating"],
+            "splitbutton" => ["gubb-split-button"],
+            "scrollbar" => ["gubb-scrollbar"],
+            _ => Array.Empty<string>()
+        }).Distinct(StringComparer.Ordinal).ToArray();
+        if (!expectedClasses.SequenceEqual(after.Classes, StringComparer.Ordinal)) return false;
+
+        foreach ((string property, string requested) in new[] { ("width", width), ("height", height) })
+        {
+            int count = after.InlineStyle.Count(declaration => declaration.Key == property);
+            if (count > 1 || (!string.IsNullOrWhiteSpace(requested)) != (count == 1)) return false;
+        }
+        if (!before.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height"))
+                .SequenceEqual(after.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height")))) return false;
+
+        var expectedNode = new CompiledNodeDefinition(before.Kind, after.Id, before.Tag, after.Classes,
+            before.Properties, after.InlineStyle, before.Content, before.Events, before.IsInstanceBoundary);
+        CompiledNodeDefinition[] nodes = original.Nodes.ToArray();
+        nodes[index] = expectedNode;
+        var expected = new CompiledUiDescription(nodes, original.Rules, original.RootNodeIndex, original.SourceMap);
+        return SameCompiledNodes(expected, candidate);
+    }
+
+    internal static string InlineDimensionText(CompiledNodeDefinition node, string property)
+    {
+        CompiledStyleValue? declaration = node.InlineStyle.FirstOrDefault(value => value.Key == property);
+        if (declaration is null) return string.Empty;
+        string formatted = Program.HtmlSourceWriter.FormatDeclarations([declaration]);
+        int separator = formatted.IndexOf(':');
+        if (separator < 0) return string.Empty;
+        string value = formatted[(separator + 1)..].Trim();
+        int important = value.LastIndexOf("!important", StringComparison.OrdinalIgnoreCase);
+        return important < 0 ? value : value[..important].TrimEnd();
+    }
+
+    internal static string ApplyIdentitySizeFields(string source, CompiledUiDescription model, int index,
+        string id, string classes, string width, string height,
+        Func<string, CompiledUiDescription> compileAfterIdentity)
+    {
+        ArgumentNullException.ThrowIfNull(compileAfterIdentity);
+        CompiledNodeDefinition node = model.Nodes[index];
+        string existingId = node.Id ?? string.Empty;
+        string existingClasses = ReadAuthoredClassText(source, model, index);
+        (string Property, CompiledSourceLocation Location)[] existingDimensions = new[] { "width", "height" }
+            .Where(property => node.InlineStyle.Any(value => value.Key == property))
+            .Select(property =>
+            {
+                int itemIndex = Array.FindIndex(node.InlineStyle.ToArray(), value => value.Key == property);
+                CompiledSourceLocation[] locations = model.SourceMap?.Locations.Where(location =>
+                    location.Kind == CompiledSourceRecordKind.InlineDeclaration && location.OwnerIndex == index &&
+                    location.ItemIndex == itemIndex).ToArray() ?? [];
+                if (locations.Length != 1) throw Unsupported($"The inline {property} source location is ambiguous.");
+                return (Property: property, Location: locations[0]);
+            })
+            .OrderByDescending(item => item.Location.Line)
+            .ThenByDescending(item => item.Location.Column)
+            .ToArray();
+        foreach (var item in existingDimensions)
+        {
+            string requested = item.Property == "width" ? width : height;
+            if (string.Equals(InlineDimensionText(node, item.Property), requested, StringComparison.Ordinal)) continue;
+            source = SetInlineStyleProperty(source, model, index, item.Property, requested);
+        }
+        foreach (string property in new[] { "width", "height" })
+        {
+            if (node.InlineStyle.Any(value => value.Key == property)) continue;
+            string requested = property == "width" ? width : height;
+            if (!string.IsNullOrWhiteSpace(requested))
+                source = SetInlineStyleProperty(source, model, index, property, requested);
+        }
+        if (!string.Equals(existingId, id, StringComparison.Ordinal))
+            source = SetAuthoredIdOrClass(source, model, index, "id", id.Length == 0 ? null : id);
+        if (!string.Equals(existingClasses, classes, StringComparison.Ordinal))
+        {
+            CompiledUiDescription identityUpdatedModel = string.Equals(existingId, id, StringComparison.Ordinal)
+                ? model
+                : compileAfterIdentity(source);
+            source = SetAuthoredIdOrClass(source, identityUpdatedModel, index, "class",
+                classes.Length == 0 ? null : classes);
+        }
+        return source;
+    }
+
     internal readonly record struct CheckBoxMode(bool SwitchAppearance, bool ThreeState, bool Indeterminate);
 
     internal static CheckBoxMode ReadCheckBoxMode(CompiledNodeDefinition node)
@@ -578,6 +723,21 @@ internal static partial class DesignerSourceEdits
         return result;
     }
 
+    internal static string SetEventHandler(string source, CompiledUiDescription description, int nodeIndex,
+        string eventName, string handlerKey)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        ArgumentNullException.ThrowIfNull(eventName);
+        ArgumentNullException.ThrowIfNull(handlerKey);
+        ParsedDocument document = Parse(source);
+        (CompiledNodeDefinition node, HtmlUiCompiler.Element element) = GetNode(document, description, nodeIndex);
+        if (!TryGetVisualStudioEventAttribute(node.Kind, eventName, out string attributeName))
+            throw Unsupported($"Event '{eventName}' is not supported for kind '{node.Kind}'.");
+        if (eventName == "Click" && element.Attributes.ContainsKey("onclick"))
+            attributeName = "onclick";
+        return SetAttribute(source, element, attributeName, handlerKey);
+    }
+
     private static ParsedDocument Parse(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -612,6 +772,62 @@ internal static partial class DesignerSourceEdits
         catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
         {
             throw new InvalidDataException("HTML source could not be parsed for a source-preserving edit.", error);
+        }
+    }
+
+    internal static IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> ReadSourceSpans(
+        string source, CompiledUiDescription description, string formPath)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        if (description.SourceMap is null) return new Dictionary<int, (int, int)>();
+
+        ParsedDocument document;
+        try
+        {
+            document = Parse(source);
+        }
+        catch (InvalidDataException)
+        {
+            return new Dictionary<int, (int, int)>();
+        }
+        string expectedPath = Path.GetFullPath(formPath);
+        var spans = new Dictionary<int, (int, int)>();
+        foreach (IGrouping<int, CompiledSourceLocation> nodeLocations in description.SourceMap.Locations
+                     .Where(location => location.Kind == CompiledSourceRecordKind.Node)
+                     .GroupBy(location => location.OwnerIndex))
+        {
+            if ((uint)nodeLocations.Key >= (uint)description.Nodes.Count) continue;
+            CompiledSourceLocation[] locations = nodeLocations.ToArray();
+            if (locations.Length != 1 || !SameSourcePath(locations[0].File, expectedPath)) continue;
+
+            CompiledSourceLocation location = locations[0];
+            if (!document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
+                !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
+
+            CompiledNodeDefinition node = description.Nodes[nodeLocations.Key];
+            if (!string.Equals(element.Name, node.Tag, StringComparison.Ordinal)) continue;
+            bool hasId = element.Attributes.TryGetValue("id", out HtmlUiCompiler.Attribute? id);
+            bool idMatches = node.Id is null ? !hasId : hasId && id!.Value == node.Id;
+            if (!idMatches) continue;
+            if (element.EndOffset <= element.Offset || element.EndOffset > source.Length) continue;
+
+            spans.Add(nodeLocations.Key, (element.Offset, element.EndOffset));
+        }
+        return spans;
+    }
+
+    private static bool SameSourcePath(string sourcePath, string expectedPath)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath)) return false;
+        try
+        {
+            StringComparison comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return string.Equals(Path.GetFullPath(sourcePath), expectedPath, comparison);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
         }
     }
 
