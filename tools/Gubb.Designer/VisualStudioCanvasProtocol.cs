@@ -11,7 +11,7 @@ namespace Gubb.Designer.CanvasProtocol;
 internal sealed class CanvasRequest
 {
     [DataMember(Order = 1)] public long RequestId { get; set; }
-    // Expected values include "properties" and "set-property".
+    // Expected values include "properties", "set-property", "code-behind" and "set-event".
     [DataMember(Order = 2)] public string Operation { get; set; } = string.Empty;
     [DataMember(Order = 3)] public string FormPath { get; set; } = string.Empty;
     [DataMember(Order = 4)] public string ProjectRoot { get; set; } = string.Empty;
@@ -29,6 +29,7 @@ internal sealed class CanvasRequest
     [DataMember(Order = 14)] public int? NodeIndex { get; set; }
     [DataMember(Order = 15)] public CanvasPropertyEdit? PropertyEdit { get; set; }
     [DataMember(Order = 16)] public int? InsertionOffset { get; set; }
+    [DataMember(Order = 19)] public CanvasEventEdit? EventEdit { get; set; }
 }
 
 [DataContract]
@@ -59,6 +60,7 @@ internal sealed class CanvasResponse
     [DataMember(Order = 13)] public int? SelectedNodeIndex { get; set; }
     [DataMember(Order = 14)] public CanvasControlProperties? Properties { get; set; }
     [DataMember(Order = 15)] public CanvasSourceReplacement? Replacement { get; set; }
+    [DataMember(Order = 18)] public CanvasCodeModel? CodeModel { get; set; }
 }
 
 [DataContract]
@@ -77,6 +79,41 @@ internal sealed class CanvasControlProperties
     [DataMember(Order = 11)] public bool CanEditIdentitySize { get; set; }
     [DataMember(Order = 12)] public bool CanEditColour { get; set; }
     [DataMember(Order = 13)] public string EditRestriction { get; set; } = string.Empty;
+    [DataMember(Order = 16)] public List<CanvasAuthoredEvent> Events { get; set; } = new();
+}
+
+[DataContract]
+internal sealed class CanvasEventEdit
+{
+    [DataMember(Order = 1)] public string EventName { get; set; } = string.Empty;
+    [DataMember(Order = 2)] public string HandlerKey { get; set; } = string.Empty;
+}
+
+[DataContract]
+internal sealed class CanvasAuthoredEvent
+{
+    [DataMember(Order = 1)] public string EventName { get; set; } = string.Empty;
+    [DataMember(Order = 2)] public string HandlerKey { get; set; } = string.Empty;
+    [DataMember(Order = 3)] public bool IsSupported { get; set; }
+    [DataMember(Order = 4)] public string UnsupportedReason { get; set; } = string.Empty;
+}
+
+[DataContract]
+internal sealed class CanvasCodeModel
+{
+    [DataMember(Order = 1)] public List<CanvasCodeNode> Nodes { get; set; } = new();
+    [DataMember(Order = 2)] public List<string> HandlerKeys { get; set; } = new();
+}
+
+[DataContract]
+internal sealed class CanvasCodeNode
+{
+    [DataMember(Order = 1)] public int NodeIndex { get; set; }
+    [DataMember(Order = 2)] public string Id { get; set; } = string.Empty;
+    [DataMember(Order = 3)] public string ElementType { get; set; } = string.Empty;
+    [DataMember(Order = 4)] public bool IsAddressable { get; set; }
+    [DataMember(Order = 5)] public string UnsupportedReason { get; set; } = string.Empty;
+    [DataMember(Order = 6)] public List<string> HandlerKeys { get; set; } = new();
 }
 
 [DataContract]

@@ -10,6 +10,35 @@ namespace Gubb.Designer;
 /// <summary>Small source-preserving edits for the authored shapes exposed by the Designer.</summary>
 internal static partial class DesignerSourceEdits
 {
+    private static readonly (string Kind, string EventName, string AttributeName)[] VisualStudioAuthoredEvents =
+    [
+        ("button", "Click", "data-gubb-on-click"),
+        ("splitbutton", "Click", "data-gubb-on-click"),
+        ("linklabel", "Click", "data-gubb-on-click"),
+        ("textbox", "TextChanged", "data-gubb-on-text-changed"),
+        ("textarea", "TextChanged", "data-gubb-on-text-changed"),
+        ("select", "SelectionChanged", "data-gubb-on-selection-changed"),
+        ("rangeslider", "SelectionChanged", "data-gubb-on-selection-changed"),
+        ("numericupdown", "ValueChanged", "data-gubb-on-value-changed"),
+        ("combobox", "ValueChanged", "data-gubb-on-value-changed")
+    ];
+
+    internal static IReadOnlyList<string> GetVisualStudioAuthoredEvents(string kind) =>
+        VisualStudioAuthoredEvents.Where(item => item.Kind == kind).Select(item => item.EventName).ToArray();
+
+    internal static bool TryGetVisualStudioEventAttribute(string kind, string eventName, out string attributeName)
+    {
+        foreach (var item in VisualStudioAuthoredEvents)
+        {
+            if (item.Kind != kind || item.EventName != eventName) continue;
+            attributeName = item.AttributeName;
+            return true;
+        }
+
+        attributeName = string.Empty;
+        return false;
+    }
+
     internal static bool SameCompiledNodes(CompiledUiDescription expected, CompiledUiDescription actual)
     {
         if (expected.RootNodeIndex != actual.RootNodeIndex || expected.Nodes.Count != actual.Nodes.Count) return false;
@@ -672,6 +701,21 @@ internal static partial class DesignerSourceEdits
             result[location.OwnerIndex] = (clickAttribute, hasExplicitType, typeValue);
         }
         return result;
+    }
+
+    internal static string SetEventHandler(string source, CompiledUiDescription description, int nodeIndex,
+        string eventName, string handlerKey)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        ArgumentNullException.ThrowIfNull(eventName);
+        ArgumentNullException.ThrowIfNull(handlerKey);
+        ParsedDocument document = Parse(source);
+        (CompiledNodeDefinition node, HtmlUiCompiler.Element element) = GetNode(document, description, nodeIndex);
+        if (!TryGetVisualStudioEventAttribute(node.Kind, eventName, out string attributeName))
+            throw Unsupported($"Event '{eventName}' is not supported for kind '{node.Kind}'.");
+        if (eventName == "Click" && element.Attributes.ContainsKey("onclick"))
+            attributeName = "onclick";
+        return SetAttribute(source, element, attributeName, handlerKey);
     }
 
     private static ParsedDocument Parse(string source)
