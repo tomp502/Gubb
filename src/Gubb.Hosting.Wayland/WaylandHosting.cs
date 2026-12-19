@@ -510,33 +510,33 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
             pointerListener = Listen(pointer,
                 new PointerEnter((d, p, serial, surface, x, y) => Safe(() =>
                 {
-                    TestingEvidence?.PointerEnter(surface, serial, x, y);
                     WaylandNativeWindow? next = Find(surface);
+                    next?.ActiveTestingEvidence?.PointerEnter(surface, serial, x, y);
                     if (!ReferenceEquals(pointerTarget, next)) pointerTarget?.CancelInput();
                     pointerTarget = next;
                     pointerTarget?.PointerEntered(serial, x, y);
                 })),
                 new PointerLeave((d, p, serial, surface) => Safe(() =>
                 {
-                    TestingEvidence?.PointerLeave(surface, serial);
+                    Find(surface)?.ActiveTestingEvidence?.PointerLeave(surface, serial);
                     if (pointerTarget?.Surface == surface) pointerTarget.PointerLeft();
                 })),
                 new PointerMotion((d, p, time, x, y) => Safe(() =>
                 {
-                    TestingEvidence?.PointerMotion(pointerTarget, time, x, y);
+                    pointerTarget?.ActiveTestingEvidence?.PointerMotion(pointerTarget, time, x, y);
                     pointerTarget?.PointerMoved(x, y);
                 })),
                 new PointerButton((d, p, serial, time, button, state) => Safe(() =>
                 {
                     WaylandNativeWindow? target = pointerTarget;
                     if (target is null) return;
-                    TestingEvidence?.PointerButton(target, serial, time, button, state);
+                    target.ActiveTestingEvidence?.PointerButton(target, serial, time, button, state);
                     bool down = state != 0;
                     target.WithClipboardSerial(serial, !down, () => target.PointerButton(serial, time, button, down));
                 })),
                 new PointerAxis((d, p, time, axis, value) => Safe(() =>
                 {
-                    TestingEvidence?.PointerAxis(pointerTarget, time, axis, value);
+                    pointerTarget?.ActiveTestingEvidence?.PointerAxis(pointerTarget, time, axis, value);
                     pointerTarget?.PointerWheel(axis, value);
                 })));
         }
@@ -558,7 +558,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 })),
                 new KeyboardEnter((_, _, serial, surface, keys) => Safe(() =>
                 {
-                    TestingEvidence?.KeyboardEnter(surface, serial);
+                    Find(surface)?.ActiveTestingEvidence?.KeyboardEnter(surface, serial);
                     textRepeat = null;
                     WaylandNativeWindow? previous = keyboardTarget;
                     ResetCompose();
@@ -569,7 +569,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 })),
                 new PointerLeave((_, _, serial, surface) => Safe(() =>
                 {
-                    TestingEvidence?.KeyboardLeave(surface, serial);
+                    Find(surface)?.ActiveTestingEvidence?.KeyboardLeave(surface, serial);
                     if (keyboardTarget?.Surface != surface) return;
                     WaylandNativeWindow previous = keyboardTarget;
                     ResetCompose();
@@ -581,7 +581,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 {
                     WaylandNativeWindow? target = keyboardTarget;
                     if (target is null) return;
-                    TestingEvidence?.KeyboardKey(target, serial, time, key, state);
+                    target.ActiveTestingEvidence?.KeyboardKey(target, serial, time, key, state);
                     bool down = state != 0;
                     if (!down) CancelTextRepeat(target, key);
                     target.WithClipboardSerial(serial, true, () => target.Key(key, down));
@@ -701,14 +701,14 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     {
         if (pointer == 0 && pointerListener == 0) return;
         nint proxy = pointer, listener = pointerListener;
-        if (proxy != 0) TestingEvidence?.LosePointer();
+        if (proxy != 0) pointerTarget?.ActiveTestingEvidence?.LosePointer();
         RetireSeatInput(ref pointer, ref pointerListener, proxy, listener, 1);
     }
     private void ReleaseKeyboard()
     {
         if (keyboard == 0 && keyboardListener == 0) return;
         nint proxy = keyboard, listener = keyboardListener;
-        if (proxy != 0) TestingEvidence?.LoseKeyboard();
+        if (proxy != 0) keyboardTarget?.ActiveTestingEvidence?.LoseKeyboard();
         RetireSeatInput(ref keyboard, ref keyboardListener, proxy, listener, 0);
     }
     private void RetireSeatInput(ref nint proxySlot, ref nint listenerSlot, nint originalProxy, nint originalListener, uint releaseOpcode)
@@ -931,6 +931,9 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         })),
             new EmptyEvent((_, _) => Safe(() => window.OnCloseRequest())));
         Text(toplevel, 2, window.Title);
+        if (window.CreationOptions.Owner is { } testingOwner &&
+            context.FindWindow(testingOwner)?.ActiveTestingEvidence is { } ownerEvidence)
+            StartOwnedTestingObservation(window.Title, ownerEvidence.Token);
         Text(toplevel, 3, window is WaylandGameWindowClient gameClient ? gameClient.AppId : context.WaylandAppId);
         if (context.DecorationManager != 0)
         {

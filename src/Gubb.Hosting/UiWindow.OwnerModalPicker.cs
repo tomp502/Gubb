@@ -15,7 +15,7 @@ public sealed partial class UiWindow
     private long _ownerModalRestoreAttachment;
     private bool _ownerModalRestorePending;
     private bool _ownerModalRestorePreserveCurrentFocus;
-    private (OwnerModalTestingRole Role, long Revision, nint Handle)? _verifiedOwnerModalTestingRetirement;
+    private (OwnerModalTestingRole Role, long Revision, nint Handle, uint? SurfaceId)? _verifiedOwnerModalTestingRetirement;
     internal long OwnerModalInputRevision { get; private set; }
 
     private sealed class OwnerModalReservation(OwnerModalTestingRole? testingRole,
@@ -67,18 +67,20 @@ public sealed partial class UiWindow
     }
 
     internal bool TryGetVerifiedOwnerModalTestingRetirement(out OwnerModalTestingRole role,
-        out long revision, out nint handle)
+        out long revision, out nint handle, out uint? surfaceId)
     {
         if (_verifiedOwnerModalTestingRetirement is { } retirement)
         {
             role = retirement.Role;
             revision = retirement.Revision;
             handle = retirement.Handle;
+            surfaceId = retirement.SurfaceId;
             return true;
         }
         role = default;
         revision = 0;
         handle = 0;
+        surfaceId = null;
         return false;
     }
 

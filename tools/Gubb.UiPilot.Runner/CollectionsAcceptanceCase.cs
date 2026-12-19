@@ -5,7 +5,7 @@ internal static class CollectionsAcceptanceCase
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
-        Console.WriteLine("INFO This Win32 acceptance case does not exercise ListView divider dragging.");
+        Console.WriteLine("INFO This acceptance case does not exercise ListView divider dragging.");
 
         await StepAsync("TreeView append/order/expansion/selection", async () =>
         {

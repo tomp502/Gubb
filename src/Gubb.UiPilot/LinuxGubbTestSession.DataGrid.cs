@@ -115,7 +115,8 @@ internal sealed partial class LinuxGubbTestSession
             Update(attempt, step => step with { WaylandInput = evidence });
         }
 
-        await ConfirmGridButtonPairAsync(id, cell, admission, evidence, attempt, token).ConfigureAwait(false);
+        await ConfirmGridButtonPairAsync(id, cell, admission, evidence, attempt, token,
+            requireCellAfterClick: false).ConfigureAwait(false);
     }
 
     protected override async Task DoubleClickDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,

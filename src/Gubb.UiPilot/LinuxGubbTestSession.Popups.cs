@@ -105,7 +105,28 @@ internal sealed partial class LinuxGubbTestSession
             currentGeneration == popupGeneration;
 
         await SendTypedKeyAsync(key, request, IsCurrent, allowBlockedAfterInput: true,
-            verifyAfter: key == GubbTestKey.Escape ? null : IsCurrent, attempt, token).ConfigureAwait(false);
+            verifyAfter: null, attempt, token).ConfigureAwait(false);
+        if (key != GubbTestKey.Down) return;
+
+        TestingObservation after;
+        while (true)
+        {
+            after = await ObserveAsync(new TestingRequest(locator.CalendarId)
+            {
+                CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName,
+                WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+            }, attempt, token, allowUnsupported: true, allowBlocked: true, recordText: false).ConfigureAwait(false);
+            if (after.Status != "not-ready") break;
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
+        if (after is not { Status: "ok", CalendarDateProtocol: TestingProtocol.CalendarDateProtocolName,
+                Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true } window,
+                Wayland: { KeyboardEntered: true }, CalendarDate: { } current } ||
+            window.Id != locator.WindowId || current.WindowId != locator.WindowId ||
+            current.OwnerIdentity != locator.OwnerIdentity || current.OwnerAttachment != locator.OwnerAttachment ||
+            current.PopupGeneration != popupGeneration || !current.Enabled || !current.Visible)
+            throw new InvalidOperationException("DatePicker Down changed or retired the exact live popup owner.");
     }
 
     protected override async Task PressMenuEscapeAsync(TestingMenuSnapshot expected, string? dialogToken,
@@ -157,6 +178,7 @@ internal sealed partial class LinuxGubbTestSession
         _ = await ReadCurrent().ConfigureAwait(false);
         TestingObservation before = await ReadCurrent().ConfigureAwait(false);
         TestingWaylandObservation wayland = before.Wayland!;
+        bool blockedAtAdmission = before.Window?.InputBlocked == true;
         uint code = ResolveKey(key, wayland.Keyboard!);
         var expectedEvents = new (uint Code, bool Down)[] { (code, true), (code, false) };
         var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, code, null, []);
@@ -168,7 +190,8 @@ internal sealed partial class LinuxGubbTestSession
             Update(attempt, step => step with { Phase = "local Linux typed popup key", WaylandInput = evidence });
         }
         await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
-            expectedEvents, allowBlockedAfterInput: allowBlockedAfterInput).ConfigureAwait(false);
+            expectedEvents, allowBlockedAfterInput: allowBlockedAfterInput,
+            allowBlockedAtAdmission: allowBlockedAfterInput && blockedAtAdmission).ConfigureAwait(false);
         if (verifyAfter is not null)
         {
             TestingObservation after = await ReadCurrent().ConfigureAwait(false);
@@ -184,9 +207,18 @@ internal sealed partial class LinuxGubbTestSession
             .ConfigureAwait(false);
         if (initial.ComboBoxDisclosure is null || initial.Status != "ok")
             throw new InvalidOperationException($"The ComboBox disclosure has no authenticated Wayland admission. {initial.Detail}");
+        TestingComboBoxDisclosureState initialDisclosure = initial.ComboBoxDisclosure;
+
+        Task<TestingObservation> ObserveDisclosure(double? x, double? y, long? _)
+        {
+            TestingComboBoxDisclosureTarget? target = x is double actualX && y is double actualY
+                ? ToDisclosureTarget(initialDisclosure, actualX, actualY)
+                : null;
+            return ObserveComboBoxDisclosureAsync(id, x, y, target, attempt, token);
+        }
 
         await ClickTypedPointAsync(attempt, token,
-            (x, y, _) => ObserveComboBoxDisclosureAsync(id, x, y, null, attempt, token),
+            ObserveDisclosure,
             observation => observation.ComboBoxDisclosure is { } state ? (state.HitX, state.HitY) : null,
             observation => observation is { Status: "ok", Window: { Host: "Wayland", Handle: 0,
                     KeyboardFocused: true, InputBlocked: false }, ComboBoxDisclosureProtocol: TestingProtocol.ComboBoxPopupV1,
@@ -356,27 +388,35 @@ internal sealed partial class LinuxGubbTestSession
         await ConfirmMenuWheelAsync(expected, motion, detents, evidence, attempt, token).ConfigureAwait(false);
     }
 
-    private async Task<TestingObservation> ReadMenuV2Async(ActionAttempt attempt, CancellationToken token)
+    private async Task<TestingObservation> ReadMenuV2Async(ActionAttempt attempt, CancellationToken token,
+        TestingMenuActionTarget? target = null, long? after = null)
     {
-        TestingObservation observation = await ObserveAsync(new TestingRequest { MenuProtocol = TestingProtocol.MenuV2 },
-            attempt, token, allowUnsupported: true, allowBlocked: true).ConfigureAwait(false);
-        if (observation.MenuProtocol != TestingProtocol.MenuV2)
-            throw new NotSupportedException("The Linux menu route requires the current pane identity protocol.");
-        if (observation.Status != "ok" || observation.Window is null)
-            throw new InvalidOperationException($"Menu observation returned '{observation.Status}'. {observation.Detail}");
-        return observation;
+        while (true)
+        {
+            var request = new TestingRequest
+            {
+                MenuProtocol = TestingProtocol.MenuV2,
+                MenuActionTarget = target,
+                AfterInputSequence = after
+            };
+            TestingObservation observation = await ObserveAsync(request, attempt, token,
+                allowUnsupported: true, allowBlocked: true, recordText: target is null).ConfigureAwait(false);
+            if (observation.MenuProtocol != TestingProtocol.MenuV2)
+                throw new NotSupportedException("The Linux menu route requires the current pane identity protocol.");
+            if (observation.Status == "not-ready")
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+            if (observation.Status != "ok" || observation.Window is null)
+                throw new InvalidOperationException($"Menu observation returned '{observation.Status}'. {observation.Detail}");
+            return observation;
+        }
     }
 
     private async Task<TestingObservation> ObserveMenuActionAsync(TestingMenuActionTarget target, long? after,
         ActionAttempt attempt, CancellationToken token) =>
-        await ObserveAsync(new TestingRequest
-        {
-            MenuProtocol = TestingProtocol.MenuV2,
-            MenuActionTarget = target,
-            X = target.X,
-            Y = target.Y,
-            AfterInputSequence = after
-        }, attempt, token, allowUnsupported: true, allowBlocked: true, recordText: false).ConfigureAwait(false);
+        await ReadMenuV2Async(attempt, token, target, after).ConfigureAwait(false);
 
     private static bool IsMenuCandidate(TestingObservation observation, TestingMenuSnapshot expected,
         TestingMenuActionTarget target) =>
@@ -397,7 +437,13 @@ internal sealed partial class LinuxGubbTestSession
     {
         if (first.Menu is not { } left || second.Menu is not { } right ||
             !SameMenuIdentity(left, right) || !SameMenuPane(left, right)) return false;
-        return left.Rows.SequenceEqual(right.Rows);
+        if (left.Rows.Count != right.Rows.Count) return false;
+        for (int i = 0; i < left.Rows.Count; i++)
+        {
+            if ((left.Rows[i] with { Selected = false }) != (right.Rows[i] with { Selected = false }))
+                return false;
+        }
+        return true;
     }
 
     private static bool SameMenuIdentity(TestingMenuSnapshot? first, TestingMenuSnapshot? second) =>
@@ -507,8 +553,28 @@ internal sealed partial class LinuxGubbTestSession
             throw new InvalidOperationException("The typed Wayland target changed during pointer calibration.");
 
         (int inputX, int inputY) = map.ToInput(candidateHit.X, candidateHit.Y, wayland.Geometry);
+        if (_lastPointer == (inputX, inputY))
+        {
+            int awayX = inputX <= 65279 ? inputX + 256 : inputX - 256;
+            Update(attempt, step => step with
+            {
+                Phase = "move away before typed target",
+                LogicalHitX = candidateHit.X,
+                LogicalHitY = candidateHit.Y
+            });
+            var away = await MoveAndObserveAsync(awayX, inputY, wayland, wayland.InputSequence,
+                requireEntry: false, token).ConfigureAwait(false);
+            wayland = away.Observation.Wayland ?? wayland;
+        }
+
+        Update(attempt, step => step with
+        {
+            Phase = "move to admitted typed target",
+            LogicalHitX = candidateHit.X,
+            LogicalHitY = candidateHit.Y
+        });
         (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
-            wayland, wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
+            wayland, wayland.InputSequence, requireEntry: true, token, attempt: attempt).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } movedWindow,
                 Wayland: { PointerEntered: true } movedWayland } || movedWindow.Id != window.Id ||
             movedWindow.KeyboardFocused != true || movedWindow.InputBlocked && !allowInputBlocked ||
@@ -516,6 +582,12 @@ internal sealed partial class LinuxGubbTestSession
             Math.Abs(actualX - candidateHit.X) > 1 || Math.Abs(actualY - candidateHit.Y) > 1)
             throw new InvalidOperationException("The Wayland pointer did not reach the admitted typed target.");
 
+        Update(attempt, step => step with
+        {
+            Phase = "recheck realised typed target point",
+            LogicalHitX = actualX,
+            LogicalHitY = actualY
+        });
         TestingObservation exact = await observe(actualX, actualY, null).ConfigureAwait(false);
         if (!isAdmitted(exact) ||
             exact.Window is not { } exactWindow || exact.Wayland is not { PointerEntered: true } exactWayland ||
@@ -542,7 +614,7 @@ internal sealed partial class LinuxGubbTestSession
 
         GubbTestWaylandInput evidence = new("unconfirmed", confirmedWayland.InputSequence, 0x110,
             ToEvent(motion), []);
-        Update(attempt, step => step with { Phase = "local Linux typed pointer click", LogicalHitX = actualX, LogicalHitY = actualY });
+        Update(attempt, step => step with { Phase = "local Linux typed pointer click" });
         lock (InputGate)
         {
             VerifyCanSendInput(token);
@@ -627,6 +699,12 @@ internal sealed partial class LinuxGubbTestSession
         new(row.OwnerIdentity, row.OwnerAttachment, row.PopupGeneration, row.Index, row.Label, row.RowAttachment,
             row.Left, row.Top, row.Width, row.Height, row.ClipLeft, row.ClipTop, row.ClipWidth, row.ClipHeight,
             row.AncestorClipLeft, row.AncestorClipTop, row.AncestorClipWidth, row.AncestorClipHeight, x, y);
+
+    private static TestingComboBoxDisclosureTarget ToDisclosureTarget(TestingComboBoxDisclosureState state,
+        double x, double y) => new(state.OwnerIdentity, state.OwnerAttachment, state.ArrowAttachment,
+        state.Left, state.Top, state.Width, state.Height, state.ClipLeft, state.ClipTop,
+        state.ClipWidth, state.ClipHeight, state.AncestorClipLeft, state.AncestorClipTop,
+        state.AncestorClipWidth, state.AncestorClipHeight, x, y);
 
     private static bool SameComboDisclosure(TestingObservation first, TestingObservation second)
     {

@@ -119,7 +119,7 @@ public static partial class GubbTest
         catch (Exception error) { failure = error; }
 
         var cleanupErrors = new List<string>();
-        Task? lastAction = session?.Stop();
+        Task? lastAction = session?.Stop(preserveCurrentDialogBinding: true);
         bool actionsQuiesced = true;
         try { await runLifetime.CancelAsync().WaitAsync(CleanupTimeout).ConfigureAwait(false); }
         catch (Exception error) { cleanupErrors.Add($"Run cancellation failed. {Clean(error.Message)}"); }

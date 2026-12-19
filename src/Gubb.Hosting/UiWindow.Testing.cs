@@ -10,6 +10,10 @@ internal interface IUiTestingWaylandWindow
 {
     void StartTestingObservation(string marker, CancellationToken token);
     TestingWaylandObservation? ObserveTestingWayland(long? afterInputSequence, bool includeKeyboard);
+    uint? TestingSurfaceId { get; }
+    long TestingInputSequence { get; }
+    (double X, double Y)? TestingPointerContentPosition { get; }
+    TestingWaylandInputBatch? ReadRecentTestingInputReceipts();
 }
 
 internal interface IUiTestingKeyboardFactsWindow
@@ -65,6 +69,7 @@ public sealed partial class UiWindow
 
     internal string TestingWindowTitle => _title;
     internal UiNativeTarget? TestingNativeTarget => _native?.Target;
+    internal uint? TestingWaylandSurfaceId => (_native as IUiTestingWaylandWindow)?.TestingSurfaceId;
     internal ControlCoordinator? TestingCoordinator => _coordinator;
     internal long TestingInteractionGeometryRevision => _interactionGeometryRevision;
     internal bool IsRetainedForTesting => _context.IsRetained;
@@ -109,11 +114,24 @@ public sealed partial class UiWindow
             !TryGetOwnerModalTestingChild(out UiWindow reservedChild, out OwnerModalTestingRole role, out long revision) ||
             !ReferenceEquals(reservedChild, child) ||
             !child.TryGetVerifiedOwnerModalTestingRetirement(out OwnerModalTestingRole retiredRole,
-                out long retiredRevision, out nint retiredHandle) ||
-            role != retiredRole || revision != retiredRevision || retiredHandle == 0)
+                out long retiredRevision, out nint retiredHandle, out uint? retiredSurfaceId) ||
+            role != retiredRole || revision != retiredRevision || retiredHandle == 0 && retiredSurfaceId is null)
             return;
 
-        _testingHost.RecordDialogRetirement(child, role, revision, retiredHandle);
+        _testingHost.RecordDialogRetirement(child, role, revision, retiredHandle, retiredSurfaceId);
+    }
+
+    internal void CaptureTestingDialogReceipts(UiWindow child, OwnerModalTestingRole role, long revision,
+        uint surfaceId, long inputSequence, TestingWaylandInputBatch receipts)
+    {
+        VerifyOwnerThread();
+        if (_state != UiWindowState.Open || _context.IsRetained || _testingHost is null ||
+            !TryGetOwnerModalTestingChild(out UiWindow reservedChild, out OwnerModalTestingRole currentRole,
+                out long currentRevision) || !ReferenceEquals(reservedChild, child) || currentRole != role ||
+            currentRevision != revision)
+            return;
+
+        _testingHost.CaptureDialogReceipts(child, role, revision, surfaceId, inputSequence, receipts);
     }
 
     private void StopTestingHost()
@@ -201,7 +219,9 @@ public sealed partial class UiWindow
         bool inputBlocked = !surfaceVisible || IsTestingInputBlocked(coordinator, facts);
         UiNativeTarget target = native.Target;
         LogicalBounds viewport = geometry.Public.ContentBounds;
-        var pointer = coordinator.ObservedPointer;
+        var pointer = _native is IUiTestingWaylandWindow waylandWindow
+            ? waylandWindow.TestingPointerContentPosition
+            : coordinator.ObservedPointer;
         var window = new TestingWindow(windowId, target.Kind == UiNativeTargetKind.Win32 ? target.Window : 0,
             native.DiagnosticPlatform, _rendering.Factory.DiagnosticsName, native.DiagnosticFrameStatus, _title,
             geometry.Public.Scale, geometry.ContentOffsetX, geometry.ContentOffsetY, viewport.Width, viewport.Height,
@@ -341,7 +361,8 @@ public sealed partial class UiWindow
             Selected = resolvedDialogPartSelected,
             PickerPromptActionCandidate = allowPickerOverwritePromptAction ? pickerPromptActionCandidate : null,
             PickerPromptActionAdmitted = allowPickerOverwritePromptAction
-                ? pickerPromptActionCandidate && !IsTestingInputBlocked(coordinator, facts, allowPickerPromptBlock: true) &&
+                ? surfaceVisible && pickerPromptActionCandidate &&
+                    !IsTestingInputBlocked(coordinator, facts, allowPickerPromptBlock: true) &&
                     request.X is double actionX && request.Y is double actionY && hitX == actionX && hitY == actionY
                 : null,
             PromptActionId = promptActionCandidate ? resolvedPromptActionId : null,
@@ -426,7 +447,8 @@ public sealed partial class UiWindow
             _promptPointerReleaseDebt.Count != 0 || _promptActionPointerReleaseDebt.Count != 0 ||
             _dragDrop?.HasInputOperation == true || _toolTipAttempt is not null || _toolTipOverlay is not null ||
             !coordinator.TryGetTextEditorSelectionGesture(editor, target.GestureGeneration, out _) || !facts.HostAlive || !facts.Active ||
-            !facts.KeyboardFocused || !facts.NativeInputBlocked || _native?.Target.Kind != UiNativeTargetKind.Win32 ||
+            !facts.KeyboardFocused || !facts.NativeInputBlocked ||
+            (_native?.Target.Kind is not (UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland)) ||
             !GubbTestHost.MatchesEditorSelectionTarget(target, GubbTestHost.TestingIdentity(editor),
                 editor.AttachmentVersion, coordinator.ContentRevision, _interactionGeometryRevision))
             return false;
@@ -512,7 +534,8 @@ public sealed partial class UiWindow
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         _popupSession?.IsOpen != true && _dragDrop?.HasInputOperation != true &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
-        _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
+        (_native?.Target.Kind is UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland) &&
+        facts.HostAlive && facts.Active && facts.KeyboardFocused &&
         !facts.NativeGestureActive;
 
     internal bool CanAdmitListViewResizeStart(ControlCoordinator coordinator, UiNativeInputFacts facts,

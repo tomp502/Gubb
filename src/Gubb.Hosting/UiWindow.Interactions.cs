@@ -167,6 +167,8 @@ public sealed partial class UiWindow
     private bool IsEligibleFormAction(FormActionRegistration? registration, ControlCoordinator coordinator)
     {
         if (registration is null || !IsCurrentFormAction(registration)) return false;
+        if (!coordinator.HasHostViewportForOwner) return false;
+
         Button button = registration.Button;
         return coordinator.TryDescribe(button, out ButtonDescription description) && description.IsEnabled &&
             coordinator.TryGetDisplayPlacement(button, out _, out _);

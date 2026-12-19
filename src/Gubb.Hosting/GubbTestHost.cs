@@ -687,7 +687,8 @@ public static partial class GubbTestHost
     {
         private const int MaximumRetiredDialogBindings = 16;
         internal sealed record DialogBinding(string Token, string WindowId, string Role, string Title,
-            long OwnerRevision, long Handle);
+            long OwnerRevision, long Handle, uint? SurfaceId = null, TestingObservation? LastObservation = null,
+            TestingWaylandInputReceipt[]? InputReceipts = null);
 
         private readonly string _windowId = Guid.NewGuid().ToString("N");
         private readonly object _gate = new();
@@ -1171,26 +1172,47 @@ public static partial class GubbTestHost
             if (observation.Status == "closed") return DialogReply("not-ready");
             if (observation.Status != "ok")
                 return observation with { DialogProtocol = "gubb-dialog-v1" };
-            if (observation.Window is not { Host: "Win32", Handle: not 0 } childWindow)
-                return DialogReply("unsupported", "Scoped owned-dialog input is currently available only for Win32 child windows.");
+            if (observation.Window is not { } childWindow)
+                return DialogReply("not-ready");
+
+            uint? childSurfaceId = null;
+            if (childWindow.Host == "Wayland" && childWindow.Handle == 0 && observation.Wayland is { SurfaceId: > 0 } childWayland)
+            {
+                TestingObservation ownerObservation = window.ObserveForTesting(_windowId, new TestingRequest(), token);
+                if (!IsAuthenticatedWaylandWindow(childWindow, childWayland) || ownerObservation.Status != "ok" ||
+                    ownerObservation.Window is not { } ownerWindow ||
+                    ownerObservation.Wayland is not { SurfaceId: > 0 } ownerWayland ||
+                    !IsAuthenticatedWaylandWindow(ownerWindow, ownerWayland) ||
+                    ownerWayland.SurfaceId == childWayland.SurfaceId)
+                    return DialogReply("unsupported", "The owned Wayland child did not expose a distinct authenticated surface.");
+                childSurfaceId = childWayland.SurfaceId;
+            }
+            else if (childWindow.Host != "Win32" || childWindow.Handle == 0)
+            {
+                return DialogReply("unsupported", "Scoped owned-dialog input requires a supported Win32 or authenticated Wayland child.");
+            }
 
             DialogBinding? existing = _dialogBinding;
             bool sameBinding = existing is not null && existing.OwnerRevision == revision &&
                 existing.Role == role.ToString() && existing.Title == request.DialogTitle &&
-                existing.Handle == childWindow.Handle && existing.WindowId == childWindowId;
+                existing.Handle == childWindow.Handle && existing.SurfaceId == childSurfaceId && existing.WindowId == childWindowId;
             DialogBinding binding = sameBinding ? existing! : new DialogBinding(Guid.NewGuid().ToString("N"),
-                childWindowId, role.ToString(), request.DialogTitle, revision, childWindow.Handle);
+                childWindowId, role.ToString(), request.DialogTitle, revision, childWindow.Handle,
+                childSurfaceId, observation);
+            if (sameBinding) binding = CaptureWaylandObservation(binding, observation);
             _dialogBinding = binding;
             return observation with { DialogToken = binding.Token, DialogRole = role.ToString(), DialogProtocol = "gubb-dialog-v1" };
         }
 
-        internal void RecordDialogRetirement(UiWindow child, OwnerModalTestingRole role, long revision, nint handle)
+        internal void RecordDialogRetirement(UiWindow child, OwnerModalTestingRole role, long revision,
+            nint handle, uint? surfaceId)
         {
-            if (window.State != UiWindowState.Open || !ReferenceEquals(child.Owner, window) || handle == 0 ||
+            if (window.State != UiWindowState.Open || !ReferenceEquals(child.Owner, window) || handle == 0 && surfaceId is null ||
                 !window.TryGetOwnerModalTestingChild(out UiWindow reservedChild, out OwnerModalTestingRole currentRole,
                     out long currentRevision) || !ReferenceEquals(reservedChild, child) || currentRole != role ||
                 currentRevision != revision || _dialogBinding is not { } binding || binding.OwnerRevision != revision ||
-                binding.Role != role.ToString() || binding.Title != child.TestingWindowTitle || binding.Handle != handle)
+                binding.Role != role.ToString() || binding.Title != child.TestingWindowTitle ||
+                binding.Handle != handle || binding.SurfaceId != surfaceId)
                 return;
 
             if (!_retiredDialogBindings.ContainsKey(binding.Token))
@@ -1200,18 +1222,52 @@ public static partial class GubbTestHost
                 _retiredDialogBindings.Remove(_retiredDialogOrder.Dequeue());
         }
 
+        internal void CaptureDialogReceipts(UiWindow child, OwnerModalTestingRole role, long revision,
+            uint surfaceId, long inputSequence, TestingWaylandInputBatch receipts)
+        {
+            if (window.State != UiWindowState.Open || !ReferenceEquals(child.Owner, window) ||
+                !window.TryGetOwnerModalTestingChild(out UiWindow reservedChild, out OwnerModalTestingRole currentRole,
+                    out long currentRevision) || !ReferenceEquals(reservedChild, child) || currentRole != role ||
+                currentRevision != revision || _dialogBinding is not { } binding || binding.OwnerRevision != revision ||
+                binding.Role != role.ToString() || binding.Title != child.TestingWindowTitle ||
+                binding.SurfaceId != surfaceId || binding.LastObservation is not { Wayland: { } wayland } lastObservation)
+                return;
+
+            TestingWaylandInputReceipt[] captured = (binding.InputReceipts ?? []).Concat(receipts.Receipts)
+                .DistinctBy(receipt => receipt.Sequence)
+                .OrderBy(receipt => receipt.Sequence)
+                .TakeLast(64)
+                .ToArray();
+            TestingWaylandObservation frozen = wayland with { InputSequence = inputSequence };
+            _dialogBinding = binding with
+            {
+                LastObservation = lastObservation with { Wayland = frozen },
+                InputReceipts = captured
+            };
+        }
+
         private TestingObservation ObserveDialogRetirement(TestingRequest request)
         {
             DialogBinding? current = null;
             if (_dialogBinding is { } binding && window.TryGetOwnerModalTestingChild(out UiWindow child,
                     out OwnerModalTestingRole role, out long revision) && revision == binding.OwnerRevision &&
                 role.ToString() == binding.Role && child.TestingWindowTitle == binding.Title &&
-                child.TestingNativeTarget is { Kind: UiNativeTargetKind.Win32, Window: not 0 } target &&
-                target.Window == binding.Handle)
+                IsCurrentDialogTarget(child, binding))
             {
                 current = binding;
             }
             return DialogRetirementReply(request, _retiredDialogBindings, current);
+        }
+
+        private static bool IsCurrentDialogTarget(UiWindow child, DialogBinding binding)
+        {
+            if (binding.SurfaceId is uint surfaceId && child.TestingWaylandSurfaceId == surfaceId &&
+                child.TestingNativeTarget is { Kind: UiNativeTargetKind.Wayland, Connection: not 0, Window: not 0 })
+                return true;
+
+            return binding.SurfaceId is null && binding.Handle != 0 &&
+                child.TestingNativeTarget is { Kind: UiNativeTargetKind.Win32, Window: not 0 } target &&
+                target.Window == binding.Handle;
         }
 
         internal static TestingObservation DialogRetirementReply(TestingRequest request,
@@ -1220,11 +1276,11 @@ public static partial class GubbTestHost
             if (request.DialogRetirementProtocol != TestingProtocol.DialogRetirementProtocolName ||
                 request.DialogToken is not { Length: 32 } tokenId || tokenId.Any(character =>
                     character is not (>= '0' and <= '9' or >= 'a' and <= 'f')) ||
-                (request with { DialogToken = null, DialogRetirementProtocol = null }) != new TestingRequest())
+                (request with { DialogToken = null, DialogRetirementProtocol = null, AfterInputSequence = null }) != new TestingRequest())
                 return DialogReply("invalid", "Dialog retirement requires only the private protocol marker and an exact token.");
 
             if (retiredBindings.TryGetValue(tokenId, out DialogBinding? retired))
-                return ScopedReply(retired, "retired");
+                return ReplyForRetiredDialog(retired, request.AfterInputSequence);
             if (currentBinding is { } current && current.Token == tokenId)
                 return ScopedReply(current, "not-ready");
 
@@ -1244,6 +1300,11 @@ public static partial class GubbTestHost
             exactStartedOwnerReservation && before.Kind == UiNativeTargetKind.Win32 &&
             before.Window != 0 && after.Kind == UiNativeTargetKind.Win32 && after.Window == 0;
 
+        internal static bool IsVerifiedWaylandRetirement(UiNativeTarget before, UiNativeTarget after,
+            bool cleanupSucceeded) => cleanupSucceeded && before.Kind == UiNativeTargetKind.Wayland &&
+            before.Connection != 0 && before.Window != 0 && after.Kind == UiNativeTargetKind.Wayland &&
+            after.Connection == before.Connection && after.Window == 0;
+
         private TestingObservation ObserveScopedDialog(TestingRequest request, CancellationToken token)
         {
             if (request.DialogToken is not { Length: 32 } tokenId || tokenId.Any(character =>
@@ -1262,6 +1323,14 @@ public static partial class GubbTestHost
             if (!window.TryGetOwnerModalTestingChild(out UiWindow child, out OwnerModalTestingRole role, out long revision))
             {
                 if (window.HasOwnerModalTestingReservation) return ScopedReply(binding, "not-ready");
+                if (binding.SurfaceId is not null && request.AfterInputSequence.HasValue)
+                {
+                    if ((request with { DialogToken = null, AfterInputSequence = null }) != new TestingRequest())
+                        return DialogReply("invalid", "A retired Wayland dialog accepts only its exact token and input receipt cursor.");
+                    if (_retiredDialogBindings.TryGetValue(tokenId, out DialogBinding? retired) &&
+                        retired.Token == binding.Token && retired.SurfaceId == binding.SurfaceId)
+                        return ReplyForRetiredDialog(retired, request.AfterInputSequence);
+                }
                 return DialogReply("stale", "The scoped child was replaced or its owner is no longer available.");
             }
             if (revision != binding.OwnerRevision || role.ToString() != binding.Role || child.TestingWindowTitle != binding.Title)
@@ -1308,7 +1377,7 @@ public static partial class GubbTestHost
                     request.DialogPartIdentity is { Length: 0 or > 256 } ||
                     request.TextStateProtocol is not null && request.TextStateProtocol != TestingProtocol.TextStateProtocolName ||
                     request.TextEditorScrollProtocol is not null ||
-                    request.TabStateProtocol is not null || request.AfterInputSequence.HasValue)
+                    request.TabStateProtocol is not null || request.AfterInputSequence.HasValue && binding.SurfaceId is null)
                     return ScopedReply(binding, "invalid", "The generated dialog-part request envelope is invalid.");
                 if (request.X.HasValue != request.Y.HasValue ||
                     request.X is double x && (!double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
@@ -1333,11 +1402,15 @@ public static partial class GubbTestHost
                 DialogPartIdentity = null
             }, token, partLookup?.Control, partLookup?.Identity, partLookup?.Selected,
                 allowPickerOverwritePromptAction: request.DialogPart == "PickerOverwriteAction");
+            if (observation.Wayland is not null && binding.SurfaceId is not null)
+                _dialogBinding = CaptureWaylandObservation(binding, observation);
             if (observation.Status == "closed") return ScopedReply(binding, "not-ready");
             if (observation.Status == "ok" && observation.Window is { } current &&
-                current.Handle != binding.Handle)
+                (binding.SurfaceId is uint surfaceId
+                    ? current.Handle != 0 || observation.Wayland?.SurfaceId != surfaceId
+                    : current.Handle != binding.Handle))
             {
-                return DialogReply("stale", "The scoped child native window handle changed.");
+                return DialogReply("stale", "The scoped child native identity changed.");
             }
             return observation with
             {
@@ -2112,6 +2185,39 @@ public static partial class GubbTestHost
                 DialogRole = binding.Role,
                 DialogProtocol = "gubb-dialog-v1"
             };
+
+        private static TestingObservation ReplyForRetiredDialog(DialogBinding binding, long? afterInputSequence)
+        {
+            TestingObservation reply = ScopedReply(binding, "retired");
+            if (afterInputSequence is not long cursor || binding.SurfaceId is null ||
+                binding.LastObservation?.Wayland is not { } wayland)
+                return reply;
+
+            TestingWaylandInputReceipt[] receipts = binding.InputReceipts ?? [];
+            long oldestSequence = receipts.Length == 0 ? wayland.InputSequence + 1 : receipts[0].Sequence;
+            string status = cursor > wayland.InputSequence
+                ? "stale"
+                : cursor < oldestSequence - 1 ? "overflow" : "ok";
+            TestingWaylandInputReceipt[] selected = status == "ok"
+                ? receipts.Where(receipt => receipt.Sequence > cursor).ToArray()
+                : [];
+            TestingWaylandObservation frozen = wayland with
+            {
+                Input = new TestingWaylandInputBatch(status, oldestSequence, selected)
+            };
+            return reply with { Wayland = frozen };
+        }
+
+        private static DialogBinding CaptureWaylandObservation(DialogBinding binding, TestingObservation observation)
+        {
+            TestingWaylandInputReceipt[] incoming = observation.Wayland?.Input?.Receipts ?? [];
+            TestingWaylandInputReceipt[] receipts = (binding.InputReceipts ?? []).Concat(incoming)
+                .DistinctBy(receipt => receipt.Sequence)
+                .OrderBy(receipt => receipt.Sequence)
+                .TakeLast(64)
+                .ToArray();
+            return binding with { LastObservation = observation, InputReceipts = receipts };
+        }
 
         private static TestingObservation ScopedCaptionReply(DialogBinding binding, string status, string? detail = null) =>
             ScopedReply(binding, status, detail) with

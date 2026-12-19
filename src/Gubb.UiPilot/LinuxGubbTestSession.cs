@@ -10,8 +10,12 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 {
     private string? _windowId;
     private uint? _surfaceId;
+    private string? _ownerWindowId;
+    private uint? _ownerSurfaceId;
+    private readonly Dictionary<string, (string WindowId, uint SurfaceId, string Title)> _dialogTargets = new(StringComparer.Ordinal);
     private TestingWaylandObservation? _wayland;
     private PointerMap? _map;
+    private uint? _mapSurfaceId;
     private (int X, int Y)? _lastPointer;
     private bool _closeShortcutAttempted;
     private bool _pipeSynchronized = true;
@@ -27,6 +31,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             {
                 ValidateWindow(window, wayland);
                 SaveWindowInfo(window, 0, processId);
+                _ownerWindowId = window.Id;
+                _ownerSurfaceId = wayland.SurfaceId;
                 _wayland = wayland;
                 return;
             }
@@ -43,10 +49,94 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     {
         if (observation.Wayland is { } wayland)
         {
-            if (observation.Window is { } window) ValidateWindow(window, wayland);
-            else ValidateWayland(wayland);
+            if (request.DialogProtocol == "gubb-dialog-v1" && observation.DialogToken is { } selectedToken &&
+                observation.Window is { } selectedWindow)
+            {
+                VerifyDialogSelection(selectedToken, observation);
+                _windowId = selectedWindow.Id;
+                _surfaceId = wayland.SurfaceId;
+                _map = null;
+                _mapSurfaceId = null;
+                _wayland = wayland;
+                return;
+            }
+
+            if (observation.Window is { } window && request.DialogToken is { } dialogToken &&
+                _dialogTargets.TryGetValue(dialogToken, out var target))
+            {
+                ValidateDialogWindow(window, wayland, target);
+                _windowId = target.WindowId;
+                _surfaceId = target.SurfaceId;
+                if (_mapSurfaceId != target.SurfaceId) _map = null;
+                _wayland = wayland;
+                return;
+            }
+
+            if (request.DialogToken is { } retiredToken &&
+                _dialogTargets.TryGetValue(retiredToken, out var retiredTarget) &&
+                observation.Window is null && wayland.SurfaceId == retiredTarget.SurfaceId &&
+                wayland.Marker == retiredTarget.Title && wayland.RequestedTitle == retiredTarget.Title &&
+                wayland.TitleRevision == 0)
+            {
+                _windowId = retiredTarget.WindowId;
+                _surfaceId = retiredTarget.SurfaceId;
+                if (_mapSurfaceId != retiredTarget.SurfaceId) _map = null;
+                _wayland = wayland;
+                return;
+            }
+
+            if (observation.Window is { } ownerWindow)
+            {
+                ValidateOwnerWindow(ownerWindow, wayland);
+                if (_mapSurfaceId != wayland.SurfaceId) _map = null;
+                _windowId = ownerWindow.Id;
+                _surfaceId = _ownerSurfaceId = wayland.SurfaceId;
+                _wayland = wayland;
+            }
+            else
+            {
+                ValidateWayland(wayland);
+            }
             _wayland = wayland;
         }
+    }
+
+    protected override bool SupportsOwnedDialogs => true;
+
+    protected override void OnDialogSuperseded(string token) => _dialogTargets.Remove(token);
+
+    protected override void OnDialogRetired(string token)
+    {
+        if (_dialogTargets.Remove(token, out var retiredTarget) && _surfaceId == retiredTarget.SurfaceId &&
+            _ownerSurfaceId is { } ownerSurface && _ownerWindowId is { } ownerWindow)
+        {
+            _windowId = ownerWindow;
+            _surfaceId = _ownerSurfaceId = ownerSurface;
+            _map = null;
+            _mapSurfaceId = null;
+            _wayland = null;
+        }
+    }
+
+    protected override void VerifyDialogSelection(string token, TestingObservation observation)
+    {
+        if (observation.Window is not { Host: "Wayland", Handle: 0 } window ||
+            observation.Wayland is not { SurfaceId: > 0, TitleRevision: 0 } wayland ||
+            string.IsNullOrEmpty(window.Id) || window.Title != wayland.RequestedTitle ||
+            wayland.Marker != wayland.RequestedTitle || _ownerSurfaceId is not { } ownerSurface ||
+            wayland.SurfaceId == ownerSurface || _ownerWindowId is null)
+            throw new InvalidOperationException("The selected dialog is not a distinct authenticated Wayland child surface.");
+
+        _dialogTargets[token] = (window.Id, wayland.SurfaceId, window.Title);
+    }
+
+    private void ValidateDialogWindow(TestingWindow window, TestingWaylandObservation wayland,
+        (string WindowId, uint SurfaceId, string Title) expected)
+    {
+        if (window.Host != "Wayland" || window.Handle != 0 || window.Id != expected.WindowId ||
+            window.Title != expected.Title || wayland.SurfaceId != expected.SurfaceId ||
+            wayland.Marker != expected.Title || wayland.RequestedTitle != expected.Title || wayland.TitleRevision != 0)
+            throw new InvalidOperationException("The scoped Wayland dialog changed its exact child title or surface identity.");
     }
 
     private void ValidateWayland(TestingWaylandObservation wayland)
@@ -64,6 +154,20 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             (_windowId is { } id && id != window.Id))
             throw new InvalidOperationException("The authenticated Linux observation does not belong to the launched Wayland window.");
         _windowId = window.Id;
+    }
+
+    private void ValidateOwnerWindow(TestingWindow window, TestingWaylandObservation wayland)
+    {
+        if (wayland.SurfaceId == 0 || wayland.Marker != marker || wayland.RequestedTitle != marker || wayland.TitleRevision != 0)
+            throw new InvalidOperationException("The owner observation does not belong to the launched Wayland surface.");
+        if (window.Host != "Wayland" || window.Handle != 0)
+            throw new InvalidOperationException("The owner observation did not identify a Wayland window.");
+        if (_ownerSurfaceId is uint expectedSurface && expectedSurface != wayland.SurfaceId)
+            throw new InvalidOperationException("The owner observation changed Wayland surface identity.");
+        if (_ownerWindowId is { } expectedWindow && expectedWindow != window.Id)
+            throw new InvalidOperationException("The owner observation changed window identity.");
+        _ownerSurfaceId ??= wayland.SurfaceId;
+        _ownerWindowId ??= window.Id;
     }
 
     protected override async Task ClickAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
@@ -84,14 +188,12 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             await ClickMenuHeaderAsync(id, registration, attachment, attempt, token).ConfigureAwait(false);
             return;
         }
-        if (dialogPart is not null)
-            throw new NotSupportedException("Local Linux pointer input currently supports ordinary stable-ID elements only.");
-        TestingObservation selected = await ResolveClickAsync(id, attempt, token).ConfigureAwait(false);
+        TestingObservation selected = await ResolveClickAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel).ConfigureAwait(false);
         if (selected is not { Status: "ok", Window: { } window, Wayland: { } wayland,
                 Element: { Enabled: true, Visible: true, HitX: double hitX, HitY: double hitY } element } || element.Id != id)
             throw new InvalidOperationException("The selected Wayland element has no current eligible hit point.");
-        PointerMap map = await CalibrateAsync(attempt, token).ConfigureAwait(false);
-        selected = await ResolveClickAsync(id, attempt, token).ConfigureAwait(false);
+        PointerMap map = await CalibrateAsync(attempt, token, dialogToken).ConfigureAwait(false);
+        selected = await ResolveClickAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel).ConfigureAwait(false);
         if (selected is not { Status: "ok", Window: { } currentWindow, Wayland: { } currentWayland,
                 Element: { Enabled: true, Visible: true, HitX: double currentHitX, HitY: double currentHitY } currentElement } ||
             currentElement.Id != id || currentWindow.Id != window.Id)
@@ -102,7 +204,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         hitY = currentHitY;
         (int x, int y) = map.ToInput(hitX, hitY, currentWayland.Geometry);
         (TestingObservation before, double actualX, double actualY, TestingWaylandInputReceipt motion) =
-            await ConfirmPointerTargetAsync(id, currentElement, hitX, hitY, window, wayland, attempt, token, x, y)
+            await ConfirmPointerTargetAsync(id, currentElement, hitX, hitY, window, wayland, attempt, token, x, y,
+                dialogToken, dialogPart, dialogLabel)
             .ConfigureAwait(false);
         TestingWaylandObservation baseline = before.Wayland!;
         var evidence = new GubbTestWaylandInput("unconfirmed", baseline.InputSequence, 0x110,
@@ -117,22 +220,25 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { WaylandInput = evidence });
         }
         await ConfirmInputAsync(baseline, actualX, actualY, evidence, "pointer-button", attempt, token,
-            [(0x110u, true), (0x110u, false)], allowBlockedAfterInput: true).ConfigureAwait(false);
+            [(0x110u, true), (0x110u, false)], allowBlockedAfterInput: true, dialogToken: dialogToken,
+            allowRetiredAfterInput: dialogToken is not null).ConfigureAwait(false);
     }
 
     private async Task<(TestingObservation Observation, double ActualX, double ActualY, TestingWaylandInputReceipt Motion)> ConfirmPointerTargetAsync(
         string id, TestingElement selectedElement, double x, double y, TestingWindow window, TestingWaylandObservation wayland,
-        ActionAttempt attempt, CancellationToken token, int inputX, int inputY)
+        ActionAttempt attempt, CancellationToken token, int inputX, int inputY, string? dialogToken,
+        string? dialogPart, string? dialogLabel)
     {
         Update(attempt, step => step with { Phase = "confirm local Wayland pointer mapping" });
         if (_lastPointer == (inputX, inputY))
         {
             int awayX = inputX <= 65279 ? inputX + 256 : inputX - 256;
-            var away = await MoveAndObserveAsync(awayX, inputY, wayland, wayland.InputSequence, requireEntry: false, token).ConfigureAwait(false);
+            var away = await MoveAndObserveAsync(awayX, inputY, wayland, wayland.InputSequence, requireEntry: false, token,
+                dialogToken).ConfigureAwait(false);
             wayland = away.Observation.Wayland ?? wayland;
         }
         var (moved, motion) = await MoveAndObserveAsync(inputX, inputY, wayland,
-            wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
+            wayland.InputSequence, requireEntry: true, token, dialogToken).ConfigureAwait(false);
         _lastPointer = (inputX, inputY);
         if (moved is not { Status: "ok", Window: { } current, Wayland: { PointerEntered: true } observed } ||
             current.Id != window.Id || !current.KeyboardFocused || current.PointerX is not double actualX || current.PointerY is not double actualY ||
@@ -141,24 +247,48 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             Math.Abs(contentY - observed.Geometry.ViewportY - actualY) > 1)
             throw new InvalidOperationException("The local Wayland pointer did not reach the selected point on the authenticated surface.");
 
-        TestingObservation exact = await ObserveAsync(new TestingRequest(id, actualX, actualY)
-            { AfterInputSequence = observed.InputSequence }, attempt, token).ConfigureAwait(false);
+        TestingRequest exactRequest;
+        if (dialogPart is null)
+        {
+            exactRequest = new TestingRequest(id, actualX, actualY);
+        }
+        else
+        {
+            if (selectedElement.DialogPartIdentity is not { Length: > 0 } partIdentity)
+                throw new InvalidDataException("The selected dialog part has no stable identity for its exact hit recheck.");
+            exactRequest = ElementRequest(id, dialogPart, dialogLabel, partIdentity) with
+            {
+                X = actualX,
+                Y = actualY
+            };
+        }
+        TestingObservation exact = await ObserveAsync(exactRequest with { AfterInputSequence = observed.InputSequence },
+            attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
         if (ReadBatch(exact, observed.InputSequence).Length != 0)
             throw new InvalidOperationException("The Wayland pointer moved during the exact local hit recheck.");
         if (exact is not { Status: "ok", Window: { } exactWindow, Wayland: { PointerEntered: true } exactWayland,
                 Element: { Enabled: true, Visible: true, HitX: double exactX, HitY: double exactY } target } ||
             exactWindow.Id != window.Id || !exactWindow.KeyboardFocused || target.Id != id || exactX != actualX || exactY != actualY ||
-            exactWindow.InputBlocked || exactWindow.PointerX != actualX || exactWindow.PointerY != actualY ||
+            exactWindow.PointerX != actualX || exactWindow.PointerY != actualY ||
             exactWayland.Geometry != observed.Geometry || target.Kind != selectedElement.Kind || target.Scope != selectedElement.Scope ||
+            target.DialogPartIdentity != selectedElement.DialogPartIdentity ||
             target.Left != selectedElement.Left || target.Top != selectedElement.Top ||
             target.Width != selectedElement.Width || target.Height != selectedElement.Height)
             throw new InvalidOperationException("The delivered local Wayland point no longer hits the selected stable element.");
+
+        bool admittedPickerOverwrite = dialogPart == "PickerOverwriteAction" &&
+            target.PickerPromptActionCandidate == true && target.PickerPromptActionAdmitted == true;
+        if (exactWindow.InputBlocked && !admittedPickerOverwrite)
+            throw new InvalidOperationException("An input owner blocks the delivered local Wayland pointer target.");
+        if (dialogPart == "PickerOverwriteAction" && !admittedPickerOverwrite)
+            throw new InvalidOperationException("The exact current file-picker overwrite action no longer admits input.");
         VerifySameSurface(wayland);
         return (exact, actualX, actualY, motion);
     }
 
     private async Task<(TestingObservation Observation, TestingWaylandInputReceipt Motion)> MoveAndObserveAsync(int x, int y,
-        TestingWaylandObservation expected, long after, bool requireEntry, CancellationToken token)
+        TestingWaylandObservation expected, long after, bool requireEntry, CancellationToken token,
+        string? dialogToken = null, ActionAttempt? attempt = null)
     {
         token.ThrowIfCancellationRequested();
         lock (InputGate)
@@ -170,13 +300,44 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         _lastPointer = (x, y);
         while (true)
         {
-            TestingObservation observation = await ObserveAsync(new TestingRequest { AfterInputSequence = after }, null, token).ConfigureAwait(false);
+            TestingObservation observation = await ObserveAsync(new TestingRequest { AfterInputSequence = after }, null, token,
+                dialogToken: dialogToken).ConfigureAwait(false);
             if (observation.Wayland is { } currentWayland)
             {
                 VerifySameSurface(expected);
                 if (TryGetUsableCurrentMotion(observation, expected, after, _windowId!, requireEntry,
                     out TestingWaylandInputReceipt motion))
                     return (observation, motion);
+            }
+
+            if (attempt is not null)
+            {
+                TestingWaylandObservation? observedWayland = observation.Wayland;
+                TestingWaylandInputReceipt? lastReceipt = observedWayland?.Input?.Receipts.LastOrDefault();
+                if (observedWayland?.Input?.Receipts.Length == 0) lastReceipt = null;
+
+                string receipt = lastReceipt is { } currentReceipt
+                    ? $"{currentReceipt.Kind}@{currentReceipt.Sequence} content=({currentReceipt.ContentX},{currentReceipt.ContentY}) viewport=({currentReceipt.Geometry.ViewportX},{currentReceipt.Geometry.ViewportY})"
+                    : "none";
+                string actual = "surface-viewport/projected=unavailable";
+                if (lastReceipt is { } point && observedWayland is { } pointerObservation && observation.Window is { } window)
+                {
+                    double? viewportX = point.ContentX - pointerObservation.Geometry.ViewportX;
+                    double? viewportY = point.ContentY - pointerObservation.Geometry.ViewportY;
+                    actual = $"surface-viewport=({viewportX},{viewportY}) projected=({window.PointerX},{window.PointerY})";
+                }
+                string detail = $"Typed target motion: status={observation.Status}; expectedSequence>{after}; " +
+                    $"currentSequence={observedWayland?.InputSequence}; lastReceipt={receipt}; " +
+                    $"pointerEntered={observedWayland?.PointerEntered}; insideNativeContent={lastReceipt?.InsideNativeContent}; " +
+                    $"insideViewport={lastReceipt?.InsideViewport}; {actual}.";
+                string? boundedDetail = CleanNullable(detail);
+                if (boundedDetail is { Length: > 512 }) boundedDetail = boundedDetail[..512];
+
+                lock (InputGate)
+                {
+                    attempt.Step = attempt.Step with { Status = CleanNullable(observation.Status) };
+                    attempt.LastObservationDetail = boundedDetail;
+                }
             }
             if (observation.Status is not ("ok" or "not-ready"))
                 throw new InvalidOperationException($"Local pointer mapping observation returned '{observation.Status}'. {observation.Detail}");
@@ -219,12 +380,36 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         return true;
     }
 
-    private async Task<PointerMap> CalibrateAsync(ActionAttempt attempt, CancellationToken token)
+    private async Task<PointerMap> CalibrateAsync(ActionAttempt attempt, CancellationToken token, string? dialogToken = null)
     {
-        if (_map is { } current) return current;
-        TestingObservation initial = await ObserveAsync(new TestingRequest(), attempt, token).ConfigureAwait(false);
-        if (initial is not { Status: "ok", Window: { KeyboardFocused: true } window, Wayland: { } wayland })
-            throw new InvalidOperationException("The authenticated Wayland window is not focused; no local pointer input was sent.");
+        if (_map is { } current && _mapSurfaceId == _surfaceId) return current;
+        TestingObservation initial;
+        TestingWindow window;
+        TestingWaylandObservation wayland;
+        while (true)
+        {
+            initial = await ObserveAsync(new TestingRequest(), attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
+            if (initial.Status == "not-ready" && dialogToken is not null)
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+            if (initial is not { Status: "ok", Window: { } currentWindow, Wayland: { } currentWayland })
+                throw new InvalidOperationException("The authenticated Wayland window is not ready for pointer calibration; no input was sent.");
+            if (currentWindow.Id != _windowId)
+                throw new InvalidOperationException("The authenticated Wayland pointer target changed before calibration.");
+            if (currentWindow.InputBlocked)
+                throw new InvalidOperationException("An input owner blocks the authenticated Wayland pointer target.");
+            if (currentWindow.KeyboardFocused && currentWayland.KeyboardEntered)
+            {
+                window = currentWindow;
+                wayland = currentWayland;
+                break;
+            }
+            if (dialogToken is null)
+                throw new InvalidOperationException("The authenticated Wayland window is not focused; no local pointer input was sent.");
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
         var acquisitionPoints = new[]
         {
             (32768, 32768), (34816, 32768), (30720, 32768), (32768, 30720), (32768, 34816)
@@ -241,7 +426,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 input.Move(x, y);
             }
             _lastPointer = (x, y);
-            var sample = await WaitForAcquisitionMotionAsync(wayland, cursor, window.Id, token).ConfigureAwait(false);
+            var sample = await WaitForAcquisitionMotionAsync(wayland, cursor, window.Id, token, dialogToken).ConfigureAwait(false);
             if (_wayland is { Input: { Status: "ok" } } validatedWayland)
                 cursor = validatedWayland.InputSequence;
             if (sample is { } acquired)
@@ -266,9 +451,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         if ((uint)xProbe > 65535 || (uint)yProbe > 65535)
             throw new InvalidOperationException("The Wayland surface has no room for separated local pointer mapping probes.");
         (TestingObservation xObservation, TestingWaylandInputReceipt xMotion) = await MoveAndObserveAsync(xProbe, origin.Y,
-            originWayland, originWayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
+            originWayland, originWayland.InputSequence, requireEntry: true, token, dialogToken).ConfigureAwait(false);
         (TestingObservation yObservation, TestingWaylandInputReceipt yMotion) = await MoveAndObserveAsync(origin.X, yProbe,
-            xObservation.Wayland!, xObservation.Wayland!.InputSequence, requireEntry: true, token).ConfigureAwait(false);
+            xObservation.Wayland!, xObservation.Wayland!.InputSequence, requireEntry: true, token, dialogToken).ConfigureAwait(false);
         if (xObservation.Window?.PointerX is not { } xSurface || yObservation.Window?.PointerY is not { } ySurface ||
             xMotion.ContentX is not { } xContentX || xMotion.ContentY is not { } xContentY ||
             yMotion.ContentX is not { } yContentX || yMotion.ContentY is not { } yContentY ||
@@ -283,17 +468,19 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("The movement-only local Wayland mapping probes were not separable on both axes.");
         _map = new PointerMap(xScale, yScale,
             originContentX - origin.X * xScale, originContentY - origin.Y * yScale);
+        _mapSurfaceId = wayland.SurfaceId;
         _lastPointer = (origin.X, yProbe);
         return _map;
     }
 
     private async Task<(TestingObservation Observation, TestingWaylandInputReceipt Motion)?> WaitForAcquisitionMotionAsync(
-        TestingWaylandObservation expected, long after, string windowId, CancellationToken token)
+        TestingWaylandObservation expected, long after, string windowId, CancellationToken token, string? dialogToken)
     {
         var deadline = Stopwatch.StartNew();
         while (deadline.Elapsed < TimeSpan.FromMilliseconds(250))
         {
-            TestingObservation observation = await ObserveAsync(new TestingRequest { AfterInputSequence = after }, null, token)
+            TestingObservation observation = await ObserveAsync(new TestingRequest { AfterInputSequence = after }, null, token,
+                dialogToken: dialogToken)
                 .ConfigureAwait(false);
             if (observation.Wayland is { } wayland)
             {
@@ -320,8 +507,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
     protected override async Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt, CancellationToken token)
     {
-        if (dialogToken is not null) throw new NotSupportedException("Local Linux key input does not support scoped dialogs.");
-        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token).ConfigureAwait(false);
+        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token, dialogToken).ConfigureAwait(false);
         TestingWaylandObservation wayland = before.Wayland!;
         uint evdev = ResolveKey(key, wayland.Keyboard!);
         var expectedEvents = new (uint Code, bool Down)[] { (evdev, true), (evdev, false) };
@@ -333,18 +519,29 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             input.Press(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
             Update(attempt, step => step with { Phase = "local Linux uinput key", WaylandInput = evidence });
         }
-        await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token, expectedEvents)
+        await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token, expectedEvents,
+            dialogToken: dialogToken, allowRetiredAfterInput: dialogToken is not null,
+            allowEscapeKeyDownRetirement: dialogToken is not null && key == GubbTestKey.Escape)
             .ConfigureAwait(false);
     }
 
-    private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token)
+    private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token,
+        string? dialogToken = null, string? dialogPart = null, string? dialogLabel = null, string? dialogPartIdentity = null)
     {
         while (true)
         {
-            var request = new TestingRequest(id) { WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName };
-            TestingObservation observation = await ObserveAsync(request, attempt, token).ConfigureAwait(false);
+            var request = new TestingRequest(id)
+            {
+                WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
+                DialogPart = dialogPart,
+                DialogLabel = dialogLabel,
+                DialogPartIdentity = dialogPartIdentity
+            };
+            TestingObservation observation = await ObserveAsync(request, attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
             if (observation.Status == "ok" && observation.Wayland?.Keyboard is null)
                 throw new NotSupportedException("The application host does not expose the active Wayland keymap for guarded input.");
+            if (observation.Status == "ok" && observation.Window?.InputBlocked == true)
+                throw new InvalidOperationException("An input owner blocks the authenticated Wayland keyboard target.");
             if (observation is { Status: "ok", Window: { KeyboardFocused: true, InputBlocked: false },
                     Wayland: { KeyboardEntered: true, Keyboard: { } keyboard } })
             {
@@ -417,6 +614,11 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("The compositor close shortcut was already attempted; it will not be replayed.");
         if (!_pipeSynchronized) throw new InvalidOperationException("The observation pipe is not synchronised after a failed exchange; close input was skipped.");
         TestingObservation before = await ObserveAsync(new TestingRequest(), null, token).ConfigureAwait(false);
+        if (IsExactBlockedOwner(before) && CurrentDialogForCleanup is { Role: GubbTestDialogRole.MessageBox } dialog)
+        {
+            await CloseBlockingMessageBoxForCleanupAsync(dialog, token).ConfigureAwait(false);
+            before = await ObserveOwnerReadyForCleanupAsync(token).ConfigureAwait(false);
+        }
         if (before is not { Status: "ok", Window: { KeyboardFocused: true, InputBlocked: false }, Wayland: { KeyboardEntered: true } wayland })
             throw new InvalidOperationException("Fresh authenticated keyboard focus was unavailable; the compositor close shortcut was not sent.");
         lock (InputGate)
@@ -428,10 +630,92 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
     }
 
+    private bool IsExactBlockedOwner(TestingObservation observation) =>
+        observation is { Status: "ok", Window: { InputBlocked: true } window, Wayland: { } wayland } &&
+        window.Id == _ownerWindowId && wayland.SurfaceId == _ownerSurfaceId &&
+        wayland.Marker == marker && wayland.RequestedTitle == marker && wayland.TitleRevision == 0;
+
+    private async Task CloseBlockingMessageBoxForCleanupAsync(
+        (string Token, GubbTestDialogRole Role, string WindowId, string Title) dialog,
+        CancellationToken token)
+    {
+        if (!MatchesDialogRole(dialog.Token, dialog.Role.ToString()))
+            throw new InvalidOperationException("The selected MessageBox changed before Linux cleanup could close it.");
+        if (!_dialogTargets.TryGetValue(dialog.Token, out var target) || target.WindowId != dialog.WindowId ||
+            target.Title != dialog.Title)
+            throw new InvalidOperationException("The selected MessageBox has no matching registered Wayland child target.");
+
+        TestingWaylandObservation childWayland = await ObserveMessageBoxReadyForCleanupAsync(dialog.Token, target, token)
+            .ConfigureAwait(false);
+
+        lock (InputGate)
+        {
+            token.ThrowIfCancellationRequested();
+            VerifySameSurface(childWayland);
+            input.PressCloseShortcut();
+        }
+
+        await WaitForDialogRetirementCoreAsync(dialog.Token, dialog.Role, attempt: null, token).ConfigureAwait(false);
+    }
+
+    private async Task<TestingObservation> ObserveOwnerReadyForCleanupAsync(CancellationToken token)
+    {
+        while (true)
+        {
+            TestingObservation observation = await ObserveAsync(new TestingRequest(), null, token).ConfigureAwait(false);
+            if (observation.Status == "not-ready")
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
+            if (observation is not { Status: "ok", Window: { } window, Wayland: { } wayland })
+                throw new InvalidOperationException("The authenticated Wayland owner changed during Linux cleanup.");
+            if (window.Id != _ownerWindowId || wayland.SurfaceId != _ownerSurfaceId ||
+                wayland.Marker != marker || wayland.RequestedTitle != marker || wayland.TitleRevision != 0)
+                throw new InvalidOperationException("The authenticated Wayland owner changed during Linux cleanup.");
+
+            if (window.KeyboardFocused && !window.InputBlocked && wayland.KeyboardEntered)
+                return observation;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<TestingWaylandObservation> ObserveMessageBoxReadyForCleanupAsync(string dialogToken,
+        (string WindowId, uint SurfaceId, string Title) target, CancellationToken token)
+    {
+        while (true)
+        {
+            TestingObservation observation = await ObserveAsync(new TestingRequest(), null, token,
+                dialogToken: dialogToken).ConfigureAwait(false);
+            if (observation.Status == "not-ready")
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
+            if (observation is not { Status: "ok", Window: { } window, Wayland: { } wayland })
+                throw new InvalidOperationException("The selected MessageBox changed before Linux cleanup could close it.");
+            if (!MatchesDialogWindow(dialogToken, window) || window.Id != target.WindowId ||
+                window.Title != target.Title || wayland.SurfaceId != target.SurfaceId ||
+                wayland.Marker != target.Title || wayland.RequestedTitle != target.Title || wayland.TitleRevision != 0)
+                throw new InvalidOperationException("The selected MessageBox changed before Linux cleanup could close it.");
+
+            if (window.KeyboardFocused && !window.InputBlocked && wayland.KeyboardEntered)
+                return wayland;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
+
     private async Task ConfirmInputAsync(TestingWaylandObservation before, double? x, double? y,
         GubbTestWaylandInput evidence, string kind, ActionAttempt attempt, CancellationToken token,
         IReadOnlyList<(uint Code, bool Down)> expectedEvents, string? expectedFocusedElementId = null,
-        List<GubbTestWaylandEvent>? cumulativeEvents = null, bool allowBlockedAfterInput = false)
+        List<GubbTestWaylandEvent>? cumulativeEvents = null, bool allowBlockedAfterInput = false,
+        string? dialogToken = null, bool allowRetiredAfterInput = false, bool allowEscapeKeyDownRetirement = false,
+        string? expectedFocusedDialogPart = null, string? expectedFocusedDialogLabel = null,
+        string? expectedFocusedDialogPartIdentity = null, bool allowBlockedAtAdmission = false)
     {
         if (x is not null && evidence.TargetMotion is null)
             throw new InvalidOperationException("The click has no authenticated pointer-motion receipt to bind its button pair.");
@@ -440,8 +724,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         while (true)
         {
             TestingObservation observed = await ObserveAsync(new TestingRequest
-                { AfterInputSequence = cursor }, attempt, token,
-                allowBlocked: allowBlockedAfterInput).ConfigureAwait(false);
+                { AfterInputSequence = cursor }, attempt, token, dialogToken: dialogToken, allowBlocked: allowBlockedAfterInput,
+                allowVerifiedRetiredDialog: allowRetiredAfterInput).ConfigureAwait(false);
             TestingWaylandInputReceipt[] batch;
             if (observed.Wayland?.Input is { Status: "ok" })
                 batch = ReadBatch(observed, cursor, kind == "pointer-button" ? before.Geometry : null,
@@ -455,12 +739,22 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             }
             else throw new InvalidOperationException("Wayland input receipts were unavailable during delivery confirmation.");
             VerifySameSurfaceIdentity(before);
+            bool pointerLeft = false;
+            bool keyboardFocusChanged = false;
             foreach (TestingWaylandInputReceipt receipt in batch)
             {
                 if (receipt.Kind == "pointer-leave")
-                    throw new InvalidOperationException("The authenticated Wayland pointer left the surface during input delivery confirmation.");
+                {
+                    pointerLeft = true;
+                    if (!allowRetiredAfterInput) throw new InvalidOperationException("The authenticated Wayland pointer left the surface during input delivery confirmation.");
+                    continue;
+                }
                 if (receipt.Kind is "keyboard-leave" or "keyboard-enter")
-                    throw new InvalidOperationException("The authenticated Wayland keyboard focus changed during delivery confirmation.");
+                {
+                    keyboardFocusChanged = true;
+                    if (!allowRetiredAfterInput) throw new InvalidOperationException("The authenticated Wayland keyboard focus changed during delivery confirmation.");
+                    continue;
+                }
                 if (receipt.Kind != kind || receipt.Serial is null || receipt.Time is null ||
                     events.Count == expectedEvents.Count || receipt.Down != expectedEvents[events.Count].Down ||
                     receipt.Code != expectedEvents[events.Count].Code ||
@@ -486,6 +780,20 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;
             }
+            if (observed.Status == "retired")
+            {
+                bool completeInput = events.Count == expectedEvents.Count;
+                bool closingEscapeDown = allowEscapeKeyDownRetirement && events.Count == 1 &&
+                    expectedEvents.Count == 2 && expectedEvents[0].Down && events[0].Down == true &&
+                    events[0].Code == expectedEvents[0].Code;
+                if (!completeInput && !closingEscapeDown)
+                    throw new InvalidOperationException("The Wayland dialog retired before its required input receipt was confirmed.");
+                GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
+                Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = retainedEvents } });
+                return;
+            }
+            if (pointerLeft || keyboardFocusChanged)
+                throw new InvalidOperationException("The Wayland dialog lost pointer or keyboard focus without verified retirement.");
             if (observed.Status != "ok" || observed.Window is not { } window || window.Id != _windowId)
                 throw new InvalidOperationException("The authenticated Wayland window was unavailable during input delivery confirmation.");
             if (kind == "pointer-button" && observed.Wayland?.PointerEntered != true)
@@ -493,15 +801,23 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             if (window.KeyboardFocused != true || observed.Wayland?.KeyboardEntered != true)
                 throw new InvalidOperationException("The authenticated Wayland keyboard focus was lost during input delivery confirmation.");
             bool blocked = window.InputBlocked;
-            if (blocked && !(kind == "pointer-button" && events.Count > 0 && events.Count <= expectedEvents.Count))
-                throw new InvalidOperationException("An input blocker appeared outside the confirmed pointer-button down/up sequence.");
+            bool pointerPairInProgress = kind == "pointer-button" && events.Count > 0 && events.Count <= expectedEvents.Count;
+            bool allowedKeyboardPairStarted = kind == "keyboard-key" && allowBlockedAfterInput && events.Count > 0;
+            bool waitingForAdmittedPopupKey = kind == "keyboard-key" && allowBlockedAfterInput &&
+                allowBlockedAtAdmission && events.Count == 0;
+            if (blocked && !pointerPairInProgress && !allowedKeyboardPairStarted && !waitingForAdmittedPopupKey)
+                throw new InvalidOperationException("An input blocker appeared outside the confirmed pointer-button or explicitly allowed typed-key sequence.");
             if (events.Count == expectedEvents.Count && (!blocked || allowBlockedAfterInput))
             {
                 while (true)
                 {
-                    TestingRequest request = new(expectedFocusedElementId) { AfterInputSequence = cursor };
-                    TestingObservation final = await ObserveAsync(request, attempt, token,
-                        allowBlocked: allowBlockedAfterInput).ConfigureAwait(false);
+                    TestingRequest request = expectedFocusedDialogPart is null
+                        ? new TestingRequest(expectedFocusedElementId)
+                        : ElementRequest(expectedFocusedElementId!, expectedFocusedDialogPart,
+                            expectedFocusedDialogLabel, expectedFocusedDialogPartIdentity);
+                    request = request with { AfterInputSequence = cursor };
+                    TestingObservation final = await ObserveAsync(request, attempt, token, dialogToken: dialogToken, allowBlocked: allowBlockedAfterInput,
+                        allowVerifiedRetiredDialog: allowRetiredAfterInput).ConfigureAwait(false);
                     TestingWaylandInputReceipt[] finalBatch;
                     if (final.Wayland?.Input is { Status: "ok" }) finalBatch = ReadBatch(final, cursor);
                     else if (final.Wayland?.Input is { } finalInput)
@@ -512,11 +828,19 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                         continue;
                     }
                     else throw new InvalidOperationException("Wayland input receipts were unavailable during the final input check.");
+                    VerifySameSurfaceIdentity(before);
+                    if (final.Status == "retired")
+                    {
+                        if (finalBatch.Any(receipt => receipt.Kind is not ("pointer-leave" or "keyboard-leave")))
+                            throw new InvalidOperationException("Unexpected Wayland input followed the dialog action before verified retirement.");
+                        GubbTestWaylandEvent[] finalRetainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
+                        Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = finalRetainedEvents } });
+                        return;
+                    }
                     if (finalBatch.Any(receipt => receipt.Kind == "pointer-leave"))
                         throw new InvalidOperationException("The authenticated Wayland pointer left the surface during the final input check.");
                     if (finalBatch.Any(receipt => receipt.Kind is "keyboard-leave" or "keyboard-enter"))
                         throw new InvalidOperationException("The authenticated Wayland keyboard focus changed during the final input check.");
-                    VerifySameSurfaceIdentity(before);
                     if (final.Status == "not-ready")
                     {
                         await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
@@ -606,8 +930,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     protected override async Task PressChordAsync(GubbTestChord chord, string? dialogToken,
         ActionAttempt attempt, CancellationToken token)
     {
-        if (dialogToken is not null) throw new NotSupportedException("Local Linux key input does not support scoped dialogs.");
-        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token).ConfigureAwait(false);
+        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token, dialogToken).ConfigureAwait(false);
         TestingWaylandObservation wayland = before.Wayland!;
         (uint modifier, uint key) = ResolveChord(chord, wayland.Keyboard!);
         uint[] codes = [modifier, key];
@@ -623,36 +946,43 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             input.Press(codes, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
             Update(attempt, step => step with { Phase = "local Linux uinput key chord", WaylandInput = evidence });
         }
-        await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token, expectedEvents)
+        await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token, expectedEvents,
+            dialogToken: dialogToken, allowRetiredAfterInput: dialogToken is not null)
             .ConfigureAwait(false);
     }
 
     protected override async Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
         string? dialogLabel, ActionAttempt attempt, CancellationToken token)
     {
-        if (dialogToken is not null || dialogPart is not null || dialogLabel is not null)
-            throw new NotSupportedException("Local Linux text input supports ordinary window controls only.");
+        if (dialogToken is null && (dialogPart is not null || dialogLabel is not null))
+            throw new InvalidOperationException("A generated file-picker part requires its scoped dialog token.");
 
-        TestingObservation initial = await ObserveKeyboardReadyAsync(id, attempt, token).ConfigureAwait(false);
+        TestingObservation initial = await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel)
+            .ConfigureAwait(false);
+        string? partIdentity = dialogPart is null || initial.Element is not { } initialPart
+            ? null
+            : CheckPartIdentity(dialogPart, null, initialPart);
         KeyStroke[] strokes = ResolveText(text, initial.Wayland!.Keyboard!);
         var confirmedEvents = new List<GubbTestWaylandEvent>();
         for (int index = 0; index < strokes.Length; index++)
         {
             TestingObservation before = index == 0
                 ? initial
-                : await ObserveKeyboardReadyAsync(id, attempt, token).ConfigureAwait(false);
+                : await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
+                    partIdentity).ConfigureAwait(false);
             TestingWaylandObservation wayland = before.Wayland!;
             KeyStroke current = ResolveText(text[index].ToString(), wayland.Keyboard!)[0];
             if (current != strokes[index])
                 throw new InvalidOperationException("The active Wayland keymap changed during text input; no further character was sent.");
             await SendKeyStrokeAsync(wayland, current, id, confirmedEvents, "local Linux uinput text",
-                attempt, token).ConfigureAwait(false);
+                attempt, token, dialogToken, dialogPart, dialogLabel, partIdentity).ConfigureAwait(false);
         }
     }
 
     private async Task SendKeyStrokeAsync(TestingWaylandObservation wayland, KeyStroke stroke,
         string? expectedFocusedElementId, List<GubbTestWaylandEvent> confirmedEvents, string phase,
-        ActionAttempt attempt, CancellationToken token)
+        ActionAttempt attempt, CancellationToken token, string? dialogToken = null, string? dialogPart = null,
+        string? dialogLabel = null, string? dialogPartIdentity = null)
     {
         uint[] codes = stroke.Shift
             ? [ResolveModifierCode(wayland.Keyboard!, 0xFFE1), stroke.Code]
@@ -672,7 +1002,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
 
         await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
-            expectedEvents, expectedFocusedElementId, confirmedEvents).ConfigureAwait(false);
+            expectedEvents, expectedFocusedElementId, confirmedEvents, dialogToken: dialogToken,
+            expectedFocusedDialogPart: dialogPart,
+            expectedFocusedDialogLabel: dialogLabel,
+            expectedFocusedDialogPartIdentity: dialogPartIdentity).ConfigureAwait(false);
     }
 
     private static (uint Modifier, uint Key) ResolveChord(GubbTestChord chord, TestingWaylandKeyboardState keyboard)
@@ -722,6 +1055,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
     private static KeyStroke[] ResolveText(string text, TestingWaylandKeyboardState keyboard)
     {
+        if (keyboard.CapsLock || keyboard.NumLock || keyboard.ScrollLock)
+            throw new NotSupportedException("Local Linux text input requires Caps Lock, Num Lock, and Scroll Lock to be off; no text was inserted.");
+
         var strokes = new KeyStroke[text.Length];
         for (int index = 0; index < text.Length; index++)
         {

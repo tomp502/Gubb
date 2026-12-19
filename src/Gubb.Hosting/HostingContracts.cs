@@ -3280,18 +3280,33 @@ public sealed partial class UiWindow : IDisposable
         OwnerModalTestingRole retirementRole = default;
         long retirementRevision = 0;
         UiNativeTarget retirementTarget = default;
+        uint? retirementSurfaceId = null;
         if (native is not null && Owner is { } owner && owner._testingHost is not null &&
             owner.TryGetOwnerModalTestingChild(out UiWindow reservedChild, out retirementRole, out retirementRevision) &&
             ReferenceEquals(reservedChild, this))
         {
             retirementTarget = native.Target;
             captureTestingRetirement = retirementTarget.Kind == UiNativeTargetKind.Win32 && retirementTarget.Window != 0;
+            if (!captureTestingRetirement && retirementTarget.Kind == UiNativeTargetKind.Wayland &&
+                native is IUiTestingWaylandWindow waylandTesting && waylandTesting.TestingSurfaceId is > 0)
+            {
+                retirementSurfaceId = waylandTesting.TestingSurfaceId;
+                captureTestingRetirement = true;
+            }
         }
+        if (captureTestingRetirement && retirementSurfaceId is uint surfaceId && Owner is { } testingOwner &&
+            native is IUiTestingWaylandWindow finalWaylandTesting &&
+            finalWaylandTesting.ReadRecentTestingInputReceipts() is { } finalReceipts)
+            testingOwner.CaptureTestingDialogReceipts(this, retirementRole, retirementRevision, surfaceId,
+                finalWaylandTesting.TestingInputSequence, finalReceipts);
         try { native?.Destroy(); } catch (Exception error) { failure = Combine(failure, error); } finally { _native = null; }
-        if (captureTestingRetirement && native is not null &&
+        if (captureTestingRetirement && native is not null && retirementTarget.Kind == UiNativeTargetKind.Win32 &&
             GubbTestHost.Connection.IsVerifiedWin32Retirement(retirementTarget, native.Target,
                 failure is null, exactStartedOwnerReservation: captureTestingRetirement))
-            _verifiedOwnerModalTestingRetirement = (retirementRole, retirementRevision, retirementTarget.Window);
+            _verifiedOwnerModalTestingRetirement = (retirementRole, retirementRevision, retirementTarget.Window, null);
+        else if (captureTestingRetirement && native is not null && retirementSurfaceId is > 0 &&
+            GubbTestHost.Connection.IsVerifiedWaylandRetirement(retirementTarget, native.Target, failure is null))
+            _verifiedOwnerModalTestingRetirement = (retirementRole, retirementRevision, 0, retirementSurfaceId);
         _state = UiWindowState.Closed;
         _context.WindowClosed(this);
         try { _fileBrowserIcons?.WindowClosed(); } catch (Exception error) { failure = Combine(failure, error); }

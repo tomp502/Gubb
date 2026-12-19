@@ -22,7 +22,7 @@ internal sealed partial class LinuxGubbTestSession
         var pin = new TestingToolTipTarget(initial.ElementIdentity, initial.Attachment, initial.GeometryRevision);
 
         PointerMap map = await CalibrateAsync(attempt, token).ConfigureAwait(false);
-        TestingObservation current = await ObserveToolTipAsync(null, null, pin, attempt, token).ConfigureAwait(false);
+        TestingObservation current = await ObserveToolTipAsync(hitX, hitY, pin, attempt, token).ConfigureAwait(false);
         if (current is not { Status: "ok", Window: { } currentWindow,
                 Element: { Id: ToolTipTargetId, Enabled: true, Visible: true, HitX: { } currentHitX, HitY: { } currentHitY } currentElement,
                 ToolTip: { Admitted: true } currentState } || !SamePopupWindow(window, currentWindow) ||

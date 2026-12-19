@@ -24,7 +24,7 @@ internal sealed partial class Win32GubbTestSession
         Update(attempt, step => step with { Phase = "observe exact linked source and destination headers" });
         TestingObservation sourceObservation = await ObserveTabActionStateAsync(sourceId, attempt, token).ConfigureAwait(false);
         TestingObservation destinationObservation = await ObserveTabActionStateAsync(destinationId, attempt, token).ConfigureAwait(false);
-        ValidateTransferPair(sourceObservation, destinationObservation, sourceTarget, destinationTarget);
+        ValidateTransferPair(sourceObservation, destinationObservation, sourceTarget, destinationTarget, "Win32");
         if (sourceObservation.Window is not { InputBlocked: false } || destinationObservation.Window is not { InputBlocked: false })
             throw new InvalidOperationException("Native input is blocked for one linked TabView endpoint; no input was sent.");
         if (sourceObservation.Window is not { } sourceWindow || destinationObservation.Window is not { } destinationWindow ||
@@ -44,7 +44,7 @@ internal sealed partial class Win32GubbTestSession
         Update(attempt, step => step with { Phase = "recheck exact linked headers before source pointer movement" });
         TestingObservation beforeMoveSource = await ObserveTabActionStateAsync(sourceId, attempt, token).ConfigureAwait(false);
         TestingObservation beforeMoveDestination = await ObserveTabActionStateAsync(destinationId, attempt, token).ConfigureAwait(false);
-        ValidateTransferPair(beforeMoveSource, beforeMoveDestination, sourceTarget, destinationTarget);
+        ValidateTransferPair(beforeMoveSource, beforeMoveDestination, sourceTarget, destinationTarget, "Win32");
         if (beforeMoveSource.Window is not { InputBlocked: false } || beforeMoveDestination.Window is not { InputBlocked: false })
             throw new InvalidOperationException("Native input became blocked before the source drag; no button was sent.");
         if (beforeMoveSource.Window is not { } beforeSourceWindow || beforeMoveDestination.Window is not { } beforeDestinationWindow ||
@@ -66,7 +66,7 @@ internal sealed partial class Win32GubbTestSession
         Update(attempt, step => step with { Phase = "recheck exact source header and native pointer before drag down" });
         TestingObservation atSourceSource = await ObserveTabActionStateAsync(sourceId, attempt, token).ConfigureAwait(false);
         TestingObservation atSourceDestination = await ObserveTabActionStateAsync(destinationId, attempt, token).ConfigureAwait(false);
-        ValidateTransferPair(atSourceSource, atSourceDestination, sourceTarget, destinationTarget);
+        ValidateTransferPair(atSourceSource, atSourceDestination, sourceTarget, destinationTarget, "Win32");
         if (atSourceSource.Window is not { InputBlocked: false } || atSourceDestination.Window is not { InputBlocked: false } ||
             atSourceSource.Window is not { } atSourceSourceWindow || atSourceDestination.Window is not { } atSourceDestinationWindow ||
             !SameDataGridWindow(sourceWindow, atSourceSourceWindow) || !SameDataGridWindow(destinationWindow, atSourceDestinationWindow) ||
@@ -105,7 +105,7 @@ internal sealed partial class Win32GubbTestSession
             Update(attempt, step => step with { Phase = "recheck linked source and destination before captured move" });
             TestingObservation afterDownSource = await ObserveTabActionStateAsync(sourceId, attempt, token).ConfigureAwait(false);
             TestingObservation afterDownDestination = await ObserveTabActionStateAsync(destinationId, attempt, token).ConfigureAwait(false);
-            ValidateTransferPair(afterDownSource, afterDownDestination, sourceTarget, destinationTarget);
+            ValidateTransferPair(afterDownSource, afterDownDestination, sourceTarget, destinationTarget, "Win32");
             if (afterDownSource.Window is not { } afterDownSourceWindow || afterDownDestination.Window is not { } afterDownDestinationWindow ||
                 !SameDataGridWindow(sourceWindow, afterDownSourceWindow) || !SameDataGridWindow(destinationWindow, afterDownDestinationWindow))
                 throw new InvalidOperationException("The exact linked endpoints or window changed after source down; drag cancelled.");
@@ -129,7 +129,7 @@ internal sealed partial class Win32GubbTestSession
                 destinationPoint.Screen, attempt, token).ConfigureAwait(false);
             lastHostMoveSerial = beforeDropDestination.Window!.ContentPointerMoveMessageSerial!.Value;
             TestingObservation beforeDropSource = await ObserveTabActionStateAsync(sourceId, attempt, token).ConfigureAwait(false);
-            ValidateTransferPair(beforeDropSource, beforeDropDestination, sourceTarget, destinationTarget);
+            ValidateTransferPair(beforeDropSource, beforeDropDestination, sourceTarget, destinationTarget, "Win32");
             if (beforeDropSource.Window is not { } beforeDropSourceWindow || beforeDropDestination.Window is not { } beforeDropDestinationWindow ||
                 !SameDataGridWindow(sourceWindow, beforeDropSourceWindow) || !SameDataGridWindow(destinationWindow, beforeDropDestinationWindow) ||
                 !NativePointerAt(targetWindow, processId, beforeDropDestinationWindow, destinationPoint.Screen) ||
@@ -370,46 +370,4 @@ internal sealed partial class Win32GubbTestSession
         return pointer.Screen == screenPoint && pointer.HitWindow == window && pointer.ForegroundWindow == window;
     }
 
-    private async Task<TestingObservation> ObserveTabActionStateAsync(string id, ActionAttempt attempt,
-        CancellationToken token)
-    {
-        TestingObservation observation = await ObserveAsync(new TestingRequest(id)
-        {
-            TabActionProtocol = TestingProtocol.TabViewActionProtocolName
-        }, attempt, token, allowUnsupported: true, allowAmbiguous: true, recordText: false).ConfigureAwait(false);
-        if (observation.TabActionProtocol != TestingProtocol.TabViewActionProtocolName || observation.TabAction is null)
-            throw new NotSupportedException("The application host does not support linked TabView transfer observation.");
-        if (observation.Status != "ok")
-            throw new InvalidOperationException($"Linked TabView endpoint observation returned '{CleanNullable(observation.Status)}'. {CleanNullable(observation.Detail)}");
-        return observation;
-    }
-
-    private static void ValidateTransferPair(TestingObservation sourceObservation, TestingObservation destinationObservation,
-        TestingTabActionTarget sourceTarget, TestingTabActionTarget destinationTarget)
-    {
-        if (sourceObservation.TabAction is not { } source || destinationObservation.TabAction is not { } destination ||
-            sourceObservation.Window is not { Host: "Win32" } ||
-            destinationObservation.Window is not { Host: "Win32" } ||
-            source.DockLinkIdentity <= 0 || source.DockLinkIdentity != destination.DockLinkIdentity ||
-            source.PeerOwnerIdentity != destination.OwnerIdentity || destination.PeerOwnerIdentity != source.OwnerIdentity ||
-            source.PeerOwnerAttachment != destination.OwnerAttachment || destination.PeerOwnerAttachment != source.OwnerAttachment ||
-            source.PeerStructureRevision != destination.StructureRevision || destination.PeerStructureRevision != source.StructureRevision ||
-            !source.CanTransferPages ||
-            !MatchesTransferPage(source, sourceTarget, requireTransferable: true) ||
-            !MatchesTransferPage(destination, destinationTarget, requireTransferable: false))
-            throw new InvalidOperationException("The exact TabView pages are not current endpoints of one live linked transfer pair.");
-    }
-
-    private static bool MatchesTransferPage(TestingTabActionState state, TestingTabActionTarget target,
-        bool requireTransferable)
-    {
-        if (state.OwnerIdentity != target.OwnerIdentity || state.OwnerAttachment != target.OwnerAttachment ||
-            state.StructureRevision != target.StructureRevision || (uint)target.Index >= (uint)state.Pages.Count) return false;
-        TestingTabActionPage page = state.Pages[target.Index];
-        return page.PageIdentity == target.PageIdentity && page.PageAttachment == target.PageAttachment &&
-            page.HeaderIdentity == target.ButtonIdentity && page.HeaderAttachment == target.ButtonAttachment &&
-            (!requireTransferable || page.Transferable) && page.HeaderGeometry is { } geometry &&
-            SameActionGeometry(target.ExpectedGeometry, geometry) &&
-            geometry.HitX == target.X && geometry.HitY == target.Y;
-    }
 }

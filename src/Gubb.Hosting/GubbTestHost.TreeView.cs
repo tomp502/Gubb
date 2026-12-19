@@ -11,8 +11,8 @@ public static partial class GubbTestHost
         UiElement found, TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport,
         UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked, TestingWaylandObservation? wayland)
     {
-        if (window.Host != "Win32")
-            return TreeActionResult("unsupported", "Exact TreeView row input is currently supported only by the Win32 test driver.");
+        if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland))
+            return TreeActionResult("unsupported", "Exact TreeView row input requires an authenticated Win32 or Wayland window.");
         if (found is not TreeView tree)
             return TreeActionResult("unsupported", "The requested runtime ID is not a TreeView.");
 

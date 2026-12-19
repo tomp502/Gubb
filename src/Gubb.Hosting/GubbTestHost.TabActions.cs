@@ -11,9 +11,9 @@ public static partial class GubbTestHost
         UiElement found, TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport,
         UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked, TestingWaylandObservation? wayland)
     {
-        if (window.Host != "Win32")
+        if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland))
             return new TestingObservation("unsupported", window, element,
-                Detail: "Typed TabView input actions are supported only by the Win32 test driver.")
+                Detail: "Typed TabView input actions require an authenticated Win32 or Wayland window.")
                 { TabActionProtocol = TestingProtocol.TabViewActionProtocolName, Wayland = wayland };
         if (found is not TabView tabs)
             return new TestingObservation("unsupported", window, element,
@@ -76,7 +76,8 @@ public static partial class GubbTestHost
             PeerOwnerAttachment: tabs.LinkedTransferPeer?.AttachmentVersion ?? 0,
             PeerStructureRevision: tabs.LinkedTransferPeer?.StructureRevision ?? 0,
             CanTransferPages: tabs.LinkedTransferPeer is { } peer && tabs.DockLink is not null &&
-                tabs.IsLinkedTransferPairAttached(peer) && coordinator.AreTabViewDockEndpointsEligible(tabs, peer));
+                tabs.IsLinkedTransferPairAttached(peer) && coordinator.AreTabViewDockEndpointsEligible(tabs, peer),
+            ActiveTransferPeerOwnerIdentity: GetActiveTransferPeerIdentity(tabs, coordinator));
         if (request.TabActionTarget is not { } target)
             return new TestingObservation("ok", window, element) { TabAction = state, Wayland = wayland };
 
@@ -169,4 +170,19 @@ public static partial class GubbTestHost
         expected.ClipLeft == actual.ClipLeft && expected.ClipTop == actual.ClipTop &&
         expected.ClipWidth == actual.ClipWidth && expected.ClipHeight == actual.ClipHeight &&
         expected.LayoutRevision == actual.LayoutRevision;
+
+    private static long GetActiveTransferPeerIdentity(TabView tabs, ControlCoordinator coordinator)
+    {
+        TabView? peer = tabs.LinkedTransferPeer;
+        if (peer is null || !tabs.IsLinkedTransferPairAttached(peer)) return 0;
+
+        for (int index = 0; index < tabs.PageCount; index++)
+        {
+            TabView? transferTarget = tabs.GetTransferTargetForDrawing(tabs.TestingHeader(index));
+            if (ReferenceEquals(transferTarget, peer) && coordinator.HasActiveTabPageTransferGesture(tabs, peer))
+                return peer.TestingIdentity;
+        }
+
+        return 0;
+    }
 }

@@ -8,7 +8,7 @@ namespace Gubb.UiPilot;
 internal sealed class LinuxUInputDevice : IDisposable
 {
     private const int EvSyn = 0, EvKey = 1, EvRel = 2, EvAbs = 3;
-    private const int AbsX = 0, AbsY = 1, RelHWheel = 6, RelWheel = 8, BtnLeft = 0x110;
+    private const int AbsX = 0, AbsY = 1, RelHWheel = 6, RelWheel = 8, BtnLeft = 0x110, BtnMiddle = 0x112;
     private const ulong UiSetEvBit = 0x40045564, UiSetKeyBit = 0x40045565, UiSetRelBit = 0x40045566, UiSetAbsBit = 0x40045567;
     private const ulong UiDevCreate = 0x5501, UiDevDestroy = 0x5502;
     private const int InputEventSize = 24;
@@ -16,9 +16,12 @@ internal sealed class LinuxUInputDevice : IDisposable
     private readonly FileStream _stream;
     private bool _created;
     private bool _buttonDown;
+    private bool _middleButtonDown;
     private readonly HashSet<uint> _heldKeys = [];
 
     private LinuxUInputDevice(FileStream stream) => _stream = stream;
+    internal bool IsPointerButtonDown => _buttonDown;
+    internal bool IsMiddleButtonDown => _middleButtonDown;
 
     internal static LinuxUInputDevice Create()
     {
@@ -44,6 +47,7 @@ internal sealed class LinuxUInputDevice : IDisposable
         Ioctl(fd, UiSetEvBit, EvRel);
         Ioctl(fd, UiSetEvBit, EvAbs);
         Ioctl(fd, UiSetKeyBit, BtnLeft);
+        Ioctl(fd, UiSetKeyBit, BtnMiddle);
         Ioctl(fd, UiSetRelBit, RelWheel);
         Ioctl(fd, UiSetRelBit, RelHWheel);
         // Advertise the ordinary key range so libinput recognises a keyboard as well as a pointer.
@@ -79,6 +83,38 @@ internal sealed class LinuxUInputDevice : IDisposable
     {
         if ((uint)x > 65535 || (uint)y > 65535) throw new ArgumentOutOfRangeException(nameof(x));
         WriteEvents((EvAbs, AbsX, x), (EvAbs, AbsY, y));
+    }
+
+    internal void PointerDown(Action<int, int> recordInsertion)
+    {
+        if (_buttonDown) throw new InvalidOperationException("The Linux pointer button is already held.");
+        _buttonDown = true;
+        WriteInputEvent(EvKey, BtnLeft, 1, recordInsertion);
+        WriteEvent(EvSyn, 0, 0);
+    }
+
+    internal void PointerUp(Action<int, int> recordInsertion)
+    {
+        if (!_buttonDown) throw new InvalidOperationException("The Linux pointer button is not held.");
+        WriteInputEvent(EvKey, BtnLeft, 0, recordInsertion);
+        _buttonDown = false;
+        WriteEvent(EvSyn, 0, 0);
+    }
+
+    internal void MiddleButtonDown(Action<int, int> recordInsertion)
+    {
+        if (_middleButtonDown) throw new InvalidOperationException("The Linux middle pointer button is already held.");
+        _middleButtonDown = true;
+        WriteInputEvent(EvKey, BtnMiddle, 1, recordInsertion);
+        WriteEvent(EvSyn, 0, 0);
+    }
+
+    internal void MiddleButtonUp(Action<int, int> recordInsertion)
+    {
+        if (!_middleButtonDown) throw new InvalidOperationException("The Linux middle pointer button is not held.");
+        WriteInputEvent(EvKey, BtnMiddle, 0, recordInsertion);
+        _middleButtonDown = false;
+        WriteEvent(EvSyn, 0, 0);
     }
 
     internal void Click(Action<int, int> recordInsertion)
@@ -199,6 +235,15 @@ internal sealed class LinuxUInputDevice : IDisposable
             {
                 WriteEvents((EvKey, BtnLeft, 0));
                 _buttonDown = false;
+            }
+            catch (Exception error) { errors.Add(error); }
+        }
+        if (_middleButtonDown)
+        {
+            try
+            {
+                WriteEvents((EvKey, BtnMiddle, 0));
+                _middleButtonDown = false;
             }
             catch (Exception error) { errors.Add(error); }
         }

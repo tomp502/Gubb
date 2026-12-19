@@ -17,6 +17,7 @@ internal sealed class ClipboardFormSample : IDisposable
     private readonly UiRoot _root = new();
     private readonly TextBox _editor;
     private readonly Button? _seedShortcutSentinel;
+    private readonly Button? _restoreShortcutSentinel;
     private readonly Label _status = new()
     {
         Id = "clipboard-status",
@@ -27,6 +28,8 @@ internal sealed class ClipboardFormSample : IDisposable
     private int _ownerThread;
     private string _lastSuccessfulPayload = string.Empty;
     private string? _knownClipboardTextToRestore;
+    private bool _shortcutSentinelVerificationPending;
+    private bool _clipboardRestoreVerificationPending;
 
     internal UiRoot Root => _root;
     internal IReadOnlyList<ControlPlacement> Placements { get; }
@@ -46,7 +49,7 @@ internal sealed class ClipboardFormSample : IDisposable
         var copy = new Button("Copy") { Id = "clipboard-copy" };
         var paste = new Button("Paste") { Id = "clipboard-paste" };
         var cancelPaste = new Button("Cancel paste");
-        Button? restoreClipboard = shortcutProof ? new Button("Restore clipboard sentinel") { Id = "clipboard-restore" } : null;
+        _restoreShortcutSentinel = shortcutProof ? new Button("Restore clipboard sentinel") { Id = "clipboard-restore" } : null;
         _seedShortcutSentinel = seedShortcutSentinel
             ? new Button("Seed clipboard sentinel") { Id = "clipboard-seed-sentinel" }
             : null;
@@ -60,7 +63,7 @@ internal sealed class ClipboardFormSample : IDisposable
         copy.Click += (_, _) => CopyText();
         paste.Click += (_, _) => ReadText();
         cancelPaste.Click += (_, _) => CancelRead();
-        if (restoreClipboard is not null) restoreClipboard.Click += (_, _) => _ = RestoreKnownClipboardAndVerifyAsync();
+        if (_restoreShortcutSentinel is not null) _restoreShortcutSentinel.Click += (_, _) => RestoreKnownClipboard();
         if (_seedShortcutSentinel is not null)
             _seedShortcutSentinel.Click += (_, _) => SeedShortcutSentinel();
         if (verifyCopy is not null) verifyCopy.Click += (_, _) => _ = VerifyClipboardAsync(ShortcutCopyPayload, "Copy");
@@ -77,7 +80,7 @@ internal sealed class ClipboardFormSample : IDisposable
         _root.AddChild(_status);
         _root.AddChild(_output);
         _root.AddChild(cancelPaste);
-        if (restoreClipboard is not null) _root.AddChild(restoreClipboard);
+        if (_restoreShortcutSentinel is not null) _root.AddChild(_restoreShortcutSentinel);
         if (_seedShortcutSentinel is not null) _root.AddChild(_seedShortcutSentinel);
         if (verifyCopy is not null) _root.AddChild(verifyCopy);
         if (verifyCut is not null) _root.AddChild(verifyCut);
@@ -95,8 +98,8 @@ internal sealed class ClipboardFormSample : IDisposable
             new(_status, new LogicalBounds(24, 204, 720, 42)),
             new(_output, new LogicalBounds(24, 260, 720, 140))
         };
-        if (restoreClipboard is not null)
-            placements.Add(new(restoreClipboard, new LogicalBounds(512, 148, 208, 40)));
+        if (_restoreShortcutSentinel is not null)
+            placements.Add(new(_restoreShortcutSentinel, new LogicalBounds(512, 148, 208, 40)));
         if (verifyCopy is not null)
             placements.Add(new(verifyCopy, new LogicalBounds(24, 420, 132, 40)));
         if (verifyCut is not null)
@@ -130,17 +133,27 @@ internal sealed class ClipboardFormSample : IDisposable
     }
 
     internal void BeginShortcutProof()
+        => BeginShortcutProof(verifySentinel: true);
+
+    private void BeginShortcutProof(bool verifySentinel)
     {
         UiWindow window = _window ?? throw new InvalidOperationException("The clipboard proof window is not open.");
         window.CloseRequested += RestoreKnownClipboardOnClose;
-        UiPostHandle posts = window.Posts;
-        _ = VerifyShortcutProofSentinelAsync(window, posts);
+        if (verifySentinel)
+            _ = VerifyShortcutProofSentinelAsync(window, window.Posts);
     }
 
     private void SeedShortcutSentinel()
     {
         if (_window is not { State: UiWindowState.Open } window || _seedShortcutSentinel is null)
             return;
+
+        if (_shortcutSentinelVerificationPending)
+        {
+            _seedShortcutSentinel.IsEnabled = false;
+            _ = VerifyShortcutProofSentinelAsync(window, window.Posts);
+            return;
+        }
 
         ClipboardWriteResult result = window.Clipboard.WriteText(ShortcutProofSentinel);
         if (result.Status != ClipboardStatus.Success)
@@ -149,8 +162,11 @@ internal sealed class ClipboardFormSample : IDisposable
             return;
         }
 
-        _seedShortcutSentinel.IsEnabled = false;
-        BeginShortcutProof();
+        _knownClipboardTextToRestore = ShortcutProofSentinel;
+        _shortcutSentinelVerificationPending = true;
+        _seedShortcutSentinel.Caption = "Verify clipboard sentinel";
+        _status.Text = "Clipboard shortcut proof: sentinel submitted; click again to verify.";
+        BeginShortcutProof(verifySentinel: false);
     }
 
     private async Task VerifyShortcutProofSentinelAsync(UiWindow window, UiPostHandle posts)
@@ -171,11 +187,14 @@ internal sealed class ClipboardFormSample : IDisposable
             if (result.Status == ClipboardStatus.Success && result.Text == ShortcutProofSentinel)
             {
                 _knownClipboardTextToRestore = ShortcutProofSentinel;
+                _shortcutSentinelVerificationPending = false;
                 _status.Text = "Clipboard shortcut proof: armed.";
             }
             else
             {
                 // Never expose an unknown clipboard value in the UI or test receipt.
+                if (_shortcutSentinelVerificationPending && _seedShortcutSentinel is not null)
+                    _seedShortcutSentinel.IsEnabled = true;
                 _status.Text = "Clipboard shortcut proof: refused; set the documented sentinel.";
             }
         }
@@ -204,7 +223,36 @@ internal sealed class ClipboardFormSample : IDisposable
         else posts.TryPost(Finish);
     }
 
-    private async Task RestoreKnownClipboardAndVerifyAsync()
+    private void RestoreKnownClipboard()
+    {
+        if (_clipboardRestoreVerificationPending)
+        {
+            if (_restoreShortcutSentinel is not null)
+                _restoreShortcutSentinel.IsEnabled = false;
+            _ = VerifyKnownClipboardRestorationAsync();
+            return;
+        }
+
+        if (_window is not { } window || _knownClipboardTextToRestore is not { } knownText)
+        {
+            _status.Text = "Clipboard shortcut proof: restoration is not armed.";
+            return;
+        }
+
+        ClipboardWriteResult write = window.Clipboard.WriteText(knownText);
+        if (write.Status != ClipboardStatus.Success)
+        {
+            _status.Text = "Clipboard shortcut proof: restoration failed.";
+            return;
+        }
+
+        _clipboardRestoreVerificationPending = true;
+        if (_restoreShortcutSentinel is not null)
+            _restoreShortcutSentinel.Caption = "Verify clipboard restoration";
+        _status.Text = "Clipboard shortcut proof: restoration submitted; click again to verify.";
+    }
+
+    private async Task VerifyKnownClipboardRestorationAsync()
     {
         if (_window is not { } window || _knownClipboardTextToRestore is not { } knownText)
         {
@@ -213,13 +261,6 @@ internal sealed class ClipboardFormSample : IDisposable
         }
 
         UiPostHandle posts = window.Posts;
-        ClipboardWriteResult write = window.Clipboard.WriteText(knownText);
-        if (write.Status != ClipboardStatus.Success)
-        {
-            _status.Text = "Clipboard shortcut proof: restoration failed.";
-            return;
-        }
-
         ClipboardReadResult read;
         try { read = await window.Clipboard.ReadTextAsync().ConfigureAwait(false); }
         catch { read = new(ClipboardStatus.Failed); }
@@ -230,10 +271,18 @@ internal sealed class ClipboardFormSample : IDisposable
             if (read.Status == ClipboardStatus.Success && read.Text == knownText)
             {
                 _knownClipboardTextToRestore = null;
+                _clipboardRestoreVerificationPending = false;
+                if (_restoreShortcutSentinel is not null)
+                {
+                    _restoreShortcutSentinel.Caption = "Restore clipboard sentinel";
+                    _restoreShortcutSentinel.IsEnabled = true;
+                }
                 _status.Text = "Clipboard shortcut proof: restored.";
             }
             else
             {
+                if (_restoreShortcutSentinel is not null)
+                    _restoreShortcutSentinel.IsEnabled = true;
                 _status.Text = "Clipboard shortcut proof: restoration could not be verified.";
             }
         }

@@ -7,7 +7,8 @@ internal static class TextEditorSharedPickerCase
     private const string PreviousStaleError = "The scoped dialog is stale. The scoped dialog token is stale or belongs to another child.";
     private const string CurrentStaleError = "The scoped dialog is stale. The scoped child was replaced or its owner is no longer available.";
 
-    internal static async Task<GubbTestReceipt> RunMultiplePickerAsync(string executable, CancellationToken token)
+    internal static async Task<GubbTestReceipt> RunMultiplePickerAsync(string executable, CancellationToken token,
+        bool wayland = false)
     {
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-text-editor-multiple-picker-");
         string root = fixture.FullName;
@@ -28,9 +29,9 @@ internal static class TextEditorSharedPickerCase
             var options = new GubbTestOptions
             {
                 Arguments = ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", root],
-                AllowInitialCaptionClick = true
+                AllowInitialCaptionClick = !wayland
             };
-            return await GubbTest.RunAsync(executable, async (app, cancellation) =>
+            GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, cancellation) =>
             {
                 GubbTestWindow window = app.MainWindow;
                 GubbTestElement editor = window.ById("text-editor-theme-editor");
@@ -61,6 +62,8 @@ internal static class TextEditorSharedPickerCase
                 await VerifyOwnerAcceptsKeyboardAsync(window, editor, initialText, cancellation);
                 RequireFixtureFiles(paths, names, contents);
             }, options, token);
+            RequireWaylandWindow(receipt, wayland);
+            return receipt;
         }
         finally
         {
@@ -98,7 +101,8 @@ internal static class TextEditorSharedPickerCase
         }
     }
 
-    internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken token)
+    internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken token,
+        bool wayland = false)
     {
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-text-editor-shared-picker-");
         string root = fixture.FullName;
@@ -114,7 +118,7 @@ internal static class TextEditorSharedPickerCase
             var options = new GubbTestOptions
             {
                 Arguments = ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", root],
-                AllowInitialCaptionClick = true
+                AllowInitialCaptionClick = !wayland
             };
             try
             {
@@ -125,7 +129,9 @@ internal static class TextEditorSharedPickerCase
             }
             catch (Exception error) when (GubbTest.GetReceipt(error) is { } receipt)
             {
-                if (!IsExpectedStaleScopeRejection(receipt, reachedFinalRefusalMarker == marker, error.Message)) throw;
+                if (!IsExpectedStaleScopeRejection(receipt, reachedFinalRefusalMarker == marker,
+                    error.Message, wayland)) throw;
+                RequireWaylandWindow(receipt, wayland);
                 return receipt;
             }
         }
@@ -200,10 +206,12 @@ internal static class TextEditorSharedPickerCase
         }
     }
 
-    private static bool IsExpectedStaleScopeRejection(GubbTestReceipt receipt, bool reachedFinalRefusal, string error)
+    private static bool IsExpectedStaleScopeRejection(GubbTestReceipt receipt, bool reachedFinalRefusal,
+        string error, bool wayland)
     {
         GubbTestStep? rejectedInput = receipt.Steps.LastOrDefault();
         return receipt.Outcome == "failed" && receipt.Phase == "script" && reachedFinalRefusal &&
+            (!wayland || receipt.Window is { Host: "Wayland", Handle: 0 }) &&
             rejectedInput is { Action: "type text", Locator: "gubb-dialog-file-name", Status: "stale" } &&
             IsKnownStaleError(receipt.Error) && string.Equals(rejectedInput.Error, receipt.Error, StringComparison.Ordinal) &&
             string.Equals(error, receipt.Error, StringComparison.Ordinal) &&
@@ -215,6 +223,12 @@ internal static class TextEditorSharedPickerCase
     private static bool IsKnownStaleError(string? error) =>
         string.Equals(error, PreviousStaleError, StringComparison.Ordinal) ||
         string.Equals(error, CurrentStaleError, StringComparison.Ordinal);
+
+    private static void RequireWaylandWindow(GubbTestReceipt receipt, bool wayland)
+    {
+        if (wayland && receipt.Window is not { Host: "Wayland", Handle: 0 })
+            throw new InvalidOperationException($"Expected an authenticated Wayland picker route; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}.");
+    }
 
     private static void RequireBytes(string path, byte[] expected, string message)
     {

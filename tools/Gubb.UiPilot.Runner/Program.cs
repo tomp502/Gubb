@@ -30,6 +30,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["status-bar-band"] = StatusBarBandCase.RunAsync,
     ["tabs-themes"] = TabsThemesCase.RunAsync,
     ["combined-gallery"] = CombinedGalleryCase.RunAsync,
+    ["gallery-split"] = CombinedGalleryCase.RunSplitAsync,
     ["gallery-themes"] = GalleryThemesCase.RunAsync,
     ["gallery-link"] = CombinedGalleryCase.RunLinkAsync,
     ["xp-caption-actions"] = CaptionActionsCase.RunXpAsync,
@@ -95,21 +96,43 @@ if (OperatingSystem.IsLinux())
         return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
     if (caseName is not (
         "counter" or "counter-inspect" or "calculator" or "button-semantics" or
-        "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or
-        "picker-fields" or "status-bar-band" or "textarea-key" or "gallery-themes" or "button-space" or
-        "tabs-themes" or "text-editor-themes" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
-        "retained-tab-command" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
+        "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or "combined-gallery" or "xp-win7-controls" or
+        "picker-fields" or "status-bar-band" or "textarea" or "textarea-key" or "gallery-themes" or "button-space" or
+        "tabs-themes" or "text-editor-themes" or "text-editor-middle-scroll" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
+        "retained-tab-command" or "retained-tab-drag" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
         "data-grid-locks" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wheel" or
-        "calculator-theme" or "property-grid-form" or "collections-acceptance" or "combo-box-popup" or "calendar-date" or "context-menu-overflow" or "quote-tooltip"))
+        "calculator-theme" or "property-grid-form" or "collections-acceptance" or "slider-values" or "combo-box-popup" or "calendar-date" or
+        "context-menu-overflow" or "quote-tooltip" or "tabs-close" or "colour-picker-channel" or "gallery-link" or "list-view-resize" or
+        "message-box" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "gallery-split"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
+    if (caseName == "calendar-date" && childArguments is not ["--html-form", "--date-picker-proof"])
+        return UsageError("The calendar-date case requires the opted-in --html-form --date-picker-proof fixture.");
+    if (caseName == "combo-box-popup" && childArguments is not ["--combo-box"])
+        return UsageError("The Linux combo-box-popup case requires the opted-in --combo-box fixture.");
+    if (caseName == "context-menu-overflow" && childArguments.Length != 0)
+        return UsageError("The Linux context-menu-overflow case uses the ordinary --context-menu-form route with no extra arguments.");
+    if (caseName == "quote-tooltip" && childArguments is not ["--quote-form", "--tooltip-test-proof"])
+        return UsageError("The Linux quote-tooltip case requires the opted-in --quote-form --tooltip-test-proof fixture.");
+    if (caseName == "message-box" && childArguments is not
+        (["--combined-themes", "--message-box-test-proof"] or
+         ["--combined-themes", "--message-box-test-proof", "--direct-child-proof"]))
+        return UsageError("The Linux message-box case requires -- --combined-themes --message-box-test-proof [--direct-child-proof].");
+    if ((caseName is "text-editor-shared-picker" or "text-editor-multiple-picker") && childArguments.Length != 0)
+        return UsageError($"The {caseName} case creates its own guest-local picker fixture and accepts no child arguments.");
     if (caseName == "status-bar-band" && childArguments is not ["--status-bar-band-form", "--min", "both"])
         return UsageError("The Linux status-bar-band case requires -- --status-bar-band-form --min both; resize headroom is Win32-only.");
     if (caseName == "textarea-key" && childArguments is not ["--textarea"])
         return UsageError("The textarea-key case requires the opted-in --textarea fixture.");
+    if (caseName == "textarea" && childArguments is not ["--textarea"])
+        return UsageError("The textarea case requires the opted-in --textarea fixture.");
     if (caseName == "data-grid-wheel" && childArguments is not ["--data-grid-form", "--large"])
         return UsageError("The data-grid-wheel case requires -- --data-grid-form --large.");
+    if (caseName == "slider-values" && childArguments is not ["--slider-form"])
+        return UsageError("The slider-values case requires the opted-in --slider-form sample.");
+    if (caseName == "list-view-resize" && childArguments is not ["--list-view"])
+        return UsageError("The list-view-resize case requires the opted-in --list-view sample.");
     if ((caseName is "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or "data-grid-locks") &&
         childArguments is not ["--data-grid-form"])
         return UsageError($"The {caseName} case requires -- --data-grid-form.");
@@ -126,17 +149,31 @@ if (OperatingSystem.IsLinux())
         return UsageError("The Linux calculator-theme case accepts no child arguments or a checked Vulkan/Gubb route.");
     if (caseName == "gallery-themes" && childArguments is not ["--combined-themes"])
         return UsageError("The gallery-themes case requires -- --combined-themes.");
+    if (caseName == "combined-gallery" && childArguments is not ["--combined-themes"])
+        return UsageError("The combined-gallery case requires -- --combined-themes.");
+    if (caseName == "xp-win7-controls" && childArguments is not ["--combined-themes"])
+        return UsageError("The xp-win7-controls case requires -- --combined-themes.");
     if (caseName == "button-space" && childArguments is not ["--button-semantics"])
         return UsageError("The button-space case requires the opted-in --button-semantics fixture.");
     if (caseName == "tabs-themes" && childArguments is not ["--tabs-themes"])
         return UsageError("The tabs-themes case requires -- --tabs-themes.");
+    if (caseName == "tabs-close" && childArguments is not ["--tabs-themes"])
+        return UsageError("The tabs-close case requires the opted-in --tabs-themes sample.");
+    if (caseName == "colour-picker-channel" && childArguments is not ["--colour-picker-form", "--test-proof"])
+        return UsageError("The colour-picker-channel case requires the opted-in --colour-picker-form --test-proof fixture.");
+    if (caseName == "gallery-link" && childArguments is not ["--combined-themes"])
+        return UsageError("The Wayland gallery-link case requires -- --combined-themes.");
     if (caseName == "text-editor-themes" && childArguments is not ["--text-editor-themes"])
         return UsageError("The text-editor-themes case requires -- --text-editor-themes.");
+    if (caseName == "text-editor-middle-scroll" && childArguments is not ["--text-editor-themes", "--vertical-scrollbar-proof"])
+        return UsageError("The text-editor-middle-scroll case requires the opted-in long TextEditor fixture.");
     if (caseName == "clipboard-shortcuts" && childArguments is not (["--clipboard-form", "--clipboard-shortcuts"] or
         ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"]))
         return UsageError("Use -- --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the clipboard-shortcuts case.");
     if (caseName == "retained-tab-command" && childArguments is not ["--retained-tab-transfer-form", "--retained-tab-transfer-proof"])
         return UsageError("The retained-tab-command case requires the opted-in --retained-tab-transfer-form --retained-tab-transfer-proof fixture.");
+    if (caseName == "retained-tab-drag" && childArguments is not ["--retained-tab-transfer-form"])
+        return UsageError("The retained-tab-drag case requires the ordinary --retained-tab-transfer-form fixture.");
     if (caseName == "shipping-billing-keyboard" && childArguments.Length != 0)
         return UsageError("The shipping-billing-keyboard case does not accept child arguments.");
     if (caseName == "button-semantics" && childArguments is not ["--button-semantics"])
@@ -161,6 +198,17 @@ if (OperatingSystem.IsLinux())
         run = token => ComboBoxPopupCase.RunAsync(runnerArguments[2], token);
     else if (caseName == "context-menu-overflow")
         run = token => ContextMenuOverflowCase.RunAsync(runnerArguments[2], childArguments, token);
+    else if (caseName == "tabs-close")
+        run = token => TabsThemesCase.RunCloseAsync(runnerArguments[2], token);
+    else if (caseName == "slider-values")
+        run = async token =>
+        {
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
+            GubbTestStep? boundaryArrow = receipt.Steps.LastOrDefault(step => step.Action == "press Slider arrow");
+            if (boundaryArrow is not { Phase: "complete", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
+                throw new InvalidOperationException($"The maximum-boundary Slider arrow was not delivered as a successful no-op (phase={boundaryArrow?.Phase ?? "missing"}, attempted={boundaryArrow?.AttemptedInputEvents ?? 0}, inserted={boundaryArrow?.InsertedInputEvents ?? 0}).");
+            return receipt;
+        };
     else if (caseName is "sample-startup" or "catalogue-startup")
         run = token => SampleStartupCase.RunWaylandAsync(runnerArguments[2], childArguments, token);
     else if (caseName == "data-grid-state")
@@ -173,10 +221,39 @@ if (OperatingSystem.IsLinux())
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], RunCalculatorThemeAsync, options, token);
-            if (receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan", Frame: "Gubb-drawn" })
-                throw new InvalidDataException("The calculator-theme case requires the shared Calculator route on Vulkan with a Gubb-drawn frame.");
+            if (receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
+                childArguments.Contains("--frame", StringComparer.Ordinal) &&
+                !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal))
+                throw new InvalidDataException("The calculator-theme case requires the shared Calculator route on Vulkan and checks a Gubb-drawn frame when --frame gubb was requested.");
             return receipt;
         };
+    else if (caseName == "xp-win7-controls")
+        run = async token =>
+        {
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
+            if (receipt.Outcome != "passed" ||
+                receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
+                !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
+                receipt.ChildExitCode != 0 || receipt.ForcedTermination || !receipt.CloseRequested ||
+                receipt.UserCloseRequested || receipt.CleanupErrors.Count != 0)
+                throw new InvalidDataException("The xp-win7-controls receipt did not show the shared control journey on the normal Wayland Vulkan/Gubb-drawn route followed by a clean close.");
+            return receipt;
+        };
+    else if (caseName == "quote-tooltip")
+        run = async token =>
+        {
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], ToolTipCase.RunAsync, options, token);
+            if (receipt.Window is not { Host: "Wayland", Handle: 0 })
+                throw new InvalidOperationException($"Expected an authenticated Wayland tool-tip window; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}.");
+            return receipt;
+        };
+    else if (caseName == "message-box")
+        run = token => MessageBoxCase.RunAsync(runnerArguments[2], WriteReceipt, token, wayland: true,
+            directChildProof: childArguments.Contains("--direct-child-proof", StringComparer.Ordinal));
+    else if (caseName == "text-editor-shared-picker")
+        run = token => TextEditorSharedPickerCase.RunAsync(runnerArguments[2], token, wayland: true);
+    else if (caseName == "text-editor-multiple-picker")
+        run = token => TextEditorSharedPickerCase.RunMultiplePickerAsync(runnerArguments[2], token, wayland: true);
     else if (caseName == "clipboard-shortcuts")
         run = token => GubbTest.RunAsync(runnerArguments[2],
             (app, caseToken) => ClipboardShortcutsCase.RunAsync(app, caseToken,
@@ -219,6 +296,9 @@ else if (runnerArguments is [_, "--app", var executable])
     if (caseName == "gallery-link" && childArguments is not ["--combined-themes", "--renderer", "gdi", "--frame", "gubb"])
         return UsageError("The gallery-link case requires -- --combined-themes --renderer gdi --frame gubb.");
 
+    if (caseName == "gallery-split" && childArguments is not ["--combined-themes", "--renderer", "gdi", "--frame", "gubb"])
+        return UsageError("The Win32 gallery-split case requires -- --combined-themes --renderer gdi --frame gubb.");
+
     if (caseName is ("xp-caption-actions" or "win7-caption-actions" or "win7-caption-minimise" or "xp-win7-controls") &&
         childArguments is not (["--combined-themes", "--renderer", "gdi", "--frame", "gubb"] or
             ["--combined-themes", "--renderer", "vulkan", "--frame", "gubb"]))
@@ -241,15 +321,6 @@ else if (runnerArguments is [_, "--app", var executable])
     if (caseName == "calendar-date" && childArguments is not ["--html-form", "--date-picker-proof"])
         return UsageError("The calendar-date case requires the opted-in --html-form --date-picker-proof fixture.");
 
-    if (caseName == "combo-box-popup" && childArguments is not ["--combo-box"])
-        return UsageError("The combo-box-popup case requires the opted-in --combo-box fixture.");
-
-    if (caseName == "quote-tooltip" && childArguments is not ["--quote-form", "--tooltip-test-proof"])
-        return UsageError("The Linux quote-tooltip case requires the opted-in --quote-form --tooltip-test-proof fixture.");
-
-    if (caseName == "context-menu-overflow" && childArguments.Length != 0)
-        return UsageError("The Linux context-menu-overflow case uses the native --context-menu-form fixture.");
-
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
 
@@ -258,6 +329,8 @@ else if (runnerArguments is [_, "--app", var executable])
 
     if (caseName is "gallery-themes" && childArguments is not ["--combined-themes"])
         return UsageError("The gallery-themes case requires -- --combined-themes.");
+    if (caseName == "gallery-split" && childArguments is not ["--combined-themes"])
+        return UsageError("The Linux gallery-split case requires -- --combined-themes.");
 
     if (caseName is "data-grid-wheel" && childArguments is not ["--data-grid-form", "--large"])
         return UsageError("The data-grid-wheel case requires -- --data-grid-form --large.");
@@ -668,6 +741,8 @@ else if (runnerArguments is [_, "--app", var executable])
     {
         if (childArguments.Length == 0)
             run = token => MessageBoxCase.RunAsync(executable, WriteReceipt, token);
+        else if (childArguments is ["--combined-themes", "--message-box-test-proof", "--direct-child-proof"])
+            run = token => MessageBoxCase.RunAsync(executable, WriteReceipt, token, directChildProof: true);
         else if (childArguments is ["--combined-themes", "--renderer", "gdi", "--frame", "gubb", "--message-box-test-proof"] or
                  ["--combined-themes", "--renderer", "vulkan", "--frame", "gubb", "--message-box-test-proof"])
             run = token => MessageBoxCase.RunCaptionAsync(executable, childArguments, WriteReceipt, token);
@@ -718,17 +793,9 @@ else if (runnerArguments is [_, "--app", var executable])
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, ToolTipCase.RunAsync, options, token);
-            if (OperatingSystem.IsLinux())
-            {
-                if (receipt.Window is not { Host: "Wayland", Handle: 0 })
-                    throw new InvalidOperationException($"Expected an authenticated Wayland tool-tip window; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}.");
-            }
-            else
-            {
-                string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
-                if (receipt.Window is not { Host: "Win32" } window || window.Renderer != expectedRenderer)
-                    throw new InvalidOperationException($"Expected Win32 renderer {expectedRenderer}; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}.");
-            }
+            string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
+            if (receipt.Window is not { Host: "Win32" } window || window.Renderer != expectedRenderer)
+                throw new InvalidOperationException($"Expected Win32 renderer {expectedRenderer}; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}.");
             return receipt;
         };
     }
@@ -979,8 +1046,10 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, gallery-themes, tabs-themes, text-editor-themes, shipping-billing-keyboard, retained-tab-command, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker)");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");
+    output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <absolute-linux-apphost> -- --combined-themes (Linux)");
+    output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <published-exe> -- --combined-themes --renderer gdi --frame gubb (Win32)");
 }

@@ -3,6 +3,9 @@ using Gubb.UiPilot.Protocol;
 
 internal static class ContextMenuOverflowCase
 {
+    private const int MaximumWheelActions = 64;
+    private const int MaximumWheelActionsWithoutNewRows = 8;
+
     internal static async Task<GubbTestReceipt> RunAsync(string executable, string[] childArguments, CancellationToken token)
     {
         bool themed = childArguments.Length != 0;
@@ -37,21 +40,45 @@ internal static class ContextMenuOverflowCase
             GubbTestMenuRow anchor = initial.Rows.FirstOrDefault(row => row.Level == 0 && row.Enabled && row.Kind == "action")
                 ?? throw new InvalidOperationException("The initially clipped File menu has no visible enabled root row for wheel admission.");
 
-            await window.WheelMenuAsync(initial, anchor, detents: -8, cancellation);
-
+            GubbTestMenuSnapshot current = initial;
             GubbTestMenuRow? command = null;
-            using (var poll = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            int highestVisibleIndex = HighestVisibleRootIndex(current);
+            int actionsWithoutNewRows = 0;
+            for (int action = 0; action < MaximumWheelActions && command is null; action++)
             {
-                poll.CancelAfter(TimeSpan.FromSeconds(2));
-                while (command is null)
+                GubbTestMenuRow currentAnchor = action == 0 ? anchor : FindWheelAnchor(current);
+                await window.WheelMenuAsync(current, currentAnchor, detents: -8, cancellation);
+
+                current = await window.ReadMenuAsync(cancellation) ??
+                    throw new InvalidDataException("The File menu disappeared after a confirmed wheel action.");
+                if (current.ObservedMenu is not { } observed || !SamePane(expectedMenu, observed))
+                    throw new InvalidOperationException("The File menu owner or popup pane changed during wheel scrolling.");
+
+                GubbTestMenuRow? navigationHelp = current.Rows.SingleOrDefault(row => row.Level == 0 &&
+                    row.Label == "Show menu navigation help" && row.Kind == "action");
+                bool laterRootRowVisible = navigationHelp is not null && current.Rows.Any(row =>
+                    row.Level == 0 && row.Index > navigationHelp.Index);
+                if (navigationHelp is not null && laterRootRowVisible)
                 {
-                    GubbTestMenuSnapshot? scrolled = await window.ReadMenuAsync(poll.Token);
-                    if (scrolled?.ObservedMenu is { } observed && SamePane(expectedMenu, observed))
-                        command = scrolled.Rows.SingleOrDefault(row => row.Level == 0 &&
-                            row.Label == "Show menu navigation help" && row.Kind == "action");
-                    if (command is null) await Task.Delay(50, poll.Token);
+                    command = navigationHelp;
+                    break;
+                }
+
+                int nextHighestVisibleIndex = HighestVisibleRootIndex(current);
+                if (nextHighestVisibleIndex > highestVisibleIndex)
+                {
+                    highestVisibleIndex = nextHighestVisibleIndex;
+                    actionsWithoutNewRows = 0;
+                }
+                else if (++actionsWithoutNewRows >= MaximumWheelActionsWithoutNewRows)
+                {
+                    throw new InvalidOperationException("Confirmed menu wheel input did not reveal any later root rows.");
                 }
             }
+
+            if (command is null)
+                throw new InvalidOperationException($"The File menu action did not become visible within {MaximumWheelActions} confirmed wheel actions.");
+
             await window.ById("file").ActivateMenuRowAsync(command, cancellation);
             await window.ById("menu-status").ExpectTextAsync("Use Up and Down to select an action, then Enter to run it.", cancellation);
             await target.ExpectFocusedAsync(cancellation);
@@ -101,4 +128,18 @@ internal static class ContextMenuOverflowCase
         current.HeaderAttachment == expected.HeaderAttachment && current.SessionVersion == expected.SessionVersion &&
         current.OperationSerial == expected.OperationSerial && current.HasOpenSubmenu == expected.HasOpenSubmenu &&
         current.ChildGeneration == expected.ChildGeneration && current.ChildOpenerIndex == expected.ChildOpenerIndex;
+
+    private static int HighestVisibleRootIndex(GubbTestMenuSnapshot menu) =>
+        menu.Rows.Where(row => row.Level == 0).Select(row => row.Index).DefaultIfEmpty(-1).Max();
+
+    private static GubbTestMenuRow FindWheelAnchor(GubbTestMenuSnapshot menu)
+    {
+        GubbTestMenuRow[] visibleActions = menu.Rows
+            .Where(row => row.Level == 0 && row.Enabled && row.Kind == "action")
+            .ToArray();
+        if (visibleActions.Length == 0)
+            throw new InvalidOperationException("The current File menu pane has no visible enabled action for the next wheel input.");
+
+        return visibleActions[visibleActions.Length / 2];
+    }
 }

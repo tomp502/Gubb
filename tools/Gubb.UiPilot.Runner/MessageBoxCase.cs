@@ -6,6 +6,7 @@ internal static class MessageBoxCase
     private const string CurrentStaleError = "The scoped dialog is stale. The scoped child was replaced or its owner is no longer available.";
     private const string ExpectedBlockedError = "An active input owner or overlay blocked the ordinary click route.";
     private const string HelpId = "combined-help";
+    private const string DirectChildButtonId = "combined-message-box-test";
     private const string FieldId = "combined-field";
     private const string StatusId = "combined-status";
     private const string QuestionRow = "Question (Yes/No)";
@@ -15,23 +16,42 @@ internal static class MessageBoxCase
     private const string ExpectedCaptionStaleError = "The scoped MessageBox token is stale, replaced or belongs to another dialog.";
 
     internal static async Task<GubbTestReceipt> RunAsync(string executable,
-        Action<GubbTestReceipt> writeReceipt, CancellationToken token)
+        Action<GubbTestReceipt> writeReceipt, CancellationToken token, bool wayland = false,
+        bool directChildProof = false)
     {
-        GubbTestReceipt blockedReceipt = await RunBlockedOwnerProbeAsync(executable, token).ConfigureAwait(false);
-        writeReceipt(blockedReceipt);
-        RequireBlockedOwnerRefusal(blockedReceipt);
+        if (directChildProof)
+        {
+            GubbTestReceipt positiveReceipt = await RunOwnedChildScriptAsync(executable,
+                writeReceipt, token, wayland, directChildProof).ConfigureAwait(false);
+            writeReceipt(positiveReceipt);
+        }
 
+        GubbTestReceipt blockedReceipt = await RunBlockedOwnerProbeAsync(executable, token, wayland,
+            directChildProof).ConfigureAwait(false);
+        writeReceipt(blockedReceipt);
+        RequireBlockedOwnerRefusal(blockedReceipt, wayland, directChildProof);
+
+        if (directChildProof) return blockedReceipt;
+
+        return await RunOwnedChildScriptAsync(executable, writeReceipt, token,
+            wayland, directChildProof).ConfigureAwait(false);
+    }
+
+    private static async Task<GubbTestReceipt> RunOwnedChildScriptAsync(string executable,
+        Action<GubbTestReceipt> writeReceipt, CancellationToken token, bool wayland, bool directChildProof)
+    {
         try
         {
-            _ = await GubbTest.RunAsync(executable, RunScriptAsync,
-                TestOptions(), token).ConfigureAwait(false);
+            _ = await GubbTest.RunAsync(executable,
+                (app, caseToken) => RunScriptAsync(app, caseToken, wayland, directChildProof),
+                TestOptions(wayland), token).ConfigureAwait(false);
             throw new InvalidOperationException("The stale dialog button locator unexpectedly completed successfully.");
         }
         catch (Exception error)
         {
             GubbTestReceipt? failedReceipt = GubbTest.GetReceipt(error);
             if (failedReceipt is null) throw;
-            RequireExpectedStaleRefusal(failedReceipt, writeReceipt);
+            RequireExpectedStaleRefusal(failedReceipt, writeReceipt, wayland, directChildProof);
             return failedReceipt;
         }
     }
@@ -171,12 +191,14 @@ internal static class MessageBoxCase
             throw new InvalidOperationException("The owned MessageBox stale caption-close receipt did not refuse before native input.");
     }
 
-    private static async Task<GubbTestReceipt> RunBlockedOwnerProbeAsync(string executable, CancellationToken token)
+    private static async Task<GubbTestReceipt> RunBlockedOwnerProbeAsync(string executable, CancellationToken token,
+        bool wayland, bool directChildProof)
     {
         try
         {
-            _ = await GubbTest.RunAsync(executable, RunBlockedOwnerScriptAsync,
-                TestOptions(), token).ConfigureAwait(false);
+            _ = await GubbTest.RunAsync(executable,
+                (app, caseToken) => RunBlockedOwnerScriptAsync(app, caseToken, wayland, directChildProof),
+                TestOptions(wayland), token).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -187,71 +209,96 @@ internal static class MessageBoxCase
         throw new InvalidOperationException("The blocked Gubb owner unexpectedly admitted a Help-header click.");
     }
 
-    private static GubbTestOptions TestOptions() => new()
+    private static GubbTestOptions TestOptions(bool wayland) => new()
     {
         Arguments = ["--combined-themes", "--message-box-test-proof"],
-        AllowInitialCaptionClick = true
+        AllowInitialCaptionClick = !wayland
     };
 
-    private static async Task RunBlockedOwnerScriptAsync(GubbTestApp app, CancellationToken token)
+    private static async Task RunBlockedOwnerScriptAsync(GubbTestApp app, CancellationToken token,
+        bool wayland, bool directChildProof)
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestElement help = window.ById(HelpId);
-        GubbTestDialog dialog = await OpenConfirmationAsync(window, token).ConfigureAwait(false);
-        AssertOwnedDialogFacts(await dialog.ReadNativeInputFactsAsync(token).ConfigureAwait(false));
+        GubbTestDialog dialog = await OpenConfirmationAsync(window, token, directChildProof).ConfigureAwait(false);
+        if (!wayland)
+            AssertOwnedDialogFacts(await dialog.ReadNativeInputFactsAsync(token).ConfigureAwait(false));
 
-        // The owner HWND remains enabled, but Gubb's modal reservation must stop this click before input.
+        // The active dialog leaves the owner available, but its modal reservation must stop this click before input.
         await help.ClickAsync(token).ConfigureAwait(false);
     }
 
-    private static async Task RunScriptAsync(GubbTestApp app, CancellationToken token)
+    private static async Task RunScriptAsync(GubbTestApp app, CancellationToken token,
+        bool wayland, bool directChildProof)
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestElement help = window.ById(HelpId);
-        GubbTestDialog original = await OpenConfirmationAsync(window, token).ConfigureAwait(false);
-        GubbTestOwnedDialogInputFacts originalFacts = await original.ReadNativeInputFactsAsync(token).ConfigureAwait(false);
-        AssertOwnedDialogFacts(originalFacts);
+        GubbTestDialog original = await OpenConfirmationAsync(window, token, directChildProof).ConfigureAwait(false);
+        GubbTestOwnedDialogInputFacts? originalFacts = null;
+        if (!wayland)
+        {
+            originalFacts = await original.ReadNativeInputFactsAsync(token).ConfigureAwait(false);
+            AssertOwnedDialogFacts(originalFacts);
+        }
 
         await original.ByButtonLabel("No").ClickAsync(token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(ExpectedOwnerStatus, token).ConfigureAwait(false);
-        await window.ById(FieldId).ExpectFocusedAsync(token).ConfigureAwait(false);
+        await ExpectOwnerFocusAsync(window, directChildProof, token).ConfigureAwait(false);
 
         // Open a same-title successor before observing retirement of the first child.
-        GubbTestDialog successor = await OpenConfirmationAsync(window, token).ConfigureAwait(false);
-        GubbTestOwnedDialogInputFacts successorFacts = await successor.ReadNativeInputFactsAsync(token).ConfigureAwait(false);
-        AssertOwnedDialogFacts(successorFacts);
-        if (successorFacts.OwnerHandle != originalFacts.OwnerHandle)
-            throw new InvalidOperationException("The same-title successor did not retain the original owner window.");
+        GubbTestDialog successor = await OpenConfirmationAsync(window, token, directChildProof).ConfigureAwait(false);
+        if (!wayland)
+        {
+            GubbTestOwnedDialogInputFacts successorFacts = await successor.ReadNativeInputFactsAsync(token).ConfigureAwait(false);
+            AssertOwnedDialogFacts(successorFacts);
+            if (successorFacts.OwnerHandle != originalFacts!.OwnerHandle)
+                throw new InvalidOperationException("The same-title successor did not retain the original owner window.");
+        }
 
         await original.WaitForRetirementAsync(token).ConfigureAwait(false);
 
         await successor.ByButtonLabel("No").ClickAsync(token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(ExpectedOwnerStatus, token).ConfigureAwait(false);
         await successor.WaitForRetirementAsync(token).ConfigureAwait(false);
-        await window.ById(FieldId).ExpectFocusedAsync(token).ConfigureAwait(false);
+        await ExpectOwnerFocusAsync(window, directChildProof, token).ConfigureAwait(false);
 
-        _ = await help.OpenMenuAsync(token).ConfigureAwait(false);
-        await help.DismissMenuAsync(token).ConfigureAwait(false);
+        if (!directChildProof)
+        {
+            _ = await help.OpenMenuAsync(token).ConfigureAwait(false);
+            await help.DismissMenuAsync(token).ConfigureAwait(false);
+        }
 
         // This final action must be refused by the retired dialog binding without sending input.
         await original.ByButtonLabel("No").ClickAsync(token).ConfigureAwait(false);
     }
 
-    private static async Task<GubbTestDialog> OpenConfirmationAsync(GubbTestWindow window, CancellationToken token)
+    private static async Task<GubbTestDialog> OpenConfirmationAsync(GubbTestWindow window,
+        CancellationToken token, bool directChildProof = false)
     {
-        await CombinedGalleryCase.SelectControlAsync(window, "text-box", token).ConfigureAwait(false);
-        GubbTestElement field = window.ById(FieldId);
-        await field.ClickAsync(token).ConfigureAwait(false);
-        await field.ExpectFocusedAsync(token).ConfigureAwait(false);
+        if (directChildProof)
+        {
+            GubbTestElement opener = window.ById(DirectChildButtonId);
+            await opener.ClickAsync(token).ConfigureAwait(false);
+        }
+        else
+        {
+            await CombinedGalleryCase.SelectControlAsync(window, "text-box", token).ConfigureAwait(false);
+            GubbTestElement field = window.ById(FieldId);
+            await field.ClickAsync(token).ConfigureAwait(false);
+            await field.ExpectFocusedAsync(token).ConfigureAwait(false);
 
-        GubbTestElement help = window.ById(HelpId);
-        GubbTestMenuSnapshot menu = await help.OpenMenuAsync(token).ConfigureAwait(false);
-        if (!menu.Rows.Any(row => row.Level == 0 && row.Enabled && row.Label == QuestionRow))
-            throw new InvalidOperationException("The Help menu did not expose the enabled Question (Yes/No) row.");
-        await help.ActivateMenuRowAsync(QuestionRow, token).ConfigureAwait(false);
+            GubbTestElement help = window.ById(HelpId);
+            GubbTestMenuSnapshot menu = await help.OpenMenuAsync(token).ConfigureAwait(false);
+            if (!menu.Rows.Any(row => row.Level == 0 && row.Enabled && row.Label == QuestionRow))
+                throw new InvalidOperationException("The Help menu did not expose the enabled Question (Yes/No) row.");
+            await help.ActivateMenuRowAsync(QuestionRow, token).ConfigureAwait(false);
+        }
         return await window.WaitForDialogAsync(GubbTestDialogRole.MessageBox, ChildTitle, token)
             .ConfigureAwait(false);
     }
+
+    private static Task ExpectOwnerFocusAsync(GubbTestWindow window, bool directChildProof, CancellationToken token) =>
+        window.ById(directChildProof ? DirectChildButtonId : FieldId).ExpectFocusedAsync(token);
 
     private static void AssertOwnedDialogFacts(GubbTestOwnedDialogInputFacts facts)
     {
@@ -261,12 +308,18 @@ internal static class MessageBoxCase
             throw new InvalidOperationException("The exact message-box route did not report its native enabled bits separately from the Gubb-blocked owner.");
     }
 
-    private static void RequireBlockedOwnerRefusal(GubbTestReceipt receipt)
+    private static void RequireBlockedOwnerRefusal(GubbTestReceipt receipt, bool wayland, bool directChildProof)
     {
         GubbTestStep step = receipt.Steps.LastOrDefault() ??
             throw new InvalidOperationException("The blocked-owner run returned no terminal click step.");
-        bool recordedFacts = receipt.Steps.Any(candidate => candidate.Action == "read owned message-box input facts" &&
-            candidate.ObservedText?.Contains("childEnabled=True; ownerEnabled=True; ownerInputBlocked=True", StringComparison.Ordinal) == true);
+        bool selectedWaylandDialog = receipt.Steps.Any(candidate => candidate.Action == "wait for dialog" &&
+            candidate.Locator == ChildTitle && candidate.Status == "ok");
+        bool selectedDirectOpener = receipt.Steps.Any(candidate => candidate.Action == "click" &&
+            candidate.Locator == DirectChildButtonId && candidate.Error is null);
+        bool recordedPlatformFacts = wayland
+            ? receipt.Window is { Host: "Wayland", Handle: 0 } && selectedWaylandDialog && step.Status == "ok"
+            : receipt.Steps.Any(candidate => candidate.Action == "read owned message-box input facts" &&
+                candidate.ObservedText?.Contains("childEnabled=True; ownerEnabled=True; ownerInputBlocked=True", StringComparison.Ordinal) == true);
         var failed = new List<string>();
         if (receipt.Outcome != "failed") failed.Add("receipt outcome was not failed");
         if (receipt.Phase != "script") failed.Add("failure did not occur in the script phase");
@@ -275,8 +328,13 @@ internal static class MessageBoxCase
         if (step.Action != "click" || step.Locator != HelpId) failed.Add("terminal action was not the Help click");
         if (step.AttemptedInputEvents != 0) failed.Add("the refused click attempted native input");
         if (step.InsertedInputEvents != 0) failed.Add("the refused click inserted native input");
-        if (!recordedFacts) failed.Add("the receipt lacked enabled-child, enabled-owner and Gubb-blocked-owner facts");
-        if (!receipt.CloseRequested) failed.Add("WM_CLOSE was not requested");
+        if (!recordedPlatformFacts)
+            failed.Add(wayland
+                ? "the authenticated Wayland owner route was not observed before the blocked click"
+                : "the receipt lacked enabled-child, enabled-owner and Gubb-blocked-owner facts");
+        if (directChildProof && !selectedDirectOpener)
+            failed.Add("the opted-in direct proof button did not open the owned message box");
+        if (!receipt.CloseRequested) failed.Add(wayland ? "normal close was not requested" : "WM_CLOSE was not requested");
         if (receipt.ForcedTermination) failed.Add("the child required forced termination");
         if (receipt.ChildExitCode != 0) failed.Add("the child did not exit cleanly");
         if (receipt.CleanupErrors.Count != 0) failed.Add("cleanup reported errors");
@@ -284,31 +342,45 @@ internal static class MessageBoxCase
             throw new InvalidOperationException("The Gubb-blocked owner receipt failed these checks: " + string.Join("; ", failed));
     }
 
-    private static void RequireExpectedStaleRefusal(GubbTestReceipt receipt, Action<GubbTestReceipt> writeUnexpectedReceipt)
+    private static void RequireExpectedStaleRefusal(GubbTestReceipt receipt,
+        Action<GubbTestReceipt> writeUnexpectedReceipt, bool wayland, bool directChildProof)
     {
         GubbTestStep? step = receipt.Steps.LastOrDefault();
-        bool ownerRecovered = receipt.Steps.Any(candidate => candidate.ExpectedText == ExpectedOwnerStatus &&
-                candidate.ObservedText == ExpectedOwnerStatus) &&
-            receipt.Steps.Count(candidate => candidate.Action == "open menu" && candidate.Locator == HelpId) >= 2 &&
-            receipt.Steps.Any(candidate => candidate.Action == "dismiss menu" && candidate.Locator == HelpId);
+        int ownerStatusChecks = receipt.Steps.Count(candidate => candidate.ExpectedText == ExpectedOwnerStatus &&
+            candidate.ObservedText == ExpectedOwnerStatus);
+        int requiredOwnerStatusChecks = directChildProof ? 2 : 1;
+        bool ownerRecovered = ownerStatusChecks >= requiredOwnerStatusChecks &&
+            (directChildProof
+                ? receipt.Steps.Count(candidate => candidate.Action == "click" &&
+                    candidate.Locator == DirectChildButtonId && candidate.Error is null) >= 2
+                : receipt.Steps.Count(candidate => candidate.Action == "open menu" && candidate.Locator == HelpId) >= 2 &&
+                    receipt.Steps.Any(candidate => candidate.Action == "dismiss menu" && candidate.Locator == HelpId));
+        string ownerFocusId = directChildProof ? DirectChildButtonId : FieldId;
+        int requiredFocusWitnesses = 2;
         bool focusWitnesses = receipt.Steps.Count(candidate => candidate.Action == "expect focused" &&
-            candidate.Locator == FieldId && candidate.Error is null) >= 2;
-        bool recordedFacts = receipt.Steps.Any(candidate => candidate.Action == "read owned message-box input facts" &&
-            candidate.ObservedText?.Contains("childEnabled=True; ownerEnabled=True; ownerInputBlocked=True", StringComparison.Ordinal) == true);
+            candidate.Locator == ownerFocusId && candidate.Error is null) >= requiredFocusWitnesses;
+        bool recordedFacts = wayland
+            ? receipt.Window is { Host: "Wayland", Handle: 0 } &&
+                receipt.Steps.Count(candidate => candidate.Action == "wait for dialog" &&
+                    candidate.Locator == ChildTitle && candidate.Status == "ok") >= 2
+            : receipt.Steps.Any(candidate => candidate.Action == "read owned message-box input facts" &&
+                candidate.ObservedText?.Contains("childEnabled=True; ownerEnabled=True; ownerInputBlocked=True", StringComparison.Ordinal) == true);
         var failed = new List<string>();
         if (receipt.Outcome != "failed") failed.Add("receipt outcome was not failed");
         if (receipt.Phase != "script") failed.Add("failure did not occur in the script phase");
         if (!IsKnownStaleError(receipt.Error)) failed.Add("receipt error was not a known exact stale-scope diagnostic");
         if (step is null) failed.Add("receipt had no terminal step");
         if (!string.Equals(step?.Error, receipt.Error, StringComparison.Ordinal)) failed.Add("terminal step error did not match receipt error");
-        if (!ownerRecovered) failed.Add("owner recovery, successor menu, or menu dismissal evidence was missing");
-        if (!focusWitnesses) failed.Add("the retained-field focus witnesses were missing");
-        if (!recordedFacts) failed.Add("owned message-box input facts were missing");
+        if (!ownerRecovered) failed.Add("owner recovery, successor, or fresh owner-operation evidence was missing");
+        if (!focusWitnesses) failed.Add("the retained owner-control focus witnesses were missing");
+        if (!recordedFacts) failed.Add(wayland
+            ? "the authenticated Wayland dialog selection facts were missing"
+            : "owned message-box input facts were missing");
         if (step?.Action != "click" || step.Locator != "gubb-dialog-button-label") failed.Add("terminal action was not the scoped message-box button click");
         if (step?.Status != "stale") failed.Add("terminal scoped button locator was not stale");
         if (step?.AttemptedInputEvents != 0) failed.Add("the refused stale click attempted native input");
         if (step?.InsertedInputEvents != 0) failed.Add("the refused stale click inserted native input");
-        if (!receipt.CloseRequested) failed.Add("WM_CLOSE was not requested");
+        if (!receipt.CloseRequested) failed.Add(wayland ? "normal close was not requested" : "WM_CLOSE was not requested");
         if (receipt.ForcedTermination) failed.Add("the child required forced termination");
         if (receipt.ChildExitCode != 0) failed.Add("the child did not exit cleanly");
         if (receipt.CleanupErrors.Count != 0) failed.Add("cleanup reported errors");

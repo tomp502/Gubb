@@ -128,6 +128,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
             if (args.NewNode?.Key is { } key) SelectControl(key);
         };
         RebuildControlTree();
+        if (_messageBoxTestProof) ShowMenusPage();
     }
 
     internal void SelectNextTheme()

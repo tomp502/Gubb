@@ -10,7 +10,12 @@ internal static class ClipboardShortcutsCase
         GubbTestWindow window = app.MainWindow;
         var editor = window.ById("clipboard-editor");
         if (seedSentinel)
+        {
             await window.ById("clipboard-seed-sentinel").ClickAsync(token);
+            await window.ById("clipboard-status").ExpectTextAsync(
+                "Clipboard shortcut proof: sentinel submitted; click again to verify.", token);
+            await window.ById("clipboard-seed-sentinel").ClickAsync(token);
+        }
         await window.ById("clipboard-status").ExpectTextAsync("Clipboard shortcut proof: armed.", token);
         Expect(await editor.ReadTextStateAsync(token), CopyPayload, CopyPayload.Length, CopyPayload.Length, 0, "initial synthetic seed");
         await editor.ClickAsync(token);
@@ -48,6 +53,9 @@ internal static class ClipboardShortcutsCase
         await window.PressChordAsync(GubbTestChord.ControlZ, token);
         Expect(await editor.ReadTextStateAsync(token), CutPayload, CutPayload.Length, 0, CutPayload.Length, "undo cut");
 
+        await window.ById("clipboard-restore").ClickAsync(token);
+        await window.ById("clipboard-status").ExpectTextAsync(
+            "Clipboard shortcut proof: restoration submitted; click again to verify.", token);
         await window.ById("clipboard-restore").ClickAsync(token);
         await window.ById("clipboard-status").ExpectTextAsync("Clipboard shortcut proof: restored.", token);
     }

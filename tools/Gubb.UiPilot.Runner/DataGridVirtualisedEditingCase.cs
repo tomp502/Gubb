@@ -19,7 +19,7 @@ internal static class DataGridVirtualisedEditingCase
         GubbTestReceipt walkthrough = await GubbTest.RunAsync(executable,
             (app, cancellation) => ExerciseAsync(app, cancellation, wayland), options, token);
         writeReceipt(walkthrough);
-        GubbTestReceipt refusal = await RequireOffscreenClickRefusalAsync(executable, options, token);
+        GubbTestReceipt refusal = await RequireOffscreenClickRefusalAsync(executable, options, token, wayland);
         return refusal;
     }
 
@@ -81,10 +81,8 @@ internal static class DataGridVirtualisedEditingCase
             $"returned={DescribeHorizontal(horizontalReturned)}.");
         GubbTestDataGridState horizontalRestored = horizontalReturned;
 
-        GubbTestDataGridCellLocator verticalAnchor = await FindVisibleAnchorAsync(grid, horizontalRestored, token);
-        await grid.WheelAsync(verticalAnchor, GubbTestDataGridWheelAxis.Vertical, -8, token);
-        GubbTestDataGridState parked = await grid.ReadStateAsync(
-            [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
+        GubbTestDataGridState parked = await ScrollUntilCellHiddenAsync(grid, draftCell, horizontalRestored,
+            wayland, token);
         GubbTestDataGridCell parkedCell = Cell(parked, draftCell);
         Require(parked.VerticalOffset > initial.VerticalOffset && parked.DraftCell == draftCell &&
             parked.SelectedCell == draftCell && parked.DraftText == DraftText && parked.DraftEditorFocused &&
@@ -94,10 +92,8 @@ internal static class DataGridVirtualisedEditingCase
             "Scrolling away did not retain the exact offscreen draft and unchanged committed value with no cell geometry.");
         await window.ById("data-grid-status").ExpectTextAsync("CellChanged total 0. Choose a cell to edit.", token);
 
-        GubbTestDataGridCellLocator returnAnchor = await FindVisibleAnchorAsync(grid, parked, token);
-        await grid.WheelAsync(returnAnchor, GubbTestDataGridWheelAxis.Vertical, 8, token);
-        GubbTestDataGridState returned = await grid.ReadStateAsync(
-            [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
+        GubbTestDataGridState returned = await ScrollBackToOffsetAsync(grid, draftCell, parked,
+            initial.VerticalOffset, wayland, token);
         GubbTestDataGridCell returnedCell = Cell(returned, draftCell);
         Require(returned.DraftCell == draftCell && returned.SelectedCell == draftCell &&
             returned.DraftText == DraftText && returned.DraftEditorFocused && !returned.DraftParked && returnedCell.Visible &&
@@ -119,7 +115,7 @@ internal static class DataGridVirtualisedEditingCase
     }
 
     private static async Task<GubbTestReceipt> RequireOffscreenClickRefusalAsync(string executable,
-        GubbTestOptions options, CancellationToken token)
+        GubbTestOptions options, CancellationToken token, bool wayland)
     {
         string marker = Guid.NewGuid().ToString("N");
         string? reachedFinalRefusal = null;
@@ -143,10 +139,8 @@ internal static class DataGridVirtualisedEditingCase
                 Require(beforeWheel.DraftCell == cell && beforeWheel.DraftEditorFocused && !beforeWheel.DraftParked &&
                     Cell(beforeWheel, cell) is { Visible: true, Geometry: not null, CommittedText: InitialText },
                     "The terminal click case did not retain its exact visible draft before scrolling.");
-                GubbTestDataGridCellLocator anchor = await FindVisibleAnchorAsync(grid, beforeWheel, cancellation);
-                await grid.WheelAsync(anchor, GubbTestDataGridWheelAxis.Vertical, -8, cancellation);
-                GubbTestDataGridState parked = await grid.ReadStateAsync(
-                    [new GubbTestDataGridCellAddress(cell.Row, cell.Column)], cancellation);
+                GubbTestDataGridState parked = await ScrollUntilCellHiddenAsync(grid, cell, beforeWheel,
+                    wayland, cancellation);
                 Require(parked.DraftCell == cell && parked.DraftEditorFocused && !parked.DraftParked &&
                     Cell(parked, cell) is { Visible: false, Geometry: null, CommittedText: InitialText },
                     "The terminal click case did not park the exact original cell before clicking it.");
@@ -203,6 +197,51 @@ internal static class DataGridVirtualisedEditingCase
         return new GubbTestDataGridCellLocator(GridId, observed.SessionIdentity, observed.WindowId,
             observed.GridIdentity, observed.GridAttachment, observed.RowGeneration, anchor.RowIdentity,
             anchor.Row, anchor.Column, anchor.Header);
+    }
+
+    private static async Task<GubbTestDataGridState> ScrollUntilCellHiddenAsync(GubbTestDataGrid grid,
+        GubbTestDataGridCellLocator target, GubbTestDataGridState state, bool wayland, CancellationToken token)
+    {
+        int maximumWheelActions = wayland ? 64 : 1;
+        for (int action = 0; action < maximumWheelActions; action++)
+        {
+            if (!Cell(state, target).Visible) return state;
+
+            GubbTestDataGridCellLocator anchor = await FindVisibleAnchorAsync(grid, state, token);
+            double previousOffset = state.VerticalOffset;
+            await grid.WheelAsync(anchor, GubbTestDataGridWheelAxis.Vertical, -8, token);
+            state = await grid.ReadStateAsync(
+                [new GubbTestDataGridCellAddress(target.Row, target.Column)], token);
+            if (wayland && state.VerticalOffset <= previousOffset)
+                throw new InvalidOperationException("The visible Wayland DataGrid wheel anchor did not move the viewport down.");
+        }
+
+        if (Cell(state, target).Visible)
+            throw new InvalidOperationException("The DataGrid draft cell did not become hidden within the bounded wheel actions.");
+        return state;
+    }
+
+    private static async Task<GubbTestDataGridState> ScrollBackToOffsetAsync(GubbTestDataGrid grid,
+        GubbTestDataGridCellLocator target, GubbTestDataGridState state, double targetOffset, bool wayland,
+        CancellationToken token)
+    {
+        int maximumWheelActions = wayland ? 64 : 1;
+        for (int action = 0; action < maximumWheelActions; action++)
+        {
+            if (state.VerticalOffset == targetOffset) return state;
+
+            GubbTestDataGridCellLocator anchor = await FindVisibleAnchorAsync(grid, state, token);
+            double previousOffset = state.VerticalOffset;
+            await grid.WheelAsync(anchor, GubbTestDataGridWheelAxis.Vertical, 8, token);
+            state = await grid.ReadStateAsync(
+                [new GubbTestDataGridCellAddress(target.Row, target.Column)], token);
+            if (wayland && state.VerticalOffset >= previousOffset)
+                throw new InvalidOperationException("The visible Wayland DataGrid wheel anchor did not move the viewport up.");
+        }
+
+        if (wayland && state.VerticalOffset != targetOffset)
+            throw new InvalidOperationException($"The DataGrid viewport did not return to its original vertical offset {targetOffset:R}.");
+        return state;
     }
 
     private static async Task BeginAndTypeDraftAsync(GubbTestDataGrid grid, GubbTestDataGridCellLocator cell,

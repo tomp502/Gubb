@@ -27,7 +27,7 @@ internal static class TextEditorMiddleScrollCase
         await editor.MiddleClickTextEditorWindowRelativeAsync(x, anchorY, token);
         GubbTestTextEditorScrollFingerprintState anchored = await editor.ReadTextEditorScrollFingerprintAsync(token);
         if (anchored.PointerX is not double anchorX || anchored.PointerY is not double anchorPointerY)
-            throw new InvalidOperationException("The Win32 host did not report the pointer after the middle-button pair.");
+            throw new InvalidOperationException("The host did not report the pointer after the middle-button pair.");
         await editor.MovePointerWithinTextEditorWindowRelativeAsync(anchorX, anchorPointerY + displacement, token);
 
         GubbTestTextEditorScrollFingerprintState moved = initial;

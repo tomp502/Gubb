@@ -101,9 +101,7 @@ internal static class CombinedGalleryCase
         await RequireElementAsync(window.ById("gallery-group"), "gallery-group", "GroupBox", token);
         await SelectControlAsync(window, "expander", token);
         await RequireGalleryExpanderAsync(window, token);
-        await SelectControlAsync(window, "split-container", token);
-        GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(token);
-        if (geometry.Host == "Win32") await RequireGallerySplitAsync(window, token);
+        await RunSplitAsync(app, token);
         await SelectControlAsync(window, "property-grid", token);
         await RequireElementAsync(window.ById("gallery-property-grid"), "gallery-property-grid", "PropertyGrid", token);
         await SelectControlAsync(window, "scroll-panel", token);
@@ -484,6 +482,13 @@ internal static class CombinedGalleryCase
             after.SecondPaneAttachment != before.SecondPaneAttachment || Math.Abs(after.FirstSize - target) > 1 ||
             after.SecondSize >= before.SecondSize || after.CaptureActive)
             throw new InvalidOperationException("The exact Layout SplitContainer did not retain pane identities and requested divider size after release.");
+    }
+
+    internal static async Task RunSplitAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        await SelectControlAsync(window, "split-container", token);
+        await RequireGallerySplitAsync(window, token);
     }
 
     private static async Task RequireElementAsync(GubbTestElement element, string id, string expectedKind, CancellationToken token)

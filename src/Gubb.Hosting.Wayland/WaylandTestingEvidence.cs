@@ -7,7 +7,6 @@ namespace Gubb.Hosting.Wayland;
 internal sealed partial class WaylandNativeContext
 {
     private WaylandNativeWindow? testingWindow;
-    private WaylandTestingEvidence? TestingEvidence => testingWindow?.ActiveTestingEvidence;
 
     internal void AttachTestingWindow(WaylandNativeWindow window) => testingWindow = window;
 }
@@ -18,6 +17,12 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiTestingWaylandWind
 
     internal WaylandTestingEvidence? ActiveTestingEvidence =>
         !destroyed && window.IsOpen && testingEvidence is { IsActive: true } ? testingEvidence : null;
+    uint? IUiTestingWaylandWindow.TestingSurfaceId => !destroyed ? testingEvidence?.SurfaceId : null;
+    long IUiTestingWaylandWindow.TestingInputSequence => !destroyed ? testingEvidence?.InputSequence ?? 0 : 0;
+    (double X, double Y)? IUiTestingWaylandWindow.TestingPointerContentPosition =>
+        !destroyed && PointerHitsContent ? (ContentX, ContentY) : null;
+    TestingWaylandInputBatch? IUiTestingWaylandWindow.ReadRecentTestingInputReceipts() =>
+        !destroyed ? testingEvidence?.ReadRecentInputReceipts() : null;
 
     void IUiTestingWaylandWindow.StartTestingObservation(string marker, CancellationToken token)
     {
@@ -28,6 +33,18 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiTestingWaylandWind
         SetTitle(marker);
         testingEvidence = new WaylandTestingEvidence(this, surfaceId, marker, token);
         context.AttachTestingWindow(this);
+    }
+
+    internal void StartOwnedTestingObservation(string title, CancellationToken token)
+    {
+        if (destroyed || surface == 0 || toplevel == 0 || window.CreationOptions.Owner is null)
+            throw new InvalidOperationException("Owned Wayland testing requires a live child toplevel.");
+
+        uint surfaceId = wl_proxy_get_id(surface);
+        if (surfaceId == 0)
+            throw new InvalidOperationException("The owned Wayland surface has no protocol identity.");
+
+        testingEvidence = new WaylandTestingEvidence(this, surfaceId, title, token);
     }
 
     TestingWaylandObservation? IUiTestingWaylandWindow.ObserveTestingWayland(long? afterInputSequence, bool includeKeyboard) =>
@@ -59,6 +76,10 @@ internal sealed class WaylandTestingEvidence(WaylandNativeWindow window, uint su
     private int fixedX, fixedY;
 
     internal bool IsActive => !token.IsCancellationRequested;
+    internal CancellationToken Token => token;
+    internal uint SurfaceId => surfaceId;
+    internal long InputSequence => sequence;
+    internal TestingWaylandInputBatch ReadRecentInputReceipts() => ReadAfter(Math.Max(0, sequence - Capacity));
 
     internal void TitleChanged(string title)
     {

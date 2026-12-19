@@ -9,6 +9,7 @@ internal static class ComboBoxPopupCase
     {
         GubbTestComboBoxPopupActionResult? staleAction = null;
         GubbTestComboBoxActionResult? scopeAction = null;
+        GubbTestComboBoxActionResult? successorDismissal = null;
         GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, cancellation) =>
         {
             GubbTestWindow window = app.MainWindow;
@@ -59,18 +60,29 @@ internal static class ComboBoxPopupCase
             if (staleAction is not { InputSent: false, Status: "refused-stale-generation" } ||
                 staleAction.ObservedPopupGeneration != successorBeta.PopupGeneration)
                 throw new InvalidOperationException("A stale popup row locator was not refused before native input.");
+
+            successorDismissal = await combo.PressAsync(successorBeta, GubbTestKey.Escape, cancellation);
+            if (successorDismissal is not { InputSent: true, Status: "pressed" })
+                throw new InvalidOperationException("Escape did not close the current popup after the stale row refusal.");
+            await selection.ExpectTextAsync(CommittedSelection, cancellation);
+            GubbTestComboBoxSelection afterStaleRefusal = await combo.ReadSelectionAsync(cancellation);
+            if (afterStaleRefusal is not { SelectedIndex: 3, SelectedItem: "Beta" })
+                throw new InvalidDataException("The stale row refusal changed the committed ComboBox selection.");
         }, new GubbTestOptions { Arguments = ["--combo-box"], AllowInitialCaptionClick = true }, token);
 
         if (receipt.Outcome != "passed" || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
             staleAction is not { InputSent: false, Status: "refused-stale-generation" } ||
             staleAction.ObservedPopupGeneration is null || receipt.Steps.Count == 0 ||
             scopeAction is not { InputSent: false, Status: "refused-owner-scope" } ||
+            successorDismissal is not { InputSent: true, Status: "pressed" } ||
             !receipt.Steps.Any(step => step is { Action: "ComboBox popup locator scope check", Status: "refused-owner-scope",
                 AttemptedInputEvents: 0, InsertedInputEvents: 0 }) ||
-            receipt.Steps[^1] is not { Action: "private ComboBox popup row click", Status: "refused-stale-generation",
-                AttemptedInputEvents: 0, InsertedInputEvents: 0 })
+            !receipt.Steps.Any(step => step is { Action: "private ComboBox popup row click", Status: "refused-stale-generation",
+                AttemptedInputEvents: 0, InsertedInputEvents: 0 }) ||
+            !receipt.Steps.Any(step => step is { Action: "private ComboBox popup key Escape", Status: "ok",
+                AttemptedInputEvents: 2, InsertedInputEvents: 2 }))
         {
-            var error = new InvalidDataException("The ComboBox popup case did not retain its expected stale refusal and normal child close receipt.");
+            var error = new InvalidDataException("The ComboBox popup case did not retain its stale refusal, successor dismissal and normal child close receipts.");
             error.Data["Gubb.UiPilot.Receipt"] = receipt;
             throw error;
         }

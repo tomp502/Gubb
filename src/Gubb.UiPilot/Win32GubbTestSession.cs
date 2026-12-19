@@ -3770,8 +3770,10 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         return await TestingProtocol.ReadAsync<TestingObservation>(pipe, token).ConfigureAwait(false);
     }
 
-    protected override void VerifyDialogSelection(string token, TestingWindow window)
+    protected override void VerifyDialogSelection(string token, TestingObservation observation)
     {
+        TestingWindow window = observation.Window ??
+            throw new InvalidOperationException("The selected dialog did not include its native window.");
         if (window.Host != "Win32" || window.Handle == 0 || WindowHandle == 0)
             throw new InvalidOperationException("The selected dialog is not a bound Win32 window.");
         _dialogRoutes[token] = Win32TestDesktop.VerifyOwnedChildWindow(

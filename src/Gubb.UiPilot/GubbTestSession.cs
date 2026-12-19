@@ -253,7 +253,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         ArgumentException.ThrowIfNullOrWhiteSpace(exactTitle);
         if (exactTitle.Length > 512 || exactTitle.IndexOf('\0') >= 0)
             throw new ArgumentOutOfRangeException(nameof(exactTitle), "Dialog titles are limited to 512 characters and cannot contain null characters.");
-        if (!SupportsOwnedDialogs) throw new NotSupportedException("Scoped owned-dialog input is currently supported only on Win32.");
+        if (!SupportsOwnedDialogs) throw new NotSupportedException("Scoped owned-dialog input is not supported by this platform.");
 
         return StartValueActionAsync(new GubbTestStep("wait for dialog", clean(exactTitle)), async (attempt, deadline) =>
         {
@@ -278,9 +278,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     throw new NotSupportedException(clean(observation.Detail ?? "The active dialog route is unsupported."));
                 if (observation.Status != "ok" || observation.Window is not { } window ||
                     observation.DialogToken is not { Length: 32 } tokenId || observation.DialogRole != role.ToString() ||
-                    !string.Equals(window.Title, exactTitle, StringComparison.Ordinal) || window.Handle == 0)
+                    !string.Equals(window.Title, exactTitle, StringComparison.Ordinal))
                     throw new InvalidOperationException($"Dialog selection returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
-                VerifyDialogSelection(tokenId, window);
+                VerifyDialogSelection(tokenId, observation);
                 if (_dialogBinding is { } outgoing && outgoing.Token != tokenId)
                     OnDialogSuperseded(outgoing.Token);
                 _dialogBinding = new ClientDialogBinding(tokenId, role, exactTitle, window.Id, checked((nint)window.Handle));
@@ -297,7 +297,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         }, token);
 
     protected async Task WaitForDialogRetirementCoreAsync(string dialogToken, GubbTestDialogRole dialogRole,
-        ActionAttempt attempt, CancellationToken token, TimeSpan? timeout = null)
+        ActionAttempt? attempt, CancellationToken token, TimeSpan? timeout = null)
     {
         if (timeout is { } requestedLimit && requestedLimit <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(timeout));
@@ -324,7 +324,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             }
             if (observation.DialogProtocol != "gubb-dialog-v1")
                 throw new NotSupportedException("The application host does not support dialog protocol 'gubb-dialog-v1'.");
-            Update(attempt, step => step with { Status = clean(observation.Status) });
+            if (attempt is not null)
+                Update(attempt, step => step with { Status = clean(observation.Status) });
             if (observation.Status is "retired" or "not-ready")
             {
                 if (observation.DialogToken != dialogToken || observation.DialogRole != dialogRole.ToString())
@@ -444,9 +445,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task RequestMainWindowCloseCoreAsync(ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Normal main-window close requests are currently available only on Win32.");
 
-    protected virtual void VerifyDialogSelection(string token, TestingWindow window)
+    protected virtual void VerifyDialogSelection(string token, TestingObservation observation)
     {
-        throw new NotSupportedException("Scoped owned-dialog input is currently supported only on Win32.");
+        throw new NotSupportedException("Scoped owned-dialog input is not supported by this platform.");
     }
 
     protected nint DialogHandle(string dialogToken)
@@ -463,6 +464,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected bool MatchesDialogRole(string dialogToken, string? role) =>
         _dialogBinding is { } binding && string.Equals(binding.Token, dialogToken, StringComparison.Ordinal) &&
         string.Equals(role, binding.Role.ToString(), StringComparison.Ordinal);
+
+    protected (string Token, GubbTestDialogRole Role, string WindowId, string Title)? CurrentDialogForCleanup =>
+        _dialogBinding is { } binding
+            ? (binding.Token, binding.Role, binding.WindowId, binding.Title)
+            : null;
 
     protected bool IsExactRetiredDialogToken(string dialogToken) =>
         _retiredDialogTokenOrder.Contains(dialogToken);
@@ -1096,7 +1102,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             }
             if (observation.TreeViewActionProtocol != TestingProtocol.TreeViewActionProtocolName)
                 throw new NotSupportedException("The application host does not support exact TreeView row protocol 'gubb-tree-row-actions-v1'.");
-            if (observation.Status != "ok" || observation.Window is not { Host: "Win32" } window ||
+            if (observation.Status != "ok" || observation.Window is not { } window || !HasSupportedTreeWindow(window) ||
                 observation.TreeViewAction is not { Admitted: true, Geometry: { } geometry } action)
             {
                 string detail = observation.TreeViewAction?.Detail ?? observation.Detail ?? "The exact TreeView leaf is unavailable.";
@@ -1114,13 +1120,19 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         if (!string.Equals(id, locator.Id, StringComparison.Ordinal))
             throw new ArgumentException("The TreeView locator belongs to a different element ID.", nameof(locator));
         if (locator.SessionIdentity != _dataGridSessionIdentity || string.IsNullOrEmpty(locator.WindowId) ||
-            locator.Window.Id != locator.WindowId || locator.Window.Handle <= 0 || locator.TreeIdentity <= 0 ||
+            locator.Window.Id != locator.WindowId || !HasSupportedTreeWindow(locator.Window) || locator.TreeIdentity <= 0 ||
             locator.TreeAttachment <= 0 || locator.Revision < 0 || locator.CaptionIdentity <= 0 ||
             locator.CaptionAttachment <= 0 || locator.Path.Count is < 1 or > 16 ||
             locator.Path.Any(segment => string.IsNullOrEmpty(segment) || segment.Length > 512 || segment.IndexOf('\0') >= 0))
             throw new ArgumentException("The TreeView leaf locator is malformed or belongs to another tester session.", nameof(locator));
         return StartActionAsync(new GubbTestStep("click exact TreeView leaf", clean(id)),
             (attempt, deadline) => ClickTreeViewLeafCoreAsync(locator, attempt, deadline), token);
+    }
+
+    private static bool HasSupportedTreeWindow(TestingWindow window)
+    {
+        if (window.Host == "Win32") return window.Handle > 0;
+        return window.Host == "Wayland" && window.Handle == 0;
     }
 
     internal Task TypeLatinKeysDataGridAsync(string id, GubbTestDataGridCellLocator cell, string text,
@@ -2173,12 +2185,12 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         }
     }
 
-    internal Task? Stop()
+    internal Task? Stop(bool preserveCurrentDialogBinding = false)
     {
         lock (InputGate)
         {
             _stopped = true;
-            if (_dialogBinding is { } binding)
+            if (!preserveCurrentDialogBinding && _dialogBinding is { } binding)
             {
                 _dialogBinding = null;
                 OnDialogRetired(binding.Token);
@@ -2464,7 +2476,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected async Task<TestingObservation> ObserveAsync(TestingRequest request, ActionAttempt? attempt,
         CancellationToken token, bool allowUnsupported = false, bool recordText = true,
         bool allowAmbiguous = false, bool allowOverflow = false, bool allowStale = false, string? dialogToken = null,
-        bool allowBlocked = false, bool allowClosed = false, int? maximumErrorDetailLength = null)
+        bool allowBlocked = false, bool allowClosed = false, int? maximumErrorDetailLength = null,
+        bool allowVerifiedRetiredDialog = false)
     {
         if (request.DialogPart is not null && dialogToken is null && request.DialogPart != "PromptAction" ||
             request.DialogPart == "PromptAction" && dialogToken is not null ||
@@ -2488,7 +2501,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         {
             if (observation.DialogProtocol != "gubb-dialog-v1")
                 throw new NotSupportedException("The application host does not support dialog protocol 'gubb-dialog-v1'.");
-            if (observation.Status is "stale" or "retired")
+            bool verifiedRetiredDialog = observation.Status == "retired" && allowVerifiedRetiredDialog && request.AfterInputSequence.HasValue &&
+                observation.DialogToken == dialogToken && observation.DialogRole is { } retiredRole &&
+                MatchesDialogRole(dialogToken, retiredRole) && observation.Wayland?.Input is { Status: "ok" };
+            if ((observation.Status is "stale" or "retired") && !verifiedRetiredDialog)
             {
                 bool hasToken = observation.DialogToken is not null;
                 bool hasRole = observation.DialogRole is not null;
@@ -2527,7 +2543,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             allowUnsupported && observation.Status == "unsupported" ||
             allowAmbiguous && observation.Status == "ambiguous" || allowOverflow && observation.Status == "overflow" ||
             allowStale && observation.Status == "stale" || allowBlocked && observation.Status == "blocked" ||
-            allowClosed && observation.Status == "closed")
+            allowClosed && observation.Status == "closed" || allowVerifiedRetiredDialog && observation.Status == "retired")
             return observation;
         if (observation.Status == "ok" && observation.Window is not null && (request.Id is null || observation.Element is not null))
             return observation;

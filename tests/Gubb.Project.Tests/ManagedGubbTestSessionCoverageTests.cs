@@ -1299,8 +1299,9 @@ internal sealed class ManagedGubbTestSessionCoverageTests
 
         internal override Task WaitForReadyAsync(CancellationToken token) => Task.CompletedTask;
         protected override bool SupportsOwnedDialogs => _supportsOwnedDialogs;
-        protected override void VerifyDialogSelection(string token, TestingWindow window)
+        protected override void VerifyDialogSelection(string token, TestingObservation observation)
         {
+            TestingWindow window = observation.Window ?? throw new InvalidOperationException("Missing fixture window.");
             if (window.Handle <= 0) throw new InvalidOperationException("Invalid fixture handle.");
         }
         protected override void OnDialogRetired(string token) => RetiredTokens.Add(token);

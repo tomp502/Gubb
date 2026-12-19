@@ -23,10 +23,10 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
 
         var treeReadout = Readout("tree-readout", "Tree: ready");
         var tree = new TreeView { Id = "acceptance-tree" };
-        tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
-        tree.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(120));
-        tree.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(120));
-        tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
+        tree.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(96));
+        tree.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(96));
+        tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
         var branch = new TreeNode("Branch", "branch");
         TreeNode childA = new("Child A", "child-a");
         branch.AddNode(childA);
@@ -71,12 +71,12 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
         _authoredList.Instance.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(100));
         _authoredList.Instance.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(100));
         _authoredList.Instance.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
-        list.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(100));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        list.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(80));
         list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         list.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-        list.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(100));
-        list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        list.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(80));
+        list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
         foreach (ListItem item in list.Items)
             list.Row(item)!.Id = $"acceptance-listbox-row-{item.Text[^2..]}";
         listReadout.Text = $"ListBox selected: {list.SelectedItem?.Text ?? "none"}";
@@ -88,10 +88,10 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
 
         var listViewReadout = Readout("listview-readout", "ListView: none");
         var listView = new ListView([new ListViewColumn("Name", 190), new ListViewColumn("Kind", 150)]) { Id = "acceptance-listview" };
-        listView.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(150));
-        listView.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(150));
-        listView.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(150));
-        listView.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(128));
+        listView.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(110));
+        listView.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(110));
+        listView.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(110));
+        listView.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(88));
         for (int i = 1; i <= 18; i++)
         {
             var item = new ListViewItem([$"Row {i:00}", i % 2 == 0 ? "Even" : "Odd"]);

@@ -638,7 +638,8 @@ internal sealed record TestingTabActionGeometry(double Left, double Top, double 
 internal sealed record TestingTabActionState(long OwnerIdentity, long OwnerAttachment, long StructureRevision,
     int? SelectedIndex, IReadOnlyList<TestingTabActionPage> Pages, TestingTabActionButton? NewTabButton,
     TestingTabActionAdmission? Action = null, long DockLinkIdentity = 0, long PeerOwnerIdentity = 0,
-    long PeerOwnerAttachment = 0, long PeerStructureRevision = 0, bool CanTransferPages = false);
+    long PeerOwnerAttachment = 0, long PeerStructureRevision = 0, bool CanTransferPages = false,
+    long ActiveTransferPeerOwnerIdentity = 0);
 
 internal sealed record TestingTabActionPage(int Index, string Title, string? Id, long PageIdentity,
     long PageAttachment, long HeaderIdentity, long HeaderAttachment, bool Enabled, bool Visible,
