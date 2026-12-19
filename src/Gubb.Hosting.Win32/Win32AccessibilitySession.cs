@@ -588,6 +588,25 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
 
     internal Win32AccessibilityElement? HitTest(Win32AccessibleSnapshot snapshot, Win32AccessibleNode parent, double x, double y)
     {
+        if (parent.Id == 1)
+        {
+            foreach (Win32AccessibleNode option in snapshot.Nodes.Values)
+            {
+                if (option.Role == Win32AccessibleRole.ComboBoxItem && !option.IsOffscreen && ContainsHitPoint(option, x, y))
+                    return Session.Element(option.Id);
+            }
+        }
+        if (snapshot.HitOrder is { Count: > 0 } hitOrder)
+        {
+            foreach (Win32AccessibleHit hit in hitOrder)
+            {
+                if (!snapshot.Nodes.TryGetValue(hit.Id, out Win32AccessibleNode? node) || node.IsOffscreen ||
+                    !hit.Bounds.Contains(x, y)) continue;
+                return Session.Element(hit.Id);
+            }
+            return null;
+        }
+
         bool canVisitChildren = parent.Role != Win32AccessibleRole.TreeItem || parent.Expanded != false;
         if (canVisitChildren)
         {
@@ -596,21 +615,20 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
                 if (!snapshot.Nodes.TryGetValue(parent.Children[index], out Win32AccessibleNode? child)) continue;
                 bool nestedTreeItem = child.Role == Win32AccessibleRole.TreeItem &&
                     parent.Role is Win32AccessibleRole.Tree or Win32AccessibleRole.TreeItem;
-                if (nestedTreeItem)
+                bool syntheticGroup = child.Role is Win32AccessibleRole.ToolBar or Win32AccessibleRole.RadioGroup;
+                if (nestedTreeItem || syntheticGroup)
                 {
-                    // A visible descendant can extend beyond its parent row's caption bounds.
+                    // Tree descendants and synthetic groups can extend beyond their parent's hit area.
                     if (HitTest(snapshot, child, x, y) is { } nestedHit) return nestedHit;
                     continue;
                 }
-                bool containsPoint = child.Role is Win32AccessibleRole.Tree or Win32AccessibleRole.TreeItem
-                    ? ContainsHitPoint(child, x, y) : child.Bounds.Contains(x, y);
+                bool containsPoint = ContainsHitPoint(child, x, y);
                 if (child.IsOffscreen || !containsPoint) continue;
                 if (HitTest(snapshot, child, x, y) is { } deeper) return deeper;
                 return Session.Element(child.Id);
             }
         }
-        bool inParent = parent.Role is Win32AccessibleRole.Tree or Win32AccessibleRole.TreeItem
-            ? ContainsHitPoint(parent, x, y) : parent.Bounds.Contains(x, y);
+        bool inParent = ContainsHitPoint(parent, x, y);
         return parent.Id == 1 || parent.IsOffscreen || !inParent ? null : Session.Element(parent.Id);
     }
 

@@ -17,6 +17,61 @@ public sealed class VulkanDrawingContextContractTests
 {
     [Test]
     [Platform("Win")]
+    public void GdiCaptionRasterCacheHandlesTransparentOneAlphaReplacementAndReuse()
+    {
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 4, 1);
+        using var renderer = new GdiRenderSession(0);
+        using var cache = new GdiDrawingContext.CaptionRasterCache();
+        using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+            new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+            new GdiFontFamilyResolver(), renderer, captionRasterCache: cache);
+        const uint background = 0;
+        surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+
+        var transparent = new DecodedRasterImage(1, 1, [255, 40, 20, 0]);
+        DrawAt(context, transparent, 0);
+        Assert.That(surface.ReadPixels()[0], Is.EqualTo(background));
+        Assert.That(cache.IsReleased, Is.True, "A fully transparent source does not retain an alpha bitmap.");
+
+        var oneAlpha = new DecodedRasterImage(1, 1, [255, 0, 0, 1]);
+        DrawAt(context, oneAlpha, 1);
+        Assert.That(cache.IsReleased, Is.False, "Alpha 1 is still a visible source and must create a retained bitmap.");
+        uint[] afterOneAlpha = surface.ReadPixels();
+        Assert.That(afterOneAlpha[1], Is.Not.EqualTo(background));
+
+        var visible = new DecodedRasterImage(1, 1, [24, 110, 220, 255]);
+        DrawAt(context, visible, 2);
+        GdiDrawingContext.GdiAlphaSurface retained = cache.Get(surface.DeviceContext, visible, renderer)!;
+        DrawAt(context, visible, 3);
+        uint[] afterReuse = surface.ReadPixels();
+        Assert.That(afterReuse[2], Is.Not.EqualTo(background));
+        Assert.That(afterReuse[3], Is.EqualTo(afterReuse[2]), "Repeated drawing reuses the current caption raster.");
+        Assert.That(cache.Get(surface.DeviceContext, visible, renderer), Is.SameAs(retained));
+
+        DrawAt(context, transparent, 0);
+        Assert.That(cache.IsReleased, Is.True, "Replacing a visible caption source with transparency releases its bitmap.");
+        Assert.That(retained.IsReleased, Is.True);
+        Assert.That(surface.ReadPixels()[2], Is.EqualTo(afterReuse[2]), "Replacing the cache does not erase already painted pixels.");
+
+        surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+        using var ordinaryContext = new GdiDrawingContext(surface.DeviceContext, 96,
+            new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+            new GdiFontFamilyResolver(), renderer);
+        DrawAt(ordinaryContext, transparent, 0);
+        Assert.That(surface.ReadPixels()[0], Is.EqualTo(background));
+        DrawAt(ordinaryContext, oneAlpha, 1);
+        Assert.That(surface.ReadPixels()[1], Is.Not.EqualTo(background),
+            "The ordinary uncached path also preserves the alpha-one pixel instead of treating it as transparent.");
+
+        static void DrawAt(GdiDrawingContext context, DecodedRasterImage image, int x)
+        {
+            using (context.BeginControl(new LogicalBounds(0, 0, 4, 1)))
+                context.DrawImage(image, new LogicalBounds(x, 0, 1, 1));
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
     public void GdiTextEditorSelectionPaintsOnlyTheClippedVisibleRowsOnTheMemorySurface()
     {
         using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 40, 40);
