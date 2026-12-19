@@ -111,7 +111,7 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         Assert.That(request.FocusTarget, Is.SameAs(picker.Part));
         Assert.That(coordinator.IsPopupRequestCurrent(request), Is.True);
         using var session = new DatePickerSession(request, null, MeasureText, static () => { });
-        PopupOperationContext context = new(coordinator, Content, true, 1,
+        PopupOperationContext context = new(coordinator, Content, 1,
             static () => new(true, true, true, false, false, true, 1),
             () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
         Assert.That(session.TryOpen(context), Is.EqualTo(PopupOpenResult.Opened));
@@ -161,7 +161,7 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         request = new PopupOpenRequest(picker, picker.Part, coordinator, PopupInvocation.Keyboard,
             bounds, clip, coordinator.KeyboardFocusRevision);
         var session = new DatePickerSession(request, null, MeasureText, static () => { });
-        context = new PopupOperationContext(coordinator, Content, true, 1,
+        context = new PopupOperationContext(coordinator, Content, 1,
             static () => new(true, true, true, false, false, true, 1),
             () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
         Assert.That(session.TryOpen(context), Is.EqualTo(PopupOpenResult.Opened));

@@ -211,7 +211,7 @@ public sealed class PickerStateTests
         Assert.That(coordinator.IsPopupRequestCurrent(firstRequest), Is.True);
         using (var firstSession = new DropDownListSession(firstRequest, null, MeasureText, static () => { }))
         {
-            PopupOperationContext context = new(coordinator, PickerContent, true, 1,
+            PopupOperationContext context = new(coordinator, PickerContent, 1,
                 static () => new(true, true, true, false, false, true, 1),
                 () => coordinator.Update(PickerContent), static () => { }, static () => { }, static () => { });
             Assert.That(firstSession.TryOpen(context), Is.EqualTo(PopupOpenResult.Opened));
@@ -234,7 +234,7 @@ public sealed class PickerStateTests
         Assert.That(secondRequest.FocusTarget, Is.SameAs(combo.Editor));
         Assert.That(coordinator.IsPopupRequestCurrent(secondRequest), Is.True);
         using var session = new DropDownListSession(secondRequest, null, MeasureText, static () => { });
-        PopupOperationContext commitContext = new(coordinator, PickerContent, true, 1,
+        PopupOperationContext commitContext = new(coordinator, PickerContent, 1,
             static () => new(true, true, true, false, false, true, 1),
             () => coordinator.Update(PickerContent), static () => { }, static () => { }, static () => { });
         Assert.That(session.TryOpen(commitContext), Is.EqualTo(PopupOpenResult.Opened));

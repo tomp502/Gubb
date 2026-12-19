@@ -549,7 +549,7 @@ public sealed class CalendarDatePickerTests
             var request = new PopupOpenRequest(Picker, Picker.Part, _coordinator, PopupInvocation.Keyboard,
                 bounds, clip, _coordinator.KeyboardFocusRevision);
             Session = new DatePickerSession(request, null, MeasureText, static () => { });
-            Context = new PopupOperationContext(_coordinator, Content, true, 1,
+            Context = new PopupOperationContext(_coordinator, Content, 1,
                 static () => new(true, true, true, false, false, true, 1),
                 () => _coordinator.Update(Content), static () => { }, static () => { }, () => BeforeCommitCalls++);
         }

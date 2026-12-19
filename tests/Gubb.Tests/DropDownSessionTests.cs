@@ -54,7 +54,7 @@ public sealed class DropDownSessionTests
             Session = new(Request, null, null, () => { });
         }
 
-        internal PopupOperationContext Context() => new(Coordinator, Content, true, 1,
+        internal PopupOperationContext Context() => new(Coordinator, Content, 1,
             () => new(true, true, true, false, false, true, 1),
             UpdateLayout,
             () => { }, () => { }, () => { });

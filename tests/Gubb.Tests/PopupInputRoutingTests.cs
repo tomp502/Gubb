@@ -73,7 +73,7 @@ public sealed class PopupInputRoutingTests
             Session = new(Request, null, null, () => { });
         }
 
-        internal PopupOperationContext Context(PopupHostFacts? hostFacts = null) => new(Coordinator, Content, true, 1,
+        internal PopupOperationContext Context(PopupHostFacts? hostFacts = null) => new(Coordinator, Content, 1,
             () => hostFacts ?? new PopupHostFacts(true, true, true, false, false, true, 1),
             () => Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]),
             () => { }, () => { }, () => { });
@@ -147,7 +147,7 @@ public sealed class PopupInputRoutingTests
                 });
         }
 
-        internal PopupOperationContext Context() => new(_coordinator, Content, true, 1,
+        internal PopupOperationContext Context() => new(_coordinator, Content, 1,
             static () => new(true, true, true, false, false, true, 1),
             () => _coordinator.Update(Content), static () => { }, static () => { }, () => BeforeCommitCalls++);
 
@@ -546,7 +546,7 @@ public sealed class PopupInputRoutingTests
         Assert.That(request.FocusTarget, Is.SameAs(list));
         Assert.That(coordinator.IsPopupRequestCurrent(request), Is.True);
         using var session = new DropDownListSession(request, null, MeasureText, static () => { });
-        PopupOperationContext context = new(coordinator, Content, true, 1,
+        PopupOperationContext context = new(coordinator, Content, 1,
             static () => new(true, true, true, false, false, true, 1),
             () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
         Assert.That(session.TryOpen(context), Is.EqualTo(PopupOpenResult.Opened));
@@ -610,7 +610,7 @@ public sealed class PopupInputRoutingTests
             ("Alpha revised", "alpha"), ("Beta revised", "beta")
         }));
         using var session = new DropDownListSession(request, null, MeasureText, static () => { });
-        PopupOperationContext context = new(coordinator, Content, true, 1,
+        PopupOperationContext context = new(coordinator, Content, 1,
             static () => new(true, true, true, false, false, true, 1),
             () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
         Assert.That(session.TryOpen(context), Is.EqualTo(PopupOpenResult.Opened));
