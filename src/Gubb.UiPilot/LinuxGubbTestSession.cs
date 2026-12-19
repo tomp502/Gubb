@@ -320,10 +320,12 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { WaylandInput = evidence });
         }
         bool allowBlockedPromptAdmission = expectedPrompt is not null && before.Window is { InputBlocked: true };
+        bool allowBlockedPickerAdmission = dialogPart == "PickerOverwriteAction" &&
+            before.Element is { PickerPromptActionCandidate: true, PickerPromptActionAdmitted: true };
         await ConfirmInputAsync(baseline, actualX, actualY, evidence, "pointer-button", attempt, token,
             [(0x110u, true), (0x110u, false)], allowBlockedAfterInput: true, dialogToken: dialogToken,
             allowRetiredAfterInput: dialogToken is not null,
-            allowBlockedAtAdmission: allowBlockedPromptAdmission).ConfigureAwait(false);
+            allowBlockedAtAdmission: allowBlockedPromptAdmission || allowBlockedPickerAdmission).ConfigureAwait(false);
     }
 
     private async Task<(TestingObservation Observation, double ActualX, double ActualY, TestingWaylandInputReceipt Motion)> ConfirmPointerTargetAsync(
@@ -936,8 +938,11 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         var events = new List<GubbTestWaylandEvent>(2);
         while (true)
         {
+            bool waitingForAdmittedPointerPair = kind == "pointer-button" && allowBlockedAtAdmission &&
+                events.Count < expectedEvents.Count;
             TestingObservation observed = await ObserveAsync(new TestingRequest
-                { AfterInputSequence = cursor }, attempt, token, dialogToken: dialogToken, allowBlocked: allowBlockedAfterInput,
+                { AfterInputSequence = cursor }, attempt, token, dialogToken: dialogToken,
+                allowBlocked: allowBlockedAfterInput || waitingForAdmittedPointerPair,
                 allowVerifiedRetiredDialog: allowRetiredAfterInput).ConfigureAwait(false);
             TestingWaylandInputReceipt[] batch;
             if (observed.Wayland?.Input is { Status: "ok" })
@@ -947,6 +952,15 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException($"Wayland input receipts returned '{inputBatch.Status}' during delivery confirmation.");
             else if (observed.Status == "not-ready")
             {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+            else if (observed.Status == "blocked" && waitingForAdmittedPointerPair)
+            {
+                if (observed.Window is not { Host: "Wayland", Handle: 0 } ||
+                    observed.Wayland is not { } blockedWayland || blockedWayland.SurfaceId != before.SurfaceId)
+                    throw new InvalidOperationException("The authenticated Wayland window changed while awaiting its admitted pointer release.");
+                VerifySameSurfaceIdentity(blockedWayland);
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;
             }
@@ -1015,15 +1029,11 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException("The authenticated Wayland keyboard focus was lost during input delivery confirmation.");
             bool blocked = window.InputBlocked;
             bool pointerPairInProgress = kind == "pointer-button" && events.Count > 0 && events.Count <= expectedEvents.Count;
-            bool waitingForAdmittedPointerPair = kind == "pointer-button" && allowBlockedAfterInput &&
-                events.Count < expectedEvents.Count;
             bool allowedKeyboardPairStarted = kind == "keyboard-key" && allowBlockedAfterInput && events.Count > 0;
             bool waitingForAdmittedPopupKey = kind == "keyboard-key" && allowBlockedAfterInput &&
                 allowBlockedAtAdmission && events.Count == 0;
-            bool waitingForAdmittedPromptClick = kind == "pointer-button" && allowBlockedAfterInput &&
-                allowBlockedAtAdmission && events.Count == 0;
             if (blocked && !pointerPairInProgress && !waitingForAdmittedPointerPair && !allowedKeyboardPairStarted &&
-                !waitingForAdmittedPopupKey && !waitingForAdmittedPromptClick)
+                !waitingForAdmittedPopupKey)
                 throw new InvalidOperationException("An input blocker appeared outside the confirmed pointer-button or explicitly allowed typed-key sequence.");
             if (events.Count == expectedEvents.Count && (!blocked || allowBlockedAfterInput))
             {
@@ -1181,13 +1191,17 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("Typing is supported only for a focused TextBox or TextEditor.");
 
         string? targetKind = dialogPart is null ? initial.Element.Kind : null;
+        if (dialogToken is not null && targetKind == "TextBox")
+            throw new NotSupportedException("Wayland typing into a scoped dialog TextBox has no typed identity admission.");
+
         string? partIdentity = dialogPart is null || initial.Element is not { } initialPart
             ? null
             : CheckPartIdentity(dialogPart, null, initialPart);
         TestingObservation firstInput = initial;
         if (targetKind is not null)
         {
-            firstInput = await ObserveKeyboardReadyAsync(id, attempt, token, textTargetKind: targetKind)
+            firstInput = await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken: dialogToken,
+                textTargetKind: targetKind)
                 .ConfigureAwait(false);
         }
 
@@ -1227,7 +1241,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         foreach (uint code in codes) expectedEvents.Add((code, true));
         for (int index = codes.Length - 1; index >= 0; index--) expectedEvents.Add((codes[index], false));
 
-        var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, stroke.Code,
+        long receiptAfterSequence = confirmedEvents.Count > 0
+            ? confirmedEvents[0].Sequence - 1
+            : wayland.InputSequence;
+        var evidence = new GubbTestWaylandInput("unconfirmed", receiptAfterSequence, stroke.Code,
             null, confirmedEvents.ToArray());
         lock (InputGate)
         {

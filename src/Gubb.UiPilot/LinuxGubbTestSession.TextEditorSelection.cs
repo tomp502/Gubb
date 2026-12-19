@@ -162,7 +162,7 @@ internal sealed partial class LinuxGubbTestSession
                 input.PointerUp((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
             }
             await ConfirmInputAsync(endWayland, null, null, evidence, "pointer-button", attempt, token,
-                [(0x110, false)], cumulativeEvents: confirmedEvents).ConfigureAwait(false);
+                [(0x110, false)], cumulativeEvents: confirmedEvents, allowBlockedAtAdmission: true).ConfigureAwait(false);
         }
         catch (Exception error)
         {
