@@ -19,12 +19,23 @@
     <CreatePkgDefAssemblyToProcess>$(MSBuildProjectDirectory)\bin\$(Configuration)\net48\$(AssemblyName).dll</CreatePkgDefAssemblyToProcess>
     <TargetVsixContainer>$(MSBuildProjectDirectory)\bin\$(Configuration)\Gubb.VisualStudio.vsix</TargetVsixContainer>
     <UseCodebase>true</UseCodebase>
+    <GubbVisualStudioRoot Condition="'$(GubbVisualStudioRoot)' == '' and '$(VSInstallDir)' != ''">$(VSInstallDir)</GubbVisualStudioRoot>
+    <GubbVisualStudioRoot Condition="'$(GubbVisualStudioRoot)' == ''">$(ProgramW6432)\Microsoft Visual Studio\18\Community</GubbVisualStudioRoot>
+    <GubbRoslynHostDirectory>$(GubbVisualStudioRoot)\Common7\IDE\CommonExtensions\Microsoft\VBCSharp\LanguageServices</GubbRoslynHostDirectory>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="System.ComponentModel.Composition" />
     <Reference Include="System.Design" />
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="Microsoft.CodeAnalysis">
+      <HintPath>$(GubbRoslynHostDirectory)\Microsoft.CodeAnalysis.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp">
+      <HintPath>$(GubbRoslynHostDirectory)\Microsoft.CodeAnalysis.CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
@@ -36,6 +47,7 @@
     <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.VisualStudio.Shell.Design" Version="17.14.40264" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2120" PrivateAssets="all" />
+    <PackageReference Include="System.Collections.Immutable" Version="10.0.8" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
