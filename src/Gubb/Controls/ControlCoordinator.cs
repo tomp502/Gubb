@@ -3760,8 +3760,12 @@ internal sealed class ControlCoordinator : IDisposable
         if (hit is Control gestureHit && gestureHit.ResolvePointerGestureTarget() is { } pointerTarget &&
             IsEnabled(pointerTarget))
         {
-            pointerTarget.PreparePointerInteractionGeometry(() => GetContentBounds(pointerTarget),
-                _prepareTextBox, _prepareEditor, () => !_disposed, out LogicalBounds bounds);
+            LogicalBounds bounds = default;
+            if (pointerTarget is TextBox or TextEditor)
+            {
+                bounds = GetContentBounds(pointerTarget);
+                pointerTarget.PreparePointerGeometry(bounds, _prepareTextBox, _prepareEditor, () => !_disposed);
+            }
             if (!PressSourceCurrent() || !ReferenceEquals(pointerTarget, pointerGestureTargetBeforeHover) ||
                 !pointerTarget.IsPointerGestureAdmissionCurrent(pointerInteractionRevisionBeforeHover))
             { return true; }

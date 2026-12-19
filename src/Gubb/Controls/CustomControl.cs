@@ -595,17 +595,6 @@ public abstract class CustomControl : Control
         return _pointerDragIdentity == identity && gestureCurrent();
     }
 
-    internal override bool PreparePointerInteractionGeometry(Func<LogicalBounds> resolveBounds,
-        TextBoxGeometryPreparer? prepareTextBox, TextEditorGeometryPreparer? prepareEditor,
-        Func<bool> rootCurrent, out LogicalBounds bounds)
-    {
-        VerifyOwnerThread();
-        ArgumentNullException.ThrowIfNull(resolveBounds);
-        ArgumentNullException.ThrowIfNull(rootCurrent);
-        bounds = resolveBounds();
-        return rootCurrent() && !IsDisposed && IsAttached;
-    }
-
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
         double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
     {

@@ -1670,15 +1670,6 @@ public class TextEditor : Control
     internal override void PreparePointerGeometry(LogicalBounds bounds, TextBoxGeometryPreparer? prepareTextBox,
         TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent) => PrepareGeometry(bounds, prepareEditor);
 
-    internal override bool PreparePointerInteractionGeometry(Func<LogicalBounds> resolveBounds,
-        TextBoxGeometryPreparer? prepareTextBox, TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent,
-        out LogicalBounds bounds)
-    {
-        bounds = resolveBounds();
-        PreparePointerGeometry(bounds, prepareTextBox, prepareEditor, rootCurrent);
-        return true;
-    }
-
     internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
