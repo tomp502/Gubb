@@ -85,7 +85,7 @@ public partial class ScrollPanel
     internal bool HasCompiledScaffold(CompiledCapture capture, double height, bool requireFresh)
     {
         if (IsDisposed || OwnerThreadId.HasValue || requireFresh && Parent is not null || Tag != "div" ||
-            requireFresh && (Id is not null || Classes.Count != 0 || InlineStyle.Declarations.Count != 0)) return false;
+            requireFresh && (Id is not null || InlineStyle.Declarations.Count != 0)) return false;
         UiElement content = capture.Content ?? throw new InvalidOperationException("ScrollPanel has no captured content root.");
         ScrollViewport viewport = capture.Viewport ?? throw new InvalidOperationException("ScrollPanel has no captured viewport.");
         ScrollBar verticalBar = capture.VerticalScrollBar ?? throw new InvalidOperationException("ScrollPanel has no captured vertical scrollbar.");
@@ -120,7 +120,7 @@ public partial class ScrollPanel
             content.LocalStyle.Entries.Count() == 0 &&
             verticalBar.LocalStyle.Entries.Count() == 1 &&
             verticalBar.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength barHeight) && barHeight == LayoutLength.Pixels(height) &&
-            (!requireFresh || Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
+            (!requireFresh || Id is null && InlineStyle.Declarations.Count == 0) &&
             wrapper.Id is null && viewport.Id is null && content.Id is null && verticalBar.Id is null &&
             wrapper.Classes.Count == 0 && viewport.Classes.Count == 0 && content.Classes.Count == 0 &&
             verticalBar.Classes.Count == 1 && verticalBar.Classes.Contains("gubb-scrollbar") &&

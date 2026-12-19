@@ -10,12 +10,6 @@
   min-height: 0;
 }
 
-#shipping-search,
-#orders-search {
-  flex-basis: 52px;
-  min-height: 52px;
-}
-
 .search-field--shipping .search-field {
   background-color: #253746;
   border-color: #52738e;

@@ -8,26 +8,25 @@ namespace Gubb.Controls;
 
 public partial class ListBox
 {
-    private readonly List<UiNode> _compiledInitialScaffold = [];
     private bool _compiledSeedApplied;
     private ListItem[]? _compiledSeedItems;
     private Button[]? _compiledSeedRows;
 
     internal bool HasPristineCompiledScaffold()
     {
-        return Id is null && Classes.Count == 0 && string.Equals(Tag, "list-box", StringComparison.Ordinal) &&
+        return string.Equals(Tag, "list-box", StringComparison.Ordinal) &&
             HasOriginalEmptyScaffold();
     }
 
     private bool HasOriginalEmptyScaffold()
     {
         return !IsDisposed && !OwnerThreadId.HasValue && Parent is null &&
-            _items.Count == 0 && _rows.Count == 0 && _selectedItems.Length == 0 && _selectedItem is null && _selectionMode == ListBoxSelectionMode.Single && !_checkBoxes && !_compiledSeedApplied && _isTabStop &&
-            IsEnabled && HasBlockDisplay(this) && InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _viewport) &&
+            _items.Count == 0 && _rows.Count == 0 && _selectedItems.Length == 0 && _selectedItem is null && !_compiledSeedApplied &&
+            InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _viewport) &&
             ReferenceEquals(_viewport.Parent, this) && _viewport.InternalChildren.Count == 1 &&
             ReferenceEquals(_viewport.InternalChildren[0], _content) && ReferenceEquals(_content.Parent, _viewport) &&
             _content.InternalChildren.Count == 1 && ReferenceEquals(_content.InternalChildren[0], _emptyRow) &&
-            ReferenceEquals(_emptyRow.Parent, _content) && _emptyRow.IsTabStop &&
+            ReferenceEquals(_emptyRow.Parent, _content) &&
             IsCompiledScaffoldIdentityValid();
     }
 
@@ -45,7 +44,7 @@ public partial class ListBox
         if (model.SelectedIndex is int selectedIndex) SelectedItem = _items[selectedIndex];
     }
 
-    internal bool CompiledModelMatches(string json, bool isEnabled = true, bool isTabStop = true)
+    internal bool CompiledModelMatches(string json, bool? isEnabled = null, bool? isTabStop = null)
     {
         if (!_compiledSeedApplied || IsDisposed || string.IsNullOrWhiteSpace(Id) ||
             !string.Equals(Tag, "ul", StringComparison.OrdinalIgnoreCase)) return false;
@@ -55,27 +54,28 @@ public partial class ListBox
         if (_items.Count != expected.Items.Count || _rows.Count != expected.Items.Count ||
             _compiledSeedItems is not { } seedItems || _compiledSeedRows is not { } seedRows ||
             seedItems.Length != expected.Items.Count || seedRows.Length != expected.Items.Count ||
-            _isTabStop != isTabStop || _selectionMode != ListBoxSelectionMode.Single || _selectedItems.Length > 1 || _checkBoxes ||
-            IsEnabled != isEnabled || !IsCompiledScaffoldIdentityValid()) return false;
+            isTabStop is bool expectedTabStop && _isTabStop != expectedTabStop ||
+            isEnabled is bool expectedEnabled && IsEnabled != expectedEnabled || !IsCompiledScaffoldIdentityValid()) return false;
         Button candidate = _items.Count == 0 ? _emptyRow : _selectedItem is not null ? _rows.GetValueOrDefault(_selectedItem)! : _rows.GetValueOrDefault(_items[0])!;
         for (int i = 0; i < _items.Count; i++)
         {
             ListItem item = _items[i];
             if (!ReferenceEquals(item, seedItems[i]) || item.RawText != expected.Items[i] || item.RawIsChecked || !ReferenceEquals(item.RawListBox, this) ||
                 !_rows.TryGetValue(item, out Button? row) || !ReferenceEquals(row, seedRows[i]) ||
-                !IsValidItemRow(row, item.RawText, ReferenceEquals(item, _selectedItem), isTabStop && ReferenceEquals(row, candidate))) return false;
+                !IsValidItemRow(row, item.RawText, ReferenceEquals(item, _selectedItem), (_isTabStop) && ReferenceEquals(row, candidate))) return false;
         }
         ListItem? expectedSelected = expected.SelectedIndex is int selectedIndex ? _items[selectedIndex] : null;
-        if (!ReferenceEquals(_selectedItem, expectedSelected)) return false;
+        if (!ReferenceEquals(_selectedItem, expectedSelected) ||
+            !_selectedItems.SequenceEqual(expectedSelected is null ? [] : [expectedSelected], ReferenceEqualityComparer.Instance)) return false;
         if (_content.InternalChildren.Count != (_items.Count == 0 ? 1 : _items.Count) ||
             (_emptyRow.Parent is null) != (_items.Count != 0)) return false;
         if (_items.Count == 0)
             return ReferenceEquals(_content.InternalChildren[0], _emptyRow) &&
-                _emptyRow.IsTabStop == isTabStop && IsPlainButton(_emptyRow, "Empty list");
+                _emptyRow.IsTabStop == _isTabStop && IsPlainButton(_emptyRow, "Empty list");
         if (_emptyRow.IsTabStop) return false;
         for (int i = 0; i < _items.Count; i++)
             if (!_rows.TryGetValue(_items[i], out Button? row) || !ReferenceEquals(_content.InternalChildren[i], row)) return false;
-        if (candidate.IsTabStop != isTabStop || !ReferenceEquals(candidate, TabCandidate)) return false;
+        if (candidate.IsTabStop != _isTabStop || !ReferenceEquals(candidate, TabCandidate)) return false;
         return true;
     }
 
@@ -85,28 +85,11 @@ public partial class ListBox
         _compiledSeedRows = null;
     }
 
-    private void CaptureInitialCompiledScaffold()
-    {
-        void Capture(UiNode node)
-        {
-            _compiledInitialScaffold.Add(node);
-            foreach (UiNode child in node.InternalChildren) Capture(child);
-        }
-        Capture(_viewport);
-    }
-
     private bool IsCompiledScaffoldIdentityValid()
     {
-        if (_compiledInitialScaffold.Any(node => node.IsDisposed) ||
+        if (_viewport.IsDisposed || _content.IsDisposed || _emptyRow.IsDisposed ||
             InternalChildren.Count != 1 || !ReferenceEquals(InternalChildren[0], _viewport) || !ReferenceEquals(_viewport.Parent, this) ||
             _viewport.InternalChildren.Count != 1 || !ReferenceEquals(_viewport.InternalChildren[0], _content) || !ReferenceEquals(_content.Parent, _viewport) ||
-            _viewport.Id is not null || _viewport.Tag is not null || !HasOnlyClass(_viewport, "listbox-viewport") ||
-            _content.Id is not null || _content.Tag is not null || _content.Classes.Count != 0 ||
-            _emptyRow.Id is not null || _emptyRow.Tag != "button" || !HasOnlyClass(_emptyRow, "listbox-empty") ||
-            !_viewport.IsEnabled || !_content.IsEnabled || !_emptyRow.IsEnabled ||
-            !HasLocalStyle(_viewport, (LayoutProperties.Display, LayoutDisplay.Block)) ||
-            !HasLocalStyle(_content, (LayoutProperties.Display, LayoutDisplay.Block)) ||
-            !HasLocalStyle(_emptyRow, (LayoutProperties.Display, LayoutDisplay.Block), (LayoutProperties.Width, LayoutLength.Auto)) ||
             !IsPlainButton(_emptyRow, "Empty list")) return false;
         return true;
     }
@@ -125,12 +108,6 @@ public partial class ListBox
         if (text.Length == 0) return button.InternalChildren.Count == 0;
         return button.InternalChildren.Count == 1 && button.InternalChildren[0] is UiText run && run.Text == text;
     }
-
-    private static bool HasOnlyClass(UiElement element, string expected) =>
-        element.Classes.Count == 1 && element.Classes.Contains(expected, StringComparer.Ordinal);
-
-    private static bool HasBlockDisplay(UiElement element) =>
-        element.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) && display == LayoutDisplay.Block;
 
     private static bool HasLocalStyle(UiElement element, params (IStyleProperty Property, object? Value)[] expected) =>
         element.LocalStyle.Entries.Count() == expected.Length && expected.All(pair =>

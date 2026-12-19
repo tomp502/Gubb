@@ -467,6 +467,8 @@ internal static class Program
             MaxDecimalPlaces = 0,
             Increment = 1
         };
+        private bool _syncingNumericValue;
+        private bool _numericValueEdited;
         private readonly Label _rangeUpperHeading = new() { Text = "Upper value" };
         private readonly Label _rangeDomain = new();
         private readonly UiElement _rangeUpperValueHost = new() { Tag = "div" };
@@ -822,6 +824,14 @@ internal static class Program
             });
             _applyPropertiesButton.Click += (_, _) => ApplyProperties();
             _applyInspectorFields.Click += (_, _) => ApplyInspectorFields();
+            _numericValue.ValueChanged += (_, _) =>
+            {
+                if (!_syncingNumericValue) _numericValueEdited = true;
+            };
+            _numericValue.Editor.TextChanged += (_, _) =>
+            {
+                if (!_syncingNumericValue) _numericValueEdited = true;
+            };
             _selectionContextButton.Click += (_, _) => SelectInspectorContext(form: false);
             _formContextButton.Click += (_, _) => SelectInspectorContext(form: true);
             _editPartialSourceButton.Click += (_, _) => OpenSelectedPartialSource();
@@ -3592,6 +3602,7 @@ internal static class Program
                 }
                 CompiledUiDescription next;
                 string status;
+                bool ratingValueEdited = false;
                 if (tabViewPageCaption)
                 {
                     bool editableCaption = IsTextBoxSingleLine(pageCaption);
@@ -3614,6 +3625,8 @@ internal static class Program
                 else
                 {
                     CheckBoxCheckState checkState = node.Kind == "checkbox" ? _checkedValue.CheckState : CheckBoxCheckState.Unchecked;
+                    int numericValue = node.Kind is "slider" or "progress" or "rating" ? ReadNumericValue() : 0;
+                    ratingValueEdited = _numericValueEdited;
                     if (node.Kind == "textbox" && !IsTextBoxSingleLine(text))
                         throw new InvalidDataException("TextBox values must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledNodeDefinition changed = node.Kind switch
@@ -3622,7 +3635,9 @@ internal static class Program
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
                         "checkbox" => Copy(node, properties: ReplaceCheckBoxState(node, checkState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
-                        "slider" or "progress" or "rating" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
+                        "slider" or "progress" => Copy(node, properties: ReplaceNumberProperty(node, numericValue)),
+                        "rating" when ratingValueEdited => Copy(node, properties: ReplaceNumberProperty(node, numericValue)),
+                        "rating" => node,
                         "rangeslider" => Copy(node, properties: ReplaceRangeSliderSelection(node, ReadRangeSliderValues())),
                         "element" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "togglebutton" or "listbox" or "listview" or "splitcontainer" or "toolbar" or "timepicker" or "colourpicker" or "datepicker" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" when text.Length == 0 => node,
                         _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, ProgressBar, Rating or SplitButton to edit its authored value; a blank container field only permits colour changes.")
@@ -3646,7 +3661,7 @@ internal static class Program
                 if (colour.Length != 0) next = SetInlineColour(next, index, ParseColour(colour));
                 if (RequiresSourcePreservingEdits)
                 {
-                    string source = RelativePropertySource(_source.Text, model, index, node, text, colour);
+                    string source = RelativePropertySource(_source.Text, model, index, node, text, colour, ratingValueEdited);
                     CommitSourcePreservingEdit(source, next, index, status);
                     return;
                 }
@@ -3656,7 +3671,7 @@ internal static class Program
         }
 
         private string RelativePropertySource(string source, CompiledUiDescription model, int index,
-            CompiledNodeDefinition node, string text, string colour)
+            CompiledNodeDefinition node, string text, string colour, bool ratingValueEdited)
         {
             if (colour.Length != 0)
                 source = DesignerSourceEdits.SetInlineStyleProperty(source, model, index, "color", FormatColour(ParseColour(colour)));
@@ -3692,7 +3707,8 @@ internal static class Program
                     source = node.Kind switch
                     {
                         "checkbox" => DesignerSourceEdits.SetInputCheckBoxState(source, model, index, _checkedValue.CheckState),
-                        "slider" or "progress" or "rating" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "rating" when ratingValueEdited => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
                         "rangeslider" => ApplyRangeSliderSource(source, model, index),
                         _ => source
                     };
@@ -5702,6 +5718,7 @@ internal static class Program
 
         private void RefreshInspectorFields(CompiledNodeDefinition node, int index)
         {
+            _numericValueEdited = false;
             _authoredId.Text = node.Id ?? string.Empty;
             string classes = string.Join(" ", node.Classes.Where(value => !IsGeneratedClass(node.Kind, value)));
             if (!HasUnappliedSource && _description is { } description && HasCallerSource(description, index))
@@ -5927,7 +5944,7 @@ internal static class Program
             _rangeDomain.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _rangeUpperValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
                 _checkedValue.IsChecked = false;
-                _numericValue.Value = 0;
+                SetNumericInspectorValue(0);
                 _checkedValue.IsEnabled = _numericValue.IsEnabled = false;
                 _colour.IsEnabled = _colour.Editor.IsEnabled = _colour.Swatch.IsEnabled = false;
                 _inlineStyle.IsEnabled = false;
@@ -6035,10 +6052,10 @@ internal static class Program
                 _checkedValue.CheckState = CheckBoxCheckState.Unchecked;
                 _checkedValue.ThreeState = false;
             }
-            _numericValue.Value = hasNumericValue
+            SetNumericInspectorValue(hasNumericValue
                 ? (int)(double)(numericValue?.Value.Value ?? (node.Kind == "slider" ? 50d : 0d))
                 : hasRangeValues ? (int)(double)(numericValue?.Value.Value ?? 0d)
-                : 0;
+                : 0);
             _rangeUpperValue.Value = hasRangeValues
                 ? (int)(double)(node.Properties.FirstOrDefault(value => value.Key == "upper-value")?.Value.Value ?? 100d)
                 : 0;
@@ -7042,6 +7059,17 @@ internal static class Program
             return decimal.ToInt32(_numericValue.Value);
         }
 
+        private void SetNumericInspectorValue(decimal value)
+        {
+            _syncingNumericValue = true;
+            try { _numericValue.Value = value; }
+            finally
+            {
+                _syncingNumericValue = false;
+                _numericValueEdited = false;
+            }
+        }
+
         private (int Lower, int Upper) ReadRangeSliderValues()
         {
             if (!_numericValue.TryCommit() || !_rangeUpperValue.TryCommit())
@@ -7867,11 +7895,14 @@ internal static class Program
                 bool buttonInput = node.Kind == "button" && string.Equals(node.Tag, "input", StringComparison.OrdinalIgnoreCase);
                 string tag = buttonInput ? "input" : node.Tag ?? node.Kind switch { "element" or "splitcontainer" or "groupbox" or "rating" or "rangeslider" => "div", "label" => "label", "button" or "splitbutton" => "button", "checkbox" or "textbox" or "slider" => "input", "textarea" => "textarea", "progress" => "progress", "select" => "select", _ => throw new InvalidDataException($"Unsupported node kind '{node.Kind}'.") };
                 int ratingValue = 0, ratingMaximum = 5;
+                bool hasRatingValue = false, hasRatingMaximum = false;
                 if (node.Kind == "rating")
                 {
                     if (!IsTag(tag, "div") || string.IsNullOrWhiteSpace(node.Id) || index == description.RootNodeIndex ||
                         pageTitle is not null || node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0)
                         throw new InvalidDataException("A Rating requires a nested div with a non-blank id, no content, events or instance boundary.");
+                    hasRatingValue = node.Properties.Any(property => property.Key == "value");
+                    hasRatingMaximum = node.Properties.Any(property => property.Key == "maximum");
                     ratingValue = ReadRatingNumber("value", 0);
                     ratingMaximum = ReadRatingNumber("maximum", 5, requirePositive: true);
                     if (node.Properties.Any(property => property.Key is not ("value" or "maximum" or "is-enabled" or "is-tab-stop" or "autofocus")))
@@ -7926,8 +7957,8 @@ internal static class Program
                 if (node.Kind == "rating")
                 {
                     Attribute("data-gubb-rating", "true");
-                    Attribute("data-gubb-value", ratingValue.ToString(CultureInfo.InvariantCulture));
-                    Attribute("data-gubb-maximum", ratingMaximum.ToString(CultureInfo.InvariantCulture));
+                    if (hasRatingValue) Attribute("data-gubb-value", ratingValue.ToString(CultureInfo.InvariantCulture));
+                    if (hasRatingMaximum) Attribute("data-gubb-maximum", ratingMaximum.ToString(CultureInfo.InvariantCulture));
                 }
                 string? authoredMenuLayout = node.Properties.FirstOrDefault(property => property.Key == "authored-menu-layout")?.Value.Value as string;
                 if (authoredMenuLayout == "bar")

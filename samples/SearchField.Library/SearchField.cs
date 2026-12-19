@@ -17,6 +17,7 @@ public sealed class SearchField : UiElement
 
     public SearchField()
     {
+        AddClass("search-field-host");
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
         PreparedUi prepared = CompiledUiLoader.Prepare(Asset.Tree, registry: registry);
         try
@@ -52,6 +53,8 @@ public sealed class SearchField : UiElement
     public event EventHandler? Next;
 
     public static IReadOnlyList<StyleSheet> DefaultStyleSheets => Asset.DefaultStyleSheets;
+    public static CompiledComponentRegistration ComponentRegistration { get; } = new(
+        "example.search-field", static () => new SearchField(), DefaultStyleSheets);
 
     protected override void DisposeCore()
     {
