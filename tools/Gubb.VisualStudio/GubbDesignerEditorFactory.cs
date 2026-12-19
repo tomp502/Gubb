@@ -127,6 +127,8 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
     private readonly string _formPath;
     private readonly OLEServiceProvider _oleSite;
     private readonly DesignerDocDataService _docDataService;
+    private readonly IVsHierarchy _hierarchy;
+    private readonly uint _itemId;
     private readonly Grid _sourceWorkspace = new();
     private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal };
     private readonly ScrollViewer _tabScroller = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -202,6 +204,8 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         _adapters = adapters;
         _undoHistories = undoHistories;
         _oleSite = oleSite;
+        _hierarchy = hierarchy;
+        _itemId = itemId;
         _formPath = Path.GetFullPath(formPath);
 
         _docDataService = new DesignerDocDataService(package, hierarchy, itemId, primaryDocData);
@@ -289,7 +293,8 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
         _root.Children.Remove(_sourceWorkspace);
         IWpfTextView htmlView = view ?? throw new InvalidOperationException("Visual Studio reported a successful editor view lookup without returning a text view.");
-        _surface = new DesignerSurface(htmlView, htmlView.TextDataModel.DocumentBuffer, _formPath, _undoHistories, _sourceWorkspace);
+        _surface = new DesignerSurface(htmlView, htmlView.TextDataModel.DocumentBuffer, _formPath, _undoHistories,
+            _package.CodeBehind, _hierarchy, _itemId, _sourceWorkspace);
         _root.Children.Add(_surface.VisualElement);
         _surface.CssPathsChanged += OnCssPathsChanged;
         _surface.HtmlSourceSelectionRequested += SetHtmlSourceSelected;

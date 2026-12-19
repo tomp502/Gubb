@@ -38,6 +38,9 @@ internal sealed class DesignerSurface : IDisposable
     private bool _htmlSourceSelected = true;
     private readonly ITextBuffer _buffer;
     private readonly ITextUndoHistoryRegistry _undoHistories;
+    private readonly CSharpCodeBehindService _codeBehind;
+    private readonly IVsHierarchy _hierarchy;
+    private readonly uint _itemId;
     private string _formPath;
     private string _projectRoot;
     private CanvasCssDocumentCapture? _cssCapture;
@@ -85,11 +88,17 @@ internal sealed class DesignerSurface : IDisposable
         ITextBuffer buffer,
         string formPath,
         ITextUndoHistoryRegistry undoHistories,
+        CSharpCodeBehindService codeBehind,
+        IVsHierarchy hierarchy,
+        uint itemId,
         FrameworkElement sourceWorkspace)
     {
         _view = htmlView ?? throw new ArgumentNullException(nameof(htmlView));
         _buffer = buffer;
         _undoHistories = undoHistories;
+        _codeBehind = codeBehind;
+        _hierarchy = hierarchy;
+        _itemId = itemId;
         _sourceWorkspace = sourceWorkspace ?? throw new ArgumentNullException(nameof(sourceWorkspace));
         _formPath = string.IsNullOrWhiteSpace(formPath) ? string.Empty : Path.GetFullPath(formPath);
         _projectRoot = string.Empty;
@@ -131,6 +140,133 @@ internal sealed class DesignerSurface : IDisposable
         }
 
         _ = ReadPropertiesAsync(request!, snapshot!, frameId, nodeIndex, cssBufferStamp, cssDiskStamp, completed);
+    }
+
+    public void ExecuteCodeBehindAction(long frameId, int nodeIndex, CanvasControlProperties properties,
+        string action, string eventName, string handlerKey, string methodName,
+        Func<bool> targetIsActive, Action<bool, string> completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!TryCreatePropertyRequest("code-behind", frameId, nodeIndex, out CanvasRequest? request,
+                out ITextSnapshot? snapshot, out string cssBufferStamp, out string cssDiskStamp, out string failure))
+        {
+            completed(false, failure);
+            return;
+        }
+
+        _ = ExecuteCodeBehindActionAsync(request!, snapshot!, frameId, nodeIndex, cssBufferStamp,
+            cssDiskStamp, properties, action, eventName, handlerKey, methodName, targetIsActive, completed);
+    }
+
+    private async System.Threading.Tasks.Task ExecuteCodeBehindActionAsync(CanvasRequest request,
+        ITextSnapshot snapshot, long frameId, int nodeIndex, string cssBufferStamp, string cssDiskStamp,
+        CanvasControlProperties properties, string action, string eventName, string handlerKey, string methodName,
+        Func<bool> targetIsActive, Action<bool, string> completed)
+    {
+        CanvasResponse? response;
+        try
+        {
+            response = await _worker.SendAsync(request).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            completed(false, $"Could not read the form code model: {error.Message}");
+            return;
+        }
+
+        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+        bool codeModelRequestIsCurrent = IsCurrentPropertyRequest(
+            request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp);
+        if (!codeModelRequestIsCurrent || !targetIsActive())
+        {
+            completed(false, "The form or selected control changed. No code-behind edit was started.");
+            return;
+        }
+
+        if (response is not { Success: true, CodeModel: not null } ||
+            response.RequestId != request.RequestId || response.FrameId != frameId)
+        {
+            completed(false, response?.Error is { Length: > 0 } error
+                ? error
+                : "The canvas worker did not return a current code model.");
+            return;
+        }
+
+        CanvasCodeModel codeModel = response.CodeModel;
+        CanvasSourceReplacement? replacement = null;
+        if (string.Equals(action, "bind-handler", StringComparison.Ordinal) ||
+            string.Equals(action, "create-handler", StringComparison.Ordinal))
+        {
+            if (!TryCreatePropertyRequest("set-event", frameId, nodeIndex, out CanvasRequest? eventRequest,
+                    out ITextSnapshot? eventSnapshot, out string eventCssBufferStamp, out string eventCssDiskStamp,
+                    out string eventFailure))
+            {
+                completed(false, eventFailure);
+                return;
+            }
+
+            if (!ReferenceEquals(snapshot, eventSnapshot) ||
+                !string.Equals(cssBufferStamp, eventCssBufferStamp, StringComparison.Ordinal) ||
+                !string.Equals(cssDiskStamp, eventCssDiskStamp, StringComparison.Ordinal))
+            {
+                completed(false, "The form or its CSS changed while preparing the event edit. No source was changed.");
+                return;
+            }
+
+            eventRequest!.EventEdit = new CanvasEventEdit { EventName = eventName, HandlerKey = handlerKey };
+            CanvasResponse? eventResponse;
+            try
+            {
+                eventResponse = await _worker.SendAsync(eventRequest).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                completed(false, $"Could not prepare the event binding: {error.Message}");
+                return;
+            }
+
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            bool eventRequestIsCurrent = IsCurrentPropertyRequest(eventRequest, eventSnapshot!, frameId,
+                nodeIndex, eventCssBufferStamp, eventCssDiskStamp);
+            if (!eventRequestIsCurrent || !targetIsActive())
+            {
+                completed(false, "The form or selected control changed. No source was changed.");
+                return;
+            }
+
+            if (eventResponse is not { Success: true, CodeModel: not null, Replacement: not null } ||
+                eventResponse.RequestId != eventRequest.RequestId || eventResponse.FrameId != frameId ||
+                eventResponse.SelectedNodeIndex != nodeIndex)
+            {
+                completed(false, eventResponse?.Error is { Length: > 0 } error
+                    ? error
+                    : "The canvas worker did not return the requested event binding.");
+                return;
+            }
+
+            codeModel = eventResponse.CodeModel;
+            replacement = eventResponse.Replacement;
+        }
+
+        bool actionRequestIsCurrent = IsCurrentPropertyRequest(
+            request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp);
+        if (!actionRequestIsCurrent || !targetIsActive())
+        {
+            completed(false, "The form or selected control changed. No source was changed.");
+            return;
+        }
+
+        bool StillCurrent()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            return IsCurrentPropertyRequest(request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp) &&
+                targetIsActive();
+        }
+
+        _ = _codeBehind.ExecuteAsync(_hierarchy, _itemId, _formPath, action, codeModel, properties,
+            handlerKey, methodName, _buffer, snapshot, replacement, StillCurrent, completed);
     }
 
     public void ApplyPropertyEdit(long frameId, int nodeIndex, CanvasPropertyEdit propertyEdit,

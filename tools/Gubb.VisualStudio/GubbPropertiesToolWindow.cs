@@ -41,6 +41,16 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
     private readonly TextBlock _size = new();
     private readonly TextBlock _status = new();
     private readonly StackPanel _origins = new();
+    private readonly ComboBox _eventSelector = new();
+    private readonly TextBox _handlerKey = new();
+    private readonly TextBox _methodName = new();
+    private readonly TextBlock _eventStatus = new();
+    private readonly Button _regenerateControls = new() { Content = "Regenerate controls" };
+    private readonly Button _createHandler = new() { Content = "Create handler" };
+    private readonly Button _bindHandler = new() { Content = "Bind handler" };
+    private readonly Button _goToHandler = new() { Content = "Go to handler" };
+    private CanvasControlProperties? _currentProperties;
+    private bool _updatingEventFields;
     private readonly System.Collections.Generic.Dictionary<string, TextBox> _sharedValueFields = new(StringComparer.OrdinalIgnoreCase);
     private readonly System.Collections.Generic.Dictionary<string, string> _loadedSharedValues = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBox _id = new();
@@ -103,6 +113,24 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         content.Children.Add(StyledButton(_colourApply));
         content.Children.Add(SectionHeading("CSS CASCADE", 14));
         content.Children.Add(_origins);
+        content.Children.Add(SectionHeading("C# CODE BEHIND", 14));
+        _eventSelector.DisplayMemberPath = nameof(CanvasAuthoredEvent.EventName);
+        _eventSelector.Background = GubbDark.ButtonBrush;
+        _eventSelector.Foreground = GubbDark.TextBrush;
+        _eventSelector.BorderBrush = GubbDark.EdgeBrush;
+        _eventSelector.SelectionChanged += OnEventChanged;
+        content.Children.Add(_eventSelector);
+        AddField(content, "Handler key", _handlerKey);
+        AddField(content, "C# method", _methodName);
+        content.Children.Add(StyleText(_eventStatus, 12, FontWeights.Normal));
+        _regenerateControls.Click += (_, _) => RunCodeBehindAction("regenerate-controls");
+        _createHandler.Click += (_, _) => RunCodeBehindAction("create-handler");
+        _bindHandler.Click += (_, _) => RunCodeBehindAction("bind-handler");
+        _goToHandler.Click += (_, _) => RunCodeBehindAction("go-to-handler");
+        content.Children.Add(StyledButton(_regenerateControls));
+        content.Children.Add(StyledButton(_createHandler));
+        content.Children.Add(StyledButton(_bindHandler));
+        content.Children.Add(StyledButton(_goToHandler));
         content.Children.Add(StyleText(_status, 12, FontWeights.Normal));
         Content = new ScrollViewer
         {
@@ -310,6 +338,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
     private void ShowProperties(CanvasControlProperties properties)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        _currentProperties = properties;
         _selection.Text = properties.ControlType;
         _size.Text = properties.HasMeasuredPlacement
             ? $"Measured {properties.MeasuredWidth:0.#} × {properties.MeasuredHeight:0.#} DIP"
@@ -320,6 +349,11 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _height.Text = properties.Height;
         _text.Text = properties.Text ?? string.Empty;
         _colour.Text = properties.Colour;
+        _updatingEventFields = true;
+        _eventSelector.ItemsSource = properties.Events;
+        _eventSelector.SelectedIndex = properties.Events.Count > 0 ? 0 : -1;
+        _updatingEventFields = false;
+        UpdateEventFields();
         _origins.Children.Clear();
         _sharedValueFields.Clear();
         _loadedSharedValues.Clear();
@@ -356,7 +390,140 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _text.ToolTip = properties.Text is null ? restriction : null;
         _colour.ToolTip = properties.CanEditColour ? "Enter a CSS colour, or leave blank to clear the inline value." : restriction;
         _hasValues = true;
+        SetCodeActionsEnabled(true);
         SetReason(restriction);
+    }
+
+    private void OnEventChanged(object sender, SelectionChangedEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_updatingEventFields)
+            return;
+
+        if (HasCodeDraftChanges() &&
+            MessageBox.Show("Changing the event selection will discard the unapplied handler key or method name. Continue?",
+                "Discard code-behind draft", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            _updatingEventFields = true;
+            _eventSelector.SelectedItem = _eventSelector.Items
+                .Cast<CanvasAuthoredEvent>()
+                .FirstOrDefault(item => item.EventName == _loadedEventName);
+            _updatingEventFields = false;
+            return;
+        }
+
+        UpdateEventFields();
+    }
+
+    private void UpdateEventFields()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_eventSelector.SelectedItem is not CanvasAuthoredEvent selected)
+        {
+            _handlerKey.Text = string.Empty;
+            _methodName.Text = string.Empty;
+            _eventStatus.Text = "This control has no authored event available.";
+            _handlerKey.IsEnabled = false;
+            _methodName.IsEnabled = false;
+            SetCodeActionsEnabled(false);
+            return;
+        }
+
+        string defaultKey = MakeHandlerKey(_currentProperties?.Id ?? string.Empty, selected.EventName);
+        _handlerKey.Text = selected.HandlerKey.Length > 0 ? selected.HandlerKey : defaultKey;
+        _methodName.Text = MakeMethodName(_currentProperties?.Id ?? string.Empty, selected.EventName);
+        _loadedEventName = selected.EventName;
+        _loadedHandlerKey = _handlerKey.Text;
+        _loadedMethodName = _methodName.Text;
+        bool canEdit = selected.IsSupported && _currentProperties is not null;
+        _handlerKey.IsEnabled = canEdit;
+        _methodName.IsEnabled = canEdit;
+        _eventStatus.Text = selected.IsSupported
+            ? selected.HandlerKey.Length > 0
+                ? $"Uses handler key '{selected.HandlerKey}'."
+                : "No handler key is bound yet."
+            : selected.UnsupportedReason;
+        SetCodeActionsEnabled(_currentProperties is not null);
+    }
+
+    private void SetCodeActionsEnabled(bool enabled)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        bool hasProperties = enabled && _currentProperties is not null;
+        bool eventIsSupported = hasProperties && _eventSelector.SelectedItem is CanvasAuthoredEvent { IsSupported: true };
+        _regenerateControls.IsEnabled = hasProperties;
+        _createHandler.IsEnabled = eventIsSupported;
+        _bindHandler.IsEnabled = eventIsSupported;
+        _goToHandler.IsEnabled = eventIsSupported &&
+            _eventSelector.SelectedItem is CanvasAuthoredEvent { HandlerKey.Length: > 0 };
+    }
+
+    private void RunCodeBehindAction(string action)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_surface is null || _nodeIndex is not int nodeIndex || _currentProperties is null)
+            return;
+
+        CanvasAuthoredEvent? selectedEvent = _eventSelector.SelectedItem as CanvasAuthoredEvent;
+        if (action != "regenerate-controls" && selectedEvent is null)
+            return;
+        if (selectedEvent is { IsSupported: false })
+        {
+            SetReason(selectedEvent.UnsupportedReason);
+            return;
+        }
+
+        DesignerSurface targetSurface = _surface;
+        long frameId = _frameId;
+        CanvasControlProperties properties = _currentProperties;
+        string eventName = selectedEvent?.EventName ?? string.Empty;
+        string handlerKey = action == "go-to-handler" && selectedEvent is { HandlerKey.Length: > 0 }
+            ? selectedEvent.HandlerKey
+            : _handlerKey.Text.Trim();
+        string methodName = _methodName.Text.Trim();
+        if (!IsCurrentTarget(targetSurface, frameId, nodeIndex))
+        {
+            SetReason("The active form or selection changed. No code-behind action was started.");
+            return;
+        }
+
+        SetCodeActionsEnabled(false);
+        targetSurface.ExecuteCodeBehindAction(frameId, nodeIndex, properties, action,
+            eventName, handlerKey, methodName,
+            () => IsCurrentTarget(targetSurface, frameId, nodeIndex),
+            (success, message) =>
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                if (!IsCurrentTarget(targetSurface, frameId, nodeIndex))
+                    return;
+                SetReason(message);
+                SetCodeActionsEnabled(true);
+                if (success && (action == "bind-handler" || action == "create-handler") && selectedEvent is not null)
+                {
+                    if (action == "bind-handler" || action == "create-handler")
+                        selectedEvent.HandlerKey = handlerKey;
+                    _loadedHandlerKey = _handlerKey.Text;
+                    _loadedMethodName = _methodName.Text;
+                }
+            });
+    }
+
+    private static string MakeHandlerKey(string controlId, string eventName)
+    {
+        string key = $"{controlId}_{eventName}";
+        var result = new System.Text.StringBuilder(key.Length + 1);
+        foreach (char character in key)
+            result.Append(char.IsLetterOrDigit(character) || character == '_' ? character : '_');
+        if (result.Length == 0 || char.IsDigit(result[0]))
+            result.Insert(0, '_');
+        return result.ToString();
+    }
+
+    private static string MakeMethodName(string controlId, string eventName)
+    {
+        string[] parts = $"{controlId} {eventName}".Split(new[] { ' ', '-', '_', '.', ':' },
+            StringSplitOptions.RemoveEmptyEntries);
+        return "On" + string.Concat(parts.Select(part => char.ToUpperInvariant(part[0]) + part.Substring(1)));
     }
 
     private void AddOrigin(string property, CanvasPropertyOrigin origin)
@@ -597,6 +764,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         bool sharedCssChanged = _sharedValueFields.Any(item =>
             !string.Equals(item.Value.Text, _loadedSharedValues[item.Key], StringComparison.Ordinal));
         return sharedCssChanged ||
+            HasCodeDraftChanges() ||
             (!string.Equals(_id.Text, _loadedId, StringComparison.Ordinal) ||
              !string.Equals(_classes.Text, _loadedClasses, StringComparison.Ordinal) ||
              !string.Equals(_width.Text, _loadedWidth, StringComparison.Ordinal) ||
@@ -605,12 +773,19 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
              !string.Equals(_colour.Text, _loadedColour, StringComparison.Ordinal));
     }
 
+    private bool HasCodeDraftChanges() =>
+        !string.Equals(_handlerKey.Text, _loadedHandlerKey, StringComparison.Ordinal) ||
+        !string.Equals(_methodName.Text, _loadedMethodName, StringComparison.Ordinal);
+
     private string _loadedId = string.Empty;
     private string _loadedClasses = string.Empty;
     private string _loadedWidth = string.Empty;
     private string _loadedHeight = string.Empty;
     private string _loadedText = string.Empty;
     private string _loadedColour = string.Empty;
+    private string _loadedEventName = string.Empty;
+    private string _loadedHandlerKey = string.Empty;
+    private string _loadedMethodName = string.Empty;
     private void SetFieldsEnabled(bool enabled)
     {
         _id.IsEnabled = enabled;
@@ -622,6 +797,10 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _identityApply.IsEnabled = enabled;
         _textApply.IsEnabled = enabled;
         _colourApply.IsEnabled = enabled;
+        _eventSelector.IsEnabled = enabled;
+        _handlerKey.IsEnabled = enabled;
+        _methodName.IsEnabled = enabled;
+        SetCodeActionsEnabled(enabled);
     }
 
     private void ClearFieldValues()
@@ -632,10 +811,22 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _height.Text = string.Empty;
         _text.Text = string.Empty;
         _colour.Text = string.Empty;
+        _updatingEventFields = true;
+        _eventSelector.ItemsSource = null;
+        _eventSelector.SelectedIndex = -1;
+        _handlerKey.Text = string.Empty;
+        _methodName.Text = string.Empty;
+        _eventStatus.Text = string.Empty;
+        _updatingEventFields = false;
+        _currentProperties = null;
+        SetCodeActionsEnabled(false);
         _origins.Children.Clear();
         _sharedValueFields.Clear();
         _loadedSharedValues.Clear();
         _hasValues = false;
+        _loadedEventName = string.Empty;
+        _loadedHandlerKey = string.Empty;
+        _loadedMethodName = string.Empty;
     }
 
     private void SetApplyEnabled(bool enabled)
