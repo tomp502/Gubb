@@ -67,10 +67,9 @@ internal sealed class CanvasResponse
 internal sealed class CanvasStructureEdit
 {
     [DataMember(Order = 1)] public string Kind { get; set; } = string.Empty;
-    [DataMember(Order = 2)] public double DeltaX { get; set; }
-    [DataMember(Order = 3)] public double DeltaY { get; set; }
-    [DataMember(Order = 4)] public double ChangeWidth { get; set; }
-    [DataMember(Order = 5)] public double ChangeHeight { get; set; }
+    // Resize changes are logical DIPs; move uses CanvasRequest.DropX and DropY.
+    [DataMember(Order = 2)] public double ChangeWidth { get; set; }
+    [DataMember(Order = 3)] public double ChangeHeight { get; set; }
 }
 
 [DataContract]
