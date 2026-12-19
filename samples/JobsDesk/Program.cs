@@ -1,6 +1,10 @@
 using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
+#if WINDOWS
 using Gubb.Hosting.Win32;
+#else
+using Gubb.Hosting.Wayland;
+#endif
 using Gubb.Ui;
 
 namespace Gubb.JobsDesk;
@@ -17,7 +21,11 @@ internal static class Program
         try
         {
             view = new JobsDeskView(QuoteDraft.CreateSamples());
+#if WINDOWS
             context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#else
+            context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#endif
             UiWindow window = context.OpenWindow(UiContent.Automatic(view.Root),
                 new UiWindowOptions("Jobs Desk", 800, 550, Frame: UiFrameMode.GubbDrawn));
             window.GeometryChanged += (_, _) => view.MeasureViewportHeight();

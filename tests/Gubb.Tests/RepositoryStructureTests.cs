@@ -58,7 +58,7 @@ public sealed class RepositoryStructureTests
         "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
     ];
 
-    // These projects are independent templates or packaging entry points, not solution members.
+    // These projects are independent templates, packaging entry points or standalone tools, not solution members.
     private static readonly HashSet<string> IndependentProjects = new(StringComparer.OrdinalIgnoreCase)
     {
         "samples/Gubb.Starter/Gubb.Starter.csproj",
@@ -66,7 +66,9 @@ public sealed class RepositoryStructureTests
         "tools/Gubb.Packaging.UiPilot.Windows/Gubb.Packaging.UiPilot.Windows.csproj",
         "tools/Gubb.Packaging.Wayland/Gubb.Packaging.Wayland.csproj",
         "tools/Gubb.Packaging.Windows/Gubb.Packaging.Windows.csproj",
-        "samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj"
+        "samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj",
+        "tools/Gubb.VisualStudio/Gubb.VisualStudio.csproj",
+        "tools/Gubb.VmRunner/Gubb.VmRunner.csproj"
     };
 
     private static readonly IReadOnlyDictionary<string, string[]> AllowedReferences =
@@ -117,7 +119,7 @@ public sealed class RepositoryStructureTests
             ["samples/Calculator/Gubb.Calculator.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"],
             ["samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj"] = ["samples/Calculator/Gubb.Calculator.csproj"],
             ["samples/LiveDashboard/Gubb.LiveDashboard.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
-            ["samples/JobsDesk/Gubb.JobsDesk.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
+            ["samples/JobsDesk/Gubb.JobsDesk.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
             ["samples/Paint/Gubb.Paint.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
             ["samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Settings/Gubb.Settings.csproj"]
         };
@@ -227,6 +229,7 @@ public sealed class RepositoryStructureTests
             var expectedFrameworks = path == "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"
                 ? new[] { "netstandard2.0" }
                 : path is "samples/Calculator/Gubb.Calculator.csproj" or "samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj"
+                    or "samples/JobsDesk/Gubb.JobsDesk.csproj"
                     ? new[] { "net10.0", "net10.0-windows" }
                     : path is "samples/Gubb.CustomControls/Gubb.CustomControls.csproj"
                         or "samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj"
@@ -253,14 +256,13 @@ public sealed class RepositoryStructureTests
                     or "tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj"
                     or "tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj"
                     or "samples/LiveDashboard/Gubb.LiveDashboard.csproj"
-                    or "samples/JobsDesk/Gubb.JobsDesk.csproj"
                     or "samples/Paint/Gubb.Paint.csproj"
                     or "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
                     ? new[] { "net10.0-windows" }
                     : [];
             Assert.That(localFrameworks, Is.EqualTo(expectedFrameworks), path);
 
-            if (path is "samples/Calculator/Gubb.Calculator.csproj" or "samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj")
+            if (path is "samples/Calculator/Gubb.Calculator.csproj" or "samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj" or "samples/JobsDesk/Gubb.JobsDesk.csproj")
             {
                 var runtimeFrameworks = targetFrameworks
                     .Where(targetFramework => ((string?)targetFramework.Attribute("Condition"))?.Contains("RuntimeIdentifier", StringComparison.Ordinal) == true)

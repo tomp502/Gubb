@@ -59,6 +59,7 @@
     <Compile Include="../Shared/SuppliedThemesFormSample.cs" Link="SuppliedThemesFormSample.cs" />
 
     <Compile Include="../Shared/TextEditorThemesFormSample.cs" Link="TextEditorThemesFormSample.cs" />
+    <Compile Include="../Shared/RoundedRendererProofSample.cs" Link="RoundedRendererProofSample.cs" />
     <GubbStarterForm Include="TextEditorThemes/CustomEditor.html" OutputFile="Forms/TextEditorThemes/CustomEditor.gubb" ResourceName="Gubb.Playground.TextEditorThemes.CustomEditor.gubb" />
     <GubbStarterForm Include="TextEditorThemes/TextEditorThemes.html" OutputFile="Forms/TextEditorThemes/TextEditorThemes.gubb" ResourceName="Gubb.Playground.TextEditorThemes.TextEditorThemes.gubb" />
     <Content Include="../Shared/TextEditorThemes/sample-language.json" Link="TextEditorThemes/sample-language.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

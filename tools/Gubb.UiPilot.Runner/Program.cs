@@ -104,7 +104,8 @@ if (OperatingSystem.IsLinux())
         "data-grid-locks" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wheel" or
         "calculator-theme" or "property-grid-form" or "collections-acceptance" or "slider-values" or "combo-box-popup" or "calendar-date" or
         "context-menu-overflow" or "quote-tooltip" or "tabs-close" or "colour-picker-channel" or "gallery-link" or "list-view-resize" or
-        "message-box" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "gallery-split"))
+        "message-box" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or
+        "jobs-desk-quantity" or "gallery-split"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
@@ -168,6 +169,12 @@ if (OperatingSystem.IsLinux())
         return UsageError("The text-editor-themes case requires -- --text-editor-themes.");
     if (caseName == "text-editor-middle-scroll" && childArguments is not ["--text-editor-themes", "--vertical-scrollbar-proof"])
         return UsageError("The text-editor-middle-scroll case requires the opted-in long TextEditor fixture.");
+    if (caseName == "text-editor-csharp-startup" && childArguments is not (
+        ["--text-editor-themes", "--csharp-startup-proof", "light"] or
+        ["--text-editor-themes", "--csharp-startup-proof", "dark"] or
+        ["--text-editor-themes", "--csharp-startup-proof", "light", "--renderer", "vulkan"] or
+        ["--text-editor-themes", "--csharp-startup-proof", "dark", "--renderer", "vulkan"]))
+        return UsageError("The Linux text-editor-csharp-startup case requires -- --text-editor-themes --csharp-startup-proof light|dark [--renderer vulkan].");
     if (caseName == "clipboard-shortcuts" && childArguments is not (["--clipboard-form", "--clipboard-shortcuts"] or
         ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"]))
         return UsageError("Use -- --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the clipboard-shortcuts case.");
@@ -177,6 +184,8 @@ if (OperatingSystem.IsLinux())
         return UsageError("The retained-tab-drag case requires the ordinary --retained-tab-transfer-form fixture.");
     if (caseName == "shipping-billing-keyboard" && childArguments.Length != 0)
         return UsageError("The shipping-billing-keyboard case does not accept child arguments.");
+    if (caseName == "jobs-desk-quantity" && childArguments.Length != 0)
+        return UsageError("The jobs-desk-quantity case does not accept child arguments.");
     if (caseName == "button-semantics" && childArguments is not ["--button-semantics"])
         return UsageError("The button-semantics case requires -- --button-semantics.");
     if (caseName == "progress-bar-form" && childArguments is not ["--progress-bar-form"])
@@ -259,6 +268,8 @@ if (OperatingSystem.IsLinux())
         run = token => GubbTest.RunAsync(runnerArguments[2],
             (app, caseToken) => ClipboardShortcutsCase.RunAsync(app, caseToken,
                 seedSentinel: childArguments.Contains("--seed-sentinel", StringComparer.Ordinal)), options, token);
+    else if (caseName == "text-editor-csharp-startup")
+        run = token => RunTextEditorCSharpStartupAsync(runnerArguments[2], childArguments, wayland: true, token);
     else
         run = token => GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
 }
@@ -701,7 +712,6 @@ else if (runnerArguments is [_, "--app", var executable])
     }
     else if (caseName == "text-editor-csharp-startup")
     {
-        string renderer = "vulkan";
         bool valid = childArguments is ["--text-editor-themes", "--csharp-startup-proof", "light"] or
             ["--text-editor-themes", "--csharp-startup-proof", "dark"] or
             ["--text-editor-themes", "--csharp-startup-proof", "light", "--renderer", "vulkan"] or
@@ -709,22 +719,7 @@ else if (runnerArguments is [_, "--app", var executable])
             ["--text-editor-themes", "--csharp-startup-proof", "dark", "--renderer", "vulkan"] or
             ["--text-editor-themes", "--csharp-startup-proof", "dark", "--renderer", "gdi"];
         if (!valid) return UsageError("The text-editor-csharp-startup case requires -- --text-editor-themes --csharp-startup-proof light|dark [--renderer vulkan|gdi].");
-        string palette = childArguments[2];
-        if (childArguments.Length == 5) renderer = childArguments[4];
-        var options = new GubbTestOptions
-        {
-            Arguments = childArguments,
-            AllowInitialCaptionClick = palette == "light"
-        };
-        run = async token =>
-        {
-            GubbTestReceipt receipt = await GubbTest.RunAsync(executable,
-                (app, caseToken) => TextEditorCSharpStartupCase.RunAsync(app, palette, caseToken), options, token);
-            string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
-            if (receipt.Window is not { Frame: "Gubb-drawn" } window || window.Renderer != expectedRenderer)
-                throw new InvalidOperationException($"Expected renderer {expectedRenderer} and Gubb-drawn frame; observed renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
-            return receipt;
-        };
+        run = token => RunTextEditorCSharpStartupAsync(executable, childArguments, wayland: false, token);
     }
     else if (caseName == "slider-values")
     {
@@ -900,6 +895,37 @@ finally
 
 static void WriteReceipt(GubbTestReceipt receipt) => Console.WriteLine(JsonSerializer.Serialize(receipt));
 
+static async Task<GubbTestReceipt> RunTextEditorCSharpStartupAsync(string executable,
+    string[] childArguments, bool wayland, CancellationToken token)
+{
+    string palette = childArguments[2];
+    string renderer = childArguments.Length == 5 ? childArguments[4] : "vulkan";
+    var options = new GubbTestOptions
+    {
+        Arguments = childArguments,
+        AllowInitialCaptionClick = !wayland && palette == "light"
+    };
+
+    GubbTestReceipt receipt = await GubbTest.RunAsync(executable,
+        (app, caseToken) => TextEditorCSharpStartupCase.RunAsync(app, palette, caseToken), options, token);
+
+    if (wayland)
+    {
+        if (receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
+            !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
+            window.Frame.Length == "Gubb-drawn".Length)
+            throw new InvalidOperationException($"Expected an authenticated Wayland/Vulkan Gubb-drawn window with a descriptive frame; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
+
+        return receipt;
+    }
+
+    string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
+    if (receipt.Window is not { Frame: "Gubb-drawn" } win32Window || win32Window.Renderer != expectedRenderer)
+        throw new InvalidOperationException($"Expected renderer {expectedRenderer} and Gubb-drawn frame; observed renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
+
+    return receipt;
+}
+
 static async Task RunCalculatorAsync(GubbTestApp app, CancellationToken token)
 {
     var window = app.MainWindow;
@@ -1047,7 +1073,7 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-csharp-startup, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker, jobs-desk-quantity)");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");

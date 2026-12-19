@@ -2,6 +2,7 @@ using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
 using Gubb.Hosting.Wayland;
+using Gubb.Styling;
 using Gubb.Ui;
 
 namespace Gubb.Playground;
@@ -280,7 +281,8 @@ internal static class WaylandHostedProgram
         return 0;
     }
 
-    internal static int RunOwnedToolWindow(OwnedToolWindowSample sample)
+    internal static int RunOwnedToolWindow(OwnedToolWindowSample sample, bool captionTestProof = false,
+        StyleSheet? theme = null)
     {
         ArgumentNullException.ThrowIfNull(sample);
         UiRoot ownerRoot = RootFor(sample.Placements);
@@ -288,6 +290,7 @@ internal static class WaylandHostedProgram
         UiContext? context = null;
         UiWindow? palette = null;
         IDisposable? testing = null;
+        IDisposable? paletteTesting = null;
         Action? openRequested = null;
         Exception? failure = null;
         try
@@ -296,12 +299,13 @@ internal static class WaylandHostedProgram
             context = activeContext;
             UiWindow owner = activeContext.OpenWindow(UiContent.Manual(ownerRoot, sample.Layout),
                 new UiWindowOptions("Gubb Tool Window — Owner", 700, 300, Frame: UiFrameMode.GubbDrawn) { Icon = sample.Icon });
-            testing = GubbTestHost.ConnectIfRequested(owner);
+            if (!captionTestProof) testing = GubbTestHost.ConnectIfRequested(owner);
             openRequested = () =>
             {
                 if (palette is not null) return;
                 IReadOnlyList<ControlPlacement> placements = sample.CreatePalette();
                 UiRoot root = RootFor(placements);
+                if (theme is not null) root.SetThemeStyleSheets([theme]);
                 UiWindow opened;
                 try
                 {
@@ -323,15 +327,21 @@ internal static class WaylandHostedProgram
                 }
                 paletteRoot = root;
                 palette = opened;
+                if (theme is not null) opened.SetFrameThemeStyleSheets(root.ThemeStyleSheets);
                 opened.Closed += (_, _) =>
                 {
+                    paletteTesting?.Dispose();
+                    paletteTesting = null;
                     UiRoot? detachedRoot = paletteRoot;
                     paletteRoot = null;
                     palette = null;
                     if (detachedRoot is { IsDisposed: false }) detachedRoot.Dispose();
+                    if (captionTestProof && owner.State == UiWindowState.Open) owner.RequestClose();
                 };
+                if (captionTestProof) paletteTesting = GubbTestHost.ConnectIfRequested(opened);
             };
             sample.OpenRequested += openRequested;
+            if (captionTestProof) openRequested();
             try { activeContext.Run(); }
             finally { sample.OpenRequested -= openRequested; }
         }
@@ -341,6 +351,7 @@ internal static class WaylandHostedProgram
         }
         finally
         {
+            try { paletteTesting?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             try { testing?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             try { context?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             if (context?.IsRetained != true && paletteRoot is { IsDisposed: false })

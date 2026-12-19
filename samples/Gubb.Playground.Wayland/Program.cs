@@ -4,6 +4,7 @@ using Gubb.Playground.Shared;
 using Gubb.Hosting;
 using Gubb.Hosting.Wayland;
 using Gubb.Hosting.Vulkan;
+using Gubb.Styling;
 using Gubb.Themes;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -96,6 +97,19 @@ if (args.Contains("--vulkan-canvas", StringComparer.Ordinal))
         proofEvents?.Drain();
         return 1;
     }
+}
+
+if (args.Contains("--rounded-renderer-proof", StringComparer.Ordinal))
+{
+    if (args is not ["--rounded-renderer-proof", "--renderer", "vulkan"])
+    {
+        Console.Error.WriteLine("Use --rounded-renderer-proof --renderer vulkan.");
+        return 2;
+    }
+
+    var sample = new RoundedRendererProofSample();
+    return WaylandHostedProgram.RunManual("Gubb rounded renderer proof", sample.Root, sample.Layout,
+        width: 760, height: 540, frame: UiFrameMode.Frameless);
 }
 
 if (args.Contains("--app-vulkan", StringComparer.Ordinal))
@@ -229,16 +243,68 @@ if (args.Contains("--owned-dialog", StringComparer.Ordinal))
 
 if (args.Contains("--tool-window", StringComparer.Ordinal))
 {
-    if (args is not ["--tool-window"])
+    bool captionTestProof = false;
+    bool rendererSpecified = false;
+    bool themeSpecified = false;
+    StyleSheet? theme = null;
+    string themeName = "default";
+    string? argumentError = args[0] == "--tool-window" ? null : "Use --tool-window with optional caption-test proof selectors.";
+    for (int index = 1; argumentError is null && index < args.Length; index++)
     {
-        Console.Error.WriteLine("Use --tool-window by itself.");
+        switch (args[index])
+        {
+            case "--renderer" when !rendererSpecified:
+                rendererSpecified = true;
+                if (++index >= args.Length || args[index] != "vulkan")
+                    argumentError = "Wayland tool windows support only the Vulkan renderer.";
+                break;
+            case "--renderer":
+                argumentError = "--renderer may be specified once.";
+                break;
+            case "--caption-test-proof" when !captionTestProof:
+                captionTestProof = true;
+                break;
+            case "--caption-test-proof":
+                argumentError = "--caption-test-proof may be specified once.";
+                break;
+            case "--theme" when !themeSpecified:
+                themeSpecified = true;
+                if (++index >= args.Length)
+                {
+                    argumentError = "--theme requires windows7 or xp-blue.";
+                    break;
+                }
+                theme = args[index] switch
+                {
+                    "windows7" => SuppliedThemes.Windows7,
+                    "xp-blue" => SuppliedThemes.WindowsXpBlue,
+                    _ => null
+                };
+                if (theme is null) argumentError = "Choose --theme windows7 or --theme xp-blue.";
+                else themeName = args[index] == "windows7" ? "Windows 7" : "Windows XP Blue";
+                break;
+            case "--theme":
+                argumentError = "--theme may be specified once.";
+                break;
+            default:
+                argumentError = $"Unexpected option: {args[index]}.";
+                break;
+        }
+    }
+    if (argumentError is null && themeSpecified && !captionTestProof)
+        argumentError = "--theme requires --caption-test-proof.";
+    if (argumentError is not null)
+    {
+        Console.Error.WriteLine($"{argumentError} Usage: --tool-window [--renderer vulkan] [--caption-test-proof [--theme windows7|xp-blue]].");
         return 2;
     }
     try
     {
         var sample = new OwnedToolWindowSample();
-        Console.WriteLine("Owned tool window: open the compact palette, focus its button, and continue using the owner.");
-        return WaylandHostedProgram.RunOwnedToolWindow(sample);
+        Console.WriteLine(captionTestProof
+            ? $"Owned tool-window caption proof: observe the compact Vulkan palette with {themeName} styling and close it through its caption."
+            : "Owned tool window: open the compact palette, focus its button, and continue using the owner.");
+        return WaylandHostedProgram.RunOwnedToolWindow(sample, captionTestProof, theme);
     }
     catch (Exception error)
     {
@@ -790,6 +856,10 @@ if (args.Contains("--theme-form", StringComparer.Ordinal))
 
 if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
 {
+    bool csharpStartupProof = args is ["--text-editor-themes", "--csharp-startup-proof", "light"] or
+        ["--text-editor-themes", "--csharp-startup-proof", "dark"] or
+        ["--text-editor-themes", "--csharp-startup-proof", "light", "--renderer", "vulkan"] or
+        ["--text-editor-themes", "--csharp-startup-proof", "dark", "--renderer", "vulkan"];
     bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"];
     bool sharedPickerProof = args is ["--text-editor-themes", "--shared-picker-proof"] or
         ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", _];
@@ -803,15 +873,24 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
         }
         startFolder = Path.GetFullPath(selectedFolder);
     }
-    if (!verticalScrollBarProof && !sharedPickerProof && args is not ["--text-editor-themes"])
+    if (!csharpStartupProof && !verticalScrollBarProof && !sharedPickerProof && args is not ["--text-editor-themes"])
     {
-        Console.Error.WriteLine("Use --text-editor-themes [--vertical-scrollbar-proof | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
+        Console.Error.WriteLine("Use --text-editor-themes [--csharp-startup-proof light|dark [--renderer vulkan] | --vertical-scrollbar-proof | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
         return 2;
     }
     try
     {
-        var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof, startFolder);
-        Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text; try Ctrl+arrow navigation and deletion, Ctrl+Home/End, PageUp/PageDown, Enter, clipboard shortcuts and wheel scrolling. Disable the editor, set and clear local colours, and close. The TextEditor route covers Western/Latin text with printable ASCII keyboard entry. Wayland keyboard, clipboard and editor-scroll routes have source/build coverage only; runtime acceptance is pending.");
+        Gubb.Controls.TextEditorHighlightingPalette? startupPalette = null;
+        if (csharpStartupProof)
+        {
+            startupPalette = args[2] == "light"
+                ? Gubb.Controls.TextEditorHighlightingPalette.Light
+                : Gubb.Controls.TextEditorHighlightingPalette.Dark;
+        }
+        var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof, startFolder, startupPalette);
+        Console.WriteLine(csharpStartupProof
+            ? $"C# startup proof: assigned {args[2]} highlighting before first layout; compare the startup readout and token colours."
+            : "F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text; try Ctrl+arrow navigation and deletion, Ctrl+Home/End, PageUp/PageDown, Enter, clipboard shortcuts and wheel scrolling. Disable the editor, set and clear local colours, and close. The TextEditor route covers Western/Latin text with printable ASCII keyboard entry. Wayland keyboard, clipboard and editor-scroll routes have source/build coverage only; runtime acceptance is pending.");
         WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, frame: UiFrameMode.GubbDrawn,
             opened: window =>
             {
