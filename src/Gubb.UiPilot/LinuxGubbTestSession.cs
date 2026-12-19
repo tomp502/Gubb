@@ -76,7 +76,26 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             await ClickDataGridCellAsync(id, dataGridCell, attempt, token).ConfigureAwait(false);
             return;
         }
-        if (dialogPart is not null || requireMenuHeader)
+        if (requireMenuHeader)
+        {
+            if (dialogToken is not null || expectedMenuRegistrationId is not { } registration ||
+                expectedMenuAttachment is not { } attachment)
+                throw new InvalidOperationException("The Wayland menu header has no current registered owner identity.");
+
+            await ClickTypedPointAsync(attempt, token,
+                (x, y, after) => ObserveAsync(new TestingRequest(id, x, y)
+                { AfterInputSequence = after, MenuProtocol = TestingProtocol.MenuV2 }, attempt, token, recordText: false),
+                observation => observation.Element is { HitX: { } x, HitY: { } y } ? (x, y) : null,
+                observation => observation is { Status: "ok", MenuProtocol: TestingProtocol.MenuV2,
+                    Menu: null, Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false },
+                    Element: { MenuBarHeader: true, Enabled: true, Visible: true,
+                        MenuBarRegistrationId: var currentRegistration, MenuBarAttachment: var currentAttachment } } &&
+                    currentRegistration == registration && currentAttachment == attachment,
+                (first, second) => SameMenuHeader(first.Element, second.Element, registration, attachment))
+                .ConfigureAwait(false);
+            return;
+        }
+        if (dialogPart is not null)
             throw new NotSupportedException("Local Linux pointer input currently supports ordinary stable-ID elements only.");
         TestingObservation selected = await ResolveClickAsync(id, attempt, token).ConfigureAwait(false);
         if (selected is not { Status: "ok", Window: { } window, Wayland: { } wayland,

@@ -95,6 +95,12 @@ public static partial class GubbTestHost
         return true;
     }
 
+    private static bool IsAuthenticatedWaylandWindow(TestingWindow window, TestingWaylandObservation? wayland) =>
+        window.Host == "Wayland" && window.Handle == 0 && !string.IsNullOrEmpty(window.Id) &&
+        wayland is { SurfaceId: > 0, TitleRevision: 0 } &&
+        wayland.Marker == wayland.RequestedTitle && wayland.Geometry.ConfigureGeneration > 0 &&
+        wayland.Geometry.SurfaceWidth > 0 && wayland.Geometry.SurfaceHeight > 0;
+
     internal static (double X, double Y)? FindTestHit(ControlCoordinator coordinator, Control control,
         LogicalBounds clipped, TestingRequest request)
     {
@@ -1492,9 +1498,9 @@ public static partial class GubbTestHost
         {
             if (request.ComboBoxDisclosureProtocol is not null)
             {
-                if (window.Host != "Win32")
+                if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland))
                     return new TestingObservation("unsupported", window, observedElement,
-                        Detail: "The private ComboBox disclosure route currently requires the Win32 host.")
+                        Detail: "The private ComboBox disclosure route requires an authenticated Win32 or Wayland window.")
                     { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
                 if (found is not ComboBox combo)
                     return new TestingObservation("unsupported", window, observedElement,
@@ -1997,9 +2003,9 @@ public static partial class GubbTestHost
         {
             if (request.ComboBoxPopupProtocol is not null)
             {
-                if (window.Host != "Win32")
+                if (window.Host != "Win32" && !IsAuthenticatedWaylandWindow(window, wayland))
                     return new TestingObservation("unsupported", window, observedElement,
-                        Detail: "The private ComboBox popup click case currently requires the Win32 host.")
+                        Detail: "The private ComboBox popup route requires an authenticated Win32 or Wayland window.")
                     { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
                 if (found is not ComboBox combo)
                     return new TestingObservation("unsupported", window, observedElement,

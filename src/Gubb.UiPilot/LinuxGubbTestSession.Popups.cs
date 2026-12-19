@@ -1,0 +1,501 @@
+using Gubb.UiPilot.Protocol;
+
+namespace Gubb.UiPilot;
+
+internal sealed partial class LinuxGubbTestSession
+{
+    protected override async Task ClickComboBoxDisclosureCoreAsync(string id, ActionAttempt attempt,
+        CancellationToken token)
+    {
+        TestingObservation initial = await ObserveComboBoxDisclosureAsync(id, null, null, null, null, attempt, token)
+            .ConfigureAwait(false);
+        if (initial.ComboBoxDisclosure is null || initial.Status != "ok")
+            throw new InvalidOperationException($"The ComboBox disclosure has no authenticated Wayland admission. {initial.Detail}");
+
+        await ClickTypedPointAsync(attempt, token,
+            (x, y, after) => ObserveComboBoxDisclosureAsync(id, x, y, null, after, attempt, token),
+            observation => observation.ComboBoxDisclosure is { } state ? (state.HitX, state.HitY) : null,
+            observation => observation is { Status: "ok", Window: { Host: "Wayland", Handle: 0,
+                    KeyboardFocused: true, InputBlocked: false }, ComboBoxDisclosureProtocol: TestingProtocol.ComboBoxPopupV1,
+                ComboBoxDisclosure: not null },
+            observation => observation.ComboBoxDisclosure?.Action?.Admitted == true,
+            SameComboDisclosure).ConfigureAwait(false);
+    }
+
+    protected override async Task<GubbTestComboBoxPopupActionResult> ClickComboBoxPopupRowCoreAsync(
+        GubbTestComboBoxPopupRow row, ActionAttempt attempt, CancellationToken token)
+    {
+        TestingComboBoxPopupActionTarget target = ToPopupTarget(row, row.X, row.Y);
+        TestingObservation initial = await ObserveComboBoxPopupAsync(row.Id, target, null, null, attempt, token).ConfigureAwait(false);
+        if (initial is not { Status: "ok", ComboBoxPopup.Action: { Admitted: true } })
+            return RefusedPopupAction(initial, row.PopupGeneration);
+
+        await ClickTypedPointAsync(attempt, token,
+            (x, y, after) => ObserveComboBoxPopupAsync(row.Id, target with { X = x, Y = y }, null, after, attempt, token),
+            observation => observation.ComboBoxPopup?.Action?.Row is { } admitted
+                ? (admitted.HitX, admitted.HitY) : null,
+            observation => observation is { Status: "ok", Window: { Host: "Wayland", Handle: 0,
+                    KeyboardFocused: true, InputBlocked: false } } && observation.ComboBoxPopup?.Action?.Admitted == true,
+            observation => observation is { Status: "ok", Window: { Host: "Wayland", Handle: 0,
+                    KeyboardFocused: true, InputBlocked: false } } && observation.ComboBoxPopup?.Action?.Admitted == true,
+            SameComboPopupAction).ConfigureAwait(false);
+        return new(true, "clicked", row.PopupGeneration);
+    }
+
+    protected override async Task ClickCalendarDateCoreAsync(GubbTestCalendarDateLocator locator,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        TestingObservation initial = await ObserveCalendarDateAsync(locator, null, null, null, attempt, token).ConfigureAwait(false);
+        if (initial.CalendarDateAdmission is not { Admitted: true, Geometry: { } geometry })
+            throw new InvalidOperationException($"The exact Calendar date has no current Wayland admission. {initial.CalendarDateAdmission?.Refusal ?? initial.Detail}");
+        if (VisibleCalendarHit(geometry) is null)
+            throw new InvalidOperationException("The exact Calendar date has no visible hit area.");
+
+        await ClickTypedPointAsync(attempt, token,
+            (actualX, actualY, after) => ObserveCalendarDateAsync(locator, actualX, actualY, after, attempt, token),
+            observation => observation.CalendarDateAdmission?.Geometry is { } currentGeometry
+                ? VisibleCalendarHit(currentGeometry) : null,
+            observation => observation is { Status: "ok", Window: { Host: "Wayland", Handle: 0,
+                    KeyboardFocused: true, InputBlocked: false }, CalendarDateAdmission: { Admitted: true } },
+            observation => observation is { Status: "ok", Window: { Host: "Wayland", Handle: 0,
+                    KeyboardFocused: true, InputBlocked: false }, CalendarDateAdmission: { Admitted: true, Hit: true } },
+            (first, second) => first.CalendarDate == second.CalendarDate &&
+                first.CalendarDateAdmission?.Geometry == second.CalendarDateAdmission?.Geometry).ConfigureAwait(false);
+    }
+
+    protected override async Task<GubbTestMenuActionOutcome> ActivateMenuRowCoreAsync(string headerId,
+        string? exactLabel, GubbTestMenuRow? requestedRow, ActionAttempt attempt, CancellationToken token)
+    {
+        TestingObservation initial = await ReadMenuV2Async(attempt, token).ConfigureAwait(false);
+        TestingMenuSnapshot menu = initial.Menu ??
+            throw new InvalidOperationException("There is no current registered menu to activate.");
+        if (menu.HeaderId != headerId || menu.HeaderRegistrationId is not { } registration ||
+            menu.HeaderAttachment is not { } attachment)
+            throw new InvalidOperationException("The requested header does not own the current registered menu.");
+
+        TestingMenuRow selected;
+        if (requestedRow is null)
+        {
+            TestingMenuRow[] matches = menu.Rows.Where(row => string.Equals(row.Label, exactLabel, StringComparison.Ordinal)).ToArray();
+            if (matches.Length != 1)
+                throw new InvalidOperationException(matches.Length == 0
+                    ? "No visible menu row has the exact requested label."
+                    : "The exact menu label occurs more than once.");
+            selected = matches[0];
+        }
+        else
+        {
+            selected = menu.Rows.FirstOrDefault(row => row.Level == requestedRow.Level && row.Index == requestedRow.Index)
+                ?? throw new InvalidOperationException("The supplied row is not in the current menu snapshot.");
+            if (!SamePublicMenuRow(selected, requestedRow, menu))
+                throw new InvalidOperationException("The supplied row does not belong to the current menu snapshot.");
+        }
+        if (!selected.Enabled || selected.Kind == "separator" || selected.PaneGeneration is not { } paneGeneration ||
+            selected.PaneOpenerIndex is not { } paneOpener)
+            throw new InvalidOperationException("The selected menu row is disabled, a separator or lacks current pane identity.");
+
+        var target = new TestingMenuActionTarget(headerId, menu.SessionVersion, menu.OperationSerial,
+            registration, attachment, selected.Level, selected.Index, selected.Label, selected.Kind,
+            paneGeneration, paneOpener, menu.ChildGeneration, menu.ChildOpenerIndex, menu.HasOpenSubmenu,
+            null, null, null);
+        TestingMenuRowPlacement? expectedPlacement = null;
+        async Task<TestingObservation> ObserveAction(double? x, double? y, long? after)
+        {
+            TestingMenuActionTarget action = target with
+            {
+                ExpectedPlacement = x is null ? null : expectedPlacement,
+                X = x,
+                Y = y
+            };
+            TestingObservation observation = await ObserveMenuActionAsync(action, after, attempt, token).ConfigureAwait(false);
+            if (x is null) expectedPlacement = observation.Menu?.ActionAdmission?.Placement;
+            return observation;
+        }
+        await ClickTypedPointAsync(attempt, token,
+            ObserveAction,
+            observation => observation.Menu?.ActionAdmission?.Placement is { HitX: { } x, HitY: { } y } ? (x, y) : null,
+            observation => IsMenuCandidate(observation, menu, target),
+            observation => IsMenuActionAdmitted(observation, menu, target),
+            SameMenuAction).ConfigureAwait(false);
+        return await WaitForMenuActionOutcomeAsync(menu, target, attempt, token).ConfigureAwait(false);
+    }
+
+    protected override async Task WheelMenuCoreAsync(TestingMenuSnapshot expected, GubbTestMenuRow anchor,
+        int detents, ActionAttempt attempt, CancellationToken token)
+    {
+        TestingMenuActionTarget supplied = anchor.ActionTarget ??
+            throw new InvalidOperationException("The menu row has no current registered identity.");
+        if (expected.HeaderId != supplied.HeaderId || expected.SessionVersion != supplied.SessionVersion ||
+            expected.OperationSerial != supplied.OperationSerial || expected.HeaderRegistrationId != supplied.RegistrationId ||
+            expected.HeaderAttachment != supplied.Attachment)
+            throw new InvalidOperationException("The wheel anchor does not belong to the supplied menu snapshot.");
+        TestingObservation initial = await ReadMenuV2Async(attempt, token).ConfigureAwait(false);
+        TestingMenuSnapshot current = initial.Menu ?? throw new InvalidOperationException("There is no open menu to wheel.");
+        if (!SameMenuIdentity(current, expected) || !SameMenuPane(current, expected) || !HasMenuAnchor(current, supplied))
+            throw new InvalidOperationException("The registered menu or expected popup pane changed before wheel input.");
+        var target = supplied with { ExpectedPlacement = null, X = null, Y = null };
+
+        TestingObservation candidate = await ObserveMenuActionAsync(target, null, attempt, token).ConfigureAwait(false);
+        if (!IsMenuCandidate(candidate, expected, target) ||
+            candidate.Menu?.ActionAdmission?.Placement is not { FullyVisible: true } placement ||
+            placement.HitX is not { } hitX || placement.HitY is not { } hitY ||
+            !double.IsFinite(placement.ClipLeft) || !double.IsFinite(placement.ClipTop) ||
+            !double.IsFinite(placement.ClipWidth) || placement.ClipWidth <= 0 ||
+            !double.IsFinite(placement.ClipHeight) || placement.ClipHeight <= 0)
+            throw new InvalidOperationException(candidate.Menu?.ActionAdmission?.Detail ??
+                "The menu row has no fully visible hit inside its popup viewport.");
+        PointerMap map = await CalibrateAsync(attempt, token).ConfigureAwait(false);
+        candidate = await ObserveMenuActionAsync(target, null, attempt, token).ConfigureAwait(false);
+        if (!IsMenuCandidate(candidate, expected, target) ||
+            candidate.Menu?.ActionAdmission?.Placement is not { FullyVisible: true } freshPlacement ||
+            freshPlacement != placement || candidate.Window is not { } window || candidate.Wayland is not { } wayland)
+            throw new InvalidOperationException("The menu row or placement changed during pointer calibration.");
+
+        (int inputX, int inputY) = map.ToInput(hitX, hitY);
+        (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
+            wayland, wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
+        if (moved is not { Status: "ok", Window: { } movedWindow,
+                Wayland: { PointerEntered: true } movedWayland } || !SamePopupWindow(window, movedWindow) ||
+            movedWindow.KeyboardFocused != true || movedWindow.InputBlocked || movedWindow.PointerX is not { } actualX ||
+            movedWindow.PointerY is not { } actualY || Math.Abs(actualX - hitX) > 1 || Math.Abs(actualY - hitY) > 1)
+            throw new InvalidOperationException("The Wayland pointer did not reach the admitted menu row.");
+
+        TestingMenuActionTarget exactTarget = target with { ExpectedPlacement = placement, X = actualX, Y = actualY };
+        TestingObservation exact = await ObserveMenuActionAsync(exactTarget, movedWayland.InputSequence, attempt, token).ConfigureAwait(false);
+        if (ReadBatch(exact, movedWayland.InputSequence).Length != 0 || !IsMenuActionAdmitted(exact, expected, target) ||
+            exact.Window is not { } exactWindow || exact.Wayland is not { PointerEntered: true } exactWayland ||
+            !SamePopupWindow(movedWindow, exactWindow) || exactWindow.PointerX != actualX || exactWindow.PointerY != actualY ||
+            exactWayland.Geometry != movedWayland.Geometry)
+            throw new InvalidOperationException("The exact Wayland point no longer admits the selected menu pane.");
+
+        var evidence = new GubbTestWaylandInput("unconfirmed", exactWayland.InputSequence, 0,
+            ToEvent(motion), []);
+        Update(attempt, step => step with { Phase = "local Linux menu wheel", LogicalHitX = actualX, LogicalHitY = actualY });
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            VerifySameSurface(exactWayland);
+            input.Wheel(horizontal: false, detents,
+                (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            _lastPointer = (inputX, inputY);
+            Update(attempt, step => step with { WaylandInput = evidence });
+        }
+        await ConfirmMenuWheelAsync(expected, motion, detents, evidence, attempt, token).ConfigureAwait(false);
+    }
+
+    private async Task<TestingObservation> ReadMenuV2Async(ActionAttempt attempt, CancellationToken token)
+    {
+        TestingObservation observation = await ObserveAsync(new TestingRequest { MenuProtocol = TestingProtocol.MenuV2 },
+            attempt, token, allowUnsupported: true).ConfigureAwait(false);
+        if (observation.MenuProtocol != TestingProtocol.MenuV2)
+            throw new NotSupportedException("The Linux menu route requires the current pane identity protocol.");
+        if (observation.Status != "ok" || observation.Window is null)
+            throw new InvalidOperationException($"Menu observation returned '{observation.Status}'. {observation.Detail}");
+        return observation;
+    }
+
+    private async Task<TestingObservation> ObserveMenuActionAsync(TestingMenuActionTarget target, long? after,
+        ActionAttempt attempt, CancellationToken token) =>
+        await ObserveAsync(new TestingRequest
+        {
+            MenuProtocol = TestingProtocol.MenuV2,
+            MenuActionTarget = target,
+            X = target.X,
+            Y = target.Y,
+            AfterInputSequence = after
+        }, attempt, token, allowUnsupported: true, recordText: false).ConfigureAwait(false);
+
+    private static bool IsMenuCandidate(TestingObservation observation, TestingMenuSnapshot expected,
+        TestingMenuActionTarget target) =>
+        observation is { Status: "ok", MenuProtocol: TestingProtocol.MenuV2,
+            Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false },
+            Menu.ActionAdmission: { CandidateReady: true, Placement: { FullyVisible: true } } } &&
+        observation.Menu is { } menu && SameMenuIdentity(menu, expected) && SameMenuPane(menu, expected) &&
+        HasMenuAnchor(menu, target);
+
+    private static bool IsMenuActionAdmitted(TestingObservation observation, TestingMenuSnapshot expected,
+        TestingMenuActionTarget target) =>
+        observation is { Status: "ok", MenuProtocol: TestingProtocol.MenuV2,
+            Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false },
+            Menu.ActionAdmission.Admitted: true } && observation.Menu is { } menu &&
+        SameMenuIdentity(menu, expected) && SameMenuPane(menu, expected) && HasMenuAnchor(menu, target);
+
+    private static bool SameMenuAction(TestingObservation first, TestingObservation second)
+    {
+        if (first.Menu is not { } left || second.Menu is not { } right ||
+            !SameMenuIdentity(left, right) || !SameMenuPane(left, right)) return false;
+        return left.Rows.SequenceEqual(right.Rows);
+    }
+
+    private static bool SameMenuIdentity(TestingMenuSnapshot? first, TestingMenuSnapshot? second) =>
+        first is not null && second is not null && first.HeaderId == second.HeaderId &&
+        first.SessionVersion == second.SessionVersion && first.OperationSerial == second.OperationSerial &&
+        first.HeaderRegistrationId == second.HeaderRegistrationId && first.HeaderAttachment == second.HeaderAttachment;
+
+    private static bool SameMenuPane(TestingMenuSnapshot first, TestingMenuSnapshot second) =>
+        first.HasOpenSubmenu == second.HasOpenSubmenu && first.ChildGeneration == second.ChildGeneration &&
+        first.ChildOpenerIndex == second.ChildOpenerIndex;
+
+    private static bool HasMenuAnchor(TestingMenuSnapshot menu, TestingMenuActionTarget target) =>
+        menu.Rows.Any(row => row.Level == target.Level && row.Index == target.Index && row.Label == target.Label &&
+            row.Kind == target.Kind && row.PaneGeneration == target.PaneGeneration &&
+            row.PaneOpenerIndex == target.PaneOpenerIndex);
+
+    private static bool SamePublicMenuRow(TestingMenuRow current, GubbTestMenuRow requested,
+        TestingMenuSnapshot menu)
+    {
+        TestingMenuActionTarget? target = requested.ActionTarget;
+        return target is not null && current.Level == requested.Level && current.Index == requested.Index &&
+            current.Label == requested.Label && current.Kind == requested.Kind && current.Enabled == requested.Enabled &&
+            target.SessionVersion == menu.SessionVersion && target.OperationSerial == menu.OperationSerial &&
+            target.HeaderId == menu.HeaderId && target.RegistrationId == menu.HeaderRegistrationId &&
+            target.Attachment == menu.HeaderAttachment && target.Level == current.Level && target.Index == current.Index &&
+            target.Label == current.Label && target.Kind == current.Kind &&
+            target.PaneGeneration == current.PaneGeneration && target.PaneOpenerIndex == current.PaneOpenerIndex &&
+            target.ChildGeneration == menu.ChildGeneration && target.ChildOpenerIndex == menu.ChildOpenerIndex &&
+            target.HasOpenSubmenu == menu.HasOpenSubmenu;
+    }
+
+    private async Task<GubbTestMenuActionOutcome> WaitForMenuActionOutcomeAsync(TestingMenuSnapshot expected,
+        TestingMenuActionTarget target, ActionAttempt attempt, CancellationToken token)
+    {
+        while (true)
+        {
+            TestingObservation after = await ReadMenuV2Async(attempt, token).ConfigureAwait(false);
+            if (after.Menu is null) return GubbTestMenuActionOutcome.PopupRetired;
+            TestingMenuSnapshot current = after.Menu;
+            if (!SameMenuIdentity(current, expected)) return GubbTestMenuActionOutcome.PopupReplaced;
+            bool childOpened = current.HasOpenSubmenu && current.ChildOpenerIndex == target.Index &&
+                current.ChildGeneration > expected.ChildGeneration;
+            if (childOpened) return GubbTestMenuActionOutcome.SubmenuOpened;
+            if (!SameMenuPane(current, expected)) return GubbTestMenuActionOutcome.PopupReplaced;
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ConfirmMenuWheelAsync(TestingMenuSnapshot expected, TestingWaylandInputReceipt motion,
+        int detents, GubbTestWaylandInput evidence, ActionAttempt attempt, CancellationToken token)
+    {
+        long cursor = evidence.AfterSequence;
+        TestingWaylandInputReceipt? wheel = null;
+        while (wheel is null)
+        {
+            TestingObservation observation = await ObserveAsync(new TestingRequest { AfterInputSequence = cursor }, attempt, token)
+                .ConfigureAwait(false);
+            if (observation.Wayland?.Input is not { Status: "ok" })
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+            foreach (TestingWaylandInputReceipt receipt in ReadBatch(observation, cursor))
+            {
+                if (receipt.Kind != "pointer-axis" || receipt.Code != 0 || receipt.Time is null ||
+                    receipt.Value is not { } value || value == 0 || Math.Sign(value) != -Math.Sign(detents) ||
+                    receipt.FixedX != motion.FixedX || receipt.FixedY != motion.FixedY ||
+                    receipt.Serial is not null || receipt.Down is not null)
+                    throw new InvalidOperationException("Wayland did not report the requested vertical menu wheel axis and direction.");
+                wheel = receipt;
+                cursor = receipt.Sequence;
+            }
+            if (observation.Status is not ("ok" or "not-ready"))
+                throw new InvalidOperationException($"Menu wheel confirmation returned '{observation.Status}'. {observation.Detail}");
+            if (observation.Wayland?.PointerEntered == false || observation.Wayland?.KeyboardEntered == false)
+                throw new InvalidOperationException("The Wayland pointer or keyboard left the authenticated surface during menu scrolling.");
+            if (wheel is null) await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
+        TestingObservation afterMenu = await ReadMenuV2Async(attempt, token).ConfigureAwait(false);
+        if (afterMenu.Menu is not { } current || !SameMenuIdentity(current, expected) || !SameMenuPane(current, expected))
+            throw new InvalidOperationException("The registered menu or pane changed during wheel input.");
+        Update(attempt, step => step with
+        {
+            WaylandInput = evidence with { Status = "confirmed", Events = [ToEvent(wheel.Value)] }
+        });
+    }
+
+    private async Task ClickTypedPointAsync(ActionAttempt attempt, CancellationToken token,
+        Func<double?, double?, long?, Task<TestingObservation>> observe,
+        Func<TestingObservation, (double X, double Y)?> getHit,
+        Func<TestingObservation, bool> isCandidate,
+        Func<TestingObservation, bool> isAdmitted,
+        Func<TestingObservation, TestingObservation, bool> sameTarget)
+    {
+        TestingObservation beforeCalibration = await observe(null, null, null).ConfigureAwait(false);
+        if (!isCandidate(beforeCalibration) || beforeCalibration.Window is not { } originalWindow ||
+            beforeCalibration.Wayland is null || getHit(beforeCalibration) is null)
+            throw new InvalidOperationException("The typed Wayland target has no current native admission.");
+
+        PointerMap map = await CalibrateAsync(attempt, token).ConfigureAwait(false);
+        TestingObservation candidate = await observe(null, null, null).ConfigureAwait(false);
+        if (!isCandidate(candidate) || candidate.Window is not { } window || candidate.Wayland is not { } wayland ||
+            !SamePopupWindow(originalWindow, window) || beforeCalibration.Wayland.Geometry != wayland.Geometry ||
+            !sameTarget(beforeCalibration, candidate) || getHit(candidate) is not { } candidateHit)
+            throw new InvalidOperationException("The typed Wayland target changed during pointer calibration.");
+
+        (int inputX, int inputY) = map.ToInput(candidateHit.X, candidateHit.Y);
+        (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
+            wayland, wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
+        if (moved is not { Status: "ok", Window: { } movedWindow,
+                Wayland: { PointerEntered: true } movedWayland } || movedWindow.Id != window.Id ||
+            movedWindow.KeyboardFocused != true || movedWindow.InputBlocked ||
+            movedWindow.PointerX is not { } actualX || movedWindow.PointerY is not { } actualY ||
+            Math.Abs(actualX - candidateHit.X) > 1 || Math.Abs(actualY - candidateHit.Y) > 1)
+            throw new InvalidOperationException("The Wayland pointer did not reach the admitted typed target.");
+
+        TestingObservation exact = await observe(actualX, actualY, movedWayland.InputSequence).ConfigureAwait(false);
+        if (ReadBatch(exact, movedWayland.InputSequence).Length != 0 || !isAdmitted(exact) ||
+            exact.Window is not { } exactWindow || exact.Wayland is not { PointerEntered: true } exactWayland ||
+            !SamePopupWindow(movedWindow, exactWindow) || exactWindow.PointerX != actualX || exactWindow.PointerY != actualY ||
+            exactWayland.Geometry != movedWayland.Geometry || !sameTarget(candidate, exact))
+            throw new InvalidOperationException("The exact delivered Wayland point no longer has the typed target admission.");
+
+        TestingWaylandInput evidence = new("unconfirmed", exactWayland.InputSequence, 0x110,
+            ToEvent(motion), []);
+        Update(attempt, step => step with { Phase = "local Linux typed pointer click", LogicalHitX = actualX, LogicalHitY = actualY });
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            VerifySameSurface(exactWayland);
+            input.Click((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            _lastPointer = (inputX, inputY);
+            Update(attempt, step => step with { WaylandInput = evidence });
+        }
+        await ConfirmTypedButtonPairAsync(exactWayland, motion, evidence, attempt, token).ConfigureAwait(false);
+    }
+
+    private async Task ConfirmTypedButtonPairAsync(TestingWaylandObservation before,
+        TestingWaylandInputReceipt motion, GubbTestWaylandInput evidence, ActionAttempt attempt, CancellationToken token)
+    {
+        long cursor = before.InputSequence;
+        int count = 0;
+        var events = new List<GubbTestWaylandEvent>(2);
+        while (count < 2)
+        {
+            TestingObservation observation = await ObserveAsync(new TestingRequest { AfterInputSequence = cursor }, attempt, token)
+                .ConfigureAwait(false);
+            if (observation.Wayland?.Input is not { Status: "ok" })
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
+            TestingWaylandInputReceipt[] batch = ReadBatch(observation, cursor);
+            foreach (TestingWaylandInputReceipt receipt in batch)
+            {
+                if (receipt.Kind != "pointer-button" || receipt.Code != 0x110 || receipt.Serial is null ||
+                    receipt.Time is null || receipt.Down != (count == 0) ||
+                    receipt.FixedX != motion.FixedX || receipt.FixedY != motion.FixedY)
+                    throw new InvalidOperationException("Wayland did not report the exact typed-target button down/up pair.");
+                events.Add(ToEvent(receipt));
+                cursor = receipt.Sequence;
+                count++;
+                if (count > 2) throw new InvalidOperationException("Wayland reported extra pointer input during the typed-target click.");
+            }
+            if (observation.Status is not ("ok" or "not-ready"))
+                throw new InvalidOperationException($"Wayland typed-target click confirmation returned '{observation.Status}'. {observation.Detail}");
+            if (observation.Wayland?.PointerEntered == false || observation.Wayland?.KeyboardEntered == false)
+                throw new InvalidOperationException("The Wayland pointer or keyboard left the authenticated surface during the click.");
+            Update(attempt, step => step with { WaylandInput = evidence with { Events = events.ToArray() } });
+            if (count < 2) await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
+        VerifySameSurface(before);
+        Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = events.ToArray() } });
+    }
+
+    private async Task<TestingObservation> ObserveComboBoxPopupAsync(string id,
+        TestingComboBoxPopupActionTarget? action, TestingComboBoxPopupKeyTarget? key,
+        long? after, ActionAttempt attempt, CancellationToken token) =>
+        await ObserveAsync(new TestingRequest(id, action?.X, action?.Y) { AfterInputSequence = after }
+        {
+            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+            ComboBoxPopupActionTarget = action,
+            ComboBoxPopupKeyTarget = key
+        }, attempt, token, allowUnsupported: true, allowBlocked: true, allowClosed: true, recordText: false)
+        .ConfigureAwait(false);
+
+    private async Task<TestingObservation> ObserveComboBoxDisclosureAsync(string id,
+        double? x, double? y, TestingComboBoxDisclosureTarget? target, long? after,
+        ActionAttempt attempt, CancellationToken token) =>
+        await ObserveAsync(new TestingRequest(id, x, y) { AfterInputSequence = after }
+        {
+            ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1,
+            ComboBoxDisclosureTarget = target
+        }, attempt, token, allowUnsupported: true, recordText: false).ConfigureAwait(false);
+
+    private async Task<TestingObservation> ObserveCalendarDateAsync(GubbTestCalendarDateLocator locator,
+        double? x, double? y, long? after, ActionAttempt attempt, CancellationToken token) =>
+        await ObserveAsync(new TestingRequest(locator.CalendarId, x, y) { AfterInputSequence = after }
+        {
+            CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName,
+            CalendarDateTarget = locator.Target
+        }, attempt, token, allowUnsupported: true, allowBlocked: true, allowClosed: true, recordText: false)
+        .ConfigureAwait(false);
+
+    private static TestingComboBoxPopupActionTarget ToPopupTarget(GubbTestComboBoxPopupRow row, double x, double y) =>
+        new(row.OwnerIdentity, row.OwnerAttachment, row.PopupGeneration, row.Index, row.Label, row.RowAttachment,
+            row.Left, row.Top, row.Width, row.Height, row.ClipLeft, row.ClipTop, row.ClipWidth, row.ClipHeight,
+            row.AncestorClipLeft, row.AncestorClipTop, row.AncestorClipWidth, row.AncestorClipHeight, x, y);
+
+    private static bool SameComboDisclosure(TestingObservation first, TestingObservation second)
+    {
+        TestingComboBoxDisclosureState? left = first.ComboBoxDisclosure;
+        TestingComboBoxDisclosureState? right = second.ComboBoxDisclosure;
+        return left is not null && right is not null &&
+            left.OwnerIdentity == right.OwnerIdentity && left.OwnerAttachment == right.OwnerAttachment &&
+            left.ArrowAttachment == right.ArrowAttachment && left.Left == right.Left && left.Top == right.Top &&
+            left.Width == right.Width && left.Height == right.Height && left.ClipLeft == right.ClipLeft &&
+            left.ClipTop == right.ClipTop && left.ClipWidth == right.ClipWidth && left.ClipHeight == right.ClipHeight &&
+            left.AncestorClipLeft == right.AncestorClipLeft && left.AncestorClipTop == right.AncestorClipTop &&
+            left.AncestorClipWidth == right.AncestorClipWidth && left.AncestorClipHeight == right.AncestorClipHeight &&
+            left.HitX == right.HitX && left.HitY == right.HitY;
+    }
+
+    private static bool SameComboPopupAction(TestingObservation first, TestingObservation second) =>
+        first.ComboBoxPopup?.OwnerIdentity == second.ComboBoxPopup?.OwnerIdentity &&
+        first.ComboBoxPopup?.OwnerAttachment == second.ComboBoxPopup?.OwnerAttachment &&
+        first.ComboBoxPopup?.PopupGeneration == second.ComboBoxPopup?.PopupGeneration &&
+        first.ComboBoxPopup?.Action?.Row == second.ComboBoxPopup?.Action?.Row;
+
+    private static (double X, double Y)? VisibleCalendarHit(TestingGeometry geometry)
+    {
+        double left = Math.Max(geometry.Left, geometry.ClipLeft);
+        double top = Math.Max(geometry.Top, geometry.ClipTop);
+        double right = Math.Min(geometry.Left + geometry.Width, geometry.ClipLeft + geometry.ClipWidth);
+        double bottom = Math.Min(geometry.Top + geometry.Height, geometry.ClipTop + geometry.ClipHeight);
+        return right > left && bottom > top ? ((left + right) / 2, (top + bottom) / 2) : null;
+    }
+
+    private static bool SamePopupWindow(TestingWindow first, TestingWindow second) =>
+        first.Id == second.Id && first.Host == second.Host && first.Handle == second.Handle &&
+        first.Renderer == second.Renderer && first.Frame == second.Frame && first.Scale == second.Scale &&
+        first.ContentX == second.ContentX && first.ContentY == second.ContentY &&
+        first.ContentWidth == second.ContentWidth && first.ContentHeight == second.ContentHeight &&
+        first.PixelWidth == second.PixelWidth && first.PixelHeight == second.PixelHeight;
+
+    private static bool SameMenuHeader(TestingElement? first, TestingElement? second,
+        long registration, long attachment) =>
+        first is { MenuBarHeader: true, Enabled: true, Visible: true } left &&
+        second is { MenuBarHeader: true, Enabled: true, Visible: true } right &&
+        left.Id == right.Id && left.Kind == right.Kind && left.Scope == right.Scope &&
+        left.Identity == right.Identity && left.Attachment == right.Attachment &&
+        left.MenuBarRegistrationId == registration && right.MenuBarRegistrationId == registration &&
+        left.MenuBarAttachment == attachment && right.MenuBarAttachment == attachment &&
+        left.Left == right.Left && left.Top == right.Top && left.Width == right.Width && left.Height == right.Height &&
+        left.ClipLeft == right.ClipLeft && left.ClipTop == right.ClipTop &&
+        left.ClipWidth == right.ClipWidth && left.ClipHeight == right.ClipHeight &&
+        left.HitX == right.HitX && left.HitY == right.HitY;
+
+    private static GubbTestComboBoxPopupActionResult RefusedPopupAction(TestingObservation observation, long generation)
+    {
+        string status = observation.Status switch
+        {
+            "closed" => "refused-closed",
+            "blocked" => "refused-blocked",
+            "ok" when observation.ComboBoxPopup?.PopupGeneration is long actual && actual != generation => "refused-stale-generation",
+            "ok" => "refused-geometry-changed",
+            _ => throw new InvalidOperationException($"The Wayland ComboBox popup returned '{observation.Status}'. {observation.Detail}")
+        };
+        return new(false, status, observation.ComboBoxPopup?.PopupGeneration, observation.Detail ?? observation.ComboBoxPopup?.Action?.Detail);
+    }
+}
