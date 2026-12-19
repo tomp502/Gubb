@@ -97,7 +97,8 @@ if (OperatingSystem.IsLinux())
         "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or
         "picker-fields" or "status-bar-band" or "textarea-key" or "gallery-themes" or "button-space" or
         "tabs-themes" or "text-editor-themes" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
-        "retained-tab-command" or "data-grid-wheel"))
+        "retained-tab-command" or "data-grid-wheel" or "combo-box-popup" or "calendar-date" or
+        "context-menu-overflow"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
@@ -200,6 +201,12 @@ else if (runnerArguments is [_, "--app", var executable])
 
     if (caseName == "calendar-date" && childArguments is not ["--html-form", "--date-picker-proof"])
         return UsageError("The calendar-date case requires the opted-in --html-form --date-picker-proof fixture.");
+
+    if (caseName == "combo-box-popup" && childArguments is not ["--combo-box"])
+        return UsageError("The combo-box-popup case requires the opted-in --combo-box fixture.");
+
+    if (caseName == "context-menu-overflow" && childArguments.Length != 0)
+        return UsageError("The Linux context-menu-overflow case uses the native --context-menu-form fixture.");
 
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");

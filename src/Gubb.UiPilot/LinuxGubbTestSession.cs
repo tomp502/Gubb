@@ -81,18 +81,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             if (dialogToken is not null || expectedMenuRegistrationId is not { } registration ||
                 expectedMenuAttachment is not { } attachment)
                 throw new InvalidOperationException("The Wayland menu header has no current registered owner identity.");
-
-            await ClickTypedPointAsync(attempt, token,
-                (x, y, after) => ObserveAsync(new TestingRequest(id, x, y)
-                { AfterInputSequence = after, MenuProtocol = TestingProtocol.MenuV2 }, attempt, token, recordText: false),
-                observation => observation.Element is { HitX: { } x, HitY: { } y } ? (x, y) : null,
-                observation => observation is { Status: "ok", MenuProtocol: TestingProtocol.MenuV2,
-                    Menu: null, Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false },
-                    Element: { MenuBarHeader: true, Enabled: true, Visible: true,
-                        MenuBarRegistrationId: var currentRegistration, MenuBarAttachment: var currentAttachment } } &&
-                    currentRegistration == registration && currentAttachment == attachment,
-                (first, second) => SameMenuHeader(first.Element, second.Element, registration, attachment))
-                .ConfigureAwait(false);
+            await ClickMenuHeaderAsync(id, registration, attachment, attempt, token).ConfigureAwait(false);
             return;
         }
         if (dialogPart is not null)
@@ -438,7 +427,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     private async Task ConfirmInputAsync(TestingWaylandObservation before, double? x, double? y,
         GubbTestWaylandInput evidence, string kind, ActionAttempt attempt, CancellationToken token,
         IReadOnlyList<(uint Code, bool Down)> expectedEvents, string? expectedFocusedElementId = null,
-        List<GubbTestWaylandEvent>? cumulativeEvents = null)
+        List<GubbTestWaylandEvent>? cumulativeEvents = null, bool allowBlockedAfterInput = false)
     {
         if (x is not null && evidence.TargetMotion is null)
             throw new InvalidOperationException("The click has no authenticated pointer-motion receipt to bind its button pair.");
@@ -501,7 +490,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             bool blocked = window.InputBlocked;
             if (blocked && !(kind == "pointer-button" && events.Count > 0 && events.Count <= expectedEvents.Count))
                 throw new InvalidOperationException("An input blocker appeared outside the confirmed pointer-button down/up sequence.");
-            if (events.Count == expectedEvents.Count && !blocked)
+            if (events.Count == expectedEvents.Count && (!blocked || allowBlockedAfterInput))
             {
                 while (true)
                 {
@@ -532,7 +521,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                     bool targetFocusChanged = expectedFocusedElementId is not null &&
                         !IsFocusedElement(final.Element, expectedFocusedElementId);
                     if (final is not { Status: "ok", Window: { } finalWindow, Wayland: { } finalWayland } ||
-                        finalWindow.Id != _windowId || finalWindow.InputBlocked ||
+                        finalWindow.Id != _windowId || finalWindow.InputBlocked && !allowBlockedAfterInput ||
                         kind == "keyboard-key" && (finalWindow.KeyboardFocused != true || finalWayland.KeyboardEntered != true) ||
                         kind == "pointer-button" && finalWayland.PointerEntered != true ||
                         targetFocusChanged)
@@ -746,14 +735,6 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     private readonly record struct KeyStroke(uint Code, bool Shift);
     protected override Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel, int detents,
         ActionAttempt attempt, CancellationToken token) => Unsupported();
-    protected override Task PressMenuEscapeAsync(TestingMenuSnapshot expected, string? dialogToken, ActionAttempt attempt,
-        CancellationToken token) => Unsupported();
-    protected override Task WheelMenuCoreAsync(TestingMenuSnapshot expected, GubbTestMenuRow anchor, int detents,
-        ActionAttempt attempt, CancellationToken token) => Unsupported();
-    protected override Task<GubbTestMenuActionOutcome> ActivateMenuRowCoreAsync(string headerId, string? exactLabel,
-        GubbTestMenuRow? row, ActionAttempt attempt, CancellationToken token) =>
-        Task.FromResult(GubbTestMenuActionOutcome.Unsupported);
-
     private static Task Unsupported() => Task.FromException(new NotSupportedException("This Linux UiPilot operation is not yet supported."));
 
 }
