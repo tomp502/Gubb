@@ -118,8 +118,10 @@ internal static partial class Program
             if (string.Equals(request.Operation, "probe", StringComparison.Ordinal)) return Probe(request);
             if (string.Equals(request.Operation, "drop", StringComparison.Ordinal)) return Drop(request);
             if (string.Equals(request.Operation, "select", StringComparison.Ordinal)) return Select(request);
+            if (string.Equals(request.Operation, "properties", StringComparison.Ordinal)) return Properties(request);
+            if (string.Equals(request.Operation, "set-property", StringComparison.Ordinal)) return SetProperty(request);
             if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
-            return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop' or 'select'.");
+            return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop', 'select', 'properties' or 'set-property'.");
         }
 
         private CanvasResponse Select(CanvasRequest request)
@@ -137,6 +139,197 @@ internal static partial class Program
                 Success = true,
                 FrameId = current.FrameId,
                 SelectedNodeIndex = selectedIndex
+            };
+        }
+
+        private CanvasResponse Properties(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before reading properties.");
+            try
+            {
+                if (request.NodeIndex is not int index || !current.TryGetControlProperties(index, out CanvasControlProperties? properties))
+                    return Failure(request, "The selected source node is unavailable in this canvas frame.");
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = current.FrameId,
+                    SelectedNodeIndex = index,
+                    Properties = properties
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, current.Inputs.Select(input => input.Path));
+            }
+        }
+
+        private CanvasResponse SetProperty(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before editing properties.");
+            try
+            {
+                ValidateRequest(request);
+                if (request.NodeIndex is not int index || request.PropertyEdit is not { } edit)
+                    throw new InvalidOperationException("A source node and property edit are required.");
+                if (!current.Matches(request))
+                    throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before editing properties.");
+                if (!current.TryGetControlProperties(index, out _))
+                    throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
+
+                var discovered = new List<RelativeCssInput>();
+                CompileResult fresh = Compile(request, discovered);
+                if (!SameCss(current.Inputs, fresh.Inputs) || !SameDescription(current.Description, fresh.Description))
+                    throw new InvalidOperationException("The HTML or resolved CSS changed after this canvas frame. Render it again before editing properties.");
+                if (current.HasPartials || fresh.Partials.Count != 0 || fresh.PartialNodes.Count != 0 || current.PartialNodes.Contains(index))
+                    throw new InvalidOperationException("Property edits on HTML partials are not supported.");
+
+                string updated = ApplyPropertyEdit(request, current, index, edit);
+                if (string.Equals(updated, request.Html, StringComparison.Ordinal))
+                    return new CanvasResponse { RequestId = request.RequestId, Success = true, FrameId = current.FrameId, SelectedNodeIndex = index };
+                Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(fresh.Inputs);
+                CompileResult candidate = CompileCandidate(request, updated, cssDrafts);
+                bool candidateMatches = edit.Group == "identity-size"
+                    ? DesignerSourceEdits.InspectorCandidateMatches(current.Description, candidate.Description, index,
+                        updated, edit.Id, edit.Classes, edit.Width, edit.Height)
+                    : PropertyCandidateMatches(current.Description, candidate.Description, index, edit);
+                if (!SameCss(fresh.Inputs, candidate.Inputs) || candidate.Partials.Count != 0 ||
+                    candidate.PartialNodes.Count != 0 || !candidateMatches)
+                    throw new InvalidOperationException("The source edit changed another authored control or did not produce the requested properties.");
+
+                CanvasSourceReplacement replacement = CreateReplacement(request.Html, updated);
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = current.FrameId,
+                    SelectedNodeIndex = index,
+                    Replacement = replacement
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, current.Inputs.Select(input => input.Path));
+            }
+        }
+
+        private static string ApplyPropertyEdit(CanvasRequest request, CanvasRenderState current, int index, CanvasPropertyEdit edit)
+        {
+            string source = request.Html;
+            CompiledUiDescription model = current.Description;
+            if (DesignerSourceEdits.IsAuthoredMenuNode(model, index))
+                throw new InvalidOperationException("Menu property edits are not supported.");
+            CompiledNodeDefinition node = model.Nodes[index];
+            string existingId = node.Id ?? string.Empty;
+            string next = source;
+            switch (edit.Group)
+            {
+                case "identity-size":
+                    if (existingId.Length > 0 && !string.Equals(existingId, edit.Id, StringComparison.Ordinal) && !edit.ConfirmIdChange)
+                        throw new InvalidOperationException("Changing an existing ID affects only this element; confirm the ID change before applying it.");
+                    next = DesignerSourceEdits.ApplyIdentitySizeFields(next, model, index, edit.Id, edit.Classes,
+                        edit.Width, edit.Height, identitySource =>
+                        {
+                            CompileResult identityCandidate = CompileCandidate(request, identitySource, FreshDrafts(current.Inputs));
+                            if (!SameCss(current.Inputs, identityCandidate.Inputs) || identityCandidate.Partials.Count != 0 || identityCandidate.PartialNodes.Count != 0)
+                                throw new InvalidOperationException("The ID edit changed resolved CSS or introduced unsupported HTML partials.");
+                            return identityCandidate.Description;
+                        });
+                    return next;
+                case "text":
+                    if (!IsTextBoxSingleLine(edit.Text))
+                        throw new InvalidOperationException("Text must be well-formed single-line text without control characters, U+2028 or U+2029.");
+                    if (node.Kind is "label" or "button" or "splitbutton")
+                    {
+                        string currentText = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(part => part.Value));
+                        if (currentText == edit.Text) return next;
+                        return node.Tag == "input"
+                            ? DesignerSourceEdits.SetInputValue(next, model, index, edit.Text)
+                            : DesignerSourceEdits.ReplaceCaption(next, model, index, edit.Text);
+                    }
+                    if (node.Kind == "textbox")
+                    {
+                        string currentText = node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? string.Empty;
+                        if (currentText == edit.Text) return next;
+                        return DesignerSourceEdits.SetInputValue(next, model, index, edit.Text);
+                    }
+                    throw new InvalidOperationException("Text edits are available for simple Label, Button, SplitButton and TextBox controls.");
+                case "colour":
+                    string colour = edit.Colour.Length == 0 ? string.Empty : FormatColour(ParseColour(edit.Colour));
+                    return DesignerSourceEdits.SetInlineStyleProperty(next, model, index, "color", colour);
+                default:
+                    throw new InvalidOperationException("Property group must be identity-size, text or colour.");
+            }
+        }
+
+        private static bool PropertyCandidateMatches(CompiledUiDescription original, CompiledUiDescription candidate,
+            int index, CanvasPropertyEdit edit)
+        {
+            if (original.RootNodeIndex != candidate.RootNodeIndex || original.Nodes.Count != candidate.Nodes.Count ||
+                (uint)index >= (uint)candidate.Nodes.Count) return false;
+            CompiledNodeDefinition before = original.Nodes[index];
+            CompiledNodeDefinition after = candidate.Nodes[index];
+            CompiledNodeDefinition expected;
+            if (before.Kind != after.Kind || before.Tag != after.Tag || before.IsInstanceBoundary != after.IsInstanceBoundary ||
+                !before.Events.SequenceEqual(after.Events)) return false;
+            switch (edit.Group)
+            {
+                case "text":
+                    if (before.Kind == "textbox")
+                    {
+                        CompiledPropertyValue[] textProperties = before.Properties.Select(property => property.Key == "text"
+                            ? new CompiledPropertyValue("text", new CompiledValue(CompiledValueKind.String, edit.Text))
+                            : property).ToArray();
+                        if (!textProperties.Any(property => property.Key == "text"))
+                            textProperties = textProperties.Append(new CompiledPropertyValue("text",
+                                new CompiledValue(CompiledValueKind.String, edit.Text))).ToArray();
+                        expected = new CompiledNodeDefinition(before.Kind, before.Id, before.Tag, before.Classes,
+                            textProperties,
+                            before.InlineStyle, before.Content, before.Events, before.IsInstanceBoundary);
+                    }
+                    else
+                    {
+                        expected = new CompiledNodeDefinition(before.Kind, before.Id, before.Tag, before.Classes,
+                            before.Properties, before.InlineStyle, [CompiledContent.TextRun(edit.Text)], before.Events, before.IsInstanceBoundary);
+                    }
+                    break;
+                case "colour":
+                    CompiledStyleValue[] colours = after.InlineStyle.Where(item => item.Key == "color").ToArray();
+                    if (colours.Length > 1 || (edit.Colour.Length == 0) != (colours.Length == 0) ||
+                        edit.Colour.Length != 0 && (colours[0].Value.Value is not RgbColor actual || actual != ParseColour(edit.Colour)) ||
+                        !before.InlineStyle.Where(item => item.Key != "color")
+                            .SequenceEqual(after.InlineStyle.Where(item => item.Key != "color"))) return false;
+                    expected = new CompiledNodeDefinition(before.Kind, before.Id, before.Tag, before.Classes,
+                        before.Properties, after.InlineStyle, before.Content, before.Events, before.IsInstanceBoundary);
+                    break;
+                default:
+                    return false;
+            }
+            var expectedNodes = original.Nodes.ToArray();
+            expectedNodes[index] = expected;
+            var expectedDescription = new CompiledUiDescription(expectedNodes, original.Rules, original.RootNodeIndex, original.SourceMap);
+            return DesignerSourceEdits.SameCompiledNodes(expectedDescription, candidate);
+        }
+
+        private static CanvasSourceReplacement CreateReplacement(string original, string updated)
+        {
+            int prefix = 0;
+            while (prefix < original.Length && prefix < updated.Length && original[prefix] == updated[prefix]) prefix++;
+            if (prefix > 0 && prefix < original.Length && char.IsLowSurrogate(original[prefix]) && char.IsHighSurrogate(original[prefix - 1])) prefix--;
+            int suffix = 0;
+            while (suffix < original.Length - prefix && suffix < updated.Length - prefix &&
+                original[original.Length - suffix - 1] == updated[updated.Length - suffix - 1]) suffix++;
+            if (suffix > 0 && suffix < original.Length - prefix && char.IsLowSurrogate(original[original.Length - suffix]) &&
+                char.IsHighSurrogate(original[original.Length - suffix - 1])) suffix--;
+            return new CanvasSourceReplacement
+            {
+                Offset = prefix,
+                Length = original.Length - prefix - suffix,
+                Text = updated.Substring(prefix, updated.Length - prefix - suffix)
             };
         }
 
@@ -312,6 +505,14 @@ internal static partial class Program
             var result = HtmlUiCompiler.CompileWithRelativeCss(request.Html, request.FormPath,
                 includeSourceMap: true, resolvedCssDrafts: drafts, projectRoot: request.ProjectRoot,
                 relativeCssInputsReadOnFailure: inputs => observedOnFailure.AddRange(inputs));
+            return new CompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes);
+        }
+
+        private static CompileResult CompileCandidate(CanvasRequest request, string html,
+            Dictionary<string, RelativeCssDraft> cssDrafts)
+        {
+            var result = HtmlUiCompiler.CompileWithRelativeCss(html, request.FormPath, includeSourceMap: true,
+                resolvedCssDrafts: cssDrafts, requireResolvedCssDrafts: true, projectRoot: request.ProjectRoot);
             return new CompileResult(result.Description, result.Inputs, result.HtmlPartials, result.PartialNodes);
         }
 
@@ -534,6 +735,62 @@ internal static partial class Program
 
         internal UiElement ElementAt(int index) => _document.ElementAt(index);
         internal ApplicationDocument DocumentForDrop => _document;
+
+        internal bool TryGetControlProperties(int index, out CanvasControlProperties properties)
+        {
+            properties = new CanvasControlProperties { NodeIndex = index };
+            if (!_sourceControlIndices.Contains(index) || (uint)index >= (uint)Description.Nodes.Count ||
+                PartialNodes.Contains(index) || !Placements.TryGetValue(ElementAt(index), out var placement)) return false;
+            CompiledNodeDefinition node = Description.Nodes[index];
+            if (DesignerSourceEdits.IsAuthoredMenuNode(Description, index)) return false;
+            bool textSupported = node.Kind is "label" or "button" or "splitbutton" or "textbox";
+            string? text = node.Kind == "textbox"
+                ? node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? string.Empty
+                : textSupported ? string.Concat(node.Content.OfType<CompiledContent.Text>().Select(part => part.Value)) : null;
+            if (HasPartials) text = null;
+            if (text is not null)
+            {
+                if (!IsTextBoxSingleLine(text))
+                {
+                    text = null;
+                }
+                else
+                {
+                    try
+                    {
+                        if (node.Kind == "textbox" || node.Kind == "button" && node.Tag == "input")
+                            _ = DesignerSourceEdits.SetInputValue(_html, Description, index, text);
+                        else
+                            _ = DesignerSourceEdits.ReplaceCaption(_html, Description, index, text);
+                    }
+                    catch (Exception)
+                    {
+                        text = null;
+                    }
+                }
+            }
+            CompiledStyleValue? colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
+            string colourText = colour?.Value.Value is RgbColor rgb ? FormatColour(rgb) : string.Empty;
+            properties = new CanvasControlProperties
+            {
+                NodeIndex = index,
+                ControlType = node.Kind,
+                Id = node.Id ?? string.Empty,
+                Classes = DesignerSourceEdits.ReadAuthoredClassText(_html, Description, index),
+                Width = DesignerSourceEdits.InlineDimensionText(node, "width"),
+                Height = DesignerSourceEdits.InlineDimensionText(node, "height"),
+                Text = text,
+                Colour = colourText,
+                MeasuredWidth = placement.Bounds.Width,
+                MeasuredHeight = placement.Bounds.Height,
+                CanEditIdentitySize = !HasPartials,
+                CanEditColour = !HasPartials && (colour?.Value.Value is RgbColor || colour is null),
+                EditRestriction = HasPartials
+                    ? "Property edits are disabled while the form uses HTML partials."
+                    : text is not null || !textSupported ? string.Empty : "Text is not representable by the current source editor."
+            };
+            return true;
+        }
 
         internal List<CanvasSourceControl> BuildSourceControls()
         {
