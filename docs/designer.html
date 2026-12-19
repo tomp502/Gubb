@@ -134,11 +134,21 @@ dotnet run --project tools/Gubb.Designer -- $form --project-root $root</code></p
 <p>Press Increment and check the count changes. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs">form’s C# handler</a> runs here. See <a href="ui-preview.html">UiPreview</a> to embed a document preview in your own tool.</p>
 
 <h2>Build the Visual Studio extension</h2>
-<p>The repository also contains a Visual Studio extension with Design, Split and Source views, Toolbox, Properties and Document Tree windows. It targets 64-bit Visual Studio Community 2026. Build it from a Windows source checkout with the Visual Studio extension development workload and the repository's .NET SDK installed; the build does not install it:</p>
-<pre><code class="language-powershell">&amp; "$env:ProgramFiles\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" `
-  tools/Gubb.VisualStudio/Gubb.VisualStudio.csproj /restore /t:BuildVSIX `
-  /p:Configuration=Debug /p:DeployExtension=false</code></pre>
-<p>To install the resulting VSIX, use <code>vswhere</code> to find the Visual Studio instance you intend to use and pass that instance's ID to <code>VSIXInstaller.exe</code>. Do not copy an instance ID from another machine. See the <a href="https://github.com/tomp502/Gubb/blob/main/tools/Gubb.VisualStudio/README.md">extension project README</a> for commands that select the same instance path and ID before installing it.</p>
+<p>The repository also contains a Visual Studio extension with Design, Split and Source views, Toolbox, Properties and Document Tree windows. It targets 64-bit Visual Studio Community 2026. Build it from a Windows source checkout with the Visual Studio extension development workload and the repository's .NET SDK installed. This script lists installed Community 2026 instances, asks you to choose one, then uses that same instance to build and install the extension:</p>
+<pre><code class="language-powershell">$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$instances = &amp; $vswhere -all -products Microsoft.VisualStudio.Product.Community `
+  -version '[18.0,19.0)' -format json | ConvertFrom-Json
+$instances | Format-Table displayName, instanceId, installationPath
+$instanceId = Read-Host 'Visual Studio instance ID'
+$instance = $instances | Where-Object instanceId -eq $instanceId | Select-Object -First 1
+if (-not $instance) { throw 'Choose an instance ID from the list.' }
+$msbuild = Join-Path $instance.installationPath 'MSBuild/Current/Bin/MSBuild.exe'
+&amp; $msbuild tools/Gubb.VisualStudio/Gubb.VisualStudio.csproj /restore /t:BuildVSIX `
+  /p:Configuration=Debug /p:DeployExtension=false
+$installer = Join-Path $instance.installationPath 'Common7/IDE/VSIXInstaller.exe'
+&amp; $installer /quiet "/instanceIds:$($instance.instanceId)" `
+  "$PWD\tools\Gubb.VisualStudio\bin\Debug\Gubb.VisualStudio.vsix"</code></pre>
+<p>After installation, start that Visual Studio instance and open an HTML form using its context menu. The build alone does not install the extension.</p>
 
 
 
