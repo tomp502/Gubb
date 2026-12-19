@@ -160,7 +160,8 @@ public class SplitButton : UiElement
 
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {
-        enabled = OwnsInputPart(part) && IsOwnedButtonEnabled((Button)part) && root.IsInRootForOwner(this);
+        enabled = OwnsInputPart(part) && part is Button button && IsOwnedButtonEnabled(button) &&
+            root.IsInRootForOwner(this);
         return true;
     }
 
@@ -221,5 +222,3 @@ public class SplitButton : UiElement
         _click?.Invoke(this, args);
     }
 }
-
-

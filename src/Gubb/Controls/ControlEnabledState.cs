@@ -13,11 +13,12 @@ internal static class ControlEnabledState
 
     internal static bool IsEnabledByDefault(UiElement element)
     {
-        if (!element.IsEnabled || !AreParticipatingOwnersEnabled(element)) return false;
+        if (!element.IsEnabled) return false;
 
         for (UiNode? node = element.Parent; node is not null; node = node.Parent)
         {
             if (node is not UiElement owner) continue;
+            if (owner.HasDisabledChildrenPolicy && (owner.IsDisposed || !owner.IsEnabled)) return false;
             if (owner.TryGetOwnedPartSelectorEnabled(element, out bool enabled) && !enabled) return false;
         }
         return true;
