@@ -68,6 +68,24 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     }
 
     [Test]
+    public void AuthoredCalendarLoadsASelectedDateOutsideItsDisplayedMonth()
+    {
+        const string html = """
+            <div>
+              <div id="calendar" data-gubb-calendar="true"
+                   data-gubb-calendar-model='{"displayMonth":"2026-11-01","selectedDate":"2026-10-23"}'></div>
+            </div>
+            """;
+
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html, "cross-month-calendar.html"));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+
+        Calendar calendar = prepared.Instance.Find<Calendar>("calendar")!;
+        Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2026, 11, 1)));
+        Assert.That(calendar.SelectedDate, Is.EqualTo(new DateOnly(2026, 10, 23)));
+    }
+
+    [Test]
     public void Compiled_components_copy_defaults_merge_empty_overrides_and_reject_undeclared_parameters_before_factory()
     {
         const string key = "sample.caption";

@@ -315,6 +315,177 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Public_popup_text_box_accepts_a_measured_caret_selection_and_submits_replacement()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
+            prepareTextBox: (text, _, fontSize, _, _) => PrepareSingleLineTextGeometry(text, fontSize));
+        var anchor = CreatePopupAnchor(fixture);
+        fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+
+        var editor = new TextBox { Text = "hello" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(170));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        int submissions = 0;
+        editor.Submitted += (_, _) => submissions++;
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 180, 72, _ => editor), Is.True);
+
+        IPopupSession session = CurrentPopup(fixture.Window);
+        Assert.That(session.Controls!.TryGetDisplayBounds(editor, out LogicalBounds editorBounds), Is.True);
+        LogicalBounds editorContent = session.Controls.GetContentBounds(editor);
+        int targetCaret = 3;
+        double clickX = editorContent.X + targetCaret * 8d;
+        double clickY = editorContent.Y + 9;
+        var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(clickX, clickY, left), Is.True);
+        Assert.That(fixture.Window.RouteOrdinaryPointerUp(clickX, clickY, left), Is.True);
+        Assert.That(editor.CaretIndex, Is.EqualTo(targetCaret),
+            "The popup click places the caret using the renderer's measured text positions.");
+        Assert.That(editorBounds.Contains(clickX, clickY), Is.True);
+
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Left, repeat: false, UiKeyModifiers.Shift), Is.True);
+        Assert.That((editor.SelectionAnchor, editor.CaretIndex, editor.SelectionStart, editor.SelectionLength),
+            Is.EqualTo((3, 2, 2, 1)));
+        Assert.That(fixture.Window.RoutePopupText("Z", repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("heZlo"));
+        Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((3, 0)));
+        Assert.That(submissions, Is.Zero);
+
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Enter, repeat: false, UiKeyModifiers.None,
+            ordinaryRoute: (coordinator, key, repeat, shift, control, alt, super, stillCurrent) =>
+            {
+                if (key != PopupKey.Enter || !stillCurrent()) return false;
+                var submitIntent = new NativeTextBoxSubmitIntent(repeat, shift, control, alt, super,
+                    control && alt);
+                return coordinator.HandleFocusedKey(EditorKey.Enter, repeat, shift, control, alt, super,
+                    shortcut: control || alt || super, nativeSubmitIntent: submitIntent);
+            }), Is.True);
+        Assert.That(submissions, Is.EqualTo(1));
+        Assert.That(editor.Text, Is.EqualTo("heZlo"));
+        Assert.That(CurrentPopup(fixture.Window).IsOpen, Is.True,
+            "Submitting an editor does not implicitly dismiss the popup.");
+    }
+
+    [Test]
+    public void Public_popup_slider_navigation_updates_each_value_and_publishes_only_changes()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = CreatePopupAnchor(fixture);
+        fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+
+        var slider = new Slider { SmallChange = 2, LargeChange = 15, Value = 40 };
+        slider.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        slider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(210));
+        slider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var range = new RangeSlider { SmallChange = 2, LargeChange = 15 };
+        range.SetSelection(20, 60);
+        range.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        range.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(210));
+        range.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var content = CreateBlockPopupContent();
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(90));
+        content.AddChild(slider);
+        content.AddChild(range);
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 220, 100, _ => content), Is.True);
+
+        var sliderValues = new List<int>();
+        slider.ValueChanged += (_, args) => sliderValues.Add(args.Value);
+        Assert.That(CurrentPopup(fixture.Window).Controls!.FocusedControlForOwner, Is.SameAs(slider));
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Right), Is.True);
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.PageUp), Is.True);
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Home), Is.True);
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.End), Is.True);
+        Assert.That(slider.Value, Is.EqualTo(100));
+        Assert.That(sliderValues, Is.EqualTo(new[] { 42, 57, 0, 100 }));
+
+        var selections = new List<(int Lower, int Upper)>();
+        range.SelectionChanged += (_, args) => selections.Add((args.LowerValue, args.UpperValue));
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Tab, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(CurrentPopup(fixture.Window).Controls!.FocusedControlForOwner, Is.SameAs(range));
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Down), Is.True);
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Right), Is.True);
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.PageDown), Is.True);
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.Home), Is.True);
+        Assert.That(RoutePopupRangeKey(fixture.Window, PopupKey.End), Is.True);
+        Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((60, 60)));
+        Assert.That(selections, Is.EqualTo(new[] { (22, 60), (7, 60), (0, 60), (60, 60) }));
+    }
+
+    [Test]
+    public void Public_popup_wheel_keeps_text_editor_and_scroll_panel_offsets_in_the_input_units()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
+            prepareEditor: PrepareMultilineTextGeometry);
+        var anchor = CreatePopupAnchor(fixture);
+        fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+
+        var editor = new TextEditor
+        {
+            Text = string.Join('\n', Enumerable.Repeat(new string('x', 60), 10)),
+            WordWrap = false,
+            ShowVerticalScrollBar = true,
+            ShowHorizontalScrollBar = true
+        };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 230, 130, _ => editor), Is.True);
+        IPopupSession editorPopup = CurrentPopup(fixture.Window);
+        Assert.That(editorPopup.Controls!.TryGetDisplayBounds(editor, out LogicalBounds editorBounds), Is.True);
+        double editorX = editorBounds.X + editorBounds.Width / 2;
+        double editorY = editorBounds.Y + editorBounds.Height / 2;
+        Assert.That(editor.AccessibilityHorizontalScroll, Is.Zero);
+        Assert.That(editor.VerticalScroll, Is.Zero);
+
+        Assert.That(fixture.Window.RoutePopupWheel(editorX, editorY, 0, 0, shift: false,
+            nativeDelta: new PopupWheelDelta(-1, -1, PointerWheelDeltaUnit.Detents)), Is.True);
+        Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(24));
+        Assert.That(editor.VerticalScroll, Is.EqualTo(editor.AccessibilityGeometry!.LineHeight * 3));
+        double editorHorizontalAfterDetent = editor.AccessibilityHorizontalScroll;
+        double editorVerticalAfterDetent = editor.VerticalScroll;
+        Assert.That(fixture.Window.RoutePopupWheel(editorX, editorY, 13, 17, shift: false), Is.True);
+        Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(editorHorizontalAfterDetent + 13));
+        Assert.That(editor.VerticalScroll, Is.EqualTo(editorVerticalAfterDetent + 17));
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+
+        var panel = new ScrollPanel(110, horizontalScrollBar: true);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        var panelContent = new UiElement { Tag = "div" };
+        panelContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        panelContent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(600));
+        panelContent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(600));
+        panel.Content.AddChild(panelContent);
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 230, 140, _ => panel), Is.True);
+        IPopupSession panelPopup = CurrentPopup(fixture.Window);
+        Assert.That(panelPopup.Controls!.TryGetDisplayBounds(panel.Viewport, out LogicalBounds viewportBounds), Is.True);
+        double panelX = viewportBounds.X + viewportBounds.Width / 2;
+        double panelY = viewportBounds.Y + viewportBounds.Height / 2;
+
+        panel.Viewport.ScrollTo(66, 66);
+        fixture.Window.Paint();
+        Assert.That(panel.Viewport.ScrollOffsetX, Is.GreaterThan(65),
+            "The panel's content extends more than 65 logical pixels horizontally.");
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.GreaterThan(65),
+            "The panel's content extends more than 65 logical pixels vertically.");
+        panel.Viewport.ScrollTo(0, 0);
+        fixture.Window.Paint();
+
+        Assert.That(fixture.Window.RoutePopupWheel(panelX, panelY, 0, 0, shift: false,
+            nativeDelta: new PopupWheelDelta(-1, -1, PointerWheelDeltaUnit.Detents)), Is.True);
+        fixture.Window.Paint();
+        Assert.That((panel.Viewport.ScrollOffsetX, panel.Viewport.ScrollOffsetY), Is.EqualTo((48d, 48d)));
+        Assert.That(fixture.Window.RoutePopupWheel(panelX, panelY, 13, 17, shift: false), Is.True);
+        fixture.Window.Paint();
+        Assert.That((panel.Viewport.ScrollOffsetX, panel.Viewport.ScrollOffsetY), Is.EqualTo((61d, 65d)));
+    }
+
+    [Test]
     public void Public_anchored_popup_dismissed_by_a_throwing_click_retires_after_callback_unwinds()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
@@ -3780,6 +3951,107 @@ public sealed class StatusBarTransitionClockTests
         content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         return content;
     }
+
+    private static Button CreatePopupAnchor(ManagedWindowFixture fixture)
+    {
+        var anchor = new Button("Open popup");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        return anchor;
+    }
+
+    private static IPopupSession CurrentPopup(UiWindow window) =>
+        (IPopupSession)(typeof(UiWindow).GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(window) ?? throw new InvalidOperationException("The public popup is not open."));
+
+    private static bool RoutePopupRangeKey(UiWindow window, PopupKey key)
+    {
+        return window.RoutePopupKey(key, repeat: false, UiKeyModifiers.None, ordinaryRoute:
+            (coordinator, routedKey, repeat, shift, control, alt, super, stillCurrent) =>
+            {
+                if (!TryMapRangeKey(routedKey, out RangeControlKey rangeKey)) return false;
+                if (!stillCurrent()) return false;
+                if (coordinator.HasSliderFocus)
+                    return coordinator.RouteFocusedRangeKey(rangeKey, repeat, shift, control, alt, super);
+                if (routedKey is PopupKey.PageUp or PopupKey.PageDown &&
+                    TryMapEditorKey(routedKey, out EditorKey pageKey))
+                    return coordinator.KeyboardNavigationKeyPressed(pageKey, repeat, shift, control, alt, super);
+                if (!TryMapEditorKey(routedKey, out EditorKey editorKey)) return false;
+                return coordinator.HandleFocusedKey(editorKey, repeat, shift, control, alt, super,
+                    shortcut: control || alt || super);
+            });
+    }
+
+    private static bool TryMapRangeKey(PopupKey key, out RangeControlKey rangeKey)
+    {
+        rangeKey = key switch
+        {
+            PopupKey.Left => RangeControlKey.Left,
+            PopupKey.Right => RangeControlKey.Right,
+            PopupKey.Up => RangeControlKey.Up,
+            PopupKey.Down => RangeControlKey.Down,
+            PopupKey.PageUp => RangeControlKey.PageUp,
+            PopupKey.PageDown => RangeControlKey.PageDown,
+            PopupKey.Home => RangeControlKey.Home,
+            PopupKey.End => RangeControlKey.End,
+            _ => default
+        };
+        return key is PopupKey.Left or PopupKey.Right or PopupKey.Up or PopupKey.Down or
+            PopupKey.PageUp or PopupKey.PageDown or PopupKey.Home or PopupKey.End;
+    }
+
+    private static bool TryMapEditorKey(PopupKey key, out EditorKey editorKey)
+    {
+        editorKey = key switch
+        {
+            PopupKey.Left => EditorKey.Left,
+            PopupKey.Right => EditorKey.Right,
+            PopupKey.Up => EditorKey.Up,
+            PopupKey.Down => EditorKey.Down,
+            PopupKey.PageUp => EditorKey.PageUp,
+            PopupKey.PageDown => EditorKey.PageDown,
+            PopupKey.Home => EditorKey.Home,
+            PopupKey.End => EditorKey.End,
+            _ => default
+        };
+        return key is PopupKey.Left or PopupKey.Right or PopupKey.Up or PopupKey.Down or
+            PopupKey.PageUp or PopupKey.PageDown or PopupKey.Home or PopupKey.End;
+    }
+
+    private static TextEditorGeometry PrepareSingleLineTextGeometry(string text, double fontSize)
+    {
+        int[] boundaries = Enumerable.Range(0, text.Length + 1).ToArray();
+        double[] positions = Enumerable.Range(0, text.Length + 1).Select(index => index * 8d).ToArray();
+        var line = new TextEditorLineGeometry(0, text.Length, text.Length, fontSize,
+            text.Length * 8d, boundaries, positions, Array.Empty<PreparedGlyph>());
+        return new TextEditorGeometry(fontSize, fontSize * 1.25, 8, [line]);
+    }
+
+    private static TextEditorGeometry PrepareMultilineTextGeometry(string text, double fontSize,
+        double availableWidth, bool wrap, FontWeight weight = FontWeight.Normal,
+        IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "JetBrains Mono")
+    {
+        const double cellWidth = 8;
+        double lineHeight = fontSize * 1.25;
+        var lines = new List<TextEditorLineGeometry>();
+        int start = 0;
+        while (start < text.Length)
+        {
+            int newline = text.IndexOf('\n', start);
+            bool hasNewline = newline >= 0;
+            int end = hasNewline ? newline : text.Length;
+            int length = end - start;
+            int[] boundaries = Enumerable.Range(start, length + 1).ToArray();
+            double[] positions = Enumerable.Range(0, length + 1).Select(index => index * cellWidth).ToArray();
+            lines.Add(new TextEditorLineGeometry(start, end, hasNewline ? end + 1 : end,
+                fontSize, length * cellWidth, boundaries, positions, Array.Empty<PreparedGlyph>(), lines.Count));
+            if (!hasNewline) break;
+            start = end + 1;
+        }
+        return new TextEditorGeometry(fontSize, lineHeight, cellWidth, lines);
+    }
     private sealed class ManagedWindowFixture : IDisposable
     {
         private readonly FakeNativeContext _contextNative;
@@ -3801,11 +4073,11 @@ public sealed class StatusBarTransitionClockTests
             TextEditorGeometryPreparer? prepareEditor = null, FakeNativeWindow? nativeWindow = null,
             bool supportsRasterImages = false, IReadOnlyList<string>? supportedFontFamilies = null,
             Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null,
-            bool replacesWholeSurface = false)
+            bool replacesWholeSurface = false, TextBoxGeometryPreparer? prepareTextBox = null)
         {
             _contextNative = new FakeNativeContext(appearance);
             _factory = new FakeRenderFactory(syntheticMeasurement, prepareEditor, supportsRasterImages,
-                supportedFontFamilies, prepareEditorFontFamily, replacesWholeSurface);
+                supportedFontFamilies, prepareEditorFontFamily, replacesWholeSurface, prepareTextBox);
             MainTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
             _root.AddChild(MainTarget);
@@ -4328,7 +4600,7 @@ public sealed class StatusBarTransitionClockTests
         TextEditorGeometryPreparer? prepareEditor = null, bool supportsRasterImages = false,
         IReadOnlyList<string>? supportedFontFamilies = null,
         Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null,
-        bool replacesWholeSurface = false) : IUiRenderFactory
+        bool replacesWholeSurface = false, TextBoxGeometryPreparer? prepareTextBox = null) : IUiRenderFactory
     {
         internal int DrawCount { get; private set; }
         internal bool NextDrawResult { get; set; } = true;
@@ -4339,7 +4611,7 @@ public sealed class StatusBarTransitionClockTests
         public IUiContentBinding PrepareContent(UiRoot root) => new EmptyBinding();
         public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding) =>
             new FakeRenderSession(Draw, syntheticMeasurement, prepareEditor, supportedFontFamilies,
-                prepareEditorFontFamily, replacesWholeSurface);
+                prepareEditorFontFamily, replacesWholeSurface, prepareTextBox);
         public IUiDirectRenderSession CreateDirect(UiNativeTarget target) => throw new NotSupportedException();
         public IUiPreviewRenderSession CreatePreviewSession() => throw new NotSupportedException();
 
@@ -4362,7 +4634,7 @@ public sealed class StatusBarTransitionClockTests
     private sealed class FakeRenderSession(Func<bool> drew, bool syntheticMeasurement, TextEditorGeometryPreparer? prepareEditor,
         IReadOnlyList<string>? supportedFontFamilies,
         Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily,
-        bool replacesWholeSurface) : IUiRenderSession
+        bool replacesWholeSurface, TextBoxGeometryPreparer? prepareTextBox) : IUiRenderSession
     {
         public bool ReplacesWholeSurfaceIndependentlyOfPaintClip => replacesWholeSurface;
         public PlainTextPreparer? PrepareText => null;
@@ -4387,7 +4659,7 @@ public sealed class StatusBarTransitionClockTests
             error = result.Error;
             return result.Success;
         }
-        public TextBoxGeometryPreparer? PrepareTextBox => null;
+        public TextBoxGeometryPreparer? PrepareTextBox => prepareTextBox;
         public TextContentMeasurer? MeasureText => syntheticMeasurement
             ? (text, _, size, _, _, _) => new TextContentMetrics(text.Length * size * 0.5,
                 text.Length * size * 0.5, size * 1.2)
