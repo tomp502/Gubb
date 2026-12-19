@@ -240,6 +240,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         _surface = new DesignerSurface(htmlView, htmlView.TextDataModel.DocumentBuffer, _formPath, _undoHistories, _sourceWorkspace);
         _root.Children.Add(_surface.VisualElement);
         _surface.CssPathsChanged += OnCssPathsChanged;
+        _surface.HtmlSourceSelectionRequested += SetHtmlSourceSelected;
         _surface.ConfigureSource(_formPath, _projectRoot, _package.RunningDocumentTable,
             _package.RunningDocumentTable as IVsRunningDocumentTable4, _adapters, _package.DocumentFactory);
         _surface.ShowDesigner();
