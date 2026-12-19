@@ -14,6 +14,27 @@ public sealed class GdiControlTextRegressionTests
 {
     [Test]
     [Platform("Win")]
+    public void GdiTextEditorFamilyResolutionReturnsCanonicalNameAndRefusesUnavailableFaces()
+    {
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 160, 40);
+        using var renderer = new GdiRenderSession(0);
+        string expectedFamily = surface.Face;
+
+        Assert.That(renderer.TryPrepareTextEditorFontFamily("aRiAl", 14, FontWeight.Normal, needsBold: false,
+            out string? canonicalFamily, out string? error), Is.True, error);
+        Assert.That(canonicalFamily, Is.EqualTo(expectedFamily));
+        Assert.That(renderer.TryPrepareTextEditorFontFamily("aRiAl", 14, FontWeight.Normal, needsBold: true,
+            out string? requiredWeightsFamily, out string? requiredWeightsError), Is.True, requiredWeightsError);
+        Assert.That(requiredWeightsFamily, Is.EqualTo(expectedFamily));
+
+        Assert.That(renderer.TryPrepareTextEditorFontFamily("Gubb Missing Face 900", 14, FontWeight.Normal,
+            needsBold: false, out string? missingFamily, out string? refusal), Is.False);
+        Assert.That(missingFamily, Is.Null);
+        Assert.That(refusal, Does.Contain("does not report"));
+    }
+
+    [Test]
+    [Platform("Win")]
     public void SingularJetBrainsMonoRequestUsesTheSameFaceForNoWrapMeasurementAndPreparedDrawing()
     {
         using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 160, 40);

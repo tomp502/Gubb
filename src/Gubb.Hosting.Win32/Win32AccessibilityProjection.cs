@@ -38,7 +38,8 @@ internal sealed record Win32AccessibleNode(int Id, int ParentId, IReadOnlyList<i
     bool CanSelectMultiple = false, bool IsSelectionRequired = false);
 
 internal sealed record Win32AccessibleSnapshot(long DocumentGeneration, int FocusedId, int StatusId,
-    IReadOnlyDictionary<int, Win32AccessibleNode> Nodes, IReadOnlyList<int>? HitOrder = null);
+    IReadOnlyDictionary<int, Win32AccessibleNode> Nodes, IReadOnlyList<Win32AccessibleHit>? HitOrder = null);
+internal sealed record Win32AccessibleHit(int Id, LogicalBounds Bounds);
 
 internal sealed class Win32AccessibilityProjection
 {
@@ -46,7 +47,6 @@ internal sealed class Win32AccessibilityProjection
     private readonly Win32AccessibilityOptions _options;
     private readonly ConditionalWeakTable<object, IdentityHolder> _ids = new();
     private readonly Dictionary<int, object> _targets = [];
-    private readonly Dictionary<UiElement, LogicalBounds> _visibleBounds = [];
     private readonly Dictionary<ChoiceIdentity, int> _choiceIds = [];
     private readonly HashSet<ChoiceIdentity> _currentChoiceIds = [];
     private int _nextId = 1;
@@ -63,7 +63,6 @@ internal sealed class Win32AccessibilityProjection
     {
         var nodes = new Dictionary<int, Win32AccessibleNode>();
         _targets.Clear();
-        _visibleBounds.Clear();
         _currentChoiceIds.Clear();
         UiRoot root = _window.Content.Root;
         int rootId = Id(root);
@@ -75,10 +74,10 @@ internal sealed class Win32AccessibilityProjection
         Button[] buttons = namedElements.OfType<Button>().ToArray();
         foreach (CustomControl custom in namedElements.OfType<CustomControl>())
         {
-            if (!TryGetAccessibleBounds(custom, out LogicalBounds bounds, out bool offscreen)) continue;
+            if (!TryGetAccessibleBounds(custom, out LogicalBounds bounds, out bool offscreen, out LogicalBounds hitBounds)) continue;
             int id = Id(custom, UiStamp(custom));
             nodes[id] = Node(id, rootId, [], Win32AccessibleRole.Button, Name(custom, "Button"),
-                IsEffectivelyEnabled(custom), custom.IsTabStop, bounds, offscreen);
+                IsEffectivelyEnabled(custom), custom.IsTabStop, bounds, offscreen, HitBounds: hitBounds);
             _targets[id] = custom;
             rootChildren.Add(id);
         }
@@ -91,10 +90,10 @@ internal sealed class Win32AccessibilityProjection
             foreach (Button button in group)
             {
                 int id = Id(button, UiStamp(button));
-                if (!TryGetAccessibleBounds(button, out LogicalBounds buttonBounds, out bool offscreen)) continue;
+                if (!TryGetAccessibleBounds(button, out LogicalBounds buttonBounds, out bool offscreen, out LogicalBounds hitBounds)) continue;
                 nodes[id] = Node(id, groupId, [], Win32AccessibleRole.Button,
                     Name(button, button.Caption), IsEffectivelyEnabled(button),
-                    button.IsTabStop, buttonBounds, offscreen);
+                    button.IsTabStop, buttonBounds, offscreen, HitBounds: hitBounds);
                 _targets[id] = button;
                 buttonIds.Add(id);
             }
@@ -102,33 +101,32 @@ internal sealed class Win32AccessibilityProjection
             LogicalBounds bounds = Union(buttonIds.Select(id => nodes[id].Bounds));
             nodes[groupId] = Node(groupId, rootId, buttonIds, Win32AccessibleRole.ToolBar,
                 Name(groupElement, "Actions"), IsEffectivelyEnabled(groupElement), false, bounds,
-                buttonIds.All(id => nodes[id].IsOffscreen));
+                buttonIds.All(id => nodes[id].IsOffscreen), HitBounds: EmptyHitBounds(bounds));
             rootChildren.Add(groupId);
         }
 
         foreach (Button button in buttons.Where(button => FindNamedButtonGroup(button) is null))
         {
-            if (!TryGetAccessibleBounds(button, out LogicalBounds bounds, out bool offscreen)) continue;
+            if (!TryGetAccessibleBounds(button, out LogicalBounds bounds, out bool offscreen, out LogicalBounds hitBounds)) continue;
             int id = Id(button, UiStamp(button));
             nodes[id] = Node(id, rootId, [], Win32AccessibleRole.Button,
                 Name(button, button.Caption), IsEffectivelyEnabled(button),
-                button.IsTabStop, bounds, offscreen);
+                button.IsTabStop, bounds, offscreen, HitBounds: hitBounds);
             _targets[id] = button;
             rootChildren.Add(id);
         }
 
         foreach (TreeView tree in namedElements.OfType<TreeView>())
         {
-            if (!TryGetAccessibleBounds(tree, out LogicalBounds treeBounds, out bool treeOffscreen)) continue;
+            if (!TryGetAccessibleBounds(tree, out LogicalBounds treeBounds, out bool treeOffscreen, out LogicalBounds treeHitBounds)) continue;
             int treeId = Id(tree, UiStamp(tree));
             var treeChildren = new List<int>();
             foreach (TreeNode item in tree.Nodes) AddTreeItem(tree, item, treeId, root, nodes, treeChildren);
-            bool hasHitBounds = TryGetTreeHitBounds(tree, out LogicalBounds hitBounds);
             Button treeFocus = tree.TabCandidate;
             bool treeFocusable = IsEffectivelyEnabled(tree) && tree.IsTabStop && treeFocus.IsTabStop && HasActionGeometry(treeFocus);
             nodes[treeId] = Node(treeId, rootId, treeChildren, Win32AccessibleRole.Tree, Name(tree, "Project files"),
-                IsEffectivelyEnabled(tree), IsEffectivelyEnabled(tree) && treeFocusable, treeBounds, treeOffscreen || !hasHitBounds,
-                HitBounds: hitBounds);
+                IsEffectivelyEnabled(tree), IsEffectivelyEnabled(tree) && treeFocusable, treeBounds, treeOffscreen,
+                HitBounds: treeHitBounds);
             _targets[treeId] = tree;
             rootChildren.Add(treeId);
         }
@@ -152,84 +150,86 @@ internal sealed class Win32AccessibilityProjection
                 editor.ShowVerticalScrollBar || editor.HorizontalScrollBarGutterEnabled);
             nodes[documentId] = Node(documentId, rootId, [], Win32AccessibleRole.Document,
                 Name(editor, "Document"), IsEffectivelyEnabled(editor), editor.IsTabStop, editorBounds,
-                editorOffscreen, Text: text);
+                editorOffscreen, Text: text, HitBounds: visible);
             _targets[documentId] = editor;
             rootChildren.Add(documentId);
         }
 
         foreach (TextBox find in namedElements.OfType<TextBox>())
         {
-            if (!TryGetAccessibleBounds(find, out LogicalBounds findBounds, out bool findOffscreen)) continue;
+            if (!TryGetAccessibleBounds(find, out LogicalBounds findBounds, out bool findOffscreen, out LogicalBounds hitBounds)) continue;
             int id = Id(find, UiStamp(find));
             nodes[id] = Node(id, rootId, [], Win32AccessibleRole.Edit, Name(find, "Find"),
                 IsEffectivelyEnabled(find), find.IsTabStop, findBounds, findOffscreen,
                 Text: find.IsPassword ? null : new Win32AccessibleText(find.Text, null, null, find.IsReadOnly, find.InputRevision,
-                    null, null, null, null), IsPassword: find.IsPassword);
+                    null, null, null, null), IsPassword: find.IsPassword, HitBounds: hitBounds);
             _targets[id] = find;
             rootChildren.Add(id);
         }
 
         foreach (CheckBox checkBox in namedElements.OfType<CheckBox>())
         {
-            if (!TryGetAccessibleBounds(checkBox, out LogicalBounds bounds, out bool offscreen)) continue;
+            if (!TryGetAccessibleBounds(checkBox, out LogicalBounds bounds, out bool offscreen, out LogicalBounds hitBounds)) continue;
             int id = Id(checkBox, UiStamp(checkBox));
             nodes[id] = Node(id, rootId, [], Win32AccessibleRole.CheckBox, Name(checkBox, "Check box"),
                 IsEffectivelyEnabled(checkBox), checkBox.IsTabStop, bounds, offscreen,
-                ToggleState: (int)checkBox.CheckState);
+                HitBounds: hitBounds, ToggleState: (int)checkBox.CheckState);
             _targets[id] = checkBox;
             rootChildren.Add(id);
         }
 
         foreach (IGrouping<RadioButtonGroup, RadioButton> radioGroup in namedElements.OfType<RadioButton>().GroupBy(button => button.Group))
         {
-            RadioButton[] members = radioGroup.Where(button => TryGetAccessibleBounds(button, out _, out _)).ToArray();
+            var members = radioGroup.Select(button => (Button: button,
+                HasBounds: TryGetAccessibleBounds(button, out LogicalBounds bounds, out bool offscreen, out LogicalBounds hitBounds),
+                Bounds: bounds, Offscreen: offscreen, HitBounds: hitBounds)).Where(item => item.HasBounds).ToArray();
             if (members.Length == 0) continue;
-            int groupId = Id(radioGroup.Key, RadioGroupStamp(radioGroup.Key, members));
+            int groupId = Id(radioGroup.Key, RadioGroupStamp(radioGroup.Key, members.Select(member => member.Button).ToArray()));
             var memberIds = new List<int>();
-            foreach (RadioButton radio in members)
+            foreach (var member in members)
             {
-                TryGetAccessibleBounds(radio, out LogicalBounds radioBounds, out bool radioOffscreen);
+                RadioButton radio = member.Button;
                 int id = Id(radio, UiStamp(radio));
                 nodes[id] = Node(id, groupId, [], Win32AccessibleRole.RadioButton, Name(radio, "Option"),
-                    IsEffectivelyEnabled(radio), radio.IsTabStop, radioBounds, radioOffscreen,
-                    selected: radio.IsChecked);
+                    IsEffectivelyEnabled(radio), radio.IsTabStop, member.Bounds, member.Offscreen,
+                    selected: radio.IsChecked, HitBounds: member.HitBounds);
                 _targets[id] = radio;
                 memberIds.Add(id);
             }
             LogicalBounds bounds = Union(memberIds.Select(id => nodes[id].Bounds));
             nodes[groupId] = Node(groupId, rootId, memberIds, Win32AccessibleRole.RadioGroup,
-                "Options", members.Any(IsEffectivelyEnabled), false, bounds, memberIds.All(id => nodes[id].IsOffscreen));
+                "Options", members.Any(member => IsEffectivelyEnabled(member.Button)), false, bounds,
+                memberIds.All(id => nodes[id].IsOffscreen), HitBounds: EmptyHitBounds(bounds));
             _targets[groupId] = radioGroup.Key;
             rootChildren.Add(groupId);
         }
 
         foreach (ListBox list in namedElements.OfType<ListBox>())
         {
-            if (!TryGetAccessibleBounds(list, out LogicalBounds listBounds, out bool listOffscreen)) continue;
+            if (!TryGetAccessibleBounds(list, out LogicalBounds listBounds, out bool listOffscreen, out LogicalBounds listHitBounds)) continue;
             int listId = Id(list, UiStamp(list));
             var itemIds = new List<int>();
             foreach (ListItem item in list.Items)
             {
                 if (!list.TryGetAccessibilityRow(item, out Button row) ||
-                    !TryGetAccessibleBounds(row, out LogicalBounds display, out bool offscreen)) continue;
-                bool hasVisibleBounds = TryGetVisibleBounds(row, out LogicalBounds visible);
+                    !TryGetAccessibleBounds(row, out LogicalBounds display, out bool offscreen, out LogicalBounds visible)) continue;
                 int id = Id(item, new ItemStamp(list, UiStamp(list), UiStamp(row)));
                 nodes[id] = Node(id, listId, [], Win32AccessibleRole.ListItem, item.Text,
                     IsEffectivelyEnabled(row), row.IsTabStop, display, offscreen,
-                    selected: list.SelectedItems.Contains(item, ReferenceEqualityComparer.Instance), HitBounds: hasVisibleBounds ? visible : null);
+                    selected: list.SelectedItems.Contains(item, ReferenceEqualityComparer.Instance), HitBounds: visible);
                 _targets[id] = new ListItemTarget(list, item, row, UiStamp(list), UiStamp(row));
                 itemIds.Add(id);
             }
             nodes[listId] = Node(listId, rootId, itemIds, Win32AccessibleRole.List, Name(list, "List"),
                 IsEffectivelyEnabled(list), list.IsTabStop, listBounds, listOffscreen,
-                CanSelectMultiple: list.SelectionMode == ListBoxSelectionMode.Extended);
+                CanSelectMultiple: list.SelectionMode == ListBoxSelectionMode.Extended, HitBounds: listHitBounds);
             _targets[listId] = list;
             rootChildren.Add(listId);
         }
 
         foreach (ComboBox combo in namedElements.OfType<ComboBox>())
         {
-            if (!TryGetAccessibleBounds(combo, out LogicalBounds bounds, out bool offscreen)) continue;
+            if (!TryGetAccessibleBounds(combo, out LogicalBounds bounds, out bool offscreen, out LogicalBounds hitBounds)) continue;
             int id = Id(combo, UiStamp(combo));
             var children = AddChoiceChildren(combo, combo.Items.Select(item => item).ToArray(), combo.SelectedIndex,
                 combo.AccessibilityItemsRevision, id, nodes);
@@ -238,41 +238,41 @@ internal sealed class Win32AccessibilityProjection
             bool expanded = _window.IsAccessibilityDropDownExpanded(combo);
             nodes[id] = Node(id, rootId, children, Win32AccessibleRole.ComboBox, Name(combo, "Combo box"),
                 IsEffectivelyEnabled(combo), combo.IsTabStop, bounds, offscreen, expanded: expanded,
-                Text: value, IsPassword: combo.Editor.IsPassword);
+                Text: value, IsPassword: combo.Editor.IsPassword, HitBounds: hitBounds);
             _targets[id] = combo;
             rootChildren.Add(id);
         }
 
         foreach (DropDownList dropDown in namedElements.OfType<DropDownList>())
         {
-            if (!TryGetAccessibleBounds(dropDown, out LogicalBounds bounds, out bool offscreen)) continue;
+            if (!TryGetAccessibleBounds(dropDown, out LogicalBounds bounds, out bool offscreen, out LogicalBounds hitBounds)) continue;
             int id = Id(dropDown, UiStamp(dropDown));
             var children = AddChoiceChildren(dropDown, dropDown.Options.Select(option => option.Text).ToArray(), dropDown.SelectedIndex,
                 dropDown.AccessibilityOptionsRevision, id, nodes);
             bool expanded = _window.IsAccessibilityDropDownExpanded(dropDown);
             nodes[id] = Node(id, rootId, children, Win32AccessibleRole.DropDownList, Name(dropDown, "Selection"),
                 IsEffectivelyEnabled(dropDown), dropDown.IsTabStop, bounds, offscreen, expanded: expanded,
-                selected: false);
+                selected: false, HitBounds: hitBounds);
             _targets[id] = dropDown;
             rootChildren.Add(id);
         }
 
         foreach (Label active in namedElements.OfType<Label>().Where(label => !ReferenceEquals(label, _options.Status)))
         {
-            if (!TryGetAccessibleBounds(active, out LogicalBounds activeBounds, out bool activeOffscreen)) continue;
+            if (!TryGetAccessibleBounds(active, out LogicalBounds activeBounds, out bool activeOffscreen, out LogicalBounds hitBounds)) continue;
             int id = Id(active, UiStamp(active));
             nodes[id] = Node(id, rootId, [], Win32AccessibleRole.Text, active.Text, true, false,
-                activeBounds, activeOffscreen);
+                activeBounds, activeOffscreen, HitBounds: hitBounds);
             _targets[id] = active;
             rootChildren.Add(id);
         }
 
         int statusId = 0;
-        if (_options.Status is { IsDisposed: false } status && TryGetAccessibleBounds(status, out LogicalBounds statusBounds, out bool statusOffscreen))
+        if (_options.Status is { IsDisposed: false } status && TryGetAccessibleBounds(status, out LogicalBounds statusBounds, out bool statusOffscreen, out LogicalBounds statusHitBounds))
         {
             statusId = Id(status, UiStamp(status));
             nodes[statusId] = Node(statusId, rootId, [], Win32AccessibleRole.Text, status.Text, true, false,
-                statusBounds, statusOffscreen);
+                statusBounds, statusOffscreen, HitBounds: statusHitBounds);
             _targets[statusId] = status;
             rootChildren.Add(statusId);
         }
@@ -284,24 +284,12 @@ internal sealed class Win32AccessibilityProjection
             return vertical != 0 ? vertical : leftBounds.X.CompareTo(rightBounds.X);
         });
         nodes[rootId] = nodes[rootId] with { Children = Array.AsReadOnly(rootChildren.ToArray()) };
-        foreach (var pair in nodes.ToArray())
-        {
-            if (pair.Value.Role == Win32AccessibleRole.ComboBoxItem) continue;
-            if (_targets.TryGetValue(pair.Key, out object? target) && TryGetTargetElement(target, out UiElement? element) &&
-                _visibleBounds.TryGetValue(element!, out LogicalBounds visible))
-            {
-                nodes[pair.Key] = pair.Value with { HitBounds = visible };
-                continue;
-            }
-            if (pair.Value.Role != Win32AccessibleRole.Window)
-                nodes[pair.Key] = pair.Value with { HitBounds = new(pair.Value.Bounds.X, pair.Value.Bounds.Y, 0, 0) };
-        }
-        int[] hitOrder = BuildHitOrder(nodes);
+        IReadOnlyList<Win32AccessibleHit> hitOrder = BuildHitOrder(nodes);
         foreach (ChoiceIdentity old in _choiceIds.Keys.Where(identity => !_currentChoiceIds.Contains(identity)).ToArray())
             _choiceIds.Remove(old);
         int focusedId = FindFocusedId(nodes);
         return new Win32AccessibleSnapshot(Generation, focusedId, statusId,
-            new ReadOnlyDictionary<int, Win32AccessibleNode>(nodes), Array.AsReadOnly(hitOrder));
+            new ReadOnlyDictionary<int, Win32AccessibleNode>(nodes), hitOrder);
     }
 
     internal bool TryAct(int id, Win32AccessibleAction action, long documentGeneration, long textRevision = 0,
@@ -411,11 +399,10 @@ internal sealed class Win32AccessibilityProjection
         IReadOnlyList<TreeNode> childItems = item.Nodes;
         foreach (TreeNode child in childItems) AddTreeItem(tree, child, id, root, nodes, children);
         bool? expanded = childItems.Count == 0 ? null : item.IsExpanded;
-        bool hasLayout = TryGetAccessibleBounds(caption, out LogicalBounds bounds, out bool offscreen);
-        bool hasHitBounds = TryGetTreeHitBounds(caption, out LogicalBounds hitBounds);
+        bool hasLayout = TryGetAccessibleBounds(caption, out LogicalBounds bounds, out bool offscreen, out LogicalBounds hitBounds);
         nodes[id] = Node(id, parentId, children, Win32AccessibleRole.TreeItem, item.Text,
-            IsEffectivelyEnabled(caption), caption.IsTabStop, hasLayout ? bounds : default, !hasLayout || offscreen || !hasHitBounds,
-            expanded, ReferenceEquals(tree.SelectedNode, item), HitBounds: hitBounds);
+            IsEffectivelyEnabled(caption), caption.IsTabStop, hasLayout ? bounds : default, !hasLayout || offscreen,
+                expanded, ReferenceEquals(tree.SelectedNode, item), HitBounds: hasLayout ? hitBounds : EmptyHitBounds(bounds));
         _targets[id] = item;
         siblings.Add(id);
     }
@@ -594,18 +581,6 @@ internal sealed class Win32AccessibilityProjection
         return true;
     }
 
-    private bool TryGetTreeHitBounds(UiElement element, out LogicalBounds bounds)
-    {
-        if (_window.Coordinator is { } coordinator &&
-            coordinator.TryGetDisplayPlacement(element, out LogicalBounds displayBounds, out LogicalBounds clip, completedLayoutOnly: true))
-        {
-            bounds = displayBounds.Intersect(clip);
-            return true;
-        }
-        bounds = default;
-        return false;
-    }
-
     private LogicalBounds WindowBounds() => _window.Geometry?.ContentBounds ?? default;
     private bool IsOffscreen(UiElement element) => !_window.Content.Root.TryGetLayoutFragments(element, out IReadOnlyList<LogicalBounds> fragments) || fragments.Count == 0;
 
@@ -617,39 +592,24 @@ internal sealed class Win32AccessibilityProjection
         new(id, parent, Array.AsReadOnly(children.ToArray()), role, name, enabled, focusable, bounds, offscreen,
             expanded, selected, Text, HitBounds, ToggleState, IsPassword, CanSelectMultiple, IsSelectionRequired);
 
-    private bool TryGetVisibleBounds(UiElement element, out LogicalBounds visible)
-    {
-        if (_window.Coordinator is { } coordinator &&
-            coordinator.TryGetDisplayPlacement(element, out LogicalBounds bounds, out LogicalBounds clip, completedLayoutOnly: true))
-        {
-            visible = bounds.Intersect(clip);
-            return visible.Width > 0 && visible.Height > 0;
-        }
-        visible = default;
-        return false;
-    }
-
-    private bool TryGetAccessibleBounds(UiElement element, out LogicalBounds bounds, out bool offscreen) =>
-        TryGetAccessibleBounds(element, out bounds, out offscreen, out _);
-
     private bool TryGetAccessibleBounds(UiElement element, out LogicalBounds bounds, out bool offscreen, out LogicalBounds visible)
     {
         if (_window.Coordinator is { } coordinator)
         {
-            _ = coordinator.TryGetDisplayPlacement(element,
+            bool hasDisplayPlacement = coordinator.TryGetDisplayPlacement(element,
                 out bounds, out LogicalBounds clip, completedLayoutOnly: true);
             visible = bounds.Intersect(clip);
-            _visibleBounds[element] = visible;
-            if (bounds.Width <= 0 || bounds.Height <= 0 || clip.Width <= 0 || clip.Height <= 0)
+            if (bounds.Width <= 0 || bounds.Height <= 0)
             { offscreen = true; return false; }
             offscreen = visible.Width <= 0 || visible.Height <= 0;
+            if (!hasDisplayPlacement && !offscreen)
+            { bounds = visible = default; offscreen = true; return false; }
             return true;
         }
         if (element is Label && _window.Content.Root.TryGetLayoutBounds(element, out LayoutBox box))
         {
             bounds = box.BorderBox;
             visible = bounds;
-            _visibleBounds[element] = visible;
             offscreen = IsOffscreen(element);
             return true;
         }
@@ -659,6 +619,8 @@ internal sealed class Win32AccessibilityProjection
         return false;
     }
 
+    private static LogicalBounds EmptyHitBounds(LogicalBounds bounds) => new(bounds.X, bounds.Y, 0, 0);
+
     private bool TryGetTargetElement(object target, out UiElement? element)
     {
         element = target switch
@@ -666,35 +628,38 @@ internal sealed class Win32AccessibilityProjection
             UiElement uiElement => uiElement,
             ListItemTarget item => item.Row,
             TreeNode item when item.TreeView is { } tree && tree.TryGetAccessibilityCaption(item, out Button caption) => caption,
-            ChoiceTarget choice => choice.Owner,
             _ => null
         };
         return element is not null;
     }
 
-    private int[] BuildHitOrder(Dictionary<int, Win32AccessibleNode> nodes)
+    private IReadOnlyList<Win32AccessibleHit> BuildHitOrder(Dictionary<int, Win32AccessibleNode> nodes)
     {
-        if (_window.Coordinator?.GetCompletedBlockLayout() is not { } layout) return [];
+        if (_window.Coordinator?.GetCompletedBlockLayout() is not { } layout) return Array.Empty<Win32AccessibleHit>();
         var idsByElement = new Dictionary<UiElement, List<int>>();
         foreach (var pair in _targets)
         {
-            if (!nodes.ContainsKey(pair.Key) || !TryGetTargetElement(pair.Value, out UiElement? element)) continue;
+            if (!nodes.TryGetValue(pair.Key, out Win32AccessibleNode? node) ||
+                node.Role == Win32AccessibleRole.ComboBoxItem || node.HitBounds is null ||
+                !TryGetTargetElement(pair.Value, out UiElement? element)) continue;
             if (!idsByElement.TryGetValue(element!, out List<int>? ids)) idsByElement[element!] = ids = [];
             ids.Add(pair.Key);
         }
-        var ordered = new List<int>();
-        var added = new HashSet<int>();
+        var ordered = new List<Win32AccessibleHit>();
         for (int index = layout.PaintOrder.Count - 1; index >= 0; index--)
         {
-            UiElement painted = layout.PaintOrder[index].Element ?? layout.PaintOrder[index].Owner;
+            LayoutPaintEntry paint = layout.PaintOrder[index];
+            UiElement painted = paint.Element ?? paint.Owner;
             if (!idsByElement.TryGetValue(painted, out List<int>? ids)) continue;
             foreach (int id in ids)
             {
-                if (!IsVisibleTreeItem(id) || !added.Add(id)) continue;
-                ordered.Add(id);
+                if (!IsVisibleTreeItem(id)) continue;
+                LogicalBounds hitBounds = nodes[id].HitBounds!.Value.Intersect(paint.Bounds).Intersect(paint.Clip);
+                if (hitBounds.Width <= 0 || hitBounds.Height <= 0) continue;
+                ordered.Add(new Win32AccessibleHit(id, hitBounds));
             }
         }
-        return ordered.ToArray();
+        return Array.AsReadOnly(ordered.ToArray());
     }
 
     private bool IsVisibleTreeItem(int id)

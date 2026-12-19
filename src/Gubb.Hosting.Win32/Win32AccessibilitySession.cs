@@ -588,18 +588,21 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
 
     internal Win32AccessibilityElement? HitTest(Win32AccessibleSnapshot snapshot, Win32AccessibleNode parent, double x, double y)
     {
-        if (snapshot.HitOrder is { Count: > 0 } hitOrder)
+        if (parent.Id == 1)
         {
             foreach (Win32AccessibleNode option in snapshot.Nodes.Values)
             {
                 if (option.Role == Win32AccessibleRole.ComboBoxItem && !option.IsOffscreen && ContainsHitPoint(option, x, y))
                     return Session.Element(option.Id);
             }
-            foreach (int id in hitOrder)
+        }
+        if (snapshot.HitOrder is { Count: > 0 } hitOrder)
+        {
+            foreach (Win32AccessibleHit hit in hitOrder)
             {
-                if (!snapshot.Nodes.TryGetValue(id, out Win32AccessibleNode? node) || node.IsOffscreen ||
-                    !ContainsHitPoint(node, x, y)) continue;
-                return Session.Element(node.Id);
+                if (!snapshot.Nodes.TryGetValue(hit.Id, out Win32AccessibleNode? node) || node.IsOffscreen ||
+                    !hit.Bounds.Contains(x, y)) continue;
+                return Session.Element(hit.Id);
             }
             return null;
         }
@@ -612,9 +615,10 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
                 if (!snapshot.Nodes.TryGetValue(parent.Children[index], out Win32AccessibleNode? child)) continue;
                 bool nestedTreeItem = child.Role == Win32AccessibleRole.TreeItem &&
                     parent.Role is Win32AccessibleRole.Tree or Win32AccessibleRole.TreeItem;
-                if (nestedTreeItem)
+                bool syntheticGroup = child.Role is Win32AccessibleRole.ToolBar or Win32AccessibleRole.RadioGroup;
+                if (nestedTreeItem || syntheticGroup)
                 {
-                    // A visible descendant can extend beyond its parent row's caption bounds.
+                    // Tree descendants and synthetic groups can extend beyond their parent's hit area.
                     if (HitTest(snapshot, child, x, y) is { } nestedHit) return nestedHit;
                     continue;
                 }

@@ -951,6 +951,278 @@ public sealed class StatusBarTransitionClockTests
             Is.EqualTo((document.Bounds.X + 5, document.Bounds.Y + 5)));
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Win32AccessibilityTextProjectionUsesTheScrolledOuterClipWithEitherEditorGutter(bool gutterEnabled)
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
+            prepareEditor: PrepareAccessibilityEditorGeometry);
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var editor = new TextEditor
+        {
+            Id = "outer-scrolled-editor",
+            Text = string.Join('\n', Enumerable.Repeat("one long editor line that exceeds the viewport width", 8)),
+            WordWrap = false,
+            ShowHorizontalScrollBar = gutterEnabled
+        };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
+        var trailingSpacer = new UiElement();
+        trailingSpacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        trailingSpacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        content.AddChild(spacer);
+        content.AddChild(editor);
+        content.AddChild(trailingSpacer);
+        viewport.AddChild(content);
+        fixture.Root.AddChild(viewport);
+        fixture.Window.Paint();
+        viewport.ScrollTo(0, 54);
+        fixture.Window.Paint();
+
+        var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
+        {
+            Names = new Dictionary<UiElement, string> { [editor] = "Outer scrolled editor" }
+        });
+        Win32AccessibleNode document = projection.Capture().Nodes.Values.Single(node =>
+            node.Role == Win32AccessibleRole.Document && node.Name == "Outer scrolled editor");
+        Assert.That(fixture.Window.Coordinator!.TryGetCompletedInputPlacement(editor, out _, out LogicalBounds contentBox,
+            out LogicalBounds editorClip), Is.True);
+        LogicalBounds fullTextBounds = editor.GetTextBounds(contentBox);
+        Assert.That(contentBox.Y, Is.LessThan(editorClip.Y), "The outer scroll clips the editor's top edge.");
+        Assert.That(document.Text!.TextBounds, Is.EqualTo(fullTextBounds.Intersect(editorClip)));
+        Assert.That(document.Text.OriginY, Is.EqualTo(fullTextBounds.Y - editor.AccessibilityVerticalScroll).Within(0.01));
+        Assert.That(document.Text.OriginX, Is.EqualTo(fullTextBounds.X - editor.AccessibilityHorizontalScroll).Within(0.01));
+        Assert.That(editor.HorizontalScrollBarGutterEnabled, Is.EqualTo(gutterEnabled));
+    }
+
+    [Test]
+    public void Win32AccessibilityProjectionUsesCompletedClippedLayoutAndRetainsOffscreenRecords()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var overlay = new UiElement();
+        overlay.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        overlay.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+        overlay.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        overlay.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var underlay = CreateButton("Underlay");
+        underlay.IsEnabled = false;
+        SetAbsoluteOrigin(underlay, top: 8);
+        var overlayButton = CreateButton("Overlay");
+        SetAbsoluteOrigin(overlayButton, top: 0);
+        overlay.AddChild(underlay);
+        overlay.AddChild(overlayButton);
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(48));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var visible = new Button("Visible");
+        visible.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        visible.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        visible.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var belowViewport = new Button("Below");
+        belowViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        belowViewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        belowViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var outsideViewport = new Button("Outside");
+        outsideViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outsideViewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        outsideViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        content.AddChild(visible);
+        content.AddChild(belowViewport);
+        content.AddChild(outsideViewport);
+        viewport.AddChild(content);
+        fixture.Root.AddChild(overlay);
+        fixture.Root.AddChild(viewport);
+        fixture.Window.Paint();
+
+        var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
+        {
+            Names = new Dictionary<UiElement, string>
+            {
+                [underlay] = "Disabled underlay action",
+                [overlayButton] = "Overlay action",
+                [visible] = "Visible action",
+                [belowViewport] = "Partly clipped action",
+                [outsideViewport] = "Offscreen action"
+            }
+        });
+        Win32AccessibleSnapshot snapshot = projection.Capture();
+        Win32AccessibleNode root = snapshot.Nodes[1];
+        Win32AccessibleNode underlayNode = snapshot.Nodes.Values.Single(node => node.Name == "Disabled underlay action");
+        Win32AccessibleNode overlayNode = snapshot.Nodes.Values.Single(node => node.Name == "Overlay action");
+        Win32AccessibleNode visibleNode = snapshot.Nodes.Values.Single(node => node.Name == "Visible action");
+        Win32AccessibleNode clippedNode = snapshot.Nodes.Values.Single(node => node.Name == "Partly clipped action");
+        Win32AccessibleNode offscreenNode = snapshot.Nodes.Values.Single(node => node.Name == "Offscreen action");
+        Assert.That(fixture.Window.Coordinator!.TryGetCompletedInputPlacement(visible, out _, out _, out LogicalBounds visibleClip), Is.True);
+        Assert.That(fixture.Window.Coordinator.TryGetCompletedInputPlacement(belowViewport, out LogicalBounds clippedBounds,
+            out _, out LogicalBounds clippedClip), Is.True);
+        Assert.That(root.Children.ToList().IndexOf(overlayNode.Id), Is.LessThan(root.Children.ToList().IndexOf(underlayNode.Id)),
+            "The visually higher sibling appears first in reading order even though it paints last.");
+        Assert.That(underlayNode.Enabled, Is.False);
+        Assert.That(underlayNode.Name, Is.EqualTo("Disabled underlay action"));
+        var session = new Win32AccessibilitySession(null!, fixture.Window, new Win32AccessibilityOptions());
+        Assert.That(session.Root.HitTest(snapshot, root, overlayNode.Bounds.X + 4, overlayNode.Bounds.Y + 12)?.Id,
+            Is.EqualTo(overlayNode.Id), "The later painted sibling receives the point despite appearing first in reading order.");
+        Assert.That(session.Root.HitTest(snapshot, root, underlayNode.Bounds.X + 4, underlayNode.Bounds.Bottom - 2)?.Id,
+            Is.EqualTo(underlayNode.Id), "The disabled underlay remains hit-testable in its visible strip and keeps its description.");
+        Assert.That(visibleNode.IsOffscreen, Is.False);
+        Assert.That(visibleNode.HitBounds, Is.EqualTo(visibleNode.Bounds.Intersect(visibleClip)));
+        Assert.That(clippedNode.IsOffscreen, Is.False);
+        Assert.That(clippedNode.HitBounds, Is.EqualTo(clippedBounds.Intersect(clippedClip)));
+        Assert.That(clippedNode.HitBounds!.Value.Height, Is.GreaterThan(0).And.LessThan(clippedBounds.Height));
+        double clippedY = clippedNode.HitBounds.Value.Y + clippedNode.HitBounds.Value.Height / 2;
+        Assert.That(session.Root.HitTest(snapshot, root, clippedBounds.X + 8, clippedY)?.Id, Is.EqualTo(clippedNode.Id));
+        Assert.That(session.Root.HitTest(snapshot, root, clippedBounds.X + 8,
+            clippedNode.HitBounds.Value.Bottom + 1), Is.Null,
+            "A point inside the child's layout box but outside its completed clip has no child hit.");
+        Assert.That(offscreenNode.IsOffscreen, Is.True);
+        Assert.That(snapshot.Nodes.ContainsKey(offscreenNode.Id), Is.True,
+            "The completed projection retains the named control record even when layout clips it from view.");
+        Assert.That(session.Root.HitTest(snapshot, root, offscreenNode.Bounds.X + 2, offscreenNode.Bounds.Y + 2), Is.Null);
+
+        static Button CreateButton(string caption)
+        {
+            var button = new Button(caption);
+            button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            return button;
+        }
+
+        static void SetAbsoluteOrigin(Button button, double top)
+        {
+            button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+            button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
+            button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(top));
+        }
+    }
+
+    [Test]
+    public void Win32AccessibilitySyntheticRadioGroupHitTestVisitsItsNamedMembers()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        using var group = new RadioButtonGroup(fixture.Root);
+        var first = new RadioButton(group);
+        first.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        first.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var second = new RadioButton(group);
+        second.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        second.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        second.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(first);
+        fixture.Root.AddChild(second);
+        fixture.Window.Paint();
+
+        var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
+        {
+            Names = new Dictionary<UiElement, string>
+            {
+                [first] = "First choice",
+                [second] = "Second choice"
+            }
+        });
+        Win32AccessibleSnapshot snapshot = projection.Capture();
+        Win32AccessibleNode groupNode = snapshot.Nodes.Values.Single(node => node.Role == Win32AccessibleRole.RadioGroup);
+        Win32AccessibleNode secondNode = snapshot.Nodes.Values.Single(node => node.Name == "Second choice");
+        var session = new Win32AccessibilitySession(null!, fixture.Window, new Win32AccessibilityOptions());
+
+        Assert.That(groupNode.HitBounds!.Value.Width, Is.Zero,
+            "The synthetic group has no independent hit area; its member bounds supply the hit targets.");
+        Assert.That(session.Root.HitTest(snapshot, snapshot.Nodes[1], secondNode.Bounds.X + 8,
+            secondNode.Bounds.Y + 8)?.Id, Is.EqualTo(secondNode.Id));
+        Win32AccessibleSnapshot withoutPaintOrder = snapshot with { HitOrder = null };
+        Assert.That(session.Root.HitTest(withoutPaintOrder, withoutPaintOrder.Nodes[1], secondNode.Bounds.X + 8,
+            secondNode.Bounds.Y + 8)?.Id, Is.EqualTo(secondNode.Id),
+            "The synthetic RadioGroup fallback visits a member outside the group's empty hit bounds.");
+    }
+
+    [Test]
+    public void Win32AccessibilityHitTestFindsExpandedChoicesAboveAndBelowTheirOwners()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var top = CreateCombo("Top A", "Top B");
+        var spacer = new Button("Underlying content");
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(135));
+        var bottom = CreateCombo("Bottom A", "Bottom B");
+        fixture.Root.AddChild(top);
+        fixture.Root.AddChild(spacer);
+        fixture.Root.AddChild(bottom);
+        fixture.Window.Paint();
+        var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
+        {
+            Names = new Dictionary<UiElement, string>
+            {
+                [top] = "Top choices",
+                [spacer] = "Underlying content",
+                [bottom] = "Bottom choices"
+            }
+        });
+        var session = new Win32AccessibilitySession(null!, fixture.Window, new Win32AccessibilityOptions());
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+
+        Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(top, expanded: true), Is.True);
+        fixture.Window.Paint();
+        Win32AccessibleSnapshot belowSnapshot = projection.Capture();
+        Win32AccessibleNode topOwner = belowSnapshot.Nodes.Values.Single(node => node.Name == "Top choices");
+        Win32AccessibleNode belowChoice = belowSnapshot.Nodes.Values.Single(node => node.Name == "Top B");
+        Assert.That(belowChoice.IsOffscreen, Is.False);
+        Assert.That(belowChoice.Bounds.Y, Is.GreaterThanOrEqualTo(topOwner.Bounds.Bottom));
+        Assert.That(session.Root.HitTest(belowSnapshot, belowSnapshot.Nodes[1],
+            belowChoice.Bounds.X + 4, belowChoice.Bounds.Y + 4)?.Id, Is.EqualTo(belowChoice.Id));
+        double belowPointX = belowChoice.Bounds.X + 4;
+        double belowPointY = belowChoice.Bounds.Y + 4;
+
+        Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(top, expanded: false), Is.True);
+        fixture.Window.Paint();
+        Assert.That(projection.Capture().Nodes.Values.Any(node => node.Name == "Top B"), Is.False,
+            "Closing the dropdown removes its retired popup option from the next projection.");
+        Win32AccessibleSnapshot dismissedBelowSnapshot = projection.Capture();
+        Win32AccessibleNode underlyingNode = dismissedBelowSnapshot.Nodes.Values.Single(node => node.Name == "Underlying content");
+        Assert.That(session.Root.HitTest(dismissedBelowSnapshot, dismissedBelowSnapshot.Nodes[1], belowPointX, belowPointY)?.Id,
+            Is.EqualTo(underlyingNode.Id), "The underlying button receives the same point after popup dismissal.");
+
+        Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(bottom, expanded: true), Is.True);
+        fixture.Window.Paint();
+        Win32AccessibleSnapshot aboveSnapshot = projection.Capture();
+        Win32AccessibleNode bottomOwner = aboveSnapshot.Nodes.Values.Single(node => node.Name == "Bottom choices");
+        Win32AccessibleNode aboveChoice = aboveSnapshot.Nodes.Values.Single(node => node.Name == "Bottom B");
+        Assert.That(aboveChoice.IsOffscreen, Is.False);
+        Assert.That(aboveChoice.Bounds.Bottom, Is.LessThanOrEqualTo(bottomOwner.Bounds.Y));
+        Assert.That(session.Root.HitTest(aboveSnapshot, aboveSnapshot.Nodes[1],
+            aboveChoice.Bounds.X + 4, aboveChoice.Bounds.Y + 4)?.Id, Is.EqualTo(aboveChoice.Id));
+        double abovePointX = aboveChoice.Bounds.X + 4;
+        double abovePointY = aboveChoice.Bounds.Y + 4;
+        Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(bottom, expanded: false), Is.True);
+        fixture.Window.Paint();
+        Win32AccessibleSnapshot dismissedAboveSnapshot = projection.Capture();
+        Assert.That(session.Root.HitTest(dismissedAboveSnapshot, dismissedAboveSnapshot.Nodes[1], abovePointX, abovePointY)?.Id,
+            Is.EqualTo(underlyingNode.Id), "The underlying button receives the same point after the upper popup closes.");
+
+        static ComboBox CreateCombo(string first, string second)
+        {
+            var combo = new ComboBox([first, second], text: first, suggestionsEnabled: false);
+            combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+            combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            return combo;
+        }
+    }
+
     [Test]
     public void Win32AccessibilityProjectionNamesSameKindTextBoxesAndProtectsTheirValues()
     {
@@ -2207,6 +2479,95 @@ public sealed class StatusBarTransitionClockTests
         COMException staleError = Assert.Throws<COMException>(() => stale.ScrollIntoView(alignToTop: false))!;
         Assert.That(staleError.HResult, Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
         Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(beforeStaleAction));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeTextRangesUseTheScrolledAndClippedEditorOrigin(bool gutterEnabled)
+    {
+        const string targetText = "Line 12: visible target phrase";
+        string text = string.Join('\n', Enumerable.Range(0, 18)
+            .Select(index => $"Line {index:D2}: visible target phrase continues beyond the viewport"));
+        using var fixture = new Win32NativeMessageFixture("native scrolled text ranges", useGdiRendering: true);
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(50));
+        var trailingSpacer = new UiElement();
+        trailingSpacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        trailingSpacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var editor = CreateNativeAccessibilityEditor(text);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
+        editor.WordWrap = false;
+        editor.ShowHorizontalScrollBar = gutterEnabled;
+        editor.ShowVerticalScrollBar = gutterEnabled;
+        content.AddChild(spacer);
+        content.AddChild(editor);
+        content.AddChild(trailingSpacer);
+        viewport.AddChild(content);
+        fixture.Root.AddChild(viewport);
+        fixture.Paint();
+
+        Win32AccessibilitySession session = EnableTextAccessibility(fixture, editor, "Scrolled document");
+        ITextProvider provider = TextPattern(session, "Scrolled document", out _);
+        ITextRangeProvider target = provider.DocumentRange.FindText(targetText, backward: false, ignoreCase: false)
+            ?? throw new AssertionException("The text provider did not find the target phrase.");
+        target.ScrollIntoView(alignToTop: true);
+        viewport.ScrollTo(0, 60);
+        fixture.PaintAndDrainAccessibility();
+
+        ITextProvider updated = TextPattern(session, "Scrolled document", out Win32AccessibleNode current);
+        Assert.That(current.Text!.TextBounds, Is.Not.Null);
+        Assert.That(current.Text.Geometry, Is.Not.Null);
+        TextEditorGeometry currentGeometry = current.Text.Geometry!;
+        LogicalBounds currentTextBounds = current.Text.TextBounds!.Value;
+        Assert.That(fixture.Window.Coordinator!.TryGetCompletedInputPlacement(editor, out _, out LogicalBounds contentBox,
+            out LogicalBounds editorClip), Is.True);
+        LogicalBounds fullTextBounds = editor.GetTextBounds(contentBox);
+        Assert.That(current.Text.TextBounds, Is.EqualTo(fullTextBounds.Intersect(editorClip)));
+        Assert.That(editor.AccessibilityVerticalScroll, Is.GreaterThan(0), "The editor must scroll to the later target line.");
+        Assert.That(contentBox.Y, Is.LessThan(editorClip.Y), "The outer viewport must clip the editor's top edge.");
+        Assert.That(current.Text.OriginY, Is.EqualTo(fullTextBounds.Y - editor.AccessibilityVerticalScroll).Within(0.01),
+            "The document origin subtracts the editor offset once; the outer offset is already in completed layout.");
+        Assert.That(current.Text.OriginX, Is.EqualTo(fullTextBounds.X - editor.AccessibilityHorizontalScroll).Within(0.01));
+        int targetStart = text.IndexOf(targetText, StringComparison.Ordinal);
+        int targetLineIndex = currentGeometry.Lines.ToList().FindIndex(line => line.Start == targetStart);
+        Assert.That(targetLineIndex, Is.GreaterThanOrEqualTo(0));
+        TextEditorLineGeometry targetLine = currentGeometry.Lines[targetLineIndex];
+        var targetLineBounds = new LogicalBounds(current.Text.OriginX!.Value + targetLine.XAt(targetStart),
+            current.Text.OriginY!.Value + targetLineIndex * currentGeometry.LineHeight,
+            targetLine.Width, currentGeometry.LineHeight);
+        LogicalBounds clippedTargetLine = targetLineBounds.Intersect(currentTextBounds);
+        Assert.That(clippedTargetLine.Height, Is.GreaterThan(0).And.LessThan(currentGeometry.LineHeight),
+            "The first included line is partly clipped after both scroll offsets are applied.");
+
+        ITextRangeProvider[] visibleRanges = updated.GetVisibleRanges();
+        Assert.That(visibleRanges, Is.Not.Empty);
+        ITextRangeProvider visibleTarget = visibleRanges.Single(range =>
+            range.CompareEndpoints(Win32UiaTextEndpoint.Start, target, Win32UiaTextEndpoint.End) <= 0 &&
+            range.CompareEndpoints(Win32UiaTextEndpoint.End, target, Win32UiaTextEndpoint.Start) >= 0);
+        double[] rectangles = target.GetBoundingRectangles();
+        Assert.That(rectangles.Length, Is.GreaterThanOrEqualTo(4));
+        double pointX = rectangles[0] + rectangles[2] / 2;
+        double pointY = rectangles[1] + rectangles[3] / 2;
+        ITextRangeProvider pointRange = updated.RangeFromPoint(new Win32UiaPoint(pointX, pointY));
+        Assert.That(pointRange.CompareEndpoints(Win32UiaTextEndpoint.Start, target, Win32UiaTextEndpoint.Start),
+            Is.GreaterThanOrEqualTo(0));
+        Assert.That(pointRange.CompareEndpoints(Win32UiaTextEndpoint.Start, target, Win32UiaTextEndpoint.End),
+            Is.LessThanOrEqualTo(0));
+        Assert.That(visibleTarget.GetBoundingRectangles(), Is.Not.Empty,
+            "The visible range and point lookup must use the same clipped, scrolled text origin as range bounds.");
     }
 
     [Test]
