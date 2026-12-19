@@ -333,7 +333,10 @@ internal static partial class Program
             AuthoredMenuProjection.CreateItems(menu.Model.Headers.Single().Items,
                 action => new UiMenuAction(action.Label, true, static () => { })))).ToList();
         if (menuEntries.Count != 0) window.RegisterMenuBar(menuEntries);
-        context.Run();
+        using (GubbTestHost.ConnectIfRequested(window))
+        {
+            context.Run();
+        }
         document.DetachAndDispose();
         return 0;
 
