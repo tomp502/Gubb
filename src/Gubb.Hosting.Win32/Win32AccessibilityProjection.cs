@@ -38,7 +38,7 @@ internal sealed record Win32AccessibleNode(int Id, int ParentId, IReadOnlyList<i
     bool CanSelectMultiple = false, bool IsSelectionRequired = false);
 
 internal sealed record Win32AccessibleSnapshot(long DocumentGeneration, int FocusedId, int StatusId,
-    IReadOnlyDictionary<int, Win32AccessibleNode> Nodes);
+    IReadOnlyDictionary<int, Win32AccessibleNode> Nodes, IReadOnlyList<int>? HitOrder = null);
 
 internal sealed class Win32AccessibilityProjection
 {
@@ -46,6 +46,7 @@ internal sealed class Win32AccessibilityProjection
     private readonly Win32AccessibilityOptions _options;
     private readonly ConditionalWeakTable<object, IdentityHolder> _ids = new();
     private readonly Dictionary<int, object> _targets = [];
+    private readonly Dictionary<UiElement, LogicalBounds> _visibleBounds = [];
     private readonly Dictionary<ChoiceIdentity, int> _choiceIds = [];
     private readonly HashSet<ChoiceIdentity> _currentChoiceIds = [];
     private int _nextId = 1;
@@ -62,6 +63,7 @@ internal sealed class Win32AccessibilityProjection
     {
         var nodes = new Dictionary<int, Win32AccessibleNode>();
         _targets.Clear();
+        _visibleBounds.Clear();
         _currentChoiceIds.Clear();
         UiRoot root = _window.Content.Root;
         int rootId = Id(root);
@@ -133,17 +135,11 @@ internal sealed class Win32AccessibilityProjection
 
         foreach (TextEditor editor in namedElements.OfType<TextEditor>())
         {
-            if (!TryGetAccessibleBounds(editor, out LogicalBounds editorBounds, out bool editorOffscreen) ||
-                !root.TryGetLayoutBounds(editor, out LayoutBox editorBox)) continue;
-            if ((editor.ShowVerticalScrollBar || editor.HorizontalScrollBarGutterEnabled) &&
-                root.TryGetDisplayBounds(editor, out LayoutBox displayEditorBox))
-            {
-                editorBox = displayEditorBox;
-                editorBounds = editorBox.BorderBox;
-            }
+            if (!TryGetAccessibleBounds(editor, out LogicalBounds editorBounds, out bool editorOffscreen, out LogicalBounds visible) ||
+                !root.TryGetDisplayBounds(editor, out LayoutBox editorBox)) continue;
             int documentId = Id(editor, UiStamp(editor));
             LogicalBounds editorTextBounds = editor.GetTextBounds(editorBox.ContentBox);
-            LogicalBounds textBounds = TextClip(root, editor, editorTextBounds);
+            LogicalBounds textBounds = editorTextBounds.Intersect(visible);
             TextEditorGeometry geometry = editor.AccessibilityGeometry ?? TextEditorGeometry.Empty;
             bool geometryCurrent = !editor.NeedsGeometry && editor.AccessibilityGeometry is not null;
             var text = new Win32AccessibleText(editor.Text,
@@ -288,11 +284,24 @@ internal sealed class Win32AccessibilityProjection
             return vertical != 0 ? vertical : leftBounds.X.CompareTo(rightBounds.X);
         });
         nodes[rootId] = nodes[rootId] with { Children = Array.AsReadOnly(rootChildren.ToArray()) };
+        foreach (var pair in nodes.ToArray())
+        {
+            if (pair.Value.Role == Win32AccessibleRole.ComboBoxItem) continue;
+            if (_targets.TryGetValue(pair.Key, out object? target) && TryGetTargetElement(target, out UiElement? element) &&
+                _visibleBounds.TryGetValue(element!, out LogicalBounds visible))
+            {
+                nodes[pair.Key] = pair.Value with { HitBounds = visible };
+                continue;
+            }
+            if (pair.Value.Role != Win32AccessibleRole.Window)
+                nodes[pair.Key] = pair.Value with { HitBounds = new(pair.Value.Bounds.X, pair.Value.Bounds.Y, 0, 0) };
+        }
+        int[] hitOrder = BuildHitOrder(nodes);
         foreach (ChoiceIdentity old in _choiceIds.Keys.Where(identity => !_currentChoiceIds.Contains(identity)).ToArray())
             _choiceIds.Remove(old);
         int focusedId = FindFocusedId(nodes);
         return new Win32AccessibleSnapshot(Generation, focusedId, statusId,
-            new ReadOnlyDictionary<int, Win32AccessibleNode>(nodes));
+            new ReadOnlyDictionary<int, Win32AccessibleNode>(nodes), Array.AsReadOnly(hitOrder));
     }
 
     internal bool TryAct(int id, Win32AccessibleAction action, long documentGeneration, long textRevision = 0,
@@ -600,13 +609,6 @@ internal sealed class Win32AccessibilityProjection
     private LogicalBounds WindowBounds() => _window.Geometry?.ContentBounds ?? default;
     private bool IsOffscreen(UiElement element) => !_window.Content.Root.TryGetLayoutFragments(element, out IReadOnlyList<LogicalBounds> fragments) || fragments.Count == 0;
 
-    private LogicalBounds TextClip(UiRoot root, TextEditor editor, LogicalBounds textBounds)
-    {
-        if (!root.TryGetLayoutFragments(editor, out IReadOnlyList<LogicalBounds> fragments) || fragments.Count == 0)
-            return new(textBounds.X, textBounds.Y, 0, 0);
-        return textBounds.Intersect(Union(fragments));
-    }
-
     private static Win32AccessibleNode Node(int id, int parent, IEnumerable<int> children, Win32AccessibleRole role,
         string name, bool enabled, bool focusable, LogicalBounds bounds, bool offscreen, bool? expanded = null,
         bool selected = false, Win32AccessibleText? Text = null, LogicalBounds? HitBounds = null,
@@ -627,30 +629,80 @@ internal sealed class Win32AccessibilityProjection
         return false;
     }
 
-    private bool TryGetAccessibleBounds(UiElement element, out LogicalBounds bounds, out bool offscreen)
+    private bool TryGetAccessibleBounds(UiElement element, out LogicalBounds bounds, out bool offscreen) =>
+        TryGetAccessibleBounds(element, out bounds, out offscreen, out _);
+
+    private bool TryGetAccessibleBounds(UiElement element, out LogicalBounds bounds, out bool offscreen, out LogicalBounds visible)
     {
         if (_window.Coordinator is { } coordinator)
         {
             _ = coordinator.TryGetDisplayPlacement(element,
                 out bounds, out LogicalBounds clip, completedLayoutOnly: true);
+            visible = bounds.Intersect(clip);
+            _visibleBounds[element] = visible;
             if (bounds.Width <= 0 || bounds.Height <= 0 || clip.Width <= 0 || clip.Height <= 0)
-            {
-                offscreen = true;
-                return false;
-            }
-            LogicalBounds visible = bounds.Intersect(clip);
+            { offscreen = true; return false; }
             offscreen = visible.Width <= 0 || visible.Height <= 0;
             return true;
         }
         if (element is Label && _window.Content.Root.TryGetLayoutBounds(element, out LayoutBox box))
         {
             bounds = box.BorderBox;
+            visible = bounds;
+            _visibleBounds[element] = visible;
             offscreen = IsOffscreen(element);
             return true;
         }
         bounds = default;
+        visible = default;
         offscreen = true;
         return false;
+    }
+
+    private bool TryGetTargetElement(object target, out UiElement? element)
+    {
+        element = target switch
+        {
+            UiElement uiElement => uiElement,
+            ListItemTarget item => item.Row,
+            TreeNode item when item.TreeView is { } tree && tree.TryGetAccessibilityCaption(item, out Button caption) => caption,
+            ChoiceTarget choice => choice.Owner,
+            _ => null
+        };
+        return element is not null;
+    }
+
+    private int[] BuildHitOrder(Dictionary<int, Win32AccessibleNode> nodes)
+    {
+        if (_window.Coordinator?.GetCompletedBlockLayout() is not { } layout) return [];
+        var idsByElement = new Dictionary<UiElement, List<int>>();
+        foreach (var pair in _targets)
+        {
+            if (!nodes.ContainsKey(pair.Key) || !TryGetTargetElement(pair.Value, out UiElement? element)) continue;
+            if (!idsByElement.TryGetValue(element!, out List<int>? ids)) idsByElement[element!] = ids = [];
+            ids.Add(pair.Key);
+        }
+        var ordered = new List<int>();
+        var added = new HashSet<int>();
+        for (int index = layout.PaintOrder.Count - 1; index >= 0; index--)
+        {
+            UiElement painted = layout.PaintOrder[index].Element ?? layout.PaintOrder[index].Owner;
+            if (!idsByElement.TryGetValue(painted, out List<int>? ids)) continue;
+            foreach (int id in ids)
+            {
+                if (!IsVisibleTreeItem(id) || !added.Add(id)) continue;
+                ordered.Add(id);
+            }
+        }
+        return ordered.ToArray();
+    }
+
+    private bool IsVisibleTreeItem(int id)
+    {
+        if (!_targets.TryGetValue(id, out object? target) || target is not TreeNode item) return true;
+        for (TreeNode? current = item.Parent; current is not null; current = current.Parent)
+            if (!current.IsExpanded) return false;
+        return true;
     }
 
     private static UiStampValue UiStamp(UiNode node) =>

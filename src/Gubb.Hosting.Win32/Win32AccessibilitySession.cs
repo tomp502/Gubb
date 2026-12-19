@@ -588,6 +588,22 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
 
     internal Win32AccessibilityElement? HitTest(Win32AccessibleSnapshot snapshot, Win32AccessibleNode parent, double x, double y)
     {
+        if (snapshot.HitOrder is { Count: > 0 } hitOrder)
+        {
+            foreach (Win32AccessibleNode option in snapshot.Nodes.Values)
+            {
+                if (option.Role == Win32AccessibleRole.ComboBoxItem && !option.IsOffscreen && ContainsHitPoint(option, x, y))
+                    return Session.Element(option.Id);
+            }
+            foreach (int id in hitOrder)
+            {
+                if (!snapshot.Nodes.TryGetValue(id, out Win32AccessibleNode? node) || node.IsOffscreen ||
+                    !ContainsHitPoint(node, x, y)) continue;
+                return Session.Element(node.Id);
+            }
+            return null;
+        }
+
         bool canVisitChildren = parent.Role != Win32AccessibleRole.TreeItem || parent.Expanded != false;
         if (canVisitChildren)
         {
@@ -602,15 +618,13 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
                     if (HitTest(snapshot, child, x, y) is { } nestedHit) return nestedHit;
                     continue;
                 }
-                bool containsPoint = child.Role is Win32AccessibleRole.Tree or Win32AccessibleRole.TreeItem
-                    ? ContainsHitPoint(child, x, y) : child.Bounds.Contains(x, y);
+                bool containsPoint = ContainsHitPoint(child, x, y);
                 if (child.IsOffscreen || !containsPoint) continue;
                 if (HitTest(snapshot, child, x, y) is { } deeper) return deeper;
                 return Session.Element(child.Id);
             }
         }
-        bool inParent = parent.Role is Win32AccessibleRole.Tree or Win32AccessibleRole.TreeItem
-            ? ContainsHitPoint(parent, x, y) : parent.Bounds.Contains(x, y);
+        bool inParent = ContainsHitPoint(parent, x, y);
         return parent.Id == 1 || parent.IsOffscreen || !inParent ? null : Session.Element(parent.Id);
     }
 
