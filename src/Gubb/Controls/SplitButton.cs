@@ -5,8 +5,6 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-internal enum SplitButtonMenuInvocation { Pointer, Keyboard }
-
 /// <summary>A button with a primary action and a separate menu arrow.</summary>
 /// <remarks>The primary face raises <see cref="Click"/>. A window menu registration supplies the arrow menu.</remarks>
 public class SplitButton : UiElement
@@ -14,7 +12,7 @@ public class SplitButton : UiElement
     private readonly Button _primary;
     private readonly Button _arrow;
     private EventHandler? _click;
-    private EventHandler<SplitButtonMenuRequestedEventArgs>? _menuRequested;
+    private EventHandler? _menuRequested;
 
     /// <summary>Creates a split button with an empty primary caption.</summary>
     public SplitButton()
@@ -36,7 +34,6 @@ public class SplitButton : UiElement
         _arrow.AddClass("combo-box-disclosure");
         _arrow.AddClass(Button.ButtonArtworkRoleClassName);
         _arrow.CollectionOwner = this;
-        _arrow.Click += OnArrowClick;
 
         AddChild(_primary);
         AddChild(_arrow);
@@ -67,7 +64,7 @@ public class SplitButton : UiElement
     internal Button ArrowButton => _arrow;
     internal override string TestingControlKind => "SplitButton";
 
-    internal event EventHandler<SplitButtonMenuRequestedEventArgs>? MenuRequested
+    internal event EventHandler? MenuRequested
     {
         add
         {
@@ -187,7 +184,7 @@ public class SplitButton : UiElement
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
             !OwnsPopupKeyboardTarget(focused) || !coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
             return false;
-        _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Keyboard, _primary, _arrow));
+        _menuRequested?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
@@ -207,7 +204,6 @@ public class SplitButton : UiElement
         }
         if (!_arrow.IsDisposed)
         {
-            _arrow.Click -= OnArrowClick;
             if (ReferenceEquals(_arrow.CollectionOwner, this)) _arrow.CollectionOwner = null;
         }
         UiElement.DisposeOwnedPart(this, _primary);
@@ -224,18 +220,6 @@ public class SplitButton : UiElement
         ArgumentNullException.ThrowIfNull(args);
         _click?.Invoke(this, args);
     }
-
-    private void OnArrowClick(object? sender, EventArgs args)
-    {
-        if (_menuRequested is not null && IsEnabled && OwnsInputPart(_arrow))
-            _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Pointer, _arrow, _arrow));
-    }
 }
 
-internal sealed class SplitButtonMenuRequestedEventArgs(SplitButtonMenuInvocation invocation,
-    UiElement source, UiElement anchor) : EventArgs
-{
-    internal SplitButtonMenuInvocation Invocation { get; } = invocation;
-    internal UiElement Source { get; } = source;
-    internal UiElement Anchor { get; } = anchor;
-}
+

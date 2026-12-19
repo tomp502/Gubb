@@ -66,7 +66,7 @@ public sealed class UiAnchoredMenuRegistration : IDisposable
 public sealed partial class UiWindow
 {
     private readonly Dictionary<UiElement, ContentMenuRegistration> _contentMenuRegistrations = new(ReferenceEqualityComparer.Instance);
-    private ContentMenuRegistration? _pendingPointerMenuRegistration;
+    private (ContentMenuRegistration Registration, double X, double Y)? _pendingPointerMenuOpen;
     private long _contentMenuRegistrationId;
     private ContentMenuOpening? _activeContentMenuOpening;
     private ContextMenuSession? _menuSession;
@@ -328,10 +328,7 @@ public sealed partial class UiWindow
         ArgumentNullException.ThrowIfNull(button);
         ArgumentNullException.ThrowIfNull(items);
         UiAnchoredMenuRegistration? anchored = null;
-        EventHandler<SplitButtonMenuRequestedEventArgs> onRequested = (_, args) =>
-        {
-            if (args.Invocation == SplitButtonMenuInvocation.Keyboard) anchored?.TryOpenFromKeyboard();
-        };
+        EventHandler onRequested = (_, _) => anchored?.TryOpenFromKeyboard();
         anchored = RegisterAnchoredMenuCore(button, button.PrimaryButton, button.ArrowButton, items,
             () => { if (!button.IsDisposed) button.MenuRequested -= onRequested; });
         try
@@ -392,10 +389,7 @@ public sealed partial class UiWindow
                     out UiElement? hit, out _, out _, out _)) return;
             if (!ReferenceEquals(hit, trigger)) return;
 
-            if (_pendingPointerMenuRegistration is { } prior && !ReferenceEquals(prior, registration))
-                prior.TakePendingPointerOpen();
-            registration.SetPendingPointerOpen(trigger, trigger, pointer.X, pointer.Y);
-            _pendingPointerMenuRegistration = registration;
+            _pendingPointerMenuOpen = (registration, pointer.X, pointer.Y);
         };
 
         try
@@ -913,12 +907,12 @@ public sealed partial class UiWindow
     internal void CompleteMenuBarInput()
     {
         _menuBarRegistrationToken?.CompletePendingOpen();
-        ContentMenuRegistration? pendingRegistration = _pendingPointerMenuRegistration;
-        _pendingPointerMenuRegistration = null;
-        ContentMenuRegistration.PendingPointerOpen? pending = pendingRegistration?.TakePendingPointerOpen();
-        if (pendingRegistration is not null && pending is not null && pendingRegistration.IsCurrent(this))
-            TryOpenContextMenu(keyboard: false, pending.PointerX, pending.PointerY, (Control)pending.Anchor,
-                rememberRightRelease: false, selectedRegistration: pendingRegistration, selectedSource: (Control)pending.Source);
+        var pendingPointerOpen = _pendingPointerMenuOpen;
+        _pendingPointerMenuOpen = null;
+        if (pendingPointerOpen is { } pending && pending.Registration.Trigger is { } trigger &&
+            pending.Registration.IsCurrent(this))
+            TryOpenContextMenu(keyboard: false, pending.X, pending.Y, trigger,
+                rememberRightRelease: false, selectedRegistration: pending.Registration, selectedSource: trigger);
         if (_menuBarRegistrationToken?.HasPointerHandoff == true && _coordinator is { } coordinator)
         {
             ControlCoordinator.MenuInputState input = coordinator.CaptureMenuInputState();
@@ -2271,7 +2265,7 @@ public sealed partial class UiWindow
         foreach (ContentMenuRegistration registration in _contentMenuRegistrations.Values)
             registration.Invalidate();
         _contentMenuRegistrations.Clear();
-        _pendingPointerMenuRegistration = null;
+        _pendingPointerMenuOpen = null;
         _activeContentMenuOpening = null;
         MenuRegistration? menuBarRegistration = _menuBarRegistrationToken;
         if (menuBarRegistration?.OpenSession?.Target is Button popupHeader)
@@ -2308,13 +2302,11 @@ public sealed partial class UiWindow
         Func<IReadOnlyList<UiMenuItem>?> actions, long registrationId, Action? onInvalidated = null,
         bool explicitOpenOnly = false, Button? primary = null, Button? trigger = null) : IDisposable
     {
-        internal sealed record PendingPointerOpen(UiElement Source, UiElement Anchor, double PointerX, double PointerY);
         internal readonly record struct PathStamp(UiNode Node, UiElement? Parent,
             long AttachmentVersion, long ParentLinkRevision);
 
         private UiWindow? _owner = owner;
         private Action? _onInvalidated = onInvalidated;
-        private PendingPointerOpen? _pendingPointerOpen;
         internal UiElement Target { get; } = target;
         internal Func<IReadOnlyList<UiMenuItem>?> Actions { get; } = actions;
         internal long RegistrationId { get; } = registrationId;
@@ -2338,14 +2330,7 @@ public sealed partial class UiWindow
                 ReferenceEquals(Trigger.ResolveInputFocusTarget(), Primary);
         }
 
-        private static bool IsDescendantOf(UiElement element, UiElement ancestor)
-        {
-            for (UiNode? current = element.Parent; current is not null; current = current.Parent)
-                if (ReferenceEquals(current, ancestor)) return true;
-            return false;
-        }
-
-        internal static bool TrySelect(UiWindow window, UiElement source,
+internal static bool TrySelect(UiWindow window, UiElement source,
             out ContentMenuRegistration? registration, out PathStamp[] path)
         {
             registration = null;
@@ -2396,8 +2381,8 @@ public sealed partial class UiWindow
                 Invalidate();
                 return null;
             }
-            if (ReferenceEquals(window._pendingPointerMenuRegistration, this))
-                window._pendingPointerMenuRegistration = null;
+            if (window._pendingPointerMenuOpen is { } pending && ReferenceEquals(pending.Registration, this))
+                window._pendingPointerMenuOpen = null;
             ContentMenuOpening? opening = ReferenceEquals(window._activeContentMenuOpening?.Registration, this)
                 ? window._activeContentMenuOpening : null;
             window._contentMenuRegistrations.Remove(Target);
@@ -2414,23 +2399,9 @@ public sealed partial class UiWindow
             return path.Count > 0 && path[^1].Node is UiElement;
         }
 
-        internal void SetPendingPointerOpen(UiElement source, UiElement anchor, double x, double y)
-        {
-            if (_owner is null || source.IsDisposed || anchor.IsDisposed) return;
-            _pendingPointerOpen = new(source, anchor, x, y);
-        }
-
-        internal PendingPointerOpen? TakePendingPointerOpen()
-        {
-            PendingPointerOpen? pending = _pendingPointerOpen;
-            _pendingPointerOpen = null;
-            return pending;
-        }
-
         internal void Invalidate()
         {
             Interlocked.Exchange(ref _owner, null);
-            _pendingPointerOpen = null;
             Interlocked.Exchange(ref _onInvalidated, null)?.Invoke();
         }
 
