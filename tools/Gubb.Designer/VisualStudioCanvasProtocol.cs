@@ -11,7 +11,7 @@ namespace Gubb.Designer.CanvasProtocol;
 internal sealed class CanvasRequest
 {
     [DataMember(Order = 1)] public long RequestId { get; set; }
-    // Expected values include "properties", "set-property", "code-behind" and "set-event".
+    // Expected values include properties, CSS, structure and C# code-behind operations.
     [DataMember(Order = 2)] public string Operation { get; set; } = string.Empty;
     [DataMember(Order = 3)] public string FormPath { get; set; } = string.Empty;
     [DataMember(Order = 4)] public string ProjectRoot { get; set; } = string.Empty;
@@ -29,6 +29,7 @@ internal sealed class CanvasRequest
     [DataMember(Order = 14)] public int? NodeIndex { get; set; }
     [DataMember(Order = 15)] public CanvasPropertyEdit? PropertyEdit { get; set; }
     [DataMember(Order = 16)] public int? InsertionOffset { get; set; }
+    [DataMember(Order = 17)] public CanvasStructureEdit? StructureEdit { get; set; }
     [DataMember(Order = 18)] public CanvasSharedCssEdit? SharedCssEdit { get; set; }
     [DataMember(Order = 19)] public CanvasEventEdit? EventEdit { get; set; }
 }
@@ -61,8 +62,18 @@ internal sealed class CanvasResponse
     [DataMember(Order = 13)] public int? SelectedNodeIndex { get; set; }
     [DataMember(Order = 14)] public CanvasControlProperties? Properties { get; set; }
     [DataMember(Order = 15)] public CanvasSourceReplacement? Replacement { get; set; }
+    [DataMember(Order = 16)] public int? SelectionOffset { get; set; }
     [DataMember(Order = 17)] public CanvasCssReplacement? CssReplacement { get; set; }
     [DataMember(Order = 18)] public CanvasCodeModel? CodeModel { get; set; }
+}
+
+[DataContract]
+internal sealed class CanvasStructureEdit
+{
+    [DataMember(Order = 1)] public string Kind { get; set; } = string.Empty;
+    // Resize changes are logical DIPs; move uses CanvasRequest.DropX and DropY.
+    [DataMember(Order = 2)] public double ChangeWidth { get; set; }
+    [DataMember(Order = 3)] public double ChangeHeight { get; set; }
 }
 
 [DataContract]

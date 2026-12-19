@@ -85,6 +85,75 @@ internal static partial class DesignerSourceEdits
         return Replace(source, element.Offset, element.EndOffset - element.Offset, string.Empty);
     }
 
+    internal static string CloneSubtreeMarkup(string source, CompiledUiDescription model, int index,
+        IReadOnlyDictionary<string, string> idMap, IReadOnlyDictionary<string, string> radioGroupMap)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(idMap);
+        ArgumentNullException.ThrowIfNull(radioGroupMap);
+        RejectAuthoredMenuEdit(model, index);
+        var document = Parse(source);
+        var (_, root) = GetNode(document, model, index);
+        if (index == model.RootNodeIndex || root.EndOffset <= root.Offset ||
+            root.EndBoundary == HtmlUiCompiler.EndBoundaryKind.OmittedEndTag)
+            throw Unsupported("The selected subtree has no safe authored source range.");
+
+        var edits = new List<(int Offset, int Length, string Text)>();
+        for (int nodeIndex = 0; nodeIndex < model.Nodes.Count; nodeIndex++)
+        {
+            if (nodeIndex != index && !IsDescendantOf(model, index, nodeIndex)) continue;
+            var (node, element) = GetNode(document, model, nodeIndex);
+            if (element.Offset < root.Offset || element.EndOffset > root.EndOffset)
+                throw Unsupported("A compiled descendant falls outside the selected source subtree.");
+            if (element.Attributes.TryGetValue("id", out var idAttribute))
+            {
+                if (node.Id is not string id || !string.Equals(idAttribute.Value, id, StringComparison.Ordinal) ||
+                    !idMap.TryGetValue(id, out string? clonedId))
+                    throw Unsupported("An authored ID in the copied subtree cannot be remapped unambiguously.");
+                edits.Add((idAttribute.RawValueOffset - root.Offset, idAttribute.RawValueLength,
+                    EncodeAttribute(clonedId, idAttribute.QuoteCharacter)));
+            }
+            else if (node.Id is not null)
+            {
+                throw Unsupported("A compiled ID has no matching authored id attribute.");
+            }
+
+            if (element.Attributes.TryGetValue("for", out var labelFor) && idMap.TryGetValue(labelFor.Value, out string? clonedTarget))
+                edits.Add((labelFor.RawValueOffset - root.Offset, labelFor.RawValueLength,
+                    EncodeAttribute(clonedTarget, labelFor.QuoteCharacter)));
+            if (element.Attributes.TryGetValue("data-gubb-group", out var radioGroup))
+            {
+                if (!radioGroupMap.TryGetValue(radioGroup.Value, out string? clonedGroup))
+                    throw Unsupported("A radio group in the copied subtree cannot be remapped unambiguously.");
+                edits.Add((radioGroup.RawValueOffset - root.Offset, radioGroup.RawValueLength,
+                    EncodeAttribute(clonedGroup, radioGroup.QuoteCharacter)));
+            }
+        }
+
+        string markup = source.Substring(root.Offset, root.EndOffset - root.Offset);
+        foreach ((int offset, int length, string text) in edits.OrderByDescending(edit => edit.Offset))
+            markup = Replace(markup, offset, length, text);
+        return markup;
+    }
+
+    private static bool IsDescendantOf(CompiledUiDescription model, int ancestor, int node)
+    {
+        for (int parent = FindParent(model, node); parent >= 0; parent = FindParent(model, parent))
+            if (parent == ancestor) return true;
+        return false;
+    }
+
+    private static string EncodeAttribute(string value, char quoteCharacter)
+    {
+        string encoded = EncodeText(value);
+        return quoteCharacter switch
+        {
+            '\'' => encoded.Replace("'", "&#39;", StringComparison.Ordinal),
+            '"' => encoded.Replace("\"", "&quot;", StringComparison.Ordinal),
+            _ => throw Unsupported("The copied source attribute has no supported quote character.")
+        };
+    }
+
     internal static string SwapAdjacentSiblings(string source, CompiledUiDescription model,
         int firstIndex, int secondIndex)
     {

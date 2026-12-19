@@ -61,6 +61,10 @@ internal sealed class DesignerSurface : IDisposable
     private TextBlock? _status;
     private Rectangle? _dropLine;
     private Rectangle? _selectedControlOutline;
+    private Thumb? _resizeRightThumb;
+    private Thumb? _resizeBottomThumb;
+    private Thumb? _resizeCornerThumb;
+    private TextBlock? _resizeFeedback;
     private Border? _dropContainer;
     private Thumb? _resizeThumb;
     private RadioButton[] _modeButtons = Array.Empty<RadioButton>();
@@ -80,6 +84,21 @@ internal sealed class DesignerSurface : IDisposable
     private bool _hasInputOverride;
     private bool _previousInputOptionWasLocal;
     private bool _previousInputOption;
+    private Point? _structureDragStart;
+    private Point _structureDragPoint;
+    private int? _structureDragNodeIndex;
+    private long _structureDragFrameId;
+    private ITextSnapshot? _structureDragSnapshot;
+    private bool _structureDragStarted;
+    private CanvasDropHint? _structureDropHint;
+    private int? _structureInsertionOffset;
+    private long _structureDragGeneration;
+    private bool _structureProbeInFlight;
+    private double _resizeChangeWidth;
+    private double _resizeChangeHeight;
+    private long _resizeFrameId;
+    private int? _resizeNodeIndex;
+    private ITextSnapshot? _resizeSnapshot;
     private double _splitHeight = InitialSplitHeight;
     private DesignerViewMode _mode = DesignerViewMode.Split;
 
@@ -689,6 +708,7 @@ internal sealed class DesignerSurface : IDisposable
 
     public void ShowDesigner()
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (_disposed)
             return;
 
@@ -705,6 +725,8 @@ internal sealed class DesignerSurface : IDisposable
         if (_disposed || _mode == mode)
             return;
 
+        CancelStructureDrag("The designer view changed. The move was cancelled.");
+        CancelControlResize();
         InvalidateDropHint();
         _selectionGeneration++;
         ClearSelectedControl();
@@ -855,19 +877,32 @@ internal sealed class DesignerSurface : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        FinishStructureDrag();
+        CancelControlResize();
         InvalidateDropHint();
         _refreshTimer.Stop();
         RestoreTextInputOption();
         _view.Closed -= OnViewClosed;
         _view.Caret.PositionChanged -= OnCaretPositionChanged;
         if (_viewport is not null) { _viewport.DragLeave -= OnCanvasDragLeave; _viewport.SizeChanged -= OnViewportSizeChanged; }
+        if (_viewport is not null)
+        {
+            _viewport.MouseMove -= OnCanvasMouseMove;
+            _viewport.MouseLeftButtonUp -= OnCanvasMouseLeftButtonUp;
+            _viewport.LostMouseCapture -= OnCanvasLostMouseCapture;
+        }
+        if (_canvas is not null) _canvas.PreviewKeyDown -= OnCanvasPreviewKeyDown;
         _body.SizeChanged -= OnBodySizeChanged;
         _worker.Dispose();
         if (_resizeThumb is not null) { _resizeThumb.DragDelta -= ResizeDesigner; _resizeThumb.KeyDown -= ResizeDesignerByKeyboard; }
+        if (_resizeRightThumb is not null) DetachControlResizeThumb(_resizeRightThumb);
+        if (_resizeBottomThumb is not null) DetachControlResizeThumb(_resizeBottomThumb);
+        if (_resizeCornerThumb is not null) DetachControlResizeThumb(_resizeCornerThumb);
     }
 
     private void BuildContent()
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         var strip = new DockPanel { Height = SourceStripHeight, Margin = new Thickness(8, 3, 8, 3), LastChildFill = true };
         var title = new TextBlock { Text = "Gubb Designer", Foreground = GubbDark.TextBrush, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 16, 0) };
         DockPanel.SetDock(title, Dock.Left); strip.Children.Add(title);
@@ -883,6 +918,21 @@ internal sealed class DesignerSurface : IDisposable
         var accent = new SolidColorBrush(Color.FromRgb(38, 198, 218));
         _selectedControlOutline = new Rectangle { Stroke = accent, StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         _viewport.Children.Add(_selectedControlOutline);
+        _resizeRightThumb = CreateControlResizeThumb(Cursors.SizeWE, "Resize control width", ResizeAxis.Width);
+        _resizeBottomThumb = CreateControlResizeThumb(Cursors.SizeNS, "Resize control height", ResizeAxis.Height);
+        _resizeCornerThumb = CreateControlResizeThumb(Cursors.SizeNWSE, "Resize control width and height", ResizeAxis.Both);
+        _viewport.Children.Add(_resizeRightThumb);
+        _viewport.Children.Add(_resizeBottomThumb);
+        _viewport.Children.Add(_resizeCornerThumb);
+        _resizeFeedback = new TextBlock
+        {
+            Foreground = GubbDark.TextBrush,
+            Background = new SolidColorBrush(Color.FromArgb(220, 24, 27, 32)),
+            Padding = new Thickness(4, 2, 4, 2),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false
+        };
+        _viewport.Children.Add(_resizeFeedback);
         _dropLine = new Rectangle { Fill = accent, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         _dropContainer = new Border { BorderBrush = accent, BorderThickness = new Thickness(2), Background = new SolidColorBrush(Color.FromArgb(20, 38, 198, 218)), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         _viewport.Children.Add(_dropContainer);
@@ -897,6 +947,11 @@ internal sealed class DesignerSurface : IDisposable
         _viewport.DragLeave += OnCanvasDragLeave;
         _viewport.SizeChanged += OnViewportSizeChanged;
         _viewport.MouseLeftButtonDown += OnCanvasMouseLeftButtonDown;
+        _viewport.MouseMove += OnCanvasMouseMove;
+        _viewport.MouseLeftButtonUp += OnCanvasMouseLeftButtonUp;
+        _viewport.LostMouseCapture += OnCanvasLostMouseCapture;
+        _canvas.PreviewKeyDown += OnCanvasPreviewKeyDown;
+        _canvas.ContextMenu = CreateStructureContextMenu();
         _viewport.Drop += OnCanvasDrop;
         Grid.SetRow(_canvas, 0); _body.Children.Add(_canvas);
         Grid.SetRow(_sourceWorkspace, 2); _body.Children.Add(_sourceWorkspace);
@@ -910,6 +965,226 @@ internal sealed class DesignerSurface : IDisposable
     {
         var button = new RadioButton { Content = label, IsChecked = _mode == mode, Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 4, 0), Focusable = true, ToolTip = $"Show the {label.ToLowerInvariant()} view" };
         GubbDark.ApplyRadioButton(button, _mode == mode); button.Checked += (_, _) => SetMode(mode); return button;
+    }
+
+    private enum ResizeAxis { Width, Height, Both }
+
+    private Thumb CreateControlResizeThumb(Cursor cursor, string name, ResizeAxis axis)
+    {
+        var thumb = new Thumb
+        {
+            Width = 9,
+            Height = 9,
+            Cursor = cursor,
+            Background = GubbDark.FocusBrush,
+            BorderBrush = GubbDark.SurfaceBrush,
+            BorderThickness = new Thickness(1),
+            Visibility = Visibility.Collapsed,
+            Tag = axis,
+            ToolTip = name,
+            Focusable = true
+        };
+        AutomationProperties.SetName(thumb, name);
+        thumb.DragStarted += OnControlResizeStarted;
+        thumb.DragDelta += OnControlResizeDelta;
+        thumb.DragCompleted += OnControlResizeCompleted;
+        return thumb;
+    }
+
+    private void DetachControlResizeThumb(Thumb thumb)
+    {
+        thumb.DragStarted -= OnControlResizeStarted;
+        thumb.DragDelta -= OnControlResizeDelta;
+        thumb.DragCompleted -= OnControlResizeCompleted;
+    }
+
+    private ContextMenu CreateStructureContextMenu()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var menu = new ContextMenu();
+        MenuItem delete = CreateStructureMenuItem("Delete", "delete");
+        MenuItem duplicate = CreateStructureMenuItem("Duplicate", "duplicate");
+        menu.Items.Add(delete);
+        menu.Items.Add(duplicate);
+        menu.Opened += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            bool operationIsIdle = !_dropInFlight && !_renderInFlight && !_structureProbeInFlight &&
+                !_sharedCssEditInFlight;
+            bool hasCurrentSource = _displayedSnapshot is ITextSnapshot snapshot &&
+                ReferenceEquals(snapshot, _buffer.CurrentSnapshot) &&
+                _selectedNodeFrameId == _displayedFrameId;
+            bool canEdit = operationIsIdle && _selectedNodeIndex.HasValue && hasCurrentSource;
+            delete.IsEnabled = canEdit;
+            duplicate.IsEnabled = canEdit;
+            delete.ToolTip = duplicate.ToolTip = canEdit ? null : "Select a current source-mapped control first.";
+        };
+        return menu;
+    }
+
+    private MenuItem CreateStructureMenuItem(string title, string kind)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var item = new MenuItem { Header = title, Tag = kind };
+        item.Click += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (_selectedNodeIndex is int nodeIndex)
+                RequestStructureEdit(kind, nodeIndex, _displayedFrameId, 0, 0, 0, 0, null);
+        };
+        return item;
+    }
+
+    private void OnCanvasPreviewKeyDown(object sender, KeyEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (args.Key == Key.Escape && _structureDragStart is not null)
+        {
+            CancelStructureDrag("Move cancelled.");
+            args.Handled = true;
+            return;
+        }
+
+        if (_selectedNodeIndex is not int nodeIndex || _selectedNodeFrameId != _displayedFrameId)
+            return;
+
+        if (args.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            RequestStructureEdit("delete", nodeIndex, _displayedFrameId, 0, 0, 0, 0, null);
+            args.Handled = true;
+            return;
+        }
+
+        if (args.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            RequestStructureEdit("duplicate", nodeIndex, _displayedFrameId, 0, 0, 0, 0, null);
+            args.Handled = true;
+        }
+    }
+
+    private void OnControlResizeStarted(object sender, DragStartedEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_sharedCssEditInFlight)
+        {
+            CancelControlResize();
+            SetStatus("Wait for the shared CSS edit to finish before resizing this control.");
+            return;
+        }
+
+        if (_selectedNodeIndex is not int nodeIndex)
+        {
+            CancelControlResize();
+            return;
+        }
+
+        bool frameIsCurrent = IsDisplayedFrameCurrent();
+        CanvasSourceControl? selectedControl = _displayedSourceControls
+            .FirstOrDefault(control => control.NodeIndex == nodeIndex);
+        if (!frameIsCurrent || selectedControl is null || !selectedControl.HasPlacement)
+        {
+            CancelControlResize();
+            SetStatus("This control has no visible placement to resize.");
+            return;
+        }
+
+        _resizeFrameId = _displayedFrameId;
+        _resizeNodeIndex = nodeIndex;
+        _resizeSnapshot = _displayedSnapshot;
+        _resizeChangeWidth = 0;
+        _resizeChangeHeight = 0;
+    }
+
+    private void OnControlResizeDelta(object sender, DragDeltaEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_resizeNodeIndex is not int nodeIndex)
+        {
+            CancelControlResize();
+            return;
+        }
+
+        bool frameChanged = _resizeFrameId != _displayedFrameId;
+        bool sourceChanged = _resizeSnapshot is null || !ReferenceEquals(_resizeSnapshot, _buffer.CurrentSnapshot);
+        if (frameChanged || sourceChanged)
+        {
+            CancelControlResize();
+            return;
+        }
+
+        ResizeAxis axis = (ResizeAxis)((Thumb)sender).Tag;
+        if (axis is ResizeAxis.Width or ResizeAxis.Both)
+            _resizeChangeWidth += args.HorizontalChange;
+        if (axis is ResizeAxis.Height or ResizeAxis.Both)
+            _resizeChangeHeight += args.VerticalChange;
+
+        CanvasSourceControl? control = _displayedSourceControls.FirstOrDefault(item => item.NodeIndex == nodeIndex);
+        if (control is null || !control.HasPlacement)
+        {
+            CancelControlResize();
+            return;
+        }
+
+        ShowResizedSelection(control, _resizeChangeWidth, _resizeChangeHeight);
+    }
+
+    private void OnControlResizeCompleted(object sender, DragCompletedEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (args.Canceled || _resizeNodeIndex is not int nodeIndex)
+        {
+            CancelControlResize();
+            return;
+        }
+
+        bool frameChanged = _resizeFrameId != _displayedFrameId;
+        bool sourceChanged = _resizeSnapshot is null || !ReferenceEquals(_resizeSnapshot, _buffer.CurrentSnapshot);
+        if (frameChanged || sourceChanged)
+        {
+            CancelControlResize();
+            return;
+        }
+
+        double width = _resizeChangeWidth;
+        double height = _resizeChangeHeight;
+        long frameId = _resizeFrameId;
+        CancelControlResize();
+        if (width == 0 && height == 0)
+            return;
+
+        RequestStructureEdit("resize", nodeIndex, frameId, 0, 0, width, height, null);
+    }
+
+    private void ShowResizedSelection(CanvasSourceControl control, double changeWidth, double changeHeight)
+    {
+        double width = Math.Max(1, control.Width + changeWidth);
+        double height = Math.Max(1, control.Height + changeHeight);
+        if (_selectedControlOutline is not null)
+        {
+            _selectedControlOutline.Width = width;
+            _selectedControlOutline.Height = height;
+        }
+        if (_resizeFeedback is null)
+            return;
+
+        _resizeFeedback.Text = $"{width:0.#} × {height:0.#} DIP";
+        _resizeFeedback.Margin = new Thickness(control.X, Math.Max(0, control.Y - 26), 0, 0);
+        _resizeFeedback.Visibility = Visibility.Visible;
+    }
+
+    private void CancelControlResize()
+    {
+        _resizeNodeIndex = null;
+        _resizeSnapshot = null;
+        _resizeChangeWidth = 0;
+        _resizeChangeHeight = 0;
+        if (_resizeFeedback is not null)
+            _resizeFeedback.Visibility = Visibility.Collapsed;
+        if (_selectedNodeIndex is int nodeIndex)
+        {
+            CanvasSourceControl? control = _displayedSourceControls.FirstOrDefault(item => item.NodeIndex == nodeIndex);
+            ShowSelectedControl(control);
+        }
     }
 
     private void RefreshTick(object? sender, EventArgs args)
@@ -960,6 +1235,14 @@ internal sealed class DesignerSurface : IDisposable
             Math.Abs(dpiScale - _lastScale) < 0.001;
         if (formIsUnchanged && !cssChanged && viewportIsUnchanged)
             return;
+
+        if (_structureDragSnapshot is not null && !ReferenceEquals(_structureDragSnapshot, snapshot))
+            CancelStructureDrag("The form changed during the move. The move was cancelled.");
+        else if (_structureDragSnapshot is not null && cssChanged)
+            CancelStructureDrag("The form's CSS changed during the move. The move was cancelled.");
+        if (_resizeSnapshot is not null &&
+            (!ReferenceEquals(_resizeSnapshot, snapshot) || cssChanged))
+            CancelControlResize();
 
         _lastRequestedSnapshot = snapshot;
         _lastWidth = viewportWidth;
@@ -1106,6 +1389,8 @@ internal sealed class DesignerSurface : IDisposable
     private void OnViewportSizeChanged(object sender, SizeChangedEventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        CancelStructureDrag("The canvas changed size. The move was cancelled.");
+        CancelControlResize();
         InvalidateDropHint();
         ClearSelectedControl();
     }
@@ -1190,30 +1475,68 @@ internal sealed class DesignerSurface : IDisposable
         return true;
     }
 
+    public void RequestStructureEditFromOutline(string kind, long frameId, int nodeIndex, Action<string>? reportStatus = null)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        RequestStructureEdit(kind, nodeIndex, frameId, 0, 0, 0, 0,
+            reportStatus is null ? null : (_, message) => reportStatus(message));
+    }
+
     private void ShowSelectedControl(CanvasSourceControl? control)
     {
-        if (_selectedControlOutline is null || control is null ||
+        ShowSelectedControl(control, control?.Width ?? 0, control?.Height ?? 0);
+    }
+
+    private void ShowSelectedControl(CanvasSourceControl? control, double width, double height)
+    {
+        if (_selectedControlOutline is null || control is null || !control.HasPlacement ||
             control.Width <= 0 || control.Height <= 0 ||
             double.IsNaN(control.X) || double.IsInfinity(control.X) ||
             double.IsNaN(control.Y) || double.IsInfinity(control.Y) ||
-            double.IsNaN(control.Width) || double.IsInfinity(control.Width) ||
-            double.IsNaN(control.Height) || double.IsInfinity(control.Height))
+            double.IsNaN(width) || double.IsInfinity(width) ||
+            double.IsNaN(height) || double.IsInfinity(height))
         {
             if (_selectedControlOutline is not null)
                 _selectedControlOutline.Visibility = Visibility.Collapsed;
+            HideResizeHandles();
             return;
         }
 
-        _selectedControlOutline.Width = control.Width;
-        _selectedControlOutline.Height = control.Height;
+        _selectedControlOutline.Width = width;
+        _selectedControlOutline.Height = height;
         _selectedControlOutline.Margin = new Thickness(control.X, control.Y, 0, 0);
         _selectedControlOutline.Visibility = Visibility.Visible;
+        PositionResizeThumb(_resizeRightThumb, control.X + width - 4.5, control.Y + height / 2 - 4.5);
+        PositionResizeThumb(_resizeBottomThumb, control.X + width / 2 - 4.5, control.Y + height - 4.5);
+        PositionResizeThumb(_resizeCornerThumb, control.X + width - 4.5, control.Y + height - 4.5);
+        bool showHandles = _resizeNodeIndex is null;
+        SetResizeHandleVisibility(showHandles ? Visibility.Visible : Visibility.Collapsed);
     }
+
+    private static void PositionResizeThumb(Thumb? thumb, double x, double y)
+    {
+        if (thumb is null)
+            return;
+        thumb.HorizontalAlignment = HorizontalAlignment.Left;
+        thumb.VerticalAlignment = VerticalAlignment.Top;
+        thumb.Margin = new Thickness(x, y, 0, 0);
+    }
+
+    private void SetResizeHandleVisibility(Visibility visibility)
+    {
+        if (_resizeRightThumb is not null) _resizeRightThumb.Visibility = visibility;
+        if (_resizeBottomThumb is not null) _resizeBottomThumb.Visibility = visibility;
+        if (_resizeCornerThumb is not null) _resizeCornerThumb.Visibility = visibility;
+    }
+
+    private void HideResizeHandles() => SetResizeHandleVisibility(Visibility.Collapsed);
 
     private void ClearSelectedControl()
     {
         SetSelectedNode(null);
         ShowSelectedControl(null);
+        if (_resizeFeedback is not null)
+            _resizeFeedback.Visibility = Visibility.Collapsed;
     }
 
     private void OnCanvasMouseLeftButtonDown(object sender, MouseButtonEventArgs args)
@@ -1230,10 +1553,70 @@ internal sealed class DesignerSurface : IDisposable
         }
 
         Point point = args.GetPosition(_viewport);
+        CanvasSourceControl? selectedControl = _selectedNodeIndex is int selectedNodeIndex
+            ? _displayedSourceControls.FirstOrDefault(control => control.NodeIndex == selectedNodeIndex)
+            : null;
+        bool pointIsOnSelectedControl = selectedControl is { HasPlacement: true } &&
+            point.X >= selectedControl.X && point.X <= selectedControl.X + selectedControl.Width &&
+            point.Y >= selectedControl.Y && point.Y <= selectedControl.Y + selectedControl.Height;
+        if (pointIsOnSelectedControl && _selectedNodeIndex is int selectedIndex)
+        {
+            _structureDragStart = point;
+            _structureDragPoint = point;
+            _structureDragNodeIndex = selectedIndex;
+            _structureDragFrameId = _displayedFrameId;
+            _structureDragSnapshot = _displayedSnapshot;
+            _structureDragStarted = false;
+            _structureDragGeneration++;
+            if (!Mouse.Capture(_viewport, CaptureMode.Element))
+            {
+                FinishStructureDrag();
+                SetStatus("Visual Studio could not capture the canvas pointer, so the move was cancelled.");
+                args.Handled = true;
+                return;
+            }
+            _canvas?.Focus();
+            args.Handled = true;
+            return;
+        }
+
+        RequestCanvasSelection(point);
+        args.Handled = true;
+        _canvas?.Focus();
+    }
+
+    private void RequestCanvasSelection(Point point)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_mode == DesignerViewMode.Source || _renderInFlight || _dropInFlight ||
+            _viewport is null || _displayedSnapshot is not ITextSnapshot snapshot)
+        {
+            ClearSelectedControl();
+            return;
+        }
+
+        bool frameIsCurrent;
+        try
+        {
+            frameIsCurrent = IsDisplayedFrameCurrent();
+        }
+        catch (Exception ex)
+        {
+            ClearSelectedControl();
+            SetStatus($"Could not check the current canvas frame: {ex.Message}");
+            return;
+        }
+
+        if (!frameIsCurrent)
+        {
+            ClearSelectedControl();
+            SetStatus("The form changed. Wait for the preview to refresh, then select a control again.");
+            return;
+        }
+
         long generation = ++_selectionGeneration;
         ClearSelectedControl();
         long frameId = _displayedFrameId;
-        ITextSnapshot snapshot = _displayedSnapshot!;
         string cssBufferStamp = _displayedCssBufferStamp;
         string cssDiskStamp = _displayedCssDiskStamp;
         double width = _displayedWidth;
@@ -1247,8 +1630,422 @@ internal sealed class DesignerSurface : IDisposable
             DropX = point.X,
             DropY = point.Y
         };
+        _ = SelectCanvasPointAsync(request, snapshot, frameId, generation, cssBufferStamp, cssDiskStamp,
+            width, height, scale);
+    }
+
+    private void OnCanvasMouseMove(object sender, MouseEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_structureDragStart is not Point start || _viewport is null || args.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        Point point = args.GetPosition(_viewport);
+        bool pointerMoved = point != _structureDragPoint;
+        if (pointerMoved)
+        {
+            _structureDragGeneration++;
+            _structureDropHint = null;
+            _structureInsertionOffset = null;
+            HideDropHint();
+        }
+        _structureDragPoint = point;
+        if (!_structureDragStarted)
+        {
+            bool passedDragThreshold = Math.Abs(point.X - start.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+                Math.Abs(point.Y - start.Y) >= SystemParameters.MinimumVerticalDragDistance;
+            if (!passedDragThreshold)
+                return;
+
+            _structureDragStarted = true;
+            _selectionGeneration++;
+            InvalidateDropHint();
+            _canvas?.Focus();
+        }
+
+        if (!_structureProbeInFlight && _structureDropHint is null && _structureDragNodeIndex is not null)
+            StartMoveProbe();
+    }
+
+    private void OnCanvasMouseLeftButtonUp(object sender, MouseButtonEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_structureDragStart is null)
+            return;
+
+        Point point = _viewport is null ? _structureDragPoint : args.GetPosition(_viewport);
+        bool shouldMove = _structureDragStarted && _structureDropHint is not null &&
+            _structureInsertionOffset.HasValue && point == _structureDragPoint;
+        bool dragWasStarted = _structureDragStarted;
+        int? nodeIndex = _structureDragNodeIndex;
+        long frameId = _structureDragFrameId;
+        FinishStructureDrag();
+        if (!dragWasStarted)
+        {
+            RequestCanvasSelection(point);
+            _canvas?.Focus();
+            args.Handled = true;
+            return;
+        }
+
+        if (!shouldMove || nodeIndex is not int selectedNode)
+        {
+            SetStatus("Move cancelled. Wait for a valid insertion preview over a supported container.");
+            args.Handled = true;
+            return;
+        }
+
+        RequestStructureEdit("move", selectedNode, frameId, point.X, point.Y, 0, 0, null);
         args.Handled = true;
-        _ = SelectCanvasPointAsync(request, snapshot, frameId, generation, cssBufferStamp, cssDiskStamp, width, height, scale);
+    }
+
+    private void OnCanvasLostMouseCapture(object sender, MouseEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_structureDragStart is not null)
+            CancelStructureDrag("Move cancelled.");
+    }
+
+    private void FinishStructureDrag()
+    {
+        _structureDragStart = null;
+        _structureDragNodeIndex = null;
+        _structureDragSnapshot = null;
+        _structureDragStarted = false;
+        _structureDragGeneration++;
+        _structureDropHint = null;
+        _structureInsertionOffset = null;
+        HideDropHint();
+        if (Mouse.Captured == _viewport)
+            Mouse.Capture(null);
+    }
+
+    private void CancelStructureDrag(string message)
+    {
+        if (_structureDragStart is null)
+            return;
+
+        bool dragWasStarted = _structureDragStarted;
+        FinishStructureDrag();
+        if (dragWasStarted && !_disposed)
+            SetStatus(message);
+    }
+
+    private void StartMoveProbe()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_sharedCssEditInFlight)
+        {
+            CancelStructureDrag("Wait for the shared CSS edit to finish before moving this control.");
+            return;
+        }
+
+        if (_viewport is null || _structureDragNodeIndex is not int nodeIndex ||
+            _structureDragSnapshot is not ITextSnapshot snapshot)
+            return;
+
+        if (_cssCapture is null)
+        {
+            CancelStructureDrag("Visual Studio could not read the form's open CSS documents. The move was cancelled.");
+            return;
+        }
+
+        bool frameIsCurrent;
+        try
+        {
+            frameIsCurrent = IsDisplayedFrameCurrent();
+        }
+        catch (Exception ex)
+        {
+            CancelStructureDrag("Could not check the current canvas frame. The move was cancelled.");
+            SetStatus($"Could not check the current canvas frame: {ex.Message}");
+            return;
+        }
+
+        if (!frameIsCurrent)
+        {
+            CancelStructureDrag("The canvas frame changed during the move. The move was cancelled.");
+            return;
+        }
+
+        string cssBufferStamp;
+        List<CanvasCssDraft> cssDrafts;
+        try
+        {
+            cssDrafts = _cssCapture.Capture(out cssBufferStamp);
+        }
+        catch (Exception ex)
+        {
+            CancelStructureDrag("Could not read open CSS documents. The move was cancelled.");
+            SetStatus($"Could not read open CSS documents: {ex.Message}");
+            return;
+        }
+
+        if (!ReferenceEquals(snapshot, _buffer.CurrentSnapshot) ||
+            !string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal))
+        {
+            CancelStructureDrag("The form or its CSS changed during the move. The move was cancelled.");
+            return;
+        }
+
+        Point probePoint = _structureDragPoint;
+        long dragGeneration = _structureDragGeneration;
+        long frameId = _structureDragFrameId;
+        double scale = _displayedScale;
+        var request = new CanvasRequest
+        {
+            RequestId = ++_requestId,
+            Operation = "move-probe",
+            FormPath = _formPath,
+            ProjectRoot = _projectRoot,
+            Html = snapshot.GetText(),
+            CssDrafts = cssDrafts,
+            Width = _displayedWidth,
+            Height = _displayedHeight,
+            Scale = scale,
+            FrameId = frameId,
+            NodeIndex = nodeIndex,
+            DropX = probePoint.X,
+            DropY = probePoint.Y
+        };
+        _structureProbeInFlight = true;
+        _ = MoveProbeAsync(request, snapshot, frameId, nodeIndex, dragGeneration, probePoint,
+            cssBufferStamp, scale);
+    }
+
+    private async System.Threading.Tasks.Task MoveProbeAsync(CanvasRequest request, ITextSnapshot snapshot,
+        long frameId, int nodeIndex, long dragGeneration, Point point, string cssBufferStamp, double scale)
+    {
+        try
+        {
+            CanvasResponse response = await _worker.SendAsync(request).ConfigureAwait(false);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            bool dragIsActive = _structureDragStart is not null && _structureDragStarted;
+            bool requestIsCurrent = dragGeneration == _structureDragGeneration &&
+                ReferenceEquals(snapshot, _buffer.CurrentSnapshot) && frameId == _displayedFrameId &&
+                _structureDragFrameId == frameId && _structureDragNodeIndex == nodeIndex &&
+                _structureDragPoint == point;
+            bool geometryIsCurrent = _viewport is not null &&
+                GeometryMatches(_displayedWidth, _displayedHeight, scale);
+            bool sourceStyleIsCurrent = string.Equals(CaptureCurrentCssBufferStamp(), cssBufferStamp, StringComparison.Ordinal) &&
+                string.Equals(GetResolvedCssDiskStamp(), _displayedCssDiskStamp, StringComparison.Ordinal);
+            bool dragIsCurrent = !_disposed && !_view.IsClosed && dragIsActive && requestIsCurrent &&
+                geometryIsCurrent && sourceStyleIsCurrent;
+            if (!dragIsCurrent || request.RequestId != response.RequestId)
+                return;
+
+            if (!response.Success)
+            {
+                _structureDropHint = null;
+                _structureInsertionOffset = null;
+                HideDropHint();
+                SetStatus(string.IsNullOrWhiteSpace(response.Error)
+                    ? "This control cannot be moved to that location."
+                    : response.Error);
+                return;
+            }
+
+            if (response.FrameId != frameId)
+                return;
+
+            if (response.DropHint is null || response.InsertionOffset is not int offset ||
+                offset < 0 || offset > snapshot.Length)
+            {
+                _structureDropHint = null;
+                _structureInsertionOffset = null;
+                HideDropHint();
+                SetStatus("Move to a supported container with an unambiguous insertion point.");
+                return;
+            }
+
+            _structureDropHint = response.DropHint;
+            _structureInsertionOffset = offset;
+            ShowDropHint(response.DropHint);
+        }
+        catch (Exception ex)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (!_disposed && dragGeneration == _structureDragGeneration)
+                SetStatus($"Could not preview the move: {ex.Message}");
+        }
+        finally
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _structureProbeInFlight = false;
+            bool dragContinuedWhileProbeWasRunning = dragGeneration != _structureDragGeneration;
+            if (dragContinuedWhileProbeWasRunning &&
+                _structureDragStart is not null && _structureDragStarted && !_disposed)
+                StartMoveProbe();
+        }
+    }
+
+    private void RequestStructureEdit(string kind, int nodeIndex, long frameId, double dropX, double dropY,
+        double changeWidth, double changeHeight, Action<bool, string>? completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_dropInFlight || _renderInFlight || _structureProbeInFlight || _sharedCssEditInFlight)
+        {
+            string busy = "Wait for the current canvas operation to finish, then try again.";
+            SetStatus(busy);
+            completed?.Invoke(false, busy);
+            return;
+        }
+
+        bool selectionIsCurrent = frameId == _displayedFrameId &&
+            _selectedNodeFrameId == frameId && _selectedNodeIndex == nodeIndex;
+        if (!selectionIsCurrent)
+        {
+            string stale = "The form changed. Wait for the preview to refresh, then try again.";
+            SetStatus(stale);
+            completed?.Invoke(false, stale);
+            return;
+        }
+
+        ApplyStructureEdit(kind, frameId, nodeIndex, dropX, dropY, changeWidth, changeHeight, completed);
+    }
+
+    private void ApplyStructureEdit(string kind, long frameId, int nodeIndex, double dropX, double dropY,
+        double changeWidth, double changeHeight, Action<bool, string>? completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!TryCreatePropertyRequest("structure", frameId, nodeIndex, out CanvasRequest? request,
+                out ITextSnapshot? snapshot, out string cssBufferStamp, out string cssDiskStamp, out string failure))
+        {
+            CompleteStructureEditFailure(failure, completed);
+            return;
+        }
+
+        request!.DropX = dropX;
+        request.DropY = dropY;
+        request.StructureEdit = new CanvasStructureEdit
+        {
+            Kind = kind,
+            ChangeWidth = changeWidth,
+            ChangeHeight = changeHeight
+        };
+        _dropInFlight = true;
+        SetStatus(kind switch
+        {
+            "delete" => "Deleting control…",
+            "duplicate" => "Duplicating control…",
+            "move" => "Moving control…",
+            "resize" => "Applying control size…",
+            _ => "Editing control…"
+        });
+        _ = ApplyStructureEditAsync(request, snapshot!, frameId, nodeIndex, cssBufferStamp, cssDiskStamp, completed);
+    }
+
+    private void CompleteStructureEditFailure(string message, Action<bool, string>? completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _dropInFlight = false;
+        SetStatus(message);
+        completed?.Invoke(false, message);
+        if (!_disposed && !_view.IsClosed)
+            RefreshTick(this, EventArgs.Empty);
+    }
+
+    private async System.Threading.Tasks.Task ApplyStructureEditAsync(CanvasRequest request, ITextSnapshot snapshot,
+        long frameId, int nodeIndex, string cssBufferStamp, string cssDiskStamp,
+        Action<bool, string>? completed)
+    {
+        try
+        {
+            CanvasResponse response = await _worker.SendAsync(request).ConfigureAwait(false);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            bool requestIsCurrent = IsCurrentPropertyRequest(
+                request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp);
+            bool responseMatches = response.RequestId == request.RequestId && response.FrameId == frameId;
+            if (!requestIsCurrent || !responseMatches || !response.Success)
+            {
+                string failure = response.Error.Length > 0
+                    ? response.Error
+                    : "The form changed before the edit could be applied. No source was changed.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            if (response.Replacement is null || response.SelectionOffset is not int selectionOffset)
+            {
+                string failure = "The canvas worker did not return an editable source result.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            CanvasSourceReplacement replacement = response.Replacement;
+            if (replacement.Offset < 0 || replacement.Length < 0 ||
+                replacement.Offset > snapshot.Length || replacement.Length > snapshot.Length - replacement.Offset)
+            {
+                string failure = "The canvas worker returned an invalid source range. No source was changed.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            if (!_undoHistories.TryGetHistory(_buffer, out ITextUndoHistory history))
+            {
+                string failure = "Visual Studio did not provide undo history for this form, so no source was changed.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            if (!IsCurrentPropertyRequest(request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp))
+            {
+                string failure = "The form or selection changed before the edit could be applied. No source was changed.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            using ITextUndoTransaction transaction = history.CreateTransaction("Edit Gubb control structure");
+            using ITextEdit edit = _buffer.CreateEdit();
+            if (!edit.Replace(replacement.Offset, replacement.Length, replacement.Text))
+            {
+                transaction.Cancel();
+                string failure = "Visual Studio did not accept the structure edit.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            ITextSnapshot? applied = edit.Apply();
+            if (applied is null || edit.Canceled || selectionOffset < 0 || selectionOffset > applied.Length)
+            {
+                transaction.Cancel();
+                string failure = "Visual Studio did not accept the structure edit.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            ITrackingPoint selectionPin = applied.CreateTrackingPoint(selectionOffset, PointTrackingMode.Negative);
+            transaction.Complete();
+            _propertySelectionPin = selectionPin;
+            _lastRequestedSnapshot = null;
+            _displayedSnapshot = null;
+            _refreshTimer.Stop();
+            _refreshTimer.Start();
+            string success = $"Control {request.StructureEdit!.Kind} applied. Use Visual Studio Undo or Save.";
+            SetStatus(success);
+            completed?.Invoke(true, success);
+        }
+        catch (Exception ex)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            string failure = $"Could not apply the structure edit: {ex.Message}";
+            SetStatus(failure);
+            completed?.Invoke(false, failure);
+        }
+        finally
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            _dropInFlight = false;
+            if (!_disposed && !_view.IsClosed)
+                RefreshTick(this, EventArgs.Empty);
+        }
     }
 
     private async System.Threading.Tasks.Task SelectCanvasPointAsync(CanvasRequest request, ITextSnapshot snapshot,
@@ -1283,7 +2080,7 @@ internal sealed class DesignerSurface : IDisposable
                 ShowSelectedControl(null);
                 return;
             }
-            if (!NavigateToSource(control, snapshot, focusSource: true))
+            if (!NavigateToSource(control, snapshot, focusSource: false))
                 return;
             SetSelectedNode(nodeIndex);
             ShowSelectedControl(control);

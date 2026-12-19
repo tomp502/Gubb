@@ -23,6 +23,9 @@ internal sealed class GdiDesignerCanvas : IDisposable
     internal IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)> Placements =>
         _placements ?? throw new InvalidOperationException("Canvas layout has not completed.");
 
+    internal bool TryGetLayoutBox(UiElement element, out LayoutBox box) =>
+        _coordinator.TryGetLayoutPlacementForOwner(element, null, out box, out _);
+
     internal bool TryHitTest(double x, double y, double width, double height, out UiElement? target)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
