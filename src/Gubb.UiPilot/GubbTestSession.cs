@@ -298,6 +298,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         ActionAttempt attempt, CancellationToken deadline, bool reportDialogOpen = false)
     {
         Update(attempt, step => step with { Phase = "wait for exact owned dialog" });
+        (string Token, string WindowId, uint SurfaceId)? pinnedWaylandDialog = null;
         while (true)
         {
             TestingRequest request = new()
@@ -324,9 +325,32 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 observation.DialogToken is not { Length: 32 } tokenId || observation.DialogRole != role.ToString() ||
                 !string.Equals(window.Title, exactTitle, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Dialog selection returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
-            if (window.Host == "Wayland" &&
-                (window.KeyboardFocused != true || observation.Wayland is not { KeyboardEntered: true, Keyboard: not null }))
-                throw new InvalidOperationException("The selected Wayland dialog is not the exact keyboard-focused child.");
+            if (window.Host == "Wayland")
+            {
+                if (window.Handle != 0 || string.IsNullOrEmpty(window.Id) ||
+                    observation.Wayland is not { SurfaceId: > 0, TitleRevision: 0 } wayland ||
+                    window.Title != wayland.RequestedTitle || wayland.Marker != wayland.RequestedTitle)
+                    throw new InvalidOperationException("The selected Wayland dialog has no valid authenticated child identity.");
+
+                (string Token, string WindowId, uint SurfaceId) identity = (tokenId, window.Id, wayland.SurfaceId);
+                if (pinnedWaylandDialog is { } pinned && pinned != identity)
+                    throw new InvalidOperationException("The selected Wayland dialog changed identity while waiting for keyboard focus.");
+                pinnedWaylandDialog ??= identity;
+
+                bool hasKeyboardFocus = window.KeyboardFocused == true;
+                bool keyboardHasEntered = wayland.KeyboardEntered;
+                if (hasKeyboardFocus && keyboardHasEntered && wayland.Keyboard is null)
+                    throw new NotSupportedException("The authenticated Wayland dialog does not expose its keyboard protocol.");
+                if (!hasKeyboardFocus || !keyboardHasEntered || wayland.Keyboard is null)
+                {
+                    await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                    continue;
+                }
+            }
+            else if (pinnedWaylandDialog is not null)
+            {
+                throw new InvalidOperationException("The selected Wayland dialog changed native identity while waiting for keyboard focus.");
+            }
 
             VerifyDialogSelection(tokenId, observation);
             if (_dialogBinding is { } outgoing && outgoing.Token != tokenId)

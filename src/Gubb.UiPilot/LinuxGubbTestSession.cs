@@ -312,7 +312,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     private bool IsBlockedOwnerAfterLeave(TestingObservation observation, TestingWaylandObservation original)
     {
         if (observation is not { Status: "blocked" or "ok", Window: { Host: "Wayland", Handle: 0 } owner,
-                Wayland: { } wayland } || owner.Id != _windowId || wayland.Geometry != original.Geometry)
+                Wayland: { } wayland } || owner.Id != _windowId)
             throw new InvalidOperationException("The authenticated Wayland owner changed during dialog handoff.");
 
         VerifySameSurfaceIdentity(original);
@@ -1066,7 +1066,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             TestingWaylandInputReceipt[] batch;
             if (observed.Wayland?.Input is { Status: "ok" })
                 batch = ReadBatch(observed, cursor, kind == "pointer-button" ? before.Geometry : null,
-                    validateGeometry: kind == "pointer-button");
+                    validateGeometry: kind == "pointer-button" && !allowOwnerHandoff);
             else if (observed.Wayland?.Input is { } inputBatch)
                 throw new InvalidOperationException($"Wayland input receipts returned '{inputBatch.Status}' during delivery confirmation.");
             else if (observed.Status == "not-ready")
@@ -1257,7 +1257,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             if (final.Wayland?.Input is not { Status: "ok" })
                 throw new InvalidOperationException("Wayland input receipts were unavailable during the final dialog handoff check.");
 
-            TestingWaylandInputReceipt[] batch = ReadBatch(final, cursor);
+            TestingWaylandInputReceipt[] batch = ReadBatch(final, cursor, validateGeometry: false);
             foreach (TestingWaylandInputReceipt receipt in batch)
             {
                 if (receipt.Kind is not ("pointer-leave" or "keyboard-leave"))
@@ -1267,7 +1267,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             VerifySameSurfaceIdentity(before);
             if (final is not { Status: "blocked" or "ok", Window: { Host: "Wayland", Handle: 0 } owner,
                     Wayland: { } ownerWayland } || owner.Id != _windowId || !owner.InputBlocked ||
-                owner.KeyboardFocused == true || ownerWayland.KeyboardEntered || ownerWayland.Geometry != before.Geometry)
+                owner.KeyboardFocused == true || ownerWayland.KeyboardEntered)
                 throw new InvalidOperationException("The authenticated owner changed during the final dialog handoff check.");
 
             if (batch.Length == 0 && ownerWayland.InputSequence == cursor)

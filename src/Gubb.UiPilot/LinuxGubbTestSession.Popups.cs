@@ -644,19 +644,28 @@ internal sealed partial class LinuxGubbTestSession
         long cursor = before.InputSequence;
         int count = 0;
         bool ownerKeyboardLeft = false;
+        bool ownerHandoffConfirmed = false;
         var events = new List<GubbTestWaylandEvent>(2);
-        while (count < 2 || allowOwnerHandoff && !ownerKeyboardLeft)
+        while (count < 2 || allowOwnerHandoff && !ownerHandoffConfirmed)
         {
             TestingObservation observation = await ObserveAsync(new TestingRequest { AfterInputSequence = cursor }, attempt, token,
                 allowBlocked: allowOwnerHandoff)
                 .ConfigureAwait(false);
             if (observation.Wayland?.Input is not { Status: "ok" })
             {
+                if (allowOwnerHandoff)
+                {
+                    if (observation.Wayland?.Input is { } unavailableInput)
+                        throw new InvalidOperationException($"Wayland input receipts returned '{unavailableInput.Status}' during typed-target click confirmation.");
+                    if (observation.Status != "not-ready")
+                        throw new InvalidOperationException("Wayland input receipts were unavailable during typed-target click confirmation.");
+                }
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;
             }
 
-            TestingWaylandInputReceipt[] batch = ReadBatch(observation, cursor);
+            TestingWaylandInputReceipt[] batch = ReadBatch(observation, cursor,
+                validateGeometry: !allowOwnerHandoff);
             foreach (TestingWaylandInputReceipt receipt in batch)
             {
                 if (receipt.Kind == "keyboard-leave" && allowOwnerHandoff && count == 2)
@@ -681,29 +690,40 @@ internal sealed partial class LinuxGubbTestSession
                 count++;
                 if (count > 2) throw new InvalidOperationException("Wayland reported extra pointer input during the typed-target click.");
             }
+            Update(attempt, step => step with { WaylandInput = evidence with { Events = events.ToArray() } });
+
+            if (observation.Status == "not-ready" && allowOwnerHandoff && count == 2)
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
             if (allowOwnerHandoff && count == 2)
             {
-                bool ownerBlockedAfterLeave = IsBlockedOwnerAfterLeave(observation, before);
-                if (ownerKeyboardLeft && ownerBlockedAfterLeave)
+                if (observation.Status is not ("ok" or "blocked"))
+                    throw new InvalidOperationException($"Wayland typed-target click confirmation returned '{observation.Status}'. {observation.Detail}");
+                if (ownerKeyboardLeft && IsBlockedOwnerAfterLeave(observation, before))
                 {
                     await ConfirmOwnerHandoffAsync(before, cursor, evidence with { Events = events.ToArray() },
                         null, attempt, token).ConfigureAwait(false);
-                    return;
+                    ownerHandoffConfirmed = true;
+                    continue;
                 }
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;
             }
             if (observation.Status is not ("ok" or "not-ready"))
                 throw new InvalidOperationException($"Wayland typed-target click confirmation returned '{observation.Status}'. {observation.Detail}");
-            if (!(allowOwnerHandoff && count == 2) &&
-                (observation.Wayland?.PointerEntered == false || observation.Wayland?.KeyboardEntered == false))
+            if (observation.Wayland?.PointerEntered == false || observation.Wayland?.KeyboardEntered == false)
                 throw new InvalidOperationException("The Wayland pointer or keyboard left the authenticated surface during the click.");
-            Update(attempt, step => step with { WaylandInput = evidence with { Events = events.ToArray() } });
             if (count < 2) await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }
 
-        VerifySameSurface(before);
-        Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = events.ToArray() } });
+        if (!allowOwnerHandoff)
+        {
+            VerifySameSurface(before);
+            Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = events.ToArray() } });
+        }
     }
 
     private async Task<TestingObservation> ObserveComboBoxPopupAsync(string id,
