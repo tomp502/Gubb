@@ -77,8 +77,7 @@ internal static class CSharpCodeBehindGenerator
             return false;
         }
 
-        MethodDeclarationSyntax? authoredMap = formType.GetMembers("GetEventHandlers")
-            .OfType<IMethodSymbol>().FirstOrDefault(method => method.MethodKind == MethodKind.Ordinary)?
+        MethodDeclarationSyntax? authoredMap = FindEventHandlerOverride(formType)?
             .DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
             .OfType<MethodDeclarationSyntax>().FirstOrDefault();
         if (authoredMap is null)
@@ -177,8 +176,8 @@ internal static class CSharpCodeBehindGenerator
                 handlers.Add(key, inferredMethod);
         }
 
-        MethodDeclarationSyntax? handwrittenMap = formType.GetMembers("GetEventHandlers")
-            .OfType<IMethodSymbol>().FirstOrDefault(method => method.MethodKind == MethodKind.Ordinary)?.DeclaringSyntaxReferences
+        IMethodSymbol? eventHandlerOverride = FindEventHandlerOverride(formType);
+        MethodDeclarationSyntax? handwrittenMap = eventHandlerOverride?.DeclaringSyntaxReferences
             .Select(reference => reference.GetSyntax()).OfType<MethodDeclarationSyntax>().FirstOrDefault();
         bool hasHandwrittenMap = handwrittenMap is not null &&
             (handwrittenMap.SyntaxTree != sourceTree || !IsInsideRegion(handwrittenMap.SpanStart, regionStart, regionLength));
@@ -334,6 +333,19 @@ internal static class CSharpCodeBehindGenerator
         for (INamedTypeSymbol? type = formType; type is not null; type = type.BaseType)
             candidates.AddRange(type.GetMembers(methodName).OfType<IMethodSymbol>());
         return candidates.ToArray();
+    }
+
+    private static IMethodSymbol? FindEventHandlerOverride(INamedTypeSymbol formType)
+    {
+        for (INamedTypeSymbol? type = formType; type is not null; type = type.BaseType)
+        {
+            IMethodSymbol? method = type.GetMembers("GetEventHandlers").OfType<IMethodSymbol>()
+                .FirstOrDefault(candidate => candidate.MethodKind == MethodKind.Ordinary && candidate.IsOverride);
+            if (method is not null)
+                return method;
+        }
+
+        return null;
     }
 
     private static HashSet<string> GetGeneratedPropertyNames(string generatedRegion)
