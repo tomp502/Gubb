@@ -5,6 +5,7 @@ internal static class SampleActionsCase
 {
     internal static async Task RunPaintAsync(GubbTestApp app, CancellationToken token)
     {
+        // These checks prove tool selection, click delivery and the Clear response, not that pixels changed.
         GubbTestWindow window = app.MainWindow;
 
         await window.ById("selection").ExpectTextAsync("Tool: Pencil   ·   Colour: Ink   ·   Width: 4 px", token);

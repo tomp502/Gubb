@@ -7,6 +7,14 @@ using Gubb.UiPilot.Protocol;
 int separator = Array.IndexOf(args, "--");
 string[] runnerArguments = separator < 0 ? args : args[..separator];
 string[] childArguments = separator < 0 ? [] : args[(separator + 1)..];
+GubbTestReceipt? lastEmittedReceipt = null;
+
+void EmitReceipt(GubbTestReceipt receipt)
+{
+    if (ReferenceEquals(lastEmittedReceipt, receipt)) return;
+    WriteReceipt(receipt);
+    lastEmittedReceipt = receipt;
+}
 
 if (args.Length == 0 || args is ["--help"] or ["-h"])
 {
@@ -87,7 +95,7 @@ if (placeInPrimaryLeftThird)
     runnerArguments = [caseName, "--app", placementExecutable];
 }
 cases.TryGetValue(caseName, out var testCase);
-if (testCase is null && caseName is not ("window-screenshot" or "rounded-renderer-pixels" or "calculator-xp-caption" or "designer-linked-css" or "designer-model-reopen" or "designer-source-models" or "designer-source-models-invalid-checkbox" or "designer-source-models-invalid-combobox" or "designer-calculator-startup" or "designer-document-startup" or "designer-startup-recovery" or "designer-partial-source-save" or "designer-partial-placement-refresh" or "designer-shipping-properties" or "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-id-rename" or "designer-run-compiled" or "tabs-close" or "workbench" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "message-box" or "tool-window-caption" or "data-grid-state" or "data-grid-virtualised-editing" or "combo-box-popup" or "context-menu-overflow" or "property-grid-form" or "catalogue-startup"))
+if (testCase is null && caseName is not ("window-screenshot" or "rounded-renderer-pixels" or "calculator-xp-caption" or "designer-linked-css" or "designer-model-reopen" or "designer-source-models" or "designer-source-models-invalid-checkbox" or "designer-source-models-invalid-combobox" or "designer-calculator-startup" or "designer-document-startup" or "designer-startup-recovery" or "designer-partial-source-save" or "designer-partial-placement-refresh" or "designer-shipping-properties" or "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-workspace-toolbox-rating" or "designer-id-rename" or "designer-run-compiled" or "tabs-close" or "workbench" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "message-box" or "tool-window-caption" or "data-grid-state" or "data-grid-virtualised-editing" or "combo-box-popup" or "context-menu-overflow" or "property-grid-form" or "catalogue-startup"))
     return UsageError($"Unknown test case '{caseName}'.");
 
 bool sharedDesignerCase = IsSharedDesignerCase(caseName);
@@ -154,6 +162,8 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError($"The {caseName} case creates its own guest-local picker fixture and accepts no child arguments.");
     if (caseName == "status-bar-band" && childArguments is not ["--status-bar-band-form", "--min", "both"])
         return UsageError("The Linux status-bar-band case requires -- --status-bar-band-form --min both; resize headroom is Win32-only.");
+    if (caseName == "gallery-split" && childArguments is not ["--combined-themes"])
+        return UsageError("The Linux gallery-split case requires -- --combined-themes.");
     if (caseName == "textarea-key" && childArguments is not ["--textarea"])
         return UsageError("The textarea-key case requires the opted-in --textarea fixture.");
     if (caseName == "textarea" && childArguments is not ["--textarea"])
@@ -271,7 +281,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
     else if (caseName == "data-grid-state")
         run = token => DataGridStateCase.RunAsync(runnerArguments[2], token);
     else if (caseName == "data-grid-virtualised-editing")
-        run = token => DataGridVirtualisedEditingCase.RunAsync(runnerArguments[2], WriteReceipt, token, wayland: true);
+        run = token => DataGridVirtualisedEditingCase.RunAsync(runnerArguments[2], EmitReceipt, token, wayland: true);
     else if (caseName == "property-grid-form")
         run = token => PropertyGridFormCase.RunAsync(runnerArguments[2], options, token);
     else if (caseName == "calculator-theme")
@@ -407,7 +417,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
             return receipt;
         };
     else if (caseName == "message-box")
-        run = token => MessageBoxCase.RunAsync(runnerArguments[2], WriteReceipt, token, wayland: true,
+        run = token => MessageBoxCase.RunAsync(runnerArguments[2], EmitReceipt, token, wayland: true,
             directChildProof: childArguments.Contains("--direct-child-proof", StringComparer.Ordinal));
     else if (caseName == "text-editor-shared-picker")
         run = token => TextEditorSharedPickerCase.RunAsync(runnerArguments[2], token, wayland: true);
@@ -492,9 +502,6 @@ else if (runnerArguments is [_, "--app", var executable])
 
     if (caseName is "gallery-themes" && childArguments is not ["--combined-themes"])
         return UsageError("The gallery-themes case requires -- --combined-themes.");
-    if (caseName == "gallery-split" && childArguments is not ["--combined-themes"])
-        return UsageError("The Linux gallery-split case requires -- --combined-themes.");
-
     if (caseName is "data-grid-wheel" && childArguments is not ["--data-grid-form", "--large"])
         return UsageError("The data-grid-wheel case requires -- --data-grid-form --large.");
 
@@ -543,7 +550,7 @@ else if (runnerArguments is [_, "--app", var executable])
         return UsageError(partialPlacementError!);
     if (caseName == "designer-shipping-properties" && !DesignerShippingPropertiesCase.TryValidateArguments(executable, childArguments, out string? shippingPropertiesError))
         return UsageError(shippingPropertiesError!);
-    if ((caseName is "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-id-rename") &&
+    if ((caseName is "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-workspace-toolbox-rating" or "designer-id-rename") &&
         (childArguments.Length != 0 || !DesignerCaseSupport.IsDesignerExecutable(executable)))
         return UsageError($"The {caseName} case requires Gubb.Designer and accepts no child arguments.");
     if (caseName == "designer-run-compiled" &&
@@ -585,19 +592,19 @@ else if (runnerArguments is [_, "--app", var executable])
     {
         if (childArguments.Length != 0)
             return UsageError("The designer-linked-css case does not accept child arguments.");
-        run = token => DesignerLinkedCssCase.RunAsync(executable, WriteReceipt, token);
+        run = token => DesignerLinkedCssCase.RunAsync(executable, EmitReceipt, token);
     }
     else if (caseName == "designer-model-reopen")
     {
         if (childArguments.Length != 0)
             return UsageError("The designer-model-reopen case does not accept child arguments.");
-        run = token => DesignerModelReopenCase.RunAsync(executable, WriteReceipt, token);
+        run = token => DesignerModelReopenCase.RunAsync(executable, EmitReceipt, token);
     }
     else if (caseName == "designer-source-models")
     {
         if (childArguments.Length != 0)
             return UsageError("The designer-source-models case does not accept child arguments.");
-        run = token => DesignerSourceModelsCase.RunAsync(executable, WriteReceipt, token);
+        run = token => DesignerSourceModelsCase.RunAsync(executable, EmitReceipt, token);
     }
     else if (caseName is "designer-source-models-invalid-checkbox" or "designer-source-models-invalid-combobox")
     {
@@ -620,6 +627,10 @@ else if (runnerArguments is [_, "--app", var executable])
     else if (caseName == "designer-workspace-toolbox-enter")
     {
         run = token => DesignerWorkspaceCase.RunToolboxEnterAsync(executable, token);
+    }
+    else if (caseName == "designer-workspace-toolbox-rating")
+    {
+        run = token => DesignerWorkspaceCase.RunToolboxRatingAsync(executable, EmitReceipt, token);
     }
     else if (caseName == "win7-caption-minimise")
     {
@@ -895,12 +906,12 @@ else if (runnerArguments is [_, "--app", var executable])
     else if (caseName == "message-box")
     {
         if (childArguments.Length == 0)
-            run = token => MessageBoxCase.RunAsync(executable, WriteReceipt, token);
+            run = token => MessageBoxCase.RunAsync(executable, EmitReceipt, token);
         else if (childArguments is ["--combined-themes", "--message-box-test-proof", "--direct-child-proof"])
-            run = token => MessageBoxCase.RunAsync(executable, WriteReceipt, token, directChildProof: true);
+            run = token => MessageBoxCase.RunAsync(executable, EmitReceipt, token, directChildProof: true);
         else if (childArguments is ["--combined-themes", "--renderer", "gdi", "--frame", "gubb", "--message-box-test-proof"] or
                  ["--combined-themes", "--renderer", "vulkan", "--frame", "gubb", "--message-box-test-proof"])
-            run = token => MessageBoxCase.RunCaptionAsync(executable, childArguments, WriteReceipt, token);
+            run = token => MessageBoxCase.RunCaptionAsync(executable, childArguments, EmitReceipt, token);
         else
             return UsageError("The message-box case requires no child arguments, or -- --combined-themes --renderer gdi|vulkan --frame gubb --message-box-test-proof.");
     }
@@ -923,7 +934,7 @@ else if (runnerArguments is [_, "--app", var executable])
     {
         if (childArguments.Length != 0)
             return UsageError("The data-grid-virtualised-editing case does not accept child arguments.");
-        run = token => DataGridVirtualisedEditingCase.RunAsync(executable, WriteReceipt, token);
+        run = token => DataGridVirtualisedEditingCase.RunAsync(executable, EmitReceipt, token);
     }
     else if (caseName == "combo-box-popup")
     {
@@ -972,19 +983,19 @@ else if (runnerArguments is [_, "--app", var executable])
     }
     else if (caseName == "designer-startup-recovery")
     {
-        run = token => DesignerStartupRecoveryCase.RunAsync(executable, childArguments[0], WriteReceipt, token);
+        run = token => DesignerStartupRecoveryCase.RunAsync(executable, childArguments[0], EmitReceipt, token);
     }
     else if (caseName == "designer-partial-source-save")
     {
-        run = token => DesignerPartialSourceSaveCase.RunAsync(executable, WriteReceipt, token);
+        run = token => DesignerPartialSourceSaveCase.RunAsync(executable, EmitReceipt, token);
     }
     else if (caseName == "designer-partial-placement-refresh")
     {
-        run = token => DesignerPartialPlacementRefreshCase.RunAsync(executable, WriteReceipt, token);
+        run = token => DesignerPartialPlacementRefreshCase.RunAsync(executable, EmitReceipt, token);
     }
     else if (caseName == "designer-shipping-properties")
     {
-        run = token => DesignerShippingPropertiesCase.RunAsync(executable, WriteReceipt, token);
+        run = token => DesignerShippingPropertiesCase.RunAsync(executable, EmitReceipt, token);
     }
     else if (caseName == "catalogue-startup")
     {
@@ -1033,7 +1044,7 @@ try
     if (OperatingSystem.IsLinux() && IsSharedDesignerCase(caseName))
         DesignerCaseSupport.RequireWaylandCompletion(receipt,
             requireNoInput: caseName is "designer-calculator-startup" or "designer-document-startup" or "designer-run-compiled");
-    WriteReceipt(receipt);
+    EmitReceipt(receipt);
     return 0;
 }
 catch (Exception error)
@@ -1041,7 +1052,9 @@ catch (Exception error)
     bool cancelled = error is OperationCanceledException && cancellation.IsCancellationRequested;
     if (GubbTest.GetReceipt(error) is { } receipt)
     {
-        WriteReceipt(receipt);
+        EmitReceipt(receipt);
+        if (receipt.Outcome == "passed" || !string.Equals(error.Message, receipt.Error, StringComparison.Ordinal))
+            Console.Error.WriteLine(error.Message[..Math.Min(error.Message.Length, 512)]);
     }
     else
     {
@@ -1098,7 +1111,7 @@ static bool IsSharedDesignerCase(string name) => name is
     "designer-calculator-startup" or "designer-document-startup" or "designer-startup-recovery" or
     "designer-partial-source-save" or "designer-partial-placement-refresh" or
     "designer-shipping-properties" or "designer-id-rename" or "designer-workspace" or
-    "designer-workspace-controls" or "designer-workspace-toolbox-enter" or
+    "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-workspace-toolbox-rating" or
     "designer-run-compiled";
 
 static async Task RunCalculatorAsync(GubbTestApp app, CancellationToken token)
@@ -1248,8 +1261,9 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, calculator-xp-caption, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-csharp-startup, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, tool-window-caption, jobs-desk-quantity, gallery-split, workbench, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-run-compiled, window-screenshot, rounded-renderer-pixels, text-editor-caret-clip, paint-actions, live-dashboard-actions)");
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions)");
+    output.WriteLine("paint-actions checks Paint tool selection, click delivery and the Clear response; it does not verify rendered pixels.");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, calculator-xp-caption, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-csharp-startup, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, tool-window-caption, jobs-desk-quantity, gallery-split, workbench, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-run-compiled, window-screenshot, rounded-renderer-pixels, text-editor-caret-clip, paint-actions, live-dashboard-actions)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <absolute-linux-apphost> -- --combined-themes (Linux)");

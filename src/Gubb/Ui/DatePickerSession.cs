@@ -238,7 +238,7 @@ internal sealed class DatePickerSession : IPopupSession
     }
 
     public PopupRouteResult RouteKey(PopupOperationContext context, PopupKey key, bool repeat,
-        bool shift, bool control, bool alt, bool super)
+        bool shift, bool control, bool alt, bool super, PopupCoordinatorKeyRoute? ordinaryRoute = null)
     {
         return RunGuarded(context, () =>
         {
@@ -291,7 +291,9 @@ internal sealed class DatePickerSession : IPopupSession
     }
 
     public PopupRouteResult RoutePointer(PopupOperationContext context, PopupPointerEvent input,
-        MenuPointerButton button, double x, double y, bool canContinueNativeInput = false)
+        MenuPointerButton button, double x, double y, bool canContinueNativeInput = false,
+        bool shift = false, bool control = false, bool alt = false, bool super = false,
+        PointerClickInfo? clickInfo = null)
     {
         if (!_busy && input == PopupPointerEvent.Release && ConsumeMatchingRelease(button)) return new(PopupRoute.Consumed);
         return RunGuarded(context, () =>
@@ -322,7 +324,9 @@ internal sealed class DatePickerSession : IPopupSession
         }, new(PopupRoute.Consumed));
     }
 
-    public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y, double dx, double dy, bool shift)
+    public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y, double dx, double dy,
+        bool shift, bool control = false, bool alt = false, bool super = false,
+        PopupWheelDelta? nativeDelta = null)
     {
         return RunGuarded<PopupRouteResult>(context, () =>
         {
@@ -358,7 +362,7 @@ internal sealed class DatePickerSession : IPopupSession
     }
 
     public PopupRouteResult RouteText(PopupOperationContext? context, string text, bool repeat,
-        bool control, bool alt, bool super) =>
+        bool control, bool alt, bool super, PopupCoordinatorTextRoute? ordinaryRoute = null) =>
         new(_controls is null ? PopupRoute.ContinueContent : PopupRoute.Consumed);
 
     private void Commit(PopupOperationContext context, DateOnly date, long version)

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Gubb.UiPilot;
 
 internal static class DesignerWorkspaceCase
@@ -78,6 +79,164 @@ internal static class DesignerWorkspaceCase
                 receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
                 throw ReceiptFailure("The Toolbox Enter case did not finish with a normal close of its original window.", receipt);
             return receipt;
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    internal static async Task<GubbTestReceipt> RunToolboxRatingAsync(string executable,
+        Action<GubbTestReceipt> emitReceipt, CancellationToken token)
+    {
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
+            throw new ArgumentException("The designer-workspace-rating case requires Gubb.Designer.", nameof(executable));
+
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-rating-");
+        string root = fixture.FullName;
+        string htmlPath = Path.Combine(root, "workspace.html");
+        string cssPath = Path.Combine(root, "workspace.css");
+        byte[] htmlBytes = Encoding.UTF8.GetBytes(InitialHtml);
+        byte[] cssBytes = Encoding.UTF8.GetBytes(InitialCss + "button { display: block; }\n");
+        GubbTestOptions options = new()
+        {
+            Arguments = [htmlPath, "--project-root", root],
+            AllowInitialCaptionClick = true
+        };
+        string? expectedHtml = null;
+        string? ratingId = null;
+
+        try
+        {
+            await File.WriteAllBytesAsync(htmlPath, htmlBytes, token);
+            await File.WriteAllBytesAsync(cssPath, cssBytes, token);
+
+            GubbTestWindowGeometry? firstGeometry = null;
+            GubbTestReceipt first = await GubbTest.RunAsync(executable, async (app, caseToken) =>
+            {
+                GubbTestWindow window = app.MainWindow;
+                GubbTestElement source = window.ById("designer-source");
+                firstGeometry = await window.ReadGeometryAsync(caseToken);
+                RequirePositiveGeometry(firstGeometry);
+                await RequireTextAsync(source, InitialHtml, caseToken,
+                    "Designer did not load the exact disposable Rating workspace.");
+                await window.ById("designer-status").ExpectTextAsync(
+                    "Saved | preview current - Opened workspace.html.", caseToken);
+                RequireBytes(htmlPath, htmlBytes, "Opening the Rating workspace changed its HTML bytes.");
+                RequireBytes(cssPath, cssBytes, "Opening the Rating workspace changed its stylesheet bytes.");
+
+                await window.ById("designer-toolbox-tab").ClickAsync(caseToken);
+                GubbTestElement search = window.ById("designer-toolbox-search");
+                await search.ClickAsync(caseToken);
+                await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
+                await search.TypeTextAsync("rating", caseToken);
+                await RequireTextAsync(search, "rating", caseToken,
+                    "Toolbox search did not retain the Rating filter before keyboard activation.");
+                GubbTestTreeViewLeafLocator ratingLeaf = await window.ReadTreeViewLeafLocatorAsync(
+                    "designer-toolbox-tree", ["Inputs", "Rating"], caseToken);
+                await window.ClickTreeViewLeafAsync("designer-toolbox-tree", ratingLeaf, caseToken);
+                await RequireTextAsync(source, InitialHtml, caseToken,
+                    "Selecting Rating changed the authored source before Enter.");
+                await window.PressAsync(GubbTestKey.Enter, caseToken);
+
+                GubbTestTextState afterAdd = await source.ReadTextStateAsync(caseToken);
+                if (afterAdd.Kind != "TextEditor" || afterAdd.Text is not { } addedHtml || addedHtml == InitialHtml ||
+                    CountTag(InitialHtml, "button") != CountTag(addedHtml, "button") ||
+                    CountTag(addedHtml, "div") <= CountTag(InitialHtml, "div"))
+                    throw new InvalidDataException("Enter on the focused Toolbox Rating did not add one unique Rating with its default 0 of 5 values.");
+
+                var initialMarkup = ReadRatingMarkup(addedHtml);
+                ratingId = initialMarkup.Id;
+                if (ratingId is null || ratingId is "workspace-root" or "workspace-button" ||
+                    CountOccurrences(addedHtml, $"id=\"{ratingId}\"") != 1 ||
+                    CountOccurrences(addedHtml, "id=\"workspace-button\"") != 1 ||
+                    addedHtml.IndexOf("id=\"workspace-button\"", StringComparison.Ordinal) >=
+                        addedHtml.IndexOf("data-gubb-rating=\"true\"", StringComparison.Ordinal) ||
+                    initialMarkup.Value != "0" || initialMarkup.Maximum != "5")
+                    throw new InvalidDataException("Enter on the focused Toolbox Rating did not add one uniquely identified Rating with its default 0 of 5 values.");
+
+                await RequireTextAsync(window.ById("designer-property-id"), ratingId, caseToken,
+                    "The added Rating did not retain its generated unique ID.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "Rating",
+                    "newly added Rating control type", caseToken);
+                GubbTestNumericUpDownState initialScore = await window.ById("designer-property-number")
+                    .ReadNumericUpDownStateAsync(caseToken);
+                if (initialScore.Value != 0)
+                    throw new InvalidDataException($"The Rating value field did not start at zero; observed {initialScore.Value}.");
+                string status = await ReadLabelAsync(window, "designer-status", caseToken);
+                if (status != $"Unsaved | preview current - Added rating '{ratingId}'.")
+                    throw new InvalidDataException($"The Designer status did not identify the inserted Rating: '{status}'.");
+                RequireBytes(htmlPath, htmlBytes, "Toolbox Enter changed the Rating workspace on disk before Save.");
+
+                string editedHtml = addedHtml
+                    .Replace("data-gubb-value=\"0\"", "data-gubb-value=\"4\"", StringComparison.Ordinal)
+                    .Replace("data-gubb-maximum=\"5\"", "data-gubb-maximum=\"7\"", StringComparison.Ordinal);
+                if (editedHtml == addedHtml)
+                    throw new InvalidDataException("The inserted Rating source did not expose its score and maximum for an ordinary source edit.");
+                await ReplaceSourceTextAsync(window, source, editedHtml, caseToken);
+                await window.ById("designer-apply").ClickAsync(caseToken);
+                await RequireTextAsync(source, editedHtml, caseToken,
+                    "Applying the Rating score and maximum edit changed the authored source.");
+                await SelectRatingInDocumentTreeAsync(window, ratingId, caseToken);
+                var maximumMarkup = ReadRatingMarkup(editedHtml);
+                if (maximumMarkup.Id != ratingId || maximumMarkup.Value != "4" || maximumMarkup.Maximum != "7")
+                    throw new InvalidDataException("The applied Rating source did not retain the edited score and maximum.");
+                GubbTestNumericUpDownState retainedScore = await window.ById("designer-property-number")
+                    .ReadNumericUpDownStateAsync(caseToken);
+                if (retainedScore.Value != 4)
+                    throw new InvalidDataException($"Changing the Rating maximum discarded its score; observed {retainedScore.Value}.");
+                await RequireTextAsync(window.ById("designer-property-id"), ratingId, caseToken,
+                    "Changing the Rating maximum changed its ID.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "Rating",
+                    "Rating after maximum edit", caseToken);
+                RequireBytes(htmlPath, htmlBytes, "Editing the Rating score or maximum changed the file before Save.");
+
+                await window.ById("designer-save").ClickAsync(caseToken);
+                status = await ReadLabelAsync(window, "designer-status", caseToken);
+                if (!status.StartsWith("Saved | preview current - Saved source to", StringComparison.Ordinal))
+                    throw new InvalidDataException($"Saving the Rating source did not report the normal saved-source status: '{status}'.");
+                await RequireTextAsync(source, editedHtml, caseToken,
+                    "Saving the Rating edit changed the exact authored source.");
+                expectedHtml = editedHtml;
+            }, options, token);
+
+            RequireNormalClose(first, firstGeometry, "The saved Rating workspace did not end with an ordinary close.");
+            if (expectedHtml is null)
+                throw new InvalidDataException("The Rating source was not captured before Save.");
+            string savedHtml = expectedHtml;
+            string savedRatingId = ratingId ?? throw new InvalidDataException("The inserted Rating ID was not retained through Save.");
+            byte[] expectedBytes = Encoding.UTF8.GetBytes(savedHtml);
+            RequireBytes(htmlPath, expectedBytes, "Saved HTML bytes did not match the exact edited Rating source.");
+            var savedMarkup = ReadRatingMarkup(savedHtml);
+            if (savedMarkup.Id != savedRatingId || savedMarkup.Value != "4" || savedMarkup.Maximum != "7")
+                throw new InvalidDataException("The saved Rating bytes did not contain its edited kind, ID, score and maximum.");
+            emitReceipt(first);
+
+            GubbTestWindowGeometry? reopenedGeometry = null;
+            GubbTestReceipt reopened = await GubbTest.RunAsync(executable, async (app, caseToken) =>
+            {
+                GubbTestWindow window = app.MainWindow;
+                reopenedGeometry = await window.ReadGeometryAsync(caseToken);
+                RequirePositiveGeometry(reopenedGeometry);
+                await RequireTextAsync(window.ById("designer-source"), savedHtml, caseToken,
+                    "Reopening Designer did not load the saved Rating source.");
+                await window.ById("designer-status").ExpectTextAsync(
+                    "Saved | preview current - Opened workspace.html.", caseToken);
+                await SelectRatingInDocumentTreeAsync(window, savedRatingId, caseToken);
+                await RequireTextAsync(window.ById("designer-property-id"), savedRatingId, caseToken,
+                    "Reopening Designer did not select the saved Rating.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "Rating",
+                    "reopened Rating control type", caseToken);
+                GubbTestNumericUpDownState reopenedScore = await window.ById("designer-property-number")
+                    .ReadNumericUpDownStateAsync(caseToken);
+                if (reopenedScore.Value != 4)
+                    throw new InvalidDataException($"Reopening Designer did not restore the saved Rating score; observed {reopenedScore.Value}.");
+                RequireBytes(htmlPath, expectedBytes, "Reopening Designer changed the saved Rating bytes.");
+            }, options, token);
+
+            RequireNormalClose(reopened, reopenedGeometry, "The reopened Rating workspace did not end with an ordinary close.");
+            RequireBytes(htmlPath, expectedBytes, "The reopened Designer changed the saved Rating bytes.");
+            return reopened;
         }
         finally
         {
@@ -461,6 +620,43 @@ internal static class DesignerWorkspaceCase
             throw new InvalidDataException($"Restoring the original source did not return the Designer to a saved state: '{status}'.");
     }
 
+    private static async Task ReplaceSourceTextAsync(GubbTestWindow window, GubbTestElement source,
+        string replacement, CancellationToken token)
+    {
+        await source.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+
+        const int chunkLength = 64;
+        for (int offset = 0; offset < replacement.Length; offset += chunkLength)
+        {
+            int length = Math.Min(chunkLength, replacement.Length - offset);
+            await source.TypeTextAsync(replacement.Substring(offset, length), token);
+        }
+
+        await RequireTextAsync(source, replacement, token,
+            "The Designer source editor did not retain the Rating maximum edit.");
+    }
+
+    private static async Task SelectRatingInDocumentTreeAsync(GubbTestWindow window, string id,
+        CancellationToken token)
+    {
+        GubbTestTreeViewLeafLocator rating = await window.ReadTreeViewLeafLocatorAsync(
+            "designer-document-tree", ["<div>  #workspace-root", $"<div>  #{id}"], token);
+        await window.ClickTreeViewLeafAsync("designer-document-tree", rating, token);
+    }
+
+    private static void RequireNormalClose(GubbTestReceipt receipt, GubbTestWindowGeometry? opened, string message)
+    {
+        if (receipt.Outcome != "passed" || opened is not { } initial ||
+            receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) ||
+            closed.Id != initial.Id || closed.Handle != initial.Handle || receipt.ChildProcessId != initial.ProcessId ||
+            receipt.ChildExitCode != 0 || !receipt.CloseRequested || receipt.UserCloseRequested ||
+            receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
+        {
+            throw ReceiptFailure(message, receipt);
+        }
+    }
+
     private static async Task RequireUnappliedDraftAsync(GubbTestWindow window, GubbTestElement source,
         string expected, CancellationToken token, string message)
     {
@@ -537,6 +733,42 @@ internal static class DesignerWorkspaceCase
             offset = end;
         }
         return count;
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        int count = 0;
+        int searchStart = 0;
+        while ((searchStart = text.IndexOf(value, searchStart, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            searchStart += value.Length;
+        }
+        return count;
+    }
+
+    private static (string Id, string Value, string Maximum) ReadRatingMarkup(string html)
+    {
+        MatchCollection ratingTags = Regex.Matches(html,
+            "<div\\b(?=[^>]*\\bdata-gubb-rating=\"true\")[^>]*>", RegexOptions.CultureInvariant);
+        if (ratingTags.Count != 1)
+            throw new InvalidDataException($"Expected one authored Rating element; found {ratingTags.Count}.");
+
+        string tag = ratingTags[0].Value;
+        string? ReadAttribute(string name)
+        {
+            Match match = Regex.Match(tag,
+                $"\\b{Regex.Escape(name)}=\"([^\"]*)\"", RegexOptions.CultureInvariant);
+            return match.Success ? match.Groups[1].Value : null;
+        }
+
+        string? id = ReadAttribute("id");
+        string? value = ReadAttribute("data-gubb-value");
+        string? maximum = ReadAttribute("data-gubb-maximum");
+        if (string.IsNullOrWhiteSpace(id) || value is null || maximum is null)
+            throw new InvalidDataException("The authored Rating did not include its ID, score and maximum attributes.");
+
+        return (id, value, maximum);
     }
 
     private static void RequirePositiveGeometry(GubbTestWindowGeometry? geometry)

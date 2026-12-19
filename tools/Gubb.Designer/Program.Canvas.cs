@@ -502,22 +502,17 @@ internal static partial class Program
                 throw new InvalidOperationException("The selected control has no current layout box.");
             bool borderBox = current.ElementAt(index).TryGetEffectiveStyle(LayoutProperties.BoxSizing,
                 out EffectiveStyle<LayoutBoxSizing> boxSizing) && boxSizing.Value == LayoutBoxSizing.BorderBox;
-            string updated = request.Html;
-            if (edit.ChangeWidth != 0)
-            {
-                double currentWidth = borderBox ? box.BorderBox.Width : box.ContentBox.Width;
-                double width = Math.Max(1, currentWidth + edit.ChangeWidth);
-                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "width",
-                    width.ToString("0.###", CultureInfo.InvariantCulture) + "px");
-            }
-            if (edit.ChangeHeight != 0)
-            {
-                double currentHeight = borderBox ? box.BorderBox.Height : box.ContentBox.Height;
-                double height = Math.Max(1, currentHeight + edit.ChangeHeight);
-                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "height",
-                    height.ToString("0.###", CultureInfo.InvariantCulture) + "px");
-            }
-            return updated;
+            double currentWidth = borderBox ? box.BorderBox.Width : box.ContentBox.Width;
+            double currentHeight = borderBox ? box.BorderBox.Height : box.ContentBox.Height;
+            CompiledNodeDefinition node = current.Description.Nodes[index];
+            string classes = DesignerSourceEdits.ReadAuthoredClassText(request.Html, current.Description, index);
+            return DesignerSourceEdits.ApplyIdentitySizeFields(request.Html, current.Description, index,
+                node.Id ?? string.Empty, classes,
+                edit.ChangeWidth == 0 ? DesignerSourceEdits.InlineDimensionText(node, "width") :
+                    Math.Max(1, currentWidth + edit.ChangeWidth).ToString("0.###", CultureInfo.InvariantCulture) + "px",
+                edit.ChangeHeight == 0 ? DesignerSourceEdits.InlineDimensionText(node, "height") :
+                    Math.Max(1, currentHeight + edit.ChangeHeight).ToString("0.###", CultureInfo.InvariantCulture) + "px",
+                _ => current.Description);
         }
 
         private static string NextRadioCopyGroupKey(CompiledUiDescription model,
@@ -586,6 +581,8 @@ internal static partial class Program
                         return new CompiledPropertyValue(property.Key, CompiledValue.From(clonedTarget));
                     if (property.Key == "group-key" && property.Value.Value is string group && groupMap.TryGetValue(group, out string? clonedGroup))
                         return new CompiledPropertyValue(property.Key, CompiledValue.From(clonedGroup));
+                    if (property.Key == "viewport-id" && property.Value.Value is string viewport && idMap.TryGetValue(viewport, out string? clonedViewport))
+                        return new CompiledPropertyValue(property.Key, CompiledValue.From(clonedViewport));
                     return property;
                 }).ToArray();
                 CompiledContent[] content = node.Content.Select(item => item is CompiledContent.Node child

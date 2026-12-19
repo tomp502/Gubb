@@ -7,6 +7,9 @@ namespace Gubb.Hosting;
 
 public sealed partial class UiWindow
 {
+    private AnchoredPopupSession? ActivePublicPopup =>
+        _popupSession is AnchoredPopupSession { IsModal: true } session ? session : null;
+
     private IPopupSession? _popupSession;
     private readonly Dictionary<IPopupSession, long> _retiredPopupCaptureGeneration = new(ReferenceEqualityComparer.Instance);
 
@@ -390,7 +393,9 @@ public sealed partial class UiWindow
             _popupActivationInProgress = true;
             activationReserved = true;
             IPopupSession session = request.CreateSession(
-                renderSession.PrepareText, renderSession.MeasureText, () => _native?.Invalidate());
+                renderSession.PrepareText, renderSession.MeasureText, () => _native?.Invalidate(),
+                (root, changed, styleViewport) => CreateHostedCoordinator(root, changed, renderSession,
+                    arrange: null, styleViewport, includeWindowCallbacks: false));
             _popupSession = session;
             BindPublicPopupHost(session);
             adopted = true;
@@ -433,7 +438,7 @@ public sealed partial class UiWindow
     }
 
     internal bool RoutePopupKey(PopupKey key, bool repeat, UiKeyModifiers modifiers,
-        bool offerFocusedNavigation = false)
+        bool offerFocusedNavigation = false, PopupCoordinatorKeyRoute? ordinaryRoute = null)
     {
         if ((key is PopupKey.Space or PopupKey.Enter) && _popupKeyReleaseDebt.Contains(key)) return true;
         IPopupSession? session = _popupSession;
@@ -443,7 +448,8 @@ public sealed partial class UiWindow
             long captureGeneration = _nativePointerCaptureGeneration;
             PopupRouteResult route = session.RouteKey(CreatePopupOperationContext(session), key, repeat,
                 (modifiers & UiKeyModifiers.Shift) != 0, (modifiers & UiKeyModifiers.Control) != 0,
-                (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0);
+                (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0,
+                ordinaryRoute);
             return RoutePopupRoute(session, route, key, captureGeneration, restoreFocusOnNativeContinuation: false);
         }
 
@@ -465,33 +471,20 @@ public sealed partial class UiWindow
         return true;
     }
 
-    internal bool RoutePopupEditorKey(EditorKey key, bool repeat, UiKeyModifiers modifiers)
-    {
-        if (_popupSession is not AnchoredPopupSession session || !session.IsModal) return false;
-        if (_state != UiWindowState.Open || _interactionsStopped || _coordinator is null || _geometry is null) return true;
-        long captureGeneration = _nativePointerCaptureGeneration;
-        PopupRouteResult route = session.RouteEditorKey(CreatePopupOperationContext(session), key, repeat,
-            (modifiers & UiKeyModifiers.Shift) != 0, (modifiers & UiKeyModifiers.Control) != 0,
-            (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0,
-            (coordinator, command, current) => HandleEditorClipboardKey(coordinator, command, stillAdmissible: current));
-        return RoutePopupRoute(session, route, PopupKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
-    }
-
     internal bool IsTextRepeatCoordinatorCurrent(ControlCoordinator coordinator) =>
         ReferenceEquals(_coordinator, coordinator) ||
-        _popupSession is AnchoredPopupSession { IsModal: true } session && ReferenceEquals(session.Controls, coordinator);
+        ReferenceEquals(ActivePublicPopup?.Controls, coordinator);
 
     internal bool IsPublicPopupCoordinator(ControlCoordinator coordinator) =>
-        _popupSession is AnchoredPopupSession { IsModal: true } session && ReferenceEquals(session.Controls, coordinator);
+        ReferenceEquals(ActivePublicPopup?.Controls, coordinator);
 
-    internal ControlCoordinator? PublicPopupCoordinatorForInput =>
-        _popupSession is AnchoredPopupSession { IsModal: true } session ? session.Controls : null;
+    internal ControlCoordinator? PublicPopupCoordinatorForInput => ActivePublicPopup?.Controls;
 
     internal bool RepeatPopupTextInput(ControlCoordinator coordinator, Control target, long attachment,
         long focusRevision, long interactionGeneration, string? text, EditorKey? key, bool shift,
         Func<bool> nativeEligibility, ControlCoordinator.DisableRevisionStamp? disableStamp)
     {
-        if (_popupSession is not AnchoredPopupSession session || !session.IsModal ||
+        if (ActivePublicPopup is not { } session ||
             !ReferenceEquals(session.Controls, coordinator)) return false;
         long captureGeneration = _nativePointerCaptureGeneration;
         bool accepted = false;
@@ -502,17 +495,19 @@ public sealed partial class UiWindow
         return accepted;
     }
 
-    internal bool RoutePopupText(string text, bool repeat, UiKeyModifiers modifiers)
+    internal bool RoutePopupText(string text, bool repeat, UiKeyModifiers modifiers,
+        PopupCoordinatorTextRoute? ordinaryRoute = null)
     {
         IPopupSession? session = _popupSession;
         if (session?.IsModal != true) return false;
-        if (text == " " && session is not AnchoredPopupSession) return false;
+        if (text == " " && ActivePublicPopup is null) return false;
         PopupOperationContext? operation = _state == UiWindowState.Open && !_interactionsStopped &&
             _coordinator is not null && _geometry is not null ? CreatePopupOperationContext(session) : null;
         long captureGeneration = _nativePointerCaptureGeneration;
         PopupRouteResult route = session.RouteText(operation, text, repeat,
             (modifiers & UiKeyModifiers.Control) != 0,
-            (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0);
+            (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0,
+            ordinaryRoute);
         return operation is null ? route.Route != PopupRoute.ContinueContent :
             RoutePopupRoute(session, route, PopupKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
     }
@@ -534,7 +529,8 @@ public sealed partial class UiWindow
         (value is '\r' or '\n') && _popupKeyReleaseDebt.Contains(PopupKey.Enter);
 
     internal bool RoutePopupPointer(PopupPointerEvent input, MenuPointerButton button, double x, double y,
-        object? capturedOwner = null)
+        object? capturedOwner = null, bool shift = false, bool control = false, bool alt = false,
+        bool super = false, PointerClickInfo? clickInfo = null)
     {
         IPopupSession? capturedSession = capturedOwner as IPopupSession;
         if (capturedOwner is not null && capturedSession is null)
@@ -561,7 +557,7 @@ public sealed partial class UiWindow
         bool canContinueNativeInput = input == PopupPointerEvent.Press && _nativePointerCaptureOwner is null &&
             !session.HasConsumedReleases && !session.HasTrackedPointerPress;
         PopupRouteResult route = session.RoutePointer(CreatePopupOperationContext(session), input, button, x, y,
-            canContinueNativeInput);
+            canContinueNativeInput, shift, control, alt, super, clickInfo);
         RetireInactivePopupSession(session, captureGeneration);
         if (!ReferenceEquals(_popupSession, session))
             return route.Route is not (PopupRoute.ContinueContent or PopupRoute.CancelContinueNative);
@@ -581,7 +577,8 @@ public sealed partial class UiWindow
         return route.Route is not (PopupRoute.ContinueContent or PopupRoute.CancelContinueNative);
     }
 
-    internal bool RouteCapturedPointerRelease(MenuPointerButton button, double x, double y)
+    internal bool RouteCapturedPointerRelease(MenuPointerButton button, double x, double y,
+        bool shift = false, bool control = false, bool alt = false, bool super = false)
     {
         object? captureOwner = _nativePointerCaptureOwner;
         if (captureOwner is ContextMenuSession)
@@ -591,14 +588,18 @@ public sealed partial class UiWindow
             return true;
         }
         if (captureOwner is not IPopupSession) return false;
-        return RoutePopupPointer(PopupPointerEvent.Release, button, x, y, captureOwner);
+        return RoutePopupPointer(PopupPointerEvent.Release, button, x, y, captureOwner,
+            shift, control, alt, super);
     }
 
-    internal bool RouteOrdinaryPointerDown(double x, double y, MenuPointerButton button)
+    internal bool RouteOrdinaryPointerDown(double x, double y, MenuPointerButton button,
+        bool shift = false, bool control = false, bool alt = false, bool super = false,
+        PointerClickInfo? clickInfo = null)
     {
         if (RoutePromptPointerDown(x, y, primary: true, button: button.Kind)) return true;
         if (RouteMenuPointer(UiMenuPointerEvent.Press, button, x, y)) return true;
-        return RoutePopupPointer(PopupPointerEvent.Press, button, x, y);
+        return RoutePopupPointer(PopupPointerEvent.Press, button, x, y,
+            shift: shift, control: control, alt: alt, super: super, clickInfo: clickInfo);
     }
 
     internal bool RouteOrdinaryPointerMove(double x, double y, out bool promptHandled, out bool menuHandled)
@@ -609,20 +610,24 @@ public sealed partial class UiWindow
         return menuHandled || RoutePopupPointer(PopupPointerEvent.Move, default, x, y);
     }
 
-    internal bool RouteOrdinaryPointerUp(double x, double y, MenuPointerButton button)
+    internal bool RouteOrdinaryPointerUp(double x, double y, MenuPointerButton button,
+        bool shift = false, bool control = false, bool alt = false, bool super = false)
     {
         if (RoutePromptPointerUp(x, y, button.Kind)) return true;
         if (RouteMenuPointer(UiMenuPointerEvent.Release, button, x, y)) return true;
-        return RoutePopupPointer(PopupPointerEvent.Release, button, x, y);
+        return RoutePopupPointer(PopupPointerEvent.Release, button, x, y,
+            shift: shift, control: control, alt: alt, super: super);
     }
 
-    internal bool RoutePopupWheel(double x, double y, double dx, double dy, bool shift)
+    internal bool RoutePopupWheel(double x, double y, double dx, double dy, bool shift,
+        bool control = false, bool alt = false, bool super = false, PopupWheelDelta? nativeDelta = null)
     {
         IPopupSession? session = _popupSession;
         if (session?.IsModal != true) return false;
         if (_state != UiWindowState.Open || _interactionsStopped) return true;
         long captureGeneration = _nativePointerCaptureGeneration;
-        PopupRouteResult route = session.RouteWheel(CreatePopupOperationContext(session), x, y, dx, dy, shift);
+        PopupRouteResult route = session.RouteWheel(CreatePopupOperationContext(session), x, y, dx, dy,
+            shift, control, alt, super, nativeDelta);
         return RoutePopupRoute(session, route, PopupKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
     }
 

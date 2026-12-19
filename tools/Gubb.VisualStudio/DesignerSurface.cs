@@ -141,6 +141,7 @@ internal sealed class DesignerSurface : IDisposable
     public DesignerViewMode Mode => _mode;
     public long CurrentSelectionFrameId => _selectedNodeFrameId;
     public int? CurrentSelectedNodeIndex => _selectedNodeIndex;
+    public bool CurrentSelectionWasPreservedAcrossRefresh { get; private set; }
     public long CurrentFrameId => _displayedFrameId;
     public IReadOnlyList<CanvasSourceControl> CurrentFrameSourceControls => _displayedSourceControls;
     public event Action<IReadOnlyList<string>, bool>? CssPathsChanged;
@@ -485,7 +486,7 @@ internal sealed class DesignerSurface : IDisposable
         List<CanvasCssDraft> cssDrafts;
         try
         {
-            cssDrafts = _cssCapture.Capture(out cssBufferStamp);
+            cssDrafts = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
         }
         catch (Exception ex)
         {
@@ -801,7 +802,7 @@ internal sealed class DesignerSurface : IDisposable
         }
         string cssBufferStamp = CaptureCurrentCssBufferStamp();
         string cssDiskStamp = GetResolvedCssDiskStamp();
-        List<CanvasCssDraft> cssDrafts = _cssCapture.Capture(out _);
+        List<CanvasCssDraft> cssDrafts = _cssCapture.Capture(out _, _resolvedCssPaths);
         long requestId = ++_requestId;
         DesignerViewMode mode = _mode;
         var request = new CanvasRequest
@@ -1210,7 +1211,7 @@ internal sealed class DesignerSurface : IDisposable
         ITextSnapshot snapshot = _buffer.CurrentSnapshot;
         List<CanvasCssDraft> cssDrafts;
         string cssBufferStamp = string.Empty;
-        try { cssDrafts = _cssCapture is null ? new List<CanvasCssDraft>() : _cssCapture.Capture(out cssBufferStamp); }
+        try { cssDrafts = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths); }
         catch (Exception ex) { cssBufferStamp = string.Empty; SetStatus($"Could not read open CSS documents: {ex.Message}"); return; }
         string cssDiskStamp = GetResolvedCssDiskStamp();
         bool cssChanged = !string.Equals(cssBufferStamp, _lastCssBufferStamp, StringComparison.Ordinal) || !string.Equals(cssDiskStamp, _lastCssDiskStamp, StringComparison.Ordinal);
@@ -1236,6 +1237,9 @@ internal sealed class DesignerSurface : IDisposable
         if (formIsUnchanged && !cssChanged && viewportIsUnchanged)
             return;
 
+        bool preserveSelection = formIsUnchanged && !cssChanged && !viewportIsUnchanged;
+        long selectionGeneration = _selectionGeneration;
+
         if (_structureDragSnapshot is not null && !ReferenceEquals(_structureDragSnapshot, snapshot))
             CancelStructureDrag("The form changed during the move. The move was cancelled.");
         else if (_structureDragSnapshot is not null && cssChanged)
@@ -1250,9 +1254,12 @@ internal sealed class DesignerSurface : IDisposable
         _lastScale = dpiScale;
         _lastCssBufferStamp = cssBufferStamp;
         _lastCssDiskStamp = cssDiskStamp;
-        _displayedSnapshot = null;
+        if (!preserveSelection)
+        {
+            ClearSelectedControl();
+        }
         InvalidateDropHint();
-        ClearSelectedControl();
+        CurrentSelectionWasPreservedAcrossRefresh = false;
         string html = snapshot.GetText();
         long requestId = ++_requestId;
         var request = new CanvasRequest
@@ -1270,7 +1277,8 @@ internal sealed class DesignerSurface : IDisposable
         _latestRenderRequestId = requestId;
         _renderInFlight = true;
         SetStatus("Rendering current form…");
-        _ = RenderAsync(request, snapshot, _mode, _lastWidth, _lastHeight, cssBufferStamp, cssDiskStamp, dpiScale);
+        _ = RenderAsync(request, snapshot, _mode, _lastWidth, _lastHeight, cssBufferStamp, cssDiskStamp, dpiScale,
+            preserveSelection, selectionGeneration);
     }
 
     private double _lastWidth;
@@ -1286,7 +1294,7 @@ internal sealed class DesignerSurface : IDisposable
     private long _dropGeneration;
     private long _probeGeneration;
 
-    private async System.Threading.Tasks.Task RenderAsync(CanvasRequest request, ITextSnapshot snapshot, DesignerViewMode mode, double width, double height, string cssBufferStamp, string cssDiskStamp, double scale)
+    private async System.Threading.Tasks.Task RenderAsync(CanvasRequest request, ITextSnapshot snapshot, DesignerViewMode mode, double width, double height, string cssBufferStamp, string cssDiskStamp, double scale, bool preserveSelection, long selectionGeneration)
     {
         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
         try
@@ -1311,18 +1319,23 @@ internal sealed class DesignerSurface : IDisposable
             }
 
             string[] discoveredCssPaths = response.CssPaths.ToArray();
-            if (response.Success)
-                _resolvedCssPaths = discoveredCssPaths;
-            else
-            {
-                _resolvedCssPaths = _resolvedCssPaths
-                    .Concat(discoveredCssPaths)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-            }
+            bool sameSourceAsDisplayed = ReferenceEquals(snapshot, _displayedSnapshot);
+            _resolvedCssPaths = !response.Success && sameSourceAsDisplayed
+                ? _resolvedCssPaths.Concat(discoveredCssPaths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                : discoveredCssPaths;
             CssPathsChanged?.Invoke(discoveredCssPaths, response.Success);
             if (!response.Success) { InvalidateDropHint(); SetStatus(response.Error); return; }
+
+            _ = _cssCapture!.Capture(out string currentCssBufferStamp, _resolvedCssPaths);
+            string currentCssDiskStamp = GetResolvedCssDiskStamp();
+            if (!string.Equals(currentCssBufferStamp, cssBufferStamp, StringComparison.Ordinal) ||
+                !string.Equals(currentCssDiskStamp, cssDiskStamp, StringComparison.Ordinal))
+                return;
             if (response.FrameId != request.RequestId || response.PixelWidth <= 0 || response.PixelHeight <= 0) { SetStatus("The canvas worker returned an invalid frame."); return; }
+            CanvasSourceControl? previousSelection = preserveSelection && selectionGeneration == _selectionGeneration &&
+                _selectedNodeIndex is int selectedNodeIndex
+                    ? _displayedSourceControls.FirstOrDefault(control => control.NodeIndex == selectedNodeIndex)
+                    : null;
             byte[] pixels = Convert.FromBase64String(response.PixelsBase64);
             int stride = checked(response.PixelWidth * 4);
             if (pixels.Length != checked(stride * response.PixelHeight)) { SetStatus("The canvas worker returned an incomplete image."); return; }
@@ -1332,7 +1345,26 @@ internal sealed class DesignerSurface : IDisposable
             _displayedSourceControls = response.SourceControls ?? new List<CanvasSourceControl>();
             _displayedCssBufferStamp = cssBufferStamp; _displayedCssDiskStamp = cssDiskStamp;
             _displayedWidth = width; _displayedHeight = height; _displayedScale = scale;
-            UpdateCaretSelection();
+            if (previousSelection is not null)
+            {
+                CanvasSourceControl? refreshedSelection = _displayedSourceControls.FirstOrDefault(control =>
+                    control.StartOffset == previousSelection.StartOffset && control.EndOffset == previousSelection.EndOffset);
+                if (refreshedSelection is not null)
+                {
+                    CurrentSelectionWasPreservedAcrossRefresh = true;
+                    SetSelectedNode(refreshedSelection.NodeIndex);
+                    ShowSelectedControl(refreshedSelection);
+                }
+                else
+                {
+                    ClearSelectedControl();
+                    UpdateCaretSelection();
+                }
+            }
+            else
+            {
+                UpdateCaretSelection();
+            }
             if (_propertySelectionPin is not null)
             {
                 SnapshotPoint pin = _propertySelectionPin.GetPoint(snapshot);
@@ -1392,7 +1424,6 @@ internal sealed class DesignerSurface : IDisposable
         CancelStructureDrag("The canvas changed size. The move was cancelled.");
         CancelControlResize();
         InvalidateDropHint();
-        ClearSelectedControl();
     }
 
     private void OnCaretPositionChanged(object? sender, CaretPositionChangedEventArgs args)
@@ -1772,7 +1803,7 @@ internal sealed class DesignerSurface : IDisposable
         List<CanvasCssDraft> cssDrafts;
         try
         {
-            cssDrafts = _cssCapture.Capture(out cssBufferStamp);
+            cssDrafts = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
         }
         catch (Exception ex)
         {
@@ -2243,7 +2274,7 @@ internal sealed class DesignerSurface : IDisposable
             { _displayedSnapshot = null; _lastRequestedSnapshot = null; SetStatus("The form or its CSS changed. Wait for the preview to refresh, then place the control."); return; }
             long requestId = ++_requestId;
             _lastRequestedSnapshot = null;
-            var request = new CanvasRequest { RequestId = requestId, Operation = "drop", FormPath = _formPath, ProjectRoot = _projectRoot, Html = captured.GetText(), CssDrafts = _cssCapture!.Capture(out _), Width = _viewport.ActualWidth, Height = _viewport.ActualHeight, Scale = scale, FrameId = frameId, DropX = point.X, DropY = point.Y, ControlKind = kind };
+            var request = new CanvasRequest { RequestId = requestId, Operation = "drop", FormPath = _formPath, ProjectRoot = _projectRoot, Html = captured.GetText(), CssDrafts = _cssCapture!.Capture(out _, _resolvedCssPaths), Width = _viewport.ActualWidth, Height = _viewport.ActualHeight, Scale = scale, FrameId = frameId, DropX = point.X, DropY = point.Y, ControlKind = kind };
             _dropInFlight = true;
             SetStatus("Placing control…");
             _ = PlaceDropAsync(request, captured, frameId);
@@ -2333,7 +2364,7 @@ internal sealed class DesignerSurface : IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_cssCapture is null) return "unavailable";
-        _ = _cssCapture.Capture(out string stamp);
+        _ = _cssCapture.Capture(out string stamp, _resolvedCssPaths);
         return stamp;
     }
     private void ApplyMode()

@@ -13,9 +13,6 @@
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.1</GubbPackageVersion>
-  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>portable</DebugType>
@@ -38,4 +35,9 @@
     <GubbForm Include="SearchFieldForm.html" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>
   <Import Project="SearchField.Consumer.Build.targets" Condition="'$(GubbPackageVersion)' == ''" />
+
+  <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore;PrepareForBuild"
+          Condition="('$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion to the exact matched Gubb.Windows or Gubb.Wayland and Gubb.Build package version before restoring or building this package configuration. Configure its feed through NuGet or GUBB_PACKAGE_FEED." />
+  </Target>
 </Project>

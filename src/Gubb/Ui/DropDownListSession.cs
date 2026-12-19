@@ -434,7 +434,8 @@ internal sealed class DropDownListSession : IPopupSession
     }
 
     public PopupRouteResult RouteKey(PopupOperationContext context, PopupKey key, bool repeat,
-        bool shift = false, bool control = false, bool alt = false, bool super = false)
+        bool shift = false, bool control = false, bool alt = false, bool super = false,
+        PopupCoordinatorKeyRoute? ordinaryRoute = null)
     {
         if (_busy) return new(PopupRoute.Consumed);
         if (!IsOpen) return new(PopupRoute.ContinueContent);
@@ -601,7 +602,7 @@ internal sealed class DropDownListSession : IPopupSession
         element.TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : property.InitialValue;
 
     public PopupRouteResult RouteText(PopupOperationContext? context, string text, bool repeat,
-        bool control, bool alt, bool super)
+        bool control, bool alt, bool super, PopupCoordinatorTextRoute? ordinaryRoute = null)
     {
         if (_owner?.SupportsDropDownTypeAhead != true || !IsModal)
             return new(PopupRoute.ContinueContent);
@@ -673,7 +674,9 @@ internal sealed class DropDownListSession : IPopupSession
     }
 
     public PopupRouteResult RoutePointer(PopupOperationContext context, PopupPointerEvent input,
-        MenuPointerButton button, double x, double y, bool canContinueNativeInput = false)
+        MenuPointerButton button, double x, double y, bool canContinueNativeInput = false,
+        bool shift = false, bool control = false, bool alt = false, bool super = false,
+        PointerClickInfo? clickInfo = null)
     {
         if (_busy) return new(PopupRoute.Consumed);
         if (input == PopupPointerEvent.Release && ConsumeMatchingRelease(button)) return new(PopupRoute.Consumed);
@@ -729,7 +732,8 @@ internal sealed class DropDownListSession : IPopupSession
     }
 
     public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y,
-        double dx, double dy, bool shift)
+        double dx, double dy, bool shift, bool control = false, bool alt = false, bool super = false,
+        PopupWheelDelta? nativeDelta = null)
     {
         if (_busy) return new(PopupRoute.Consumed);
         if (!IsOpen) return new(PopupRoute.ContinueContent);

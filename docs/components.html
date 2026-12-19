@@ -201,6 +201,14 @@ protected override void BuildContentDrawing(CustomControlPaintInput input,
 
 <p>See <a href="build-and-distribute.html">Build and distribute</a>, <a href="designer.html">Designer</a> and <a href="recipes.html">Recipes</a> for consumer project structure and packaging.</p>
 
+<h2>Build the sample against matched packages</h2>
+<p>The SearchField sample defaults to source project references. Its <code>PackageDebug</code> and <code>WaylandPackageDebug</code> configurations use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> from a development SDK feed. The SDK contains the platform, compiler, build and testing packages; it does not contain the sample's SearchField or CustomControls libraries. Use one exact matching SDK version because the public 0.8.1 packages predate APIs used by the current examples. The ordinary package build needs only this platform package setting:</p>
+<pre><code class="language-powershell">$env:GUBB_PACKAGE_FEED = '&lt;path-to-matched-feed&gt;'
+$matchedVersion = '&lt;matched-version&gt;'
+dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c PackageDebug `
+  "-p:GubbPackageVersion=$matchedVersion"</code></pre>
+<p>Replace the placeholders with the exact version and feed from one matched kit. Use <code>WaylandPackageDebug</code> for the Wayland package route. SearchField and CustomControls remain source project references in the ordinary sample build. If you have separately packed matching library packages, you can opt into them with <code>-p:GubbSearchFieldLibraryVersion=$matchedVersion</code> and/or <code>-p:GubbCustomControlsLibraryVersion=$matchedVersion</code>; leave those properties unset otherwise. Do not mix packages from different source revisions.</p>
+
 <h2>Extend a supplied control</h2>
 <p>Derive from an existing control when its normal layout, drawing, focus and input behaviour are still useful. Override the protected hook for the one behaviour you need, and call <code>base</code> when the supplied behaviour should run too. This example keeps Button's Click publication, then adds a second notification:</p>
 <pre><code class="language-csharp">using System;

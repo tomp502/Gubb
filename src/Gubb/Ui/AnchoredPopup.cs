@@ -2,8 +2,14 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
+using System.Runtime.ExceptionServices;
 
 namespace Gubb.Ui;
+
+internal delegate bool PopupCoordinatorKeyRoute(ControlCoordinator coordinator, PopupKey key, bool repeat,
+    bool shift, bool control, bool alt, bool super, Func<bool> stillCurrent);
+internal delegate void PopupCoordinatorTextRoute(ControlCoordinator coordinator, string text, bool repeat,
+    bool control, bool alt, bool super, Func<bool> stillCurrent);
 
 /// <summary>Controls dismissal and selection commitment for one application supplied popup.</summary>
 public sealed class AnchoredPopup
@@ -29,8 +35,7 @@ public sealed class AnchoredPopup
 internal sealed class AnchoredPopupSession : IPopupSession
 {
     private Func<AnchoredPopup, UiElement>? _createContent;
-    private PlainTextPreparer? _prepareText;
-    private TextContentMeasurer? _measureText;
+    private PopupCoordinatorFactory? _createCoordinator;
     private Action? _changed;
     private readonly HashSet<MenuPointerButton> _consumedReleases = [];
     private PopupOpenRequest? _request;
@@ -47,11 +52,18 @@ internal sealed class AnchoredPopupSession : IPopupSession
 
     internal AnchoredPopupSession(PopupOpenRequest request, Func<AnchoredPopup, UiElement> createContent,
         PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed)
+        : this(request, createContent,
+            (root, changedAction, styleViewport) => new ControlCoordinator(root, changedAction,
+                prepareText: prepareText, measureText: measureText, styleViewport: styleViewport), changed)
+    {
+    }
+
+    internal AnchoredPopupSession(PopupOpenRequest request, Func<AnchoredPopup, UiElement> createContent,
+        PopupCoordinatorFactory createCoordinator, Action changed)
     {
         _request = request;
         _createContent = createContent;
-        _prepareText = prepareText;
-        _measureText = measureText;
+        _createCoordinator = createCoordinator;
         _changed = changed;
     }
 
@@ -173,7 +185,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
     }
 
     public PopupRouteResult RouteKey(PopupOperationContext context, PopupKey key, bool repeat,
-        bool shift, bool control, bool alt, bool super)
+        bool shift, bool control, bool alt, bool super, PopupCoordinatorKeyRoute? ordinaryRoute = null)
     {
         if (_busy) return new(PopupRoute.Consumed);
         if (!IsOpen) return new(PopupRoute.ContinueContent);
@@ -196,21 +208,36 @@ internal sealed class AnchoredPopupSession : IPopupSession
                 return new(PopupRoute.Consumed);
             ControlCoordinator controls = _controls!;
             Control? focused = controls.FocusedControlForOwner;
-            if (key == PopupKey.Space) controls.SpacePressed(repeat);
-            else if (TryMapKey(key, out EditorKey editorKey))
+            bool handled = false;
+            if (ordinaryRoute is null)
             {
-                bool handled = controls.HandleFocusedKey(editorKey, repeat, shift, control, alt, super,
-                    shortcut: control || alt || super);
-                if (!handled && key == PopupKey.Enter && !repeat && !shift && !control && !alt && !super &&
-                    focused is Button button && button.IsOrdinaryFormActionCandidate &&
-                    ReferenceEquals(controls.FocusedControlForOwner, button) &&
-                    controls.IsFocusedControlForOwner(button) && IsOpen && ReferenceEquals(_controls, controls) &&
-                    IsCurrent(context, checkFocus: false))
-                    controls.TryInvoke(button, lastAdmission: () => button.IsOrdinaryFormActionCandidate &&
-                        IsOpen && ReferenceEquals(_controls, controls) &&
-                        ReferenceEquals(controls.FocusedControlForOwner, button) && controls.IsFocusedControlForOwner(button) &&
-                        IsCurrent(context, checkFocus: false));
+                if (key == PopupKey.Space)
+                {
+                    controls.SpacePressed(repeat);
+                    handled = true;
+                }
+                else if (TryMapKey(key, out EditorKey editorKey))
+                    handled = controls.HandleFocusedKey(editorKey, repeat, shift, control, alt, super,
+                        shortcut: control || alt || super);
             }
+
+            else
+            {
+                bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) &&
+                    IsCurrent(context, checkFocus: false);
+                handled = ordinaryRoute(controls, key, repeat, shift, control, alt, super, StillCurrent);
+                if (!StillCurrent()) return new(PopupRoute.Consumed);
+            }
+
+            if (!handled && key == PopupKey.Enter && !repeat && !shift && !control && !alt && !super &&
+                focused is Button button && button.IsOrdinaryFormActionCandidate &&
+                ReferenceEquals(controls.FocusedControlForOwner, button) &&
+                controls.IsFocusedControlForOwner(button) && IsOpen && ReferenceEquals(_controls, controls) &&
+                IsCurrent(context, checkFocus: false))
+                controls.TryInvoke(button, lastAdmission: () => button.IsOrdinaryFormActionCandidate &&
+                    IsOpen && ReferenceEquals(_controls, controls) &&
+                    ReferenceEquals(controls.FocusedControlForOwner, button) && controls.IsFocusedControlForOwner(button) &&
+                    IsCurrent(context, checkFocus: false));
             return PendingRoute();
         }
         finally { EndBusy(); }
@@ -223,41 +250,6 @@ internal sealed class AnchoredPopupSession : IPopupSession
         _busy = true;
         _operation = context;
         try { _controls.SpaceReleased(); return PendingRoute(); }
-        finally { EndBusy(); }
-    }
-
-    internal PopupRouteResult RouteEditorKey(PopupOperationContext context, EditorKey key, bool repeat,
-        bool shift, bool control, bool alt, bool super,
-        Func<ControlCoordinator, EditorKey, Func<bool>, bool>? clipboardCommand)
-    {
-        if (_busy) return new(PopupRoute.Consumed);
-        if (!IsOpen) return new(PopupRoute.ContinueContent);
-        if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
-        _busy = true;
-        _operation = context;
-        try
-        {
-            PopupHostFacts facts = context.ReadHostFacts();
-            if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
-                return new(PopupRoute.Consumed);
-            if (key is not (EditorKey.SelectAll or EditorKey.Undo or EditorKey.Redo or EditorKey.Copy or EditorKey.Cut or EditorKey.Paste))
-                return new(PopupRoute.Consumed);
-            if (key is EditorKey.Copy or EditorKey.Cut or EditorKey.Paste)
-            {
-                ControlCoordinator controls = _controls!;
-                bool ClipboardTargetCurrent()
-                {
-                    PopupHostFacts current = context.ReadHostFacts();
-                    return IsOpen && ReferenceEquals(_controls, controls) && IsCurrent(context, false) &&
-                        current.KeyboardFocused && !current.NativeGestureActive && !current.NativeInputBlocked;
-                }
-                clipboardCommand?.Invoke(controls, key, ClipboardTargetCurrent);
-            }
-            else
-                _controls!.HandleFocusedKey(key, repeat, shift, control, alt, super,
-                    shortcut: control || alt || super, allowTextSelectAllFallback: key == EditorKey.SelectAll);
-            return PendingRoute();
-        }
         finally { EndBusy(); }
     }
 
@@ -283,18 +275,27 @@ internal sealed class AnchoredPopupSession : IPopupSession
     }
 
     public PopupRouteResult RouteText(PopupOperationContext? context, string text, bool repeat,
-        bool control, bool alt, bool super)
+        bool control, bool alt, bool super, PopupCoordinatorTextRoute? ordinaryRoute = null)
     {
-        if (_controls is null || context is null) return new(PopupRoute.ContinueContent);
+        ControlCoordinator? controls = _controls;
+        if (controls is null || context is null) return new(PopupRoute.ContinueContent);
         if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         _busy = true;
         _operation = context;
-        try { _controls.InputText(text); return PendingRoute(); }
+        try
+        {
+            bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) && IsCurrent(context, false);
+            if (ordinaryRoute is null) controls.InputText(text);
+            else ordinaryRoute(controls, text, repeat, control, alt, super, StillCurrent);
+            return PendingRoute();
+        }
         finally { EndBusy(); }
     }
 
     public PopupRouteResult RoutePointer(PopupOperationContext context, PopupPointerEvent input,
-        MenuPointerButton button, double x, double y, bool canContinueNativeInput)
+        MenuPointerButton button, double x, double y, bool canContinueNativeInput,
+        bool shift = false, bool control = false, bool alt = false, bool super = false,
+        PointerClickInfo? clickInfo = null)
     {
         if (!_busy && input == PopupPointerEvent.Release && ConsumeMatchingRelease(button))
             return new(PopupRoute.Consumed);
@@ -315,12 +316,13 @@ internal sealed class AnchoredPopupSession : IPopupSession
                 if (inside) _consumedReleases.Add(button);
                 return new(inside ? PopupRoute.Cancel : PopupRoute.CancelContinueNative);
             }
-            if (button.Kind == MenuPointerButtonKind.Left) controls.PointerPressed(x, y);
+            if (button.Kind == MenuPointerButtonKind.Left)
+                controls.PointerPressed(x, y, shift, control, alt, super, clickInfo);
             return PendingRoute();
         }
         if (input == PopupPointerEvent.Release && button.Kind == MenuPointerButtonKind.Left)
         {
-            controls.PointerReleased(x, y);
+            controls.PointerReleased(x, y, shift, control, alt, super);
             return PendingRoute();
         }
         return new(PopupRoute.Consumed);
@@ -329,12 +331,25 @@ internal sealed class AnchoredPopupSession : IPopupSession
     }
 
     public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y,
-        double dx, double dy, bool shift)
+        double dx, double dy, bool shift, bool control = false, bool alt = false, bool super = false,
+        PopupWheelDelta? nativeDelta = null)
     {
         if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
+        ControlCoordinator? controls = _controls;
+        if (controls is null) return new(PopupRoute.Consumed);
         _busy = true;
         _operation = context;
-        try { _controls?.PointerWheel(x, y, dx, dy, shift); return PendingRoute(); }
+        try
+        {
+            bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) && IsCurrent(context, false);
+            if (nativeDelta is { Unit: PointerWheelDeltaUnit.Detents } detents)
+                controls.PointerWheel(x, y, detents.Horizontal, detents.Vertical, shift, control, alt, super,
+                    nativeEligibility: StillCurrent);
+            else
+                controls.PointerWheelDistance(x, y, dx, dy, shift, control, alt, super,
+                    nativeEligibility: StillCurrent);
+            return PendingRoute();
+        }
         finally { EndBusy(); }
     }
 
@@ -347,20 +362,24 @@ internal sealed class AnchoredPopupSession : IPopupSession
         if (_busy) { _cancelRequested = true; return false; }
         if (_controls is null && _request is null) return false;
         _busy = true;
+        ExceptionDispatchInfo? failure = null;
         try
         {
-            context.BeforeSelectionCommit();
-            context.EndNativeOwnership();
-            _controls?.CancelInputAndClearHover();
-            RetireOverlay();
-            RestoreMainFocus(context, restoreFocus);
-            context.RequestRepaint();
+            CaptureFailure(context.BeforeSelectionCommit, ref failure);
+            CaptureFailure(context.EndNativeOwnership, ref failure);
+            CaptureFailure(() => _controls?.CancelInputAndClearHover(), ref failure);
+            CaptureFailure(RetireOverlay, ref failure);
+
+            CaptureFailure(() => { RestoreMainFocus(context, restoreFocus); }, ref failure);
+            CaptureFailure(context.RequestRepaint, ref failure);
         }
         finally
         {
-            try { RetireOverlay(); }
-            finally { _busy = false; ClearActiveState(); }
+            try { ClearActiveState(); }
+            catch (Exception exception) { failure ??= ExceptionDispatchInfo.Capture(exception); }
+            finally { _busy = false; }
         }
+        failure?.Throw();
         return true;
     }
 
@@ -371,24 +390,35 @@ internal sealed class AnchoredPopupSession : IPopupSession
         _pendingCommit = null;
         if (_busy || !IsCurrent(context, false)) return false;
         _busy = true;
-        bool apply = false;
+        ExceptionDispatchInfo? failure = null;
         try
         {
-            context.BeforeSelectionCommit();
-            context.EndNativeOwnership();
-            _controls?.CancelInputAndClearHover();
-            RetireOverlay();
-            if (!RestoreMainFocus(context, restore: true) || !IsOwnerCurrentAfterRetirement(context)) return true;
-            apply = true;
-            applySelection();
-            return true;
+            CaptureFailure(context.BeforeSelectionCommit, ref failure);
+            CaptureFailure(context.EndNativeOwnership, ref failure);
+            CaptureFailure(() => _controls?.CancelInputAndClearHover(), ref failure);
+            CaptureFailure(RetireOverlay, ref failure);
+
+            bool focusRestored = false;
+            CaptureFailure(() => focusRestored = RestoreMainFocus(context, restore: true), ref failure);
+            bool ownerCurrent = false;
+            if (failure is null && focusRestored)
+                CaptureFailure(() => ownerCurrent = IsOwnerCurrentAfterRetirement(context), ref failure);
+            if (failure is null && focusRestored && ownerCurrent)
+                CaptureFailure(applySelection, ref failure);
+        }
+        catch (Exception exception)
+        {
+            failure ??= ExceptionDispatchInfo.Capture(exception);
         }
         finally
         {
-            if (!apply) RetireOverlay();
-            try { _changed?.Invoke(); }
-            finally { ClearActiveState(); _busy = false; }
+            CaptureFailure(() => _changed?.Invoke(), ref failure);
+            try { ClearActiveState(); }
+            catch (Exception exception) { failure ??= ExceptionDispatchInfo.Capture(exception); }
+            finally { _busy = false; }
         }
+        failure?.Throw();
+        return true;
     }
 
     public void Dispose()
@@ -469,8 +499,10 @@ internal sealed class AnchoredPopupSession : IPopupSession
         if (!IsCurrent(context, true)) return false;
         root.AddChild(content);
         if (!ReferenceEquals(content.Parent, root) || !IsCurrent(context, true)) return false;
-        ControlCoordinator controls = _controls = new(root, _changed!, prepareText: _prepareText,
-            measureText: _measureText, styleViewport: context.ContentBounds);
+        PopupCoordinatorFactory createCoordinator = _createCoordinator ??
+            throw new ObjectDisposedException(nameof(AnchoredPopupSession));
+        _createCoordinator = null;
+        ControlCoordinator controls = _controls = createCoordinator(root, _changed!, context.ContentBounds);
         controls.Update(Bounds);
         if (!IsCurrent(context, true)) return false;
         return controls.HasCompletedObservationLayout && IsCurrent(context, true);
@@ -621,6 +653,12 @@ internal sealed class AnchoredPopupSession : IPopupSession
         }
     }
 
+    private static void CaptureFailure(Action action, ref ExceptionDispatchInfo? failure)
+    {
+        try { action(); }
+        catch (Exception exception) { failure ??= ExceptionDispatchInfo.Capture(exception); }
+    }
+
     private void ClearActiveState()
     {
         PopupOpenRequest? request = _request;
@@ -651,8 +689,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
     private void ReleaseReferences()
     {
         _createContent = null;
-        _prepareText = null;
-        _measureText = null;
+        _createCoordinator = null;
         _changed = null;
         _dismissFromHost = null;
         _commitFromHost = null;
