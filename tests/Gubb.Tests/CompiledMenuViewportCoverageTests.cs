@@ -131,7 +131,7 @@ public sealed class CompiledMenuViewportCoverageTests
     }
 
     [Test]
-    public void Compiled_calendar_factory_rejects_month_label_with_constructor_scaffold_override()
+    public void Compiled_calendar_factory_keeps_month_label_flex_growth()
     {
         CompiledUiDescription roundTrip = RoundTrip(CalendarDescription());
         Calendar? candidate = null;
@@ -144,12 +144,21 @@ public sealed class CompiledMenuViewportCoverageTests
             return candidate;
         }, static element => element is Calendar);
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
-            () => CompiledUiLoader.Prepare(roundTrip, registry: registry))!;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip, registry: registry);
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
 
-        Assert.That(error.Message, Does.Contain("fresh Calendar with its original unselected constructor state and private layout"));
+        Calendar loaded = UiNode.EnumerateAllElements(root).OfType<Calendar>().Single();
+        Assert.That(loaded.DisplayMonth, Is.EqualTo(new DateOnly(2025, 3, 1)));
+        Assert.That(loaded.SelectedDate, Is.Null);
+        Assert.That(loaded.TryGetVisibleDay(new DateOnly(2025, 3, 7), out _), Is.True);
+        var resolver = new StyleResolver();
+        Assert.That(resolver.Update(root), Is.True);
+        Assert.That(resolver.GetEffective((UiElement)loaded.InternalChildren[0].InternalChildren[1], LayoutProperties.FlexGrow), Is.EqualTo(3d));
         Assert.That(candidate, Is.Not.Null);
-        Assert.That(candidate!.IsDisposed, Is.True, "The rejected fresh Calendar is retired by loader rollback.");
+        Assert.That(candidate!.IsDisposed, Is.False);
     }
 
     [Test]

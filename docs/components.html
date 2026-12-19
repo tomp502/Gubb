@@ -137,7 +137,7 @@ toggle.Click += (_, _) =&gt;
 <p>For a reusable class, see <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">EditorPanel</a>. It exposes an editor and a Save button, so the application can handle clicks without knowing their child indices.</p>
 
 <h2>Compile a component asset</h2>
-<p>The SearchField sample keeps its component markup and stylesheet in a library project. Its build target invokes the Gubb HTML compiler, then embeds the resulting <code>.gubb</code> resource under a stable resource name. The public <code>SearchField</code> class loads that compiled tree, adds its private instance as a child, and exposes a small C# API such as <code>Query</code> and <code>Submitted</code>. This keeps the reusable form internal while callers use ordinary properties and events.</p>
+<p>The SearchField sample keeps its component markup and stylesheet in a library project. Its build target invokes the Gubb HTML compiler, then embeds <code>SearchField.gubb</code> as <code>Gubb.SearchField.SearchField.gubb</code>. The public <code>SearchField</code> class loads that compiled tree, adds its private instance as a child, and exposes a small C# API such as <code>Query</code> and <code>Submitted</code>. <code>IndicatorButton</code> similarly loads <code>Gubb.CustomControls.IndicatorButton.gubb</code>. This keeps each reusable tree internal while callers use ordinary properties and events.</p>
 
 <p>A consuming form registers a key, a factory and optional default styles. The factory must create a fresh component for each authored occurrence.</p>
 
@@ -145,19 +145,20 @@ toggle.Click += (_, _) =&gt;
 <pre><code class="language-csharp">using System;
 using System.Collections.Generic;
 using Gubb.Compilation;
+using Gubb.CustomControls;
 using Gubb.Hosting;
 using Gubb.SearchField;
 
 private static readonly IReadOnlyList&lt;CompiledComponentRegistration&gt; Components =
     Array.AsReadOnly(new[]
     {
-        new CompiledComponentRegistration(
-            "example.search-field", static () =&gt; new SearchField(),
-            SearchField.DefaultStyleSheets)
+        SearchField.ComponentRegistration,
+        IndicatorButton.ComponentRegistration
     });
 
 protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompiledComponents() =&gt; Components;
 </code></pre>
+<p>Both libraries expose their key, factory and default style sheets together as a reusable registration. If the form already overrides <code>ConfigureCompiledControls</code> for compiled control factories, it can register components there instead; <code>GetCompiledComponents</code> keeps this form's component registrations together.</p>
 
 <p>The compiled form uses the registered key:</p>
 <pre><code class="language-html">&lt;div id="shipping-search"
@@ -165,6 +166,7 @@ protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompile
 </code></pre>
 
 <p>Put the library and consumer in separate projects: the library owns the compiled asset and C# component type; the consuming form owns the registration and its authored usage. This boundary lets another application register the same public component without copying its internal tree. A factory that returns a shared instance cannot safely represent multiple occurrences.</p>
+<p>A component factory may return captions and anonymous controls or groups. Put a named private child inside a <code>UiInstance</code>: ordinary <code>Find</code> lookup stays within its instance scope, while <code>FindAll</code> deliberately searches across those boundaries and can return repeated private names.</p>
 
 <h2>Draw one leaf control</h2>
 <p><code>CustomControl</code> is a leaf with an activation event, style snapshot, measurement callback and bounded drawing builder. The following excerpt shows the measured size and a rounded outline using the resolved foreground colour:</p>
@@ -237,13 +239,16 @@ protected override void OnLoad(UiWindow window)
 }</code></pre>
 <p><code>ConfigureCompiledControls</code> runs before Gubb loads the form resource; the authored kind remains <code>button</code> and the GUI driver reports the control as a Button. The factory creates a fresh derived control for each compiled button. If the new type is a composite made from ordinary controls, derive from <code>UiElement</code> and add children with <code>AddChild</code>; use <code>CustomControl</code> for a new drawn leaf instead of inheriting a composite's private child structure.</p>
 
-<p>For CSS on a compiled component, the default component sheet is attached as an ordinary author sheet before the form's sheet. The shipped SearchField rule <code>.search-field button</code> sets a 52px minimum width. A broad <code>button</code> rule in the form cannot beat that more-specific selector. A later equal-specificity form rule can:</p>
+<p>Registered component sheets are ordinary form CSS, loaded once in registration order before the form sheet. They are not isolated to component instances. The SearchField library qualifies its rules with its own classes: <code>.search-field-host .search-field button</code> sets the button minimum width. A broad <code>button</code> rule cannot beat that more-specific selector. A later rule with the same selector can override it. The library sets both the component host and inner row to 52px high; an app changing one instance should override both boxes:</p>
 <pre><code class="language-css">/* SearchField.css */
-.search-field button { min-width: 52px; }
+.search-field-host .search-field button { min-width: 52px; }
 
 /* Later form rule, loaded after the component sheet */
 button { min-width: 40px; }             /* lower specificity: component still wins */
-.search-field button { min-width: 64px; } /* equal specificity: later form rule wins */</code></pre>
+.search-field-host .search-field button { min-width: 64px; } /* equal specificity: later form rule wins */
+
+.search-field--shipping { height: 60px; min-height: 60px; }
+.search-field--shipping .search-field { height: 60px; min-height: 60px; }</code></pre>
 <p>An explicit local C# style is above both author rules. Preserve existing sheets when appending one, and keep the original collection if you will later remove the override:</p>
 <pre><code class="language-csharp">using Gubb.Styling;
 

@@ -122,7 +122,7 @@ public partial class ListView
 {
     internal sealed record CompiledCapture(ListView View, UiElement Viewport, ScrollBar HorizontalBar, UiElement Content, ListViewRow Header,
         ListViewRow EmptyRow, ListViewItem[] Items, ListViewRow[] Rows, string[][] Cells, ListViewColumn[] Columns,
-        ListViewItem? SelectedItem, ListViewItem[] SelectedItems, ListViewSelectionMode SelectionMode, int? ExpectedParentIndex);
+        ListViewItem? SelectedItem, ListViewItem[] SelectedItems, int? ExpectedParentIndex);
 
     internal static ListView CreateCompiled(ListViewCompiledModel model)
     {
@@ -138,40 +138,33 @@ public partial class ListView
         ListViewItem[] items = _items.ToArray();
         return new(this, _viewport, _horizontalScrollBar, _content, _header, _emptyRow, items,
             items.Select(item => _rows.GetValueOrDefault(item) ?? throw new InvalidDataException("A ListView item has no generated row.")).ToArray(),
-            items.Select(item => item.CopyCells()).ToArray(), _columns.ToArray(), _selectedItem, (ListViewItem[])_selectedItems.Clone(), _selectionMode, expectedParentIndex);
+            items.Select(item => item.CopyCells()).ToArray(), _columns.ToArray(), _selectedItem, (ListViewItem[])_selectedItems.Clone(), expectedParentIndex);
     }
 
     internal bool HasCompiledDefaultOuter()
     {
-        bool HasOnly(params (IStyleProperty Property, object? Value)[] expected) =>
-            LocalStyle.Entries.Count() == expected.Length && expected.All(pair => LocalStyle.Entries.Any(entry =>
-                ReferenceEquals(entry.Key, pair.Property) && Equals(entry.Value, pair.Value)));
-        return !IsDisposed && !OwnerThreadId.HasValue && Tag == "list-view" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0 && IsEnabled && IsTabStop &&
-            !CheckBoxes && _selectionMode == ListViewSelectionMode.Single && _selectedItems.Length <= 1 &&
+        return !IsDisposed && !OwnerThreadId.HasValue && InlineStyle.Declarations.Count == 0 &&
             ReferenceEquals(_selectedItem, _selectedItems.FirstOrDefault()) && (_selectedItems.Length == 0 || Owns(_selectedItems[0])) &&
             _items.All(item => !item.RawIsChecked) &&
-            InternalChildren.Count == 2 && ReferenceEquals(InternalChildren[0], _viewport) && ReferenceEquals(InternalChildren[1], _horizontalScrollBar) &&
-            HasOnly((LayoutProperties.Display, LayoutDisplay.Block), (LayoutProperties.Width, LayoutLength.Percentage(100)),
-                (LayoutProperties.MinWidth, LayoutLength.Pixels(0)));
+            InternalChildren.Count == 2 && ReferenceEquals(InternalChildren[0], _viewport) && ReferenceEquals(InternalChildren[1], _horizontalScrollBar);
     }
 
     internal void VerifyCompiledModel(string json)
     {
         ListViewCompiledModel model = ListViewCompiledModel.Parse(json);
         ListViewItem[] expectedSelection = model.SelectedIndex is int selected && selected < _items.Count ? [_items[selected]] : [];
-        if (CheckBoxes || _items.Any(item => item.RawIsChecked) || _columns.Count != model.Columns.Length || _items.Count != model.Rows.Length ||
+        if (_items.Any(item => item.RawIsChecked) || _columns.Count != model.Columns.Length || _items.Count != model.Rows.Length ||
             model.Columns.Where((column, index) => _columns[index].Caption != column.Caption || _columns[index].Width != column.Width).Any() ||
             model.Rows.Where((row, index) => !_items[index].CopyCells().SequenceEqual(row, StringComparer.Ordinal)).Any() ||
-            _selectionMode != ListViewSelectionMode.Single || !_selectedItems.SequenceEqual(expectedSelection, ReferenceEqualityComparer.Instance))
+            !_selectedItems.SequenceEqual(expectedSelection, ReferenceEqualityComparer.Instance))
             throw new InvalidDataException("The ListView model setter must describe the already constructed ListView tuple.");
     }
 
-    internal bool CompiledTupleMatches(CompiledCapture capture, ListViewCompiledModel model) =>
-        CompiledTupleMatches(capture, model, isEnabled: true, isTabStop: true);
-
-    private bool CompiledTupleMatches(CompiledCapture capture, ListViewCompiledModel model, bool isEnabled, bool isTabStop)
+    internal bool CompiledTupleMatches(CompiledCapture capture, ListViewCompiledModel model,
+        bool? isEnabled = null, bool? isTabStop = null)
     {
-        if (IsDisposed || OwnerThreadId.HasValue || IsEnabled != isEnabled || IsTabStop != isTabStop || CheckBoxes || _selectionMode != ListViewSelectionMode.Single || _selectedItems.Length > 1 || _items.Any(item => item.RawIsChecked) || !ReferenceEquals(capture.View, this) ||
+        if (IsDisposed || OwnerThreadId.HasValue || isEnabled is bool expectedEnabled && IsEnabled != expectedEnabled ||
+            isTabStop is bool expectedTabStop && IsTabStop != expectedTabStop || _items.Any(item => item.RawIsChecked) || !ReferenceEquals(capture.View, this) ||
             _viewport.IsDisposed || _horizontalScrollBar.IsDisposed || _content.IsDisposed || _header.IsDisposed || _emptyRow.IsDisposed ||
             _viewport.OwnerThreadId.HasValue || _horizontalScrollBar.OwnerThreadId.HasValue || _content.OwnerThreadId.HasValue || _header.OwnerThreadId.HasValue || _emptyRow.OwnerThreadId.HasValue ||
             capture.Rows.Any(row => row.IsDisposed || row.OwnerThreadId.HasValue) ||
@@ -179,12 +172,10 @@ public partial class ListView
             !ReferenceEquals(_header, capture.Header) || !ReferenceEquals(_emptyRow, capture.EmptyRow) ||
             !_columns.SequenceEqual(capture.Columns, ReferenceEqualityComparer.Instance) ||
             !_items.SequenceEqual(capture.Items, ReferenceEqualityComparer.Instance) ||
-            !ReferenceEquals(_selectedItem, capture.SelectedItem) || !_selectedItems.SequenceEqual(capture.SelectedItems, ReferenceEqualityComparer.Instance) || capture.SelectionMode != ListViewSelectionMode.Single || _selectionMode != ListViewSelectionMode.Single || _items.Count != model.Rows.Length ||
+            !ReferenceEquals(_selectedItem, capture.SelectedItem) || !_selectedItems.SequenceEqual(capture.SelectedItems, ReferenceEqualityComparer.Instance) || _items.Count != model.Rows.Length ||
             model.Columns.Length != _columns.Count ||
             model.SelectedIndex != (capture.SelectedItem is null ? null : Array.FindIndex(capture.Items, item => ReferenceEquals(item, capture.SelectedItem)))) return false;
         if (InternalChildren.Count != 2 || !ReferenceEquals(InternalChildren[0], _viewport) || !ReferenceEquals(InternalChildren[1], _horizontalScrollBar) ||
-            !HasLocalStyle(this, (LayoutProperties.Display, LayoutDisplay.Block), (LayoutProperties.Width, LayoutLength.Percentage(100)),
-                (LayoutProperties.MinWidth, LayoutLength.Pixels(0))) ||
             !ReferenceEquals(_viewport.Parent, this) || !ReferenceEquals(_horizontalScrollBar.Parent, this) || !ReferenceEquals(_content.Parent, _viewport) ||
             _horizontalScrollBar.IsTabStop ||
             !ReferenceEquals(_header.Parent, _content) || _content.InternalChildren.Count == 0 ||
@@ -204,16 +195,16 @@ public partial class ListView
                 !item.CopyCells().SequenceEqual(model.Rows[i], StringComparer.Ordinal) || !capture.Cells[i].SequenceEqual(model.Rows[i], StringComparer.Ordinal)) return false;
         }
         return CompiledScaffoldMatches(_viewport, _horizontalScrollBar, _content, _header, _emptyRow, capture.Rows, capture.Items.Length == 0, _columnWidths.Total,
-            model.SelectedIndex ?? (capture.Rows.Length == 0 ? null : 0), isEnabled, isTabStop);
+            model.SelectedIndex ?? (capture.Rows.Length == 0 ? null : 0), isEnabled ?? IsEnabled, isTabStop ?? IsTabStop);
     }
 
     internal bool CompiledStateMatches(CompiledCapture capture, ListViewCompiledModel model, string? authoredId,
         IReadOnlyList<string> authoredClasses, IReadOnlyList<object> authoredInlineStyles,
-        int? expectedParentIndex, UiElement? expectedParent, bool isEnabled, bool isTabStop)
+        int? expectedParentIndex, UiElement? expectedParent, bool? isEnabled, bool? isTabStop)
     {
         if (IsDisposed || OwnerThreadId.HasValue || !ReferenceEquals(this, capture.View) ||
             !ReferenceEquals(Parent, expectedParent) || capture.ExpectedParentIndex != expectedParentIndex ||
-            Tag != "div" || Id != authoredId || !Classes.SequenceEqual(authoredClasses, StringComparer.Ordinal) ||
+            Tag != "div" || Id != authoredId || authoredClasses.Any(@class => !Classes.Contains(@class, StringComparer.Ordinal)) ||
             !InlineStyle.Declarations.SequenceEqual(authoredInlineStyles, ReferenceEqualityComparer.Instance) ||
             !CompiledTupleMatches(capture, model, isEnabled, isTabStop))
             return false;
@@ -237,7 +228,7 @@ public partial class ListView
             viewport.Tag is null && viewport.Id is null && viewport.Classes.SequenceEqual(["listview-viewport"]) && viewport.InlineStyle.Declarations.Count == 0 &&
             content.Tag is null && content.Id is null && content.Classes.Count == 0 && content.InlineStyle.Declarations.Count == 0 &&
             header.Tag is null && header.Id is null && header.Classes.SequenceEqual(["listview-row", "listview-header"]) && !header.IsTabStop && header.InternalChildren.Count == 0 && header.InlineStyle.Declarations.Count == 0 &&
-            emptyRow.Tag is null && emptyRow.Id is null && emptyRow.Classes.SequenceEqual(["listview-row", "listview-empty"]) && emptyRow.IsTabStop == (!empty || isTabStop) && emptyRow.InternalChildren.Count == 0 && emptyRow.InlineStyle.Declarations.Count == 0 &&
+            emptyRow.Tag is null && emptyRow.Id is null && emptyRow.Classes.SequenceEqual(["listview-row", "listview-empty"]) && (!empty || emptyRow.IsTabStop == isTabStop) && emptyRow.InternalChildren.Count == 0 && emptyRow.InlineStyle.Declarations.Count == 0 &&
             HasLocalStyle(viewport, viewportStyle) && HasLocalStyle(content, contentStyle) && HasLocalStyle(header, rowStyle) && HasLocalStyle(emptyRow, rowStyle) &&
             rows.Select((row, index) =>
             {
@@ -250,6 +241,6 @@ public partial class ListView
     }
 
     private static bool HasLocalStyle(UiElement node, params (IStyleProperty Property, object? Value)[] expected) =>
-        node.LocalStyle.Entries.Count() == expected.Length && expected.All(pair => node.LocalStyle.Entries.Any(entry =>
+        expected.All(pair => node.LocalStyle.Entries.Any(entry =>
             ReferenceEquals(entry.Key, pair.Property) && Equals(entry.Value, pair.Value)));
 }

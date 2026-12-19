@@ -26,12 +26,14 @@
     <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../SearchField.Library/Gubb.SearchField.csproj" />
-    <ProjectReference Include="../Gubb.CustomControls/Gubb.CustomControls.csproj" />
+    <ProjectReference Include="../SearchField.Library/Gubb.SearchField.csproj" Condition="'$(GubbPackageVersion)' == '' or '$(GubbSearchFieldLibraryVersion)' == ''" />
+    <ProjectReference Include="../Gubb.CustomControls/Gubb.CustomControls.csproj" Condition="'$(GubbPackageVersion)' == '' or '$(GubbCustomControlsLibraryVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.SearchField" Version="[$(GubbSearchFieldLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbSearchFieldLibraryVersion)' != ''" />
+    <PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbCustomControlsLibraryVersion)' != ''" />
     <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="SearchFieldForm.html" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>

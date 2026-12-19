@@ -10,8 +10,8 @@ internal sealed class SearchFieldForm : UiForm
 {
     private static readonly IReadOnlyList<CompiledComponentRegistration> Components = Array.AsReadOnly(new[]
     {
-        new CompiledComponentRegistration("example.search-field", static () => new SearchField(), SearchField.DefaultStyleSheets),
-        new CompiledComponentRegistration("example.indicator-button", static () => new IndicatorButton(), IndicatorButton.DefaultStyleSheets)
+        SearchField.ComponentRegistration,
+        IndicatorButton.ComponentRegistration
     });
 
     internal SearchFieldForm()

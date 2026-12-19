@@ -137,23 +137,43 @@ internal static partial class DesignerSourceEdits
         if (!rating && !((element.Name == "input" && node.Kind == "slider") || (element.Name == "progress" && node.Kind == "progress")))
             throw Unsupported("Numeric value edits require a Slider, ProgressBar or Rating element.");
         CompiledPropertyValue[] compiled = node.Properties.Where(property => property.Key == "value").ToArray();
-        if (compiled.Length != 1 || compiled[0].Value is not { Kind: CompiledValueKind.Number, Value: double expected } ||
-            !double.IsFinite(expected) || expected != Math.Truncate(expected))
+        double expected;
+        if (rating && compiled.Length == 0) expected = 0;
+        else if (compiled.Length != 1 || compiled[0].Value is not { Kind: CompiledValueKind.Number, Value: double compiledValue } ||
+            !double.IsFinite(compiledValue) || compiledValue != Math.Truncate(compiledValue))
             throw Unsupported("The compiled numeric value is missing or not an integral finite number.");
+        else expected = compiledValue;
         if (rating)
         {
             CompiledPropertyValue[] maximumProperties = node.Properties.Where(property => property.Key == "maximum").ToArray();
-            if (maximumProperties.Length != 1 || maximumProperties[0].Value is not
-                { Kind: CompiledValueKind.Number, Value: double maximumNumber } || !double.IsFinite(maximumNumber) ||
-                maximumNumber != Math.Truncate(maximumNumber) || maximumNumber <= 0 || maximumNumber > int.MaxValue)
-                throw Unsupported("The compiled Rating maximum is missing or invalid.");
-            int maximum = (int)maximumNumber;
-            if (element.Attributes.TryGetValue("data-gubb-maximum", out HtmlUiCompiler.Attribute? authoredMaximum) &&
-                (authoredMaximum.HasEntities || !int.TryParse(authoredMaximum.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMaximum) || parsedMaximum != maximum) ||
-                !element.Attributes.ContainsKey("data-gubb-maximum") && maximum != 5)
+            int maximum = 5;
+            if (maximumProperties.Length == 1)
+            {
+                if (maximumProperties[0].Value is not { Kind: CompiledValueKind.Number, Value: double maximumNumber } ||
+                    !double.IsFinite(maximumNumber) || maximumNumber != Math.Truncate(maximumNumber) || maximumNumber <= 0 || maximumNumber > int.MaxValue)
+                    throw Unsupported("The compiled Rating maximum is invalid.");
+                maximum = (int)maximumNumber;
+            }
+            else if (maximumProperties.Length != 0)
+                throw Unsupported("The compiled Rating maximum is duplicated.");
+            if (element.Attributes.TryGetValue("data-gubb-maximum", out HtmlUiCompiler.Attribute? authoredMaximum))
+            {
+                if (authoredMaximum.HasEntities || !int.TryParse(authoredMaximum.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMaximum) ||
+                    maximumProperties.Length != 1 || parsedMaximum != maximum)
+                    throw Unsupported("The authored Rating maximum no longer matches the compiled control.");
+            }
+            else if (maximumProperties.Length != 0)
                 throw Unsupported("The authored Rating maximum no longer matches the compiled control.");
             if (expected < int.MinValue || expected > int.MaxValue)
                 throw Unsupported("The compiled Rating value is outside the Int32 range.");
+            if (element.Attributes.TryGetValue("data-gubb-value", out HtmlUiCompiler.Attribute? authoredValue))
+            {
+                if (authoredValue.HasEntities || !int.TryParse(authoredValue.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedValue) ||
+                    compiled.Length != 1 || parsedValue != expected)
+                    throw Unsupported("The authored Rating value no longer matches the compiled control.");
+            }
+            else if (compiled.Length != 0)
+                throw Unsupported("The authored Rating value no longer matches the compiled control.");
         }
         if (element.Name == "input" && node.Kind == "slider" && !element.Attributes.ContainsKey("value"))
         {

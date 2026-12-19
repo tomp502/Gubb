@@ -404,7 +404,7 @@ public partial class DatePicker : UiElement
         (_button is not null && !_button.IsDisposed && _button.Parent == this && ReferenceEquals(InternalChildren[0], _button) ||
          _maskedEditor is not null && !_maskedEditor.IsDisposed && _maskedEditor.Parent == this && ReferenceEquals(InternalChildren[0], _maskedEditor));
     internal bool HasCompiledInitialDateState(DateOnly expected, bool requireFresh) => !IsDisposed && !OwnerThreadId.HasValue &&
-        (!requireFresh || Parent is null && Tag == "date-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
+        (!requireFresh || Parent is null && Tag == "date-picker" && Id is null && InlineStyle.Declarations.Count == 0) &&
         _displayFormat is null && _initialDate == expected && _selectedDate == expected && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue &&
         _cancel is null && PartsAlive &&
         IsEnabled && !IsHovered && !IsFocused && !IsActive &&

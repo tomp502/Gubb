@@ -327,7 +327,7 @@ public class TimePicker : UiElement
 
     internal bool HasCompiledInitialMaskedState(TimeOnly expected) =>
         !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked && PartsAlive &&
-        Parent is null && Tag == "time-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0 &&
+        Parent is null && Tag == "time-picker" && Id is null && InlineStyle.Declarations.Count == 0 &&
         _maskedEditor is { } editor && editor.Text == expected.ToString("HH:mm:ss", CultureInfo.InvariantCulture) &&
         editor.IsEnabled && editor.IsTabStop && !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
         editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&

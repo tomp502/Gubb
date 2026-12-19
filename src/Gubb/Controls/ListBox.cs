@@ -258,7 +258,6 @@ public partial class ListBox : UiElement
         _content.AddChild(_emptyRow);
         _viewport.AddChild(_content);
         AddChild(_viewport);
-        CaptureInitialCompiledScaffold();
     }
 
     /// <summary>Gets a read-only snapshot of items in display order.</summary>

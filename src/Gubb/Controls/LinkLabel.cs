@@ -99,7 +99,7 @@ public class LinkLabel : Control
         _text.InternalChildren.Count == 0 && InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _text);
 
     internal UiText? OriginalTextChildForCompiledLoading() =>
-        !IsDisposed && OwnerThreadId is null && Parent is null && Id is null && Classes.Count == 1 && HasClass("gubb-link") && Tag == "linklabel" &&
+        !IsDisposed && OwnerThreadId is null && Parent is null && Id is null && HasClass("gubb-link") && Tag == "linklabel" &&
         IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && HasPristineInputPressState &&
         !IsHovered && !IsActive && !IsFocused &&
         HasOriginalTextChildStructureForCompiledLoading() && _text.Text.Length == 0
