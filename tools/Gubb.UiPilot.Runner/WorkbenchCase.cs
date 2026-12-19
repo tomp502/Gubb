@@ -65,7 +65,31 @@ internal static class WorkbenchCase
                 await cancelledFolder.ByButtonLabel("Cancel").ClickAsync(token);
                 await cancelledFolder.WaitForRetirementAsync(token);
                 await window.ById("status").ExpectTextAsync("Folder selection cancelled.", token);
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
+                await RequireEditorTextAsync(editor, InitialText, token);
                 RequireBytes(notesPath, new UTF8Encoding(false, true).GetBytes(InitialText), "cancelled folder selection");
+
+                await window.ById("open-folder").ClickAsync(token);
+                GubbTestDialog retriedFolder = await window.WaitForDialogAsync(
+                    GubbTestDialogRole.FilePicker, "Open folder", token);
+                await retriedFolder.FileRow("BrowseTarget").ClickAsync(token);
+                GubbTestDialogPartState retriedSelection = await retriedFolder.FileRow("BrowseTarget")
+                    .ReadDialogPartStateAsync(token);
+                if (retriedSelection.Selected != true)
+                    throw new InvalidOperationException("The retried Workbench folder row did not report its current selection.");
+                await retriedFolder.ByButtonLabel("Select folder").ClickAsync(token);
+                await retriedFolder.WaitForRetirementAsync(token);
+                await window.ById("status").ExpectTextAsync($"Opened {browseFolder} read-only.", token);
+                _ = await window.ReadTreeViewLeafLocatorAsync("tree", ["read-only.txt"], token);
+                await window.ById("active").ExpectTextAsync("Active: (none)", token);
+                await RequireEditorTextAsync(editor, string.Empty, token);
+                RequireBytes(notesPath, new UTF8Encoding(false, true).GetBytes(InitialText), "successful folder retry");
+                RequireBytes(Path.Combine(browseFolder, "read-only.txt"),
+                    new UTF8Encoding(false, true).GetBytes("Read-only fixture content."), "successful folder retry");
+                await window.ById("open-sample").ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("Opened notes.txt.", token);
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
+                await RequireEditorTextAsync(editor, InitialText, token);
 
                 await editor.ClickAsync(token);
                 await window.PressChordAsync(GubbTestChord.ControlA, token);
