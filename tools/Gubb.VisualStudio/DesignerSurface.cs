@@ -490,7 +490,7 @@ internal sealed class DesignerSurface : IDisposable
             BitmapSource image = BitmapSource.Create(response.PixelWidth, response.PixelHeight, 96 * request.Scale, 96 * request.Scale, PixelFormats.Bgr32, null, pixels, stride);
             image.Freeze(); _preview!.Source = image;
             _displayedSnapshot = snapshot; _displayedFrameId = response.FrameId;
-            _displayedSourceControls = response.SourceControls ?? Array.Empty<CanvasSourceControl>();
+            _displayedSourceControls = response.SourceControls ?? new List<CanvasSourceControl>();
             _displayedCssBufferStamp = cssBufferStamp; _displayedCssDiskStamp = cssDiskStamp;
             _displayedWidth = width; _displayedHeight = height; _displayedScale = scale;
             UpdateCaretSelection();
@@ -559,7 +559,11 @@ internal sealed class DesignerSurface : IDisposable
         SnapshotPoint caret = _view.Caret.Position.BufferPosition;
         if (!ReferenceEquals(caret.Snapshot.TextBuffer, _buffer))
         {
-            SnapshotPoint? mappedPoint = _view.BufferGraph.MapDownToBuffer(caret, PointTrackingMode.Positive, _buffer);
+            SnapshotPoint? mappedPoint = _view.BufferGraph.MapDownToBuffer(
+                caret,
+                PointTrackingMode.Positive,
+                _buffer,
+                PositionAffinity.Successor);
             if (mappedPoint is not SnapshotPoint point)
             {
                 ClearSelectedControl();
@@ -685,7 +689,11 @@ internal sealed class DesignerSurface : IDisposable
                     return;
 
                 SnapshotPoint sourcePoint = new SnapshotPoint(snapshot, control.StartOffset);
-                viewPoint = _view.BufferGraph.MapUpToBuffer(sourcePoint, PointTrackingMode.Positive, _view.TextBuffer);
+                viewPoint = _view.BufferGraph.MapUpToBuffer(
+                    sourcePoint,
+                    PointTrackingMode.Positive,
+                    PositionAffinity.Successor,
+                    _view.TextBuffer);
                 if (viewPoint is null)
                     return;
             }
@@ -715,6 +723,7 @@ internal sealed class DesignerSurface : IDisposable
 
     private bool IsDisplayedFrameCurrent()
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (_viewport is null || _displayedSnapshot is not ITextSnapshot snapshot ||
             !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) || !_viewport.IsVisible)
             return false;
