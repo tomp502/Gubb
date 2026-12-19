@@ -13,9 +13,13 @@ internal static class RoundedRendererPixelsCase
             !string.Equals(expectedRenderer, "vulkan", StringComparison.Ordinal))
             throw new ArgumentOutOfRangeException(nameof(expectedRenderer));
         string expectedRendererName = expectedRenderer == "gdi" ? "GDI" : "Vulkan";
-        if (initial.Host != "Win32" || !string.Equals(initial.Renderer, expectedRendererName, StringComparison.OrdinalIgnoreCase) ||
-            initial.Frame != "frameless" || !double.IsFinite(initial.Scale) || initial.Scale <= 0)
-            throw new InvalidOperationException($"Expected the exact Win32 {expectedRendererName} frameless proof window; observed host={initial.Host}, renderer={initial.Renderer}, frame={initial.Frame}, scale={initial.Scale:R}.");
+        string expectedHost = OperatingSystem.IsLinux() ? "Wayland" : "Win32";
+        bool validFrame = OperatingSystem.IsWindows()
+            ? initial.Frame == "frameless"
+            : initial.Handle == 0 && initial.Frame.StartsWith("Frameless", StringComparison.Ordinal);
+        if (initial.Host != expectedHost || !string.Equals(initial.Renderer, expectedRendererName, StringComparison.OrdinalIgnoreCase) ||
+            !validFrame || !double.IsFinite(initial.Scale) || initial.Scale <= 0)
+            throw new InvalidOperationException($"Expected the exact {expectedHost} {expectedRendererName} frameless proof window; observed host={initial.Host}, handle={initial.Handle}, renderer={initial.Renderer}, frame={initial.Frame}, scale={initial.Scale:R}.");
 
         GubbTestScreenshot first = await CaptureAndCheckGeometryAsync(window, initial, token);
         CheckRoundedPixels(first, initial.Scale);

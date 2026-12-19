@@ -633,7 +633,7 @@ public sealed class FrameChromeManagedConformanceTests
     }
 
     [Test]
-    public void Managed_frame_theme_sampler_uses_host_fallback_colours_and_cache_inputs()
+    public void Managed_frame_theme_sampler_uses_shared_fallback_and_host_cache_inputs()
     {
         using var sampler = new FrameThemeSampler();
         IReadOnlyList<StyleSheet> themes = Array.Empty<StyleSheet>();
@@ -644,11 +644,20 @@ public sealed class FrameChromeManagedConformanceTests
             pressed: 0, contentWidth: 300, contentHeight: 200);
         FrameThemePalette wayland = sampler.Sample(themes, UiNativeTargetKind.Wayland, active: true, hovered: 1,
             pressed: 0, contentWidth: 300, contentHeight: 200);
+        FrameThemePalette win32PressedElsewhere = sampler.Sample(themes, UiNativeTargetKind.Win32, active: true,
+            hovered: 1, pressed: 2, contentWidth: 300, contentHeight: 200);
+        FrameThemePalette waylandPressedElsewhere = sampler.Sample(themes, UiNativeTargetKind.Wayland, active: true,
+            hovered: 1, pressed: 2, contentWidth: 300, contentHeight: 200);
 
         Assert.That(win32, Is.EqualTo(cached));
         Assert.That(win32.Surface, Is.EqualTo(new RgbaColor(56, 56, 56, 255)));
         Assert.That(win32.Minimise.Fill, Is.EqualTo(new RgbaColor(89, 89, 89, 255)));
-        Assert.That(wayland.Minimise.Fill, Is.EqualTo(new RgbaColor(71, 71, 71, 255)));
+        Assert.That(wayland.Surface, Is.EqualTo(win32.Surface));
+        Assert.That(wayland.Minimise.Fill, Is.EqualTo(win32.Minimise.Fill));
+        Assert.That(win32.SurfacePart!.Value.Radius, Is.EqualTo(8));
+        Assert.That(wayland.SurfacePart!.Value.Radius, Is.EqualTo(win32.SurfacePart!.Value.Radius));
+        Assert.That(win32PressedElsewhere.Minimise.Fill, Is.Null);
+        Assert.That(waylandPressedElsewhere.Minimise.Fill, Is.EqualTo(new RgbaColor(89, 89, 89, 255)));
         Assert.That(win32.Treatment, Is.EqualTo(FrameThemeTreatment.Generic));
     }
 

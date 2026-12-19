@@ -700,12 +700,14 @@ public static partial class GubbTestHost
         private Control? _toolTipTarget;
         private TestingToolTipAppearance? _toolTipAppearance;
         private string? _toolTipDiagnostic;
+        private string? _waylandMarker;
 
         internal void Start(string pipeName, TestingHello hello, IUiTestingWaylandWindow? native, string? marker)
         {
             CancellationToken token = _lifetime.Token;
             try
             {
+                _waylandMarker = marker;
                 if (marker is not null) native!.StartTestingObservation(marker, token);
                 _ = Task.Run(() => RunAsync(pipeName, hello, token));
             }
@@ -808,6 +810,16 @@ public static partial class GubbTestHost
                 while (!token.IsCancellationRequested)
                 {
                     TestingRequest request = await TestingProtocol.ReadAsync<TestingRequest>(pipe, token).ConfigureAwait(false);
+                    if (request.SurfaceScreenshotProtocol is not null)
+                    {
+                        (TestingObservation screenshotObservation, TestingSurfacePixels? pixels) =
+                            await CaptureSurfacePixelsAsync(request, token).ConfigureAwait(false);
+                        await TestingProtocol.WriteAsync(pipe, screenshotObservation, token).ConfigureAwait(false);
+                        if (pixels is not null)
+                            await TestingProtocol.WriteSurfacePixelsAsync(pipe, pixels.Bytes, token).ConfigureAwait(false);
+                        continue;
+                    }
+
                     TestingObservation observation = await ObserveAsync(request, token).ConfigureAwait(false);
                     if (request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName)
                         observation = observation with { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
@@ -875,6 +887,76 @@ public static partial class GubbTestHost
             {
                 try { await StopAsync().ConfigureAwait(false); }
                 finally { _lifetime.Dispose(); }
+            }
+        }
+
+        private async Task<(TestingObservation Observation, TestingSurfacePixels? Pixels)> CaptureSurfacePixelsAsync(
+            TestingRequest request, CancellationToken token)
+        {
+            const string protocol = TestingProtocol.SurfaceScreenshotProtocolName;
+            if (request.SurfaceScreenshotProtocol != protocol ||
+                (request with { SurfaceScreenshotProtocol = null }) != new TestingRequest())
+                return (new TestingObservation("invalid", Detail: "Wayland surface screenshot requests accept no other fields."), null);
+            if (_waylandMarker is null)
+                return (new TestingObservation("unsupported", Detail: "Surface pixel capture is available only for an authenticated Wayland window."), null);
+
+            var reply = new TaskCompletionSource<(TestingObservation, TestingSurfacePixels?)>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!posts.TryPost(() =>
+            {
+                if (token.IsCancellationRequested) return;
+                try
+                {
+                    TestingObservation before = window.ObserveForTesting(_windowId, new TestingRequest(), token);
+                    if (before.Status != "ok" || before.Window is not { Host: "Wayland", Handle: 0 } observedWindow ||
+                        before.Wayland is not { SurfaceId: > 0 } wayland || wayland.Marker != _waylandMarker ||
+                        wayland.RequestedTitle != _waylandMarker || wayland.TitleRevision != 0)
+                    {
+                        reply.TrySetResult((before.Status == "ok"
+                            ? before with { Status = "stale", Detail = "The authenticated Wayland surface changed before pixel capture." }
+                            : before, null));
+                        return;
+                    }
+
+                    Task<TestingSurfacePixels> capture = window.CaptureWaylandSurfacePixelsForTestingAsync(token);
+                    _ = CompleteCaptureAsync(capture, before with { Window = observedWindow }, reply, token);
+                }
+                catch (Exception error)
+                {
+                    reply.TrySetResult((new TestingObservation("error",
+                        Detail: $"The Wayland surface screenshot could not start ({error.GetType().Name})."), null));
+                }
+            }))
+                return (new TestingObservation("closed", Detail: "The Wayland owner window has retired."), null);
+
+            return await reply.Task.WaitAsync(token).ConfigureAwait(false);
+        }
+
+        private static async Task CompleteCaptureAsync(Task<TestingSurfacePixels> capture,
+            TestingObservation observation,
+            TaskCompletionSource<(TestingObservation, TestingSurfacePixels?)> reply, CancellationToken token)
+        {
+            try
+            {
+                TestingSurfacePixels pixels = await capture.ConfigureAwait(false);
+                long expectedLength = (long)pixels.Width * pixels.Height * 4;
+                if (pixels.Width <= 0 || pixels.Height <= 0 || expectedLength != pixels.Bytes.Length ||
+                    expectedLength > TestingProtocol.MaximumSurfaceScreenshotBytes ||
+                    pixels.Format != "bgra8-premultiplied")
+                    throw new InvalidDataException("The renderer returned invalid or oversized surface screenshot pixels.");
+
+                var metadata = new TestingSurfaceScreenshot(pixels.Width, pixels.Height, pixels.Format,
+                    pixels.Bytes.Length, pixels.RoundedFrameCorners);
+                reply.TrySetResult((observation with { SurfaceScreenshot = metadata }, pixels));
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                reply.TrySetCanceled(token);
+            }
+            catch (Exception error)
+            {
+                reply.TrySetResult((new TestingObservation("error",
+                    Detail: $"The Vulkan surface screenshot failed ({error.GetType().Name})."), null));
             }
         }
 

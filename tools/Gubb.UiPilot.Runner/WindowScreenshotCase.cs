@@ -7,10 +7,8 @@ internal static class WindowScreenshotCase
     internal static async Task<GubbTestReceipt> RunAsync(string executable, string outputPath,
         string[] childArguments, CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("window-screenshot is available only on Windows.");
         if (string.IsNullOrWhiteSpace(executable) || executable.Contains('\0'))
-            throw new ArgumentException("--app requires a non-empty Windows executable path.", nameof(executable));
+            throw new ArgumentException("--app requires a non-empty executable path.", nameof(executable));
         if (string.IsNullOrWhiteSpace(outputPath) || outputPath.Contains('\0'))
             throw new ArgumentException("--output requires a non-empty PNG path.", nameof(outputPath));
 
@@ -34,10 +32,22 @@ internal static class WindowScreenshotCase
         if (screenshot is null)
             throw new InvalidDataException("The authenticated main window did not return screenshot pixels.");
         ValidateReceipt(receipt, screenshot);
+        if (receipt.Window?.Host == "Wayland")
+            ValidateWaylandSurfaceCorners(screenshot);
         byte[] png = EncodePng(screenshot);
         token.ThrowIfCancellationRequested();
         Publish(outputPath, png, token);
         return receipt;
+    }
+
+    private static void ValidateWaylandSurfaceCorners(GubbTestScreenshot screenshot)
+    {
+        int topLeftAlpha = screenshot.Pixels[3];
+        int centreOffset = checked(((screenshot.Height / 2) * screenshot.Width + screenshot.Width / 2) * 4);
+        int centreAlpha = screenshot.Pixels[centreOffset + 3];
+        int expectedCornerAlpha = screenshot.RoundedFrameCorners ? 0 : 255;
+        if (topLeftAlpha != expectedCornerAlpha || centreAlpha != 255)
+            throw new InvalidDataException($"The Wayland surface alpha was {topLeftAlpha} at the outside corner and {centreAlpha} in the interior; expected {expectedCornerAlpha} and 255 (rounded={screenshot.RoundedFrameCorners}).");
     }
 
     private static void ValidateReceipt(GubbTestReceipt receipt, GubbTestScreenshot screenshot)
@@ -45,10 +55,13 @@ internal static class WindowScreenshotCase
         GubbTestWindowInfo? window = receipt.Window;
         if (receipt.Outcome != "passed" || receipt.Phase != "complete" || receipt.ChildExitCode != 0 ||
             !receipt.CloseRequested || receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0 ||
-            receipt.ChildProcessId is not > 0 || window is not { Host: "Win32" } || window.Handle == 0 ||
+            receipt.ChildProcessId is not > 0 || window is null ||
+            window.Host == "Win32" && window.Handle == 0 ||
+            window.Host == "Wayland" && window.Handle != 0 ||
+            window.Host is not ("Win32" or "Wayland") ||
             screenshot.Width <= 0 || screenshot.Height <= 0 || screenshot.Pixels is null ||
             receipt.Steps.Any(step => step.AttemptedInputEvents != 0 || step.InsertedInputEvents != 0))
-            throw new InvalidDataException("The screenshot run did not finish with the authenticated Win32 window, zero input and clean normal close.");
+            throw new InvalidDataException("The screenshot run did not finish with the authenticated window, zero input and clean normal close.");
     }
 
     private static byte[] EncodePng(GubbTestScreenshot screenshot)
@@ -58,7 +71,8 @@ internal static class WindowScreenshotCase
         if (screenshot.Pixels.Length != expectedLength)
             throw new InvalidDataException("The captured BGRA pixel buffer does not match its dimensions.");
 
-        var info = new SKImageInfo(screenshot.Width, screenshot.Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        SKAlphaType alpha = screenshot.PremultipliedAlpha ? SKAlphaType.Premul : SKAlphaType.Opaque;
+        var info = new SKImageInfo(screenshot.Width, screenshot.Height, SKColorType.Bgra8888, alpha);
         using var bitmap = new SKBitmap(info);
         IntPtr destination = bitmap.GetPixels();
         if (destination == IntPtr.Zero || bitmap.RowBytes < rowBytes)

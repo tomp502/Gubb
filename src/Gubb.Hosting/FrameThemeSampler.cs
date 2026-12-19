@@ -13,8 +13,7 @@ internal sealed class FrameThemeSampler : IDisposable
         double ContentWidth, double ContentHeight, CaptionLayout? CaptionLayout);
     private sealed record CachedSample(SampleInputs Inputs, StyleSheet[] Themes, FrameThemePalette Palette);
 
-    private static readonly StyleSheet Win32Fallback = LoadFallback("Gubb.Hosting.FrameFallback.Win32.gubb");
-    private static readonly StyleSheet WaylandFallback = LoadFallback("Gubb.Hosting.FrameFallback.Wayland.gubb");
+    private static readonly StyleSheet FrameFallback = LoadFallback("Gubb.Hosting.FrameFallback.gubb");
 
     private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
     private readonly UiRoot _root = new();
@@ -81,8 +80,7 @@ internal sealed class FrameThemeSampler : IDisposable
         }
         if (installed is null)
         {
-            StyleSheet fallback = host == UiNativeTargetKind.Win32 ? Win32Fallback : WaylandFallback;
-            _root.SetThemeStyleSheets([fallback, .. themes]);
+            _root.SetThemeStyleSheets([FrameFallback, .. themes]);
         }
         _resolver.Update(_root, contentWidth, contentHeight);
         FrameThemePartPalette surfacePart = ReadPart(_root);

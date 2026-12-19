@@ -110,6 +110,8 @@ internal sealed unsafe partial class VulkanRenderer
             try
             {
                 InitializeDevice(properties);
+                if (_roundedFrameRequested && !_supportsTransparentFrameCorners)
+                    Console.WriteLine("Vulkan transparent Gubb frame corners are unavailable; the Wayland window will use square opaque corners.");
                 return;
             }
             catch (Exception error)
@@ -209,7 +211,9 @@ internal sealed unsafe partial class VulkanRenderer
             throw new InvalidOperationException("No graphics/presentation queue combination supports the native surface.");
         _graphicsFamily = graphics;
         _presentFamily = presentation;
-        ReadSurfaceFormats();
+        SurfaceFormatKHR[] surfaceFormats = ReadSurfaceFormats();
+        _supportsTransparentFrameCorners = _roundedFrameRequested &&
+            TrySelectTransparentSurfaceFormat(surfaceFormats, out _);
         CheckFifoSupport();
 
         var deviceExtensions = new List<string> { KhrSwapchain.ExtensionName };

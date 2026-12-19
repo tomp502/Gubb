@@ -10,8 +10,8 @@ internal static class TextEditorCaretClipCase
 
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("The TextEditor caret pixel proof requires the authenticated Win32 screenshot and scrollbar routes.");
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("The TextEditor caret pixel proof requires an authenticated Win32 or Wayland screenshot and scrollbar route.");
 
         GubbTestWindow window = app.MainWindow;
         GubbTestElement editor = window.ById(EditorId);

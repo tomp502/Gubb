@@ -1713,7 +1713,8 @@ public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, str
 public sealed record GubbTestWindowGeometry(string Id, long Handle, uint ProcessId, string Host, string Renderer,
     string Frame, double Scale, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight, long Revision);
 
-internal sealed record GubbTestScreenshot(int Width, int Height, byte[] Pixels);
+internal sealed record GubbTestScreenshot(int Width, int Height, byte[] Pixels,
+    bool PremultipliedAlpha = false, bool RoundedFrameCorners = false);
 
 internal enum GubbTestCaptionButton { Minimise = 1, Maximise = 2, Close = 3 }
 

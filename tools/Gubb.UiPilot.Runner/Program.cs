@@ -95,7 +95,23 @@ if (OperatingSystem.IsLinux() && sharedDesignerCase &&
     return UsageError("On Linux use a Designer case with --app <absolute-linux-apphost> and no runner options.");
 
 Func<CancellationToken, Task<GubbTestReceipt>> run;
-if (OperatingSystem.IsLinux() && !sharedDesignerCase)
+if (OperatingSystem.IsLinux() && caseName == "window-screenshot")
+{
+    if (runnerArguments is not ["window-screenshot", "--app", var screenshotAppPath, "--output", var outputPath] ||
+        !IsAbsoluteLinuxPath(screenshotAppPath))
+        return UsageError("On Linux use: window-screenshot --app <absolute-linux-apphost> --output <new-file.png> [-- <child-arguments...>].");
+    run = token => WindowScreenshotCase.RunAsync(screenshotAppPath, outputPath, childArguments, token);
+}
+else if (OperatingSystem.IsLinux() && caseName == "rounded-renderer-pixels")
+{
+    if (runnerArguments is not ["rounded-renderer-pixels", "--app", var screenshotAppPath] ||
+        !IsAbsoluteLinuxPath(screenshotAppPath) || childArguments is not ["--rounded-renderer-proof", "--renderer", "vulkan"])
+        return UsageError("On Linux use: rounded-renderer-pixels --app <absolute-linux-apphost> -- --rounded-renderer-proof --renderer vulkan.");
+    var options = new GubbTestOptions { Arguments = childArguments };
+    run = token => GubbTest.RunAsync(screenshotAppPath,
+        (app, caseToken) => RoundedRendererPixelsCase.RunAsync(app, "vulkan", caseToken), options, token);
+}
+else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
 {
     if (placeInPrimaryLeftThird)
         return UsageError("--left-third is available only for authenticated Win32 app cases.");
@@ -106,7 +122,7 @@ if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or "combined-gallery" or "xp-win7-controls" or
         "picker-fields" or "status-bar-band" or "textarea" or "textarea-key" or "gallery-themes" or "button-space" or
         "tabs-themes" or "text-editor-themes" or "text-editor-middle-scroll" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
-        "retained-tab-command" or "retained-tab-drag" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
+        "retained-tab-command" or "retained-tab-drag" or "text-editor-caret-clip" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
         "data-grid-locks" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wheel" or
         "calculator-theme" or "property-grid-form" or "collections-acceptance" or "slider-values" or "combo-box-popup" or "calendar-date" or
         "context-menu-overflow" or "quote-tooltip" or "tabs-close" or "colour-picker-channel" or "gallery-link" or "list-view-resize" or
@@ -179,6 +195,8 @@ if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("The text-editor-themes case requires -- --text-editor-themes.");
     if (caseName == "text-editor-middle-scroll" && childArguments is not ["--text-editor-themes", "--vertical-scrollbar-proof"])
         return UsageError("The text-editor-middle-scroll case requires the opted-in long TextEditor fixture.");
+    if (caseName == "text-editor-caret-clip" && childArguments is not ["--text-editor-themes", "--vertical-scrollbar-proof"])
+        return UsageError("The Linux text-editor-caret-clip case requires the opted-in long TextEditor fixture.");
     if (caseName == "text-editor-csharp-startup" && childArguments is not (
         ["--text-editor-themes", "--csharp-startup-proof", "light"] or
         ["--text-editor-themes", "--csharp-startup-proof", "dark"] or

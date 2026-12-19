@@ -3019,12 +3019,22 @@ public sealed partial class UiWindow : IDisposable
                 sampledFrame.Palette is { } palette && palette.SurfacePart is { } surfacePart)
             {
                 double radius = native.ResolveFrameCornerRadius(surfacePart.Radius);
+                if (sampledFrame.Kind == UiNativeTargetKind.Wayland &&
+                    _renderSession?.SupportsTransparentFrameCorners != true)
+                    radius = 0;
+
                 if (radius != surfacePart.Radius)
                 {
                     geometry = geometry with { Frame = sampledFrame with
                     {
                         Palette = palette with { SurfacePart = surfacePart with { Radius = radius } }
                     } };
+                }
+
+                if (sampledFrame.Kind == UiNativeTargetKind.Wayland && radius > 0 && native.SupportsRoundedFrameCorners)
+                {
+                    RoundedBoxContour contour = RoundedBoxContour.FromUniformRadius(geometry.SurfaceBounds, radius);
+                    geometry = geometry with { FrameCornerContour = contour };
                 }
             }
         }
@@ -3635,6 +3645,7 @@ internal interface IUiNativeWindow
     void Invalidate();
     void CaptionLayoutChanged(long generation) { }
     double ResolveFrameCornerRadius(double radius) => radius;
+    bool SupportsRoundedFrameCorners => false;
     void ApplyFrameWindowRegion(UiGeometrySnapshot? geometry) { }
     void NotifyAccessibilityChanged() { }
     void NotifyHostedChildGeometryChanged() { }
@@ -3706,6 +3717,7 @@ internal interface IUiPreviewRenderSession : IDisposable
 internal interface IUiRenderSession : IDisposable
 {
     bool ReplacesWholeSurfaceIndependentlyOfPaintClip => false;
+    bool SupportsTransparentFrameCorners => false;
     bool TextGeometryDependsOnScale => false;
     bool ProcessSystemTextSettingsChange() => false;
     PlainTextPreparer? PrepareText { get; }
@@ -3724,6 +3736,8 @@ internal interface IUiRenderSession : IDisposable
     InlineTextMaxContentMeasurer? MeasureInlineMaxContent { get; }
     InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic { get; }
     bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget);
+    Task<TestingSurfacePixels> CaptureSurfacePixelsAsync(CancellationToken token) =>
+        throw new NotSupportedException("The current renderer does not expose native surface pixels.");
     UiRetirementResult Retire();
 }
 internal interface IUiDirectDrawing

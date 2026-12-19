@@ -70,6 +70,19 @@ public sealed partial class UiWindow
     internal string TestingWindowTitle => _title;
     internal UiNativeTarget? TestingNativeTarget => _native?.Target;
     internal uint? TestingWaylandSurfaceId => (_native as IUiTestingWaylandWindow)?.TestingSurfaceId;
+
+    internal Task<TestingSurfacePixels> CaptureWaylandSurfacePixelsForTestingAsync(CancellationToken token)
+    {
+        VerifyOwnerThread();
+        if (_state != UiWindowState.Open || _testingHost is null ||
+            _native is not IUiTestingWaylandWindow { TestingSurfaceId: > 0 } ||
+            _native.Target.Kind != UiNativeTargetKind.Wayland || _renderSession is null)
+            throw new InvalidOperationException("Surface pixel capture requires the open authenticated Wayland main window.");
+
+        Task<TestingSurfacePixels> capture = _renderSession.CaptureSurfacePixelsAsync(token);
+        _native.Invalidate();
+        return capture;
+    }
     internal ControlCoordinator? TestingCoordinator => _coordinator;
     internal long TestingInteractionGeometryRevision => _interactionGeometryRevision;
     internal bool IsRetainedForTesting => _context.IsRetained;

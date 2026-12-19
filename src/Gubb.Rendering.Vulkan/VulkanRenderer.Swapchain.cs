@@ -23,6 +23,58 @@ internal sealed unsafe partial class VulkanRenderer
         return formats;
     }
 
+    private bool TrySelectTransparentSurfaceFormat(SurfaceFormatKHR[] formats, out SurfaceFormatKHR selected)
+    {
+        Check(_surfaceApi.GetPhysicalDeviceSurfaceCapabilities(_physicalDevice, _surface, out SurfaceCapabilitiesKHR capabilities),
+            "read transparent-corner surface capabilities");
+        return TrySelectTransparentSurfaceFormat(formats, capabilities, out selected);
+    }
+
+    private bool TrySelectTransparentSurfaceFormat(SurfaceFormatKHR[] formats,
+        SurfaceCapabilitiesKHR capabilities, out SurfaceFormatKHR selected)
+    {
+        selected = default;
+        if (!_roundedFrameRequested ||
+            (capabilities.SupportedCompositeAlpha & CompositeAlphaFlagsKHR.PreMultipliedBitKhr) == 0)
+            return false;
+
+        if (formats.Length == 1 && formats[0].Format == Format.Undefined)
+        {
+            selected = new SurfaceFormatKHR
+            {
+                Format = Format.B8G8R8A8Unorm,
+                ColorSpace = formats[0].ColorSpace
+            };
+            return true;
+        }
+
+        Format[] preferred = [Format.B8G8R8A8Unorm, Format.R8G8B8A8Unorm];
+        foreach (Format format in preferred)
+        {
+            foreach (SurfaceFormatKHR candidate in formats)
+            {
+                if (candidate.Format != format) continue;
+                if (candidate.ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr)
+                {
+                    selected = candidate;
+                    return true;
+                }
+            }
+        }
+
+        foreach (Format format in preferred)
+        {
+            foreach (SurfaceFormatKHR candidate in formats)
+            {
+                if (candidate.Format != format) continue;
+                selected = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void CheckFifoSupport()
     {
         uint count = 0;
@@ -51,20 +103,26 @@ internal sealed unsafe partial class VulkanRenderer
         if ((capabilities.SupportedUsageFlags & ImageUsageFlags.ColorAttachmentBit) == 0)
             throw new InvalidOperationException("The swapchain images cannot be used as colour attachments.");
         SurfaceFormatKHR[] formats = ReadSurfaceFormats();
-        SurfaceFormatKHR format = formats[0];
-        if (formats.Length == 1 && format.Format == Format.Undefined)
-            format.Format = Format.B8G8R8A8Unorm;
-        else
-            foreach (SurfaceFormatKHR candidate in formats)
-                if (candidate.Format == Format.B8G8R8A8Unorm && candidate.ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr)
-                {
-                    format = candidate;
-                    break;
-                }
+        bool supportsTransparentFrameCorners = TrySelectTransparentSurfaceFormat(formats, capabilities, out SurfaceFormatKHR format);
+        if (!supportsTransparentFrameCorners)
+        {
+            format = formats[0];
+            if (formats.Length == 1 && format.Format == Format.Undefined)
+                format.Format = Format.B8G8R8A8Unorm;
+            else
+                foreach (SurfaceFormatKHR candidate in formats)
+                    if (candidate.Format == Format.B8G8R8A8Unorm && candidate.ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr)
+                    {
+                        format = candidate;
+                        break;
+                    }
+        }
         uint imageCount = capabilities.MinImageCount + 1;
         if (capabilities.MaxImageCount > 0)
             imageCount = Math.Min(imageCount, capabilities.MaxImageCount);
-        CompositeAlphaFlagsKHR alpha = CompositeAlphaFlagsKHR.OpaqueBitKhr;
+        CompositeAlphaFlagsKHR alpha = supportsTransparentFrameCorners
+            ? CompositeAlphaFlagsKHR.PreMultipliedBitKhr
+            : CompositeAlphaFlagsKHR.OpaqueBitKhr;
         if ((capabilities.SupportedCompositeAlpha & alpha) == 0)
         {
             uint supported = (uint)capabilities.SupportedCompositeAlpha;
@@ -72,6 +130,9 @@ internal sealed unsafe partial class VulkanRenderer
         }
         uint* families = stackalloc uint[2] { _graphicsFamily, _presentFamily };
         bool concurrent = _graphicsFamily != _presentFamily;
+        bool supportsSurfaceReadback = (capabilities.SupportedUsageFlags & ImageUsageFlags.TransferSrcBit) != 0;
+        ImageUsageFlags imageUsage = ImageUsageFlags.ColorAttachmentBit;
+        if (supportsSurfaceReadback) imageUsage |= ImageUsageFlags.TransferSrcBit;
         var create = new SwapchainCreateInfoKHR
         {
             SType = StructureType.SwapchainCreateInfoKhr,
@@ -81,7 +142,7 @@ internal sealed unsafe partial class VulkanRenderer
             ImageColorSpace = format.ColorSpace,
             ImageExtent = _extent,
             ImageArrayLayers = 1,
-            ImageUsage = ImageUsageFlags.ColorAttachmentBit,
+            ImageUsage = imageUsage,
             ImageSharingMode = concurrent ? SharingMode.Concurrent : SharingMode.Exclusive,
             QueueFamilyIndexCount = concurrent ? 2u : 0u,
             PQueueFamilyIndices = concurrent ? families : null,
@@ -91,6 +152,8 @@ internal sealed unsafe partial class VulkanRenderer
             Clipped = true
         };
         Check(_swapchainApi!.CreateSwapchain(_device, &create, null, out _swapchain), "create swapchain");
+        _supportsTransparentFrameCorners = supportsTransparentFrameCorners;
+        _supportsSurfaceReadback = supportsSurfaceReadback;
         uint count = 0;
         Check(_swapchainApi.GetSwapchainImages(_device, _swapchain, &count, null), "count swapchain images");
         var images = new Image[count];
@@ -99,6 +162,7 @@ internal sealed unsafe partial class VulkanRenderer
         Array.Resize(ref images, (int)Math.Min(count, (uint)images.Length));
         if (images.Length == 0)
             throw new InvalidOperationException("The created Vulkan swapchain exposes no images.");
+        _swapchainImages = images;
         count = (uint)images.Length;
         _views = new ImageView[count];
         _framebuffers = new Framebuffer[count];
@@ -190,6 +254,7 @@ internal sealed unsafe partial class VulkanRenderer
         foreach (ImageView view in _views)
             if (view.Handle != 0) _vk.DestroyImageView(_device, view, null);
         _views = [];
+        _swapchainImages = [];
         foreach (Semaphore semaphore in _presentSemaphores)
             if (semaphore.Handle != 0) _vk.DestroySemaphore(_device, semaphore, null);
         _presentSemaphores = [];

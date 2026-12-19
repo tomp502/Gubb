@@ -7,7 +7,6 @@
     <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="FrameFallback.Win32.gubb" LogicalName="Gubb.Hosting.FrameFallback.Win32.gubb" />
-    <EmbeddedResource Include="FrameFallback.Wayland.gubb" LogicalName="Gubb.Hosting.FrameFallback.Wayland.gubb" />
+    <EmbeddedResource Include="FrameFallback.gubb" LogicalName="Gubb.Hosting.FrameFallback.gubb" />
   </ItemGroup>
 </Project>

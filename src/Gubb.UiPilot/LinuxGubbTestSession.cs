@@ -45,6 +45,52 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     protected override Task<TestingObservation> ExchangeAsync(TestingRequest request, CancellationToken token) =>
         ObservePipeAsync(request, token);
 
+    protected override async Task<GubbTestScreenshot> CaptureScreenshotCoreAsync(
+        GubbTestWindowGeometry expectedGeometry, ActionAttempt attempt, CancellationToken token)
+    {
+        if (expectedGeometry.Host != "Wayland" || expectedGeometry.Handle != 0 ||
+            expectedGeometry.ProcessId != processId || _surfaceId is not > 0)
+            throw new InvalidOperationException("Surface pixel capture requires the exact authenticated Wayland main window and process.");
+
+        Update(attempt, step => step with { Phase = "capture rendered Wayland surface pixels" });
+        bool binaryPayloadPending = false;
+        try
+        {
+            await TestingProtocol.WriteAsync(pipe, new TestingRequest
+            {
+                SurfaceScreenshotProtocol = TestingProtocol.SurfaceScreenshotProtocolName
+            }, token).ConfigureAwait(false);
+            TestingObservation observation = await TestingProtocol.ReadAsync<TestingObservation>(pipe, token).ConfigureAwait(false);
+            binaryPayloadPending = observation.Status == "ok";
+            if (observation.Status != "ok" || observation.Window is not { Host: "Wayland", Handle: 0 } window ||
+                observation.Wayland is not { } wayland || observation.SurfaceScreenshot is not { } metadata)
+                throw new InvalidOperationException($"Wayland surface screenshot returned '{observation.Status}'. {observation.Detail}");
+
+            ValidateWindow(window, wayland);
+            if (window.Id != expectedGeometry.Id || window.Renderer != "Vulkan" ||
+                window.PixelWidth != expectedGeometry.PixelWidth || window.PixelHeight != expectedGeometry.PixelHeight ||
+                (long)wayland.Geometry.SurfaceWidth * wayland.Geometry.BufferScale != expectedGeometry.PixelWidth ||
+                (long)wayland.Geometry.SurfaceHeight * wayland.Geometry.BufferScale != expectedGeometry.PixelHeight ||
+                metadata.Width != expectedGeometry.PixelWidth || metadata.Height != expectedGeometry.PixelHeight ||
+                metadata.Format != "bgra8-premultiplied" ||
+                metadata.ByteLength != checked(metadata.Width * metadata.Height * 4) ||
+                metadata.ByteLength > TestingProtocol.MaximumSurfaceScreenshotBytes)
+                throw new InvalidDataException("The rendered Wayland pixels do not match the authenticated surface geometry or pixel format.");
+
+            var pixels = new byte[metadata.ByteLength];
+            await TestingProtocol.ReadSurfacePixelsAsync(pipe, pixels, token).ConfigureAwait(false);
+            binaryPayloadPending = false;
+            return new GubbTestScreenshot(metadata.Width, metadata.Height, pixels,
+                PremultipliedAlpha: true, RoundedFrameCorners: metadata.RoundedFrameCorners);
+        }
+        catch
+        {
+            if (binaryPayloadPending)
+                _pipeSynchronized = false;
+            throw;
+        }
+    }
+
     protected override Task<GubbTestWindowGeometry> ReadWindowGeometryCoreAsync(TestingWindow window,
         ActionAttempt attempt, CancellationToken token)
     {

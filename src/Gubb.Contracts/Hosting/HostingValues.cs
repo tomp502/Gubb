@@ -1,5 +1,6 @@
 using Gubb.Assets;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 
@@ -76,13 +77,15 @@ public sealed class GameWindowFrame
 }
 
 internal enum UiNativeTargetKind { Win32, Wayland }
-internal readonly record struct UiNativeTarget(UiNativeTargetKind Kind, nint Connection, nint Window);
+internal readonly record struct UiNativeTarget(UiNativeTargetKind Kind, nint Connection, nint Window,
+    bool RoundedFrameRequested = false);
 internal readonly record struct UiNativePaintTarget(nint DeviceContext);
 internal sealed record UiGeometrySnapshot(WindowGeometry Public, uint PixelWidth, uint PixelHeight,
     double ContentOffsetX = 0, double ContentOffsetY = 0, UiFrameSnapshot? Frame = null,
     uint ContentPixelWidth = 0, uint ContentPixelHeight = 0, UiDiagnosticsFooter? DiagnosticsFooter = null,
     double StatusBarHeight = 0, bool StatusBarAtTop = false, double StatusBarWidth = 0,
-    bool StatusBarAtLeft = false, bool StatusBarAtRight = false)
+    bool StatusBarAtLeft = false, bool StatusBarAtRight = false,
+    RoundedBoxContour? FrameCornerContour = null)
 {
     internal LogicalBounds SurfaceBounds => new(0, 0, PixelWidth / Public.Scale, PixelHeight / Public.Scale);
     internal LogicalBounds FullContentBounds => new(-StatusBarLeftInset, StatusBarAtTop ? -StatusBarHeight : 0,

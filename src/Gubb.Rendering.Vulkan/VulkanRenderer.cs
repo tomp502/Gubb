@@ -3,7 +3,9 @@ using System.Runtime.ExceptionServices;
 using Silk.NET.Core;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
+using Gubb.Drawing;
 using Gubb.TextLayout;
+using Gubb.UiPilot.Protocol;
 using Semaphore = Silk.NET.Vulkan.Semaphore;
 
 namespace Gubb.Rendering.Vulkan;
@@ -36,6 +38,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private long _framebufferGeneration;
     private readonly bool _ownsTextProvider;
     private readonly bool _ownsEditorTextProvider;
+    private readonly bool _roundedFrameRequested;
     private Instance _instance;
     private SurfaceKHR _surface;
     private KhrSurface _surfaceApi = null!;
@@ -56,6 +59,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private SwapchainKHR _swapchain;
     private Extent2D _extent;
     private ImageView[] _views = [];
+    private Image[] _swapchainImages = [];
     private Framebuffer[] _framebuffers = [];
     private Semaphore[] _presentSemaphores = [];
     private Fence[] _presentFences = [];
@@ -73,6 +77,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
     private bool _startupComplete;
     private bool _surfaceMaintenanceAvailable;
     private bool _presentFenceSupported;
+    private bool _supportsTransparentFrameCorners;
+    private bool _supportsSurfaceReadback;
+    private TaskCompletionSource<TestingSurfacePixels>? _surfaceCapture;
     private bool _disposed;
     private bool _completionUnknown;
     private bool _deviceLost;
@@ -87,6 +94,24 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
     internal bool CollectFrameMetrics { get; set; }
     internal VulkanFrameMetrics LastFrameMetrics { get; private set; }
+    internal bool SupportsTransparentFrameCorners => _supportsTransparentFrameCorners;
+
+    internal Task<TestingSurfacePixels> CaptureSurfacePixelsAsync(CancellationToken token)
+    {
+        CheckOwner();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        token.ThrowIfCancellationRequested();
+        if (!_supportsSurfaceReadback)
+            throw new NotSupportedException("The current Wayland swapchain does not support transfer-source readback.");
+        if (_surfaceCapture is not null)
+            throw new InvalidOperationException("A Vulkan surface screenshot is already pending.");
+
+        var completion = new TaskCompletionSource<TestingSurfacePixels>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _surfaceCapture = completion;
+        if (token.CanBeCanceled)
+            _surfaceCaptureCancellation = token.Register(() => completion.TrySetCanceled(token));
+        return completion.Task;
+    }
 
     internal void SuspendCanvas()
     {
@@ -173,10 +198,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
     private VulkanRenderer(Func<Vk, Instance, SurfaceKHR> createSurface,
         Action<Vk, Instance, SurfaceKHR> destroySurface, ITextProvider? textProvider, ITextProvider? editorTextProvider,
-        HostedVulkanRegistration? hostedRegistration, VulkanCanvasRegistration? canvasRegistration)
+        HostedVulkanRegistration? hostedRegistration, VulkanCanvasRegistration? canvasRegistration,
+        bool roundedFrameRequested)
     {
         _hostedRegistration = hostedRegistration;
         _canvasRegistration = canvasRegistration;
+        _roundedFrameRequested = roundedFrameRequested;
         _paintResources = new VulkanPaintResources(_vk, textProvider, editorTextProvider);
         _createSurface = createSurface;
         _destroySurface = destroySurface;
@@ -189,13 +216,14 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         Action<Vk, Instance, SurfaceKHR> destroySurface,
         ITextProvider? textProvider = null, ITextProvider? editorTextProvider = null,
         HostedVulkanRegistration? hostedRegistration = null,
-        VulkanCanvasRegistration? canvasRegistration = null)
+        VulkanCanvasRegistration? canvasRegistration = null,
+        bool roundedFrameRequested = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(platformSurfaceExtension);
         ArgumentNullException.ThrowIfNull(createSurface);
         ArgumentNullException.ThrowIfNull(destroySurface);
         var renderer = new VulkanRenderer(createSurface, destroySurface, textProvider, editorTextProvider,
-            hostedRegistration, canvasRegistration);
+            hostedRegistration, canvasRegistration, roundedFrameRequested);
         try
         {
             renderer.InitializeInstance(platformSurfaceExtension);
@@ -231,7 +259,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         return TryDraw(width, height, operations);
     }
 
-    internal bool TryDraw(uint width, uint height, IReadOnlyList<VulkanDrawOperation> operations)
+    internal bool TryDraw(uint width, uint height, IReadOnlyList<VulkanDrawOperation> operations,
+        RoundedBoxContour? frameCornerContour = null, double scale = 1)
     {
         CheckOwner();
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -259,7 +288,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         {
             try
             {
-                return Draw(width, height, operations);
+                return Draw(width, height, operations, frameCornerContour, scale);
             }
             catch (VulkanCanvasWorkerFailureException)
             {
@@ -342,7 +371,8 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
     }
 
-    private bool Draw(uint width, uint height, IReadOnlyList<VulkanDrawOperation> operations)
+    private bool Draw(uint width, uint height, IReadOnlyList<VulkanDrawOperation> operations,
+        RoundedBoxContour? frameCornerContour, double scale)
     {
         if (_framePending)
         {
@@ -408,6 +438,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
         if (_swapchain.Handle == 0 || _recreateRequested || width != _requestedWidth || height != _requestedHeight)
         {
+            bool previouslySupportedTransparentCorners = _supportsTransparentFrameCorners;
             VulkanSwapchainTraceSource trace = VulkanSwapchainTraceSource.Log;
             bool traceEnabled = trace.IsEnabled();
             long recreationStart = traceEnabled ? Stopwatch.GetTimestamp() : 0;
@@ -424,6 +455,12 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 trace.Created(_painterGeneration, _framebufferGeneration,
                     Stopwatch.GetElapsedTime(recreationStart).Ticks, createElapsedTicks,
                     _extent.Width, _extent.Height, (int)_colourFormat);
+            if (previouslySupportedTransparentCorners != _supportsTransparentFrameCorners)
+            {
+                if (!_supportsTransparentFrameCorners)
+                    Console.WriteLine("Vulkan transparent Gubb frame corners became unavailable; the Wayland window will use square opaque corners.");
+                return false;
+            }
         }
 
         uint imageIndex = 0;
@@ -445,11 +482,42 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             Check(acquired, "acquire swapchain image");
         _acquireOutstanding = true;
 
+        TaskCompletionSource<TestingSurfacePixels>? surfaceCapture = _surfaceCapture;
+        if (surfaceCapture?.Task.IsCompleted == true)
+        {
+            CompleteSurfaceCapture(surfaceCapture, null,
+                new OperationCanceledException("The Vulkan surface screenshot request was cancelled."));
+            surfaceCapture = null;
+        }
+
+        SurfaceReadback? surfaceReadback = null;
+        if (surfaceCapture is not null)
+        {
+            try
+            {
+                if (!_supportsSurfaceReadback)
+                    throw new NotSupportedException("The current Wayland swapchain does not support transfer-source readback.");
+                if (_colourFormat is not (Format.B8G8R8A8Unorm or Format.B8G8R8A8Srgb or
+                    Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb))
+                    throw new NotSupportedException($"The Vulkan surface format {_colourFormat} cannot be returned as 8-bit RGBA pixels.");
+                surfaceReadback = CreateSurfaceReadback();
+            }
+            catch (Exception error)
+            {
+                CompleteSurfaceCapture(surfaceCapture, null, error);
+                surfaceCapture = null;
+            }
+        }
+
         long recordingStart = CollectFrameMetrics ? Stopwatch.GetTimestamp() : 0;
         _canvasRecordingLease = null;
-        try { RecordFrame(imageIndex, operations); }
+        try { RecordFrame(imageIndex, operations, frameCornerContour, scale, surfaceReadback?.Buffer ?? default); }
         catch
         {
+            if (surfaceReadback is not null) DestroySurfaceReadback(surfaceReadback);
+            if (surfaceCapture is not null)
+                CompleteSurfaceCapture(surfaceCapture, null,
+                    new InvalidOperationException("Vulkan surface screenshot command recording failed."));
             _paintResources.TraceDiscardedUploads();
             AbandonCanvasRecording();
             throw;
@@ -465,6 +533,16 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
                 _deviceLost = true;
                 _failureObserved = true;
                 _canvasWorker?.ReportDeviceLost();
+            }
+            if (surfaceReadback is not null)
+            {
+                DestroySurfaceReadback(surfaceReadback);
+                surfaceReadback = null;
+            }
+            if (surfaceCapture is not null)
+            {
+                CompleteSurfaceCapture(surfaceCapture, null, error);
+                surfaceCapture = null;
             }
             _paintResources.TraceDiscardedUploads();
             AbandonCanvasRecording();
@@ -485,6 +563,7 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             SignalSemaphoreCount = 1,
             PSignalSemaphores = &rendered
         };
+        _surfaceReadbackPending = surfaceReadback;
         _framePending = true;
         _submitOutcomeUnknown = true;
         _acquireOutstanding = false;
@@ -506,13 +585,26 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         if (submitted == Result.Success)
         {
+            _surfaceReadbackPending = surfaceReadback;
             // Record upload ownership before canvas callbacks can fail after the queue accepted work.
-            _paintResources.SubmitRecordedUploads();
-            if (_canvasRecordingLease is { } canvasLease)
+            try
             {
-                _canvasWorker!.CommitConsumer(canvasLease);
-                _canvasPendingLease = canvasLease;
-                _canvasRecordingLease = null;
+                _paintResources.SubmitRecordedUploads();
+                if (_canvasRecordingLease is { } canvasLease)
+                {
+                    _canvasWorker!.CommitConsumer(canvasLease);
+                    _canvasPendingLease = canvasLease;
+                    _canvasRecordingLease = null;
+                }
+            }
+            catch (Exception error)
+            {
+                if (surfaceCapture is not null)
+                {
+                    CompleteSurfaceCapture(surfaceCapture, null, error);
+                    surfaceCapture = null;
+                }
+                throw;
             }
         }
         else if (submitted == Result.ErrorDeviceLost)
@@ -525,11 +617,79 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             _canvasFailureObserved = true;
             _canvasWorker?.RetainGraph(new VulkanFailure(submitted, "submit canvas-consuming frame"));
         }
+        if (submitted != Result.Success && surfaceCapture is not null && surfaceReadback is not null)
+        {
+            _surfaceReadbackPending = surfaceReadback;
+            _retainParents = true;
+            _retainedError = new VulkanFailure(submitted, "submit surface screenshot frame");
+            CompleteSurfaceCapture(surfaceCapture, null, _retainedError);
+            surfaceCapture = null;
+            surfaceReadback = null;
+        }
         Check(submitted, "submit rectangle frame");
+
+        TestingSurfacePixels? capturedSurfacePixels = null;
+        if (surfaceCapture is { } completedCapture && surfaceReadback is { } completedReadback)
+        {
+            Fence readbackFence = _frameFence;
+            Result readbackCompletion = _vk.WaitForFences(_device, 1, &readbackFence, true, 2_000_000_000);
+            if (readbackCompletion != Result.Success)
+            {
+                _surfaceReadbackPending = completedReadback;
+                _retainParents = true;
+                _completionUnknown = true;
+                _retainedError = new VulkanFailure(readbackCompletion, "wait for surface screenshot frame");
+                CompleteSurfaceCapture(completedCapture, null, _retainedError);
+                surfaceCapture = null;
+                surfaceReadback = null;
+                Check(readbackCompletion, "wait for surface screenshot frame");
+            }
+
+            _framePending = false;
+            try
+            {
+                _paintResources.RetireCompletedUploads();
+                CompleteCanvasConsumer();
+                try
+                {
+                    bool roundedFrameCorners = _supportsTransparentFrameCorners && frameCornerContour is { IsRounded: true };
+                    capturedSurfacePixels = ReadSurfacePixels(completedReadback, roundedFrameCorners);
+                }
+                catch (Exception error)
+                {
+                    CompleteSurfaceCapture(completedCapture, null, error);
+                    surfaceCapture = null;
+                }
+            }
+            catch (Exception error)
+            {
+                if (surfaceCapture is not null)
+                {
+                    CompleteSurfaceCapture(surfaceCapture, null, error);
+                    surfaceCapture = null;
+                }
+                throw;
+            }
+            finally
+            {
+                DestroySurfaceReadback(completedReadback);
+                if (ReferenceEquals(_surfaceReadbackPending, completedReadback))
+                    _surfaceReadbackPending = null;
+            }
+            surfaceReadback = null;
+        }
 
         Fence presentFence = _presentFenceSupported ? _presentFences[imageIndex] : default;
         if (presentFence.Handle != 0)
-            Check(_vk.ResetFences(_device, 1, &presentFence), "reset presentation fence");
+        {
+            try { Check(_vk.ResetFences(_device, 1, &presentFence), "reset presentation fence"); }
+            catch (Exception error)
+            {
+                if (surfaceCapture is not null)
+                    CompleteSurfaceCapture(surfaceCapture, null, error);
+                throw;
+            }
+        }
         var fenceInfo = new SwapchainPresentFenceInfoEXT
         {
             SType = StructureType.SwapchainPresentFenceInfoExt,
@@ -549,13 +709,22 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         };
         _presentOutcomeUnknown = true;
         Result presented;
-        if (_presentQueue.Handle == _graphicsQueue.Handle)
+        try
         {
-            lock (_queueGate)
+            if (_presentQueue.Handle == _graphicsQueue.Handle)
+            {
+                lock (_queueGate)
+                    presented = _swapchainApi.QueuePresent(_presentQueue, &present);
+            }
+            else
                 presented = _swapchainApi.QueuePresent(_presentQueue, &present);
         }
-        else
-            presented = _swapchainApi.QueuePresent(_presentQueue, &present);
+        catch (Exception error)
+        {
+            if (surfaceCapture is not null)
+                CompleteSurfaceCapture(surfaceCapture, null, error);
+            throw;
+        }
         _presentOutcomeUnknown = false;
         // Out-of-date and surface-lost results still enqueue the presentation wait.
         if (presented is Result.Success or Result.SuboptimalKhr or Result.ErrorOutOfDateKhr or Result.ErrorSurfaceLostKhr)
@@ -573,12 +742,31 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         else _completionUnknown = true;
         if (presented == Result.ErrorOutOfDateKhr)
         {
+            if (surfaceCapture is not null)
+                CompleteSurfaceCapture(surfaceCapture, null,
+                    new InvalidOperationException("The Vulkan surface screenshot frame was not presented because the swapchain is out of date."));
             Console.WriteLine("Vulkan presentation reported an out-of-date swapchain; recreation is pending.");
             _recreateRequested = true;
             return false;
         }
         if (presented != Result.SuboptimalKhr)
-            Check(presented, "present rectangle frame");
+        {
+            try { Check(presented, "present rectangle frame"); }
+            catch (Exception error)
+            {
+                if (surfaceCapture is not null)
+                    CompleteSurfaceCapture(surfaceCapture, null, error);
+                throw;
+            }
+        }
+        if (surfaceCapture is not null)
+        {
+            if (capturedSurfacePixels is null)
+                CompleteSurfaceCapture(surfaceCapture, null,
+                    new InvalidOperationException("The Vulkan surface screenshot did not produce pixels from the presented frame."));
+            else
+                CompleteSurfaceCapture(surfaceCapture, capturedSurfacePixels);
+        }
         _surfaceRecoveryPending = false;
         _recreateRequested = acquired == Result.SuboptimalKhr || presented == Result.SuboptimalKhr;
         if (!_startupComplete)
@@ -591,6 +779,9 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
 
     private Exception? DisposeDevice()
     {
+        if (_surfaceCapture is { } surfaceCapture)
+            CompleteSurfaceCapture(surfaceCapture, null,
+                new ObjectDisposedException(nameof(VulkanRenderer), "The Wayland surface closed before its screenshot frame completed."));
         _canvasWorker?.SealAdmission(_deviceLost ? VulkanCanvasReleaseReason.DeviceLost : VulkanCanvasReleaseReason.Retired);
         if (_retainParents) return _retainedError;
         if (_completionUnknown) return new InvalidOperationException("Vulkan completion is unknown; device resources remain retained.");
@@ -712,6 +903,11 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         _deviceLost |= deviceLost;
         _hostedReleaseReason = _deviceLost ? HostedVulkanReleaseReason.DeviceLost : HostedVulkanReleaseReason.Retired;
+        if (_surfaceReadbackPending is { } pendingSurfaceReadback)
+        {
+            DestroySurfaceReadback(pendingSurfaceReadback);
+            _surfaceReadbackPending = null;
+        }
         try { DestroySwapchain(retirePainter: true); }
         catch (Exception error)
         {

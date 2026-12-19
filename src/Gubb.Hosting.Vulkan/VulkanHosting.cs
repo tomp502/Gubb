@@ -8,6 +8,7 @@ using System.Runtime.ExceptionServices;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 using Gubb.Ui;
+using Gubb.UiPilot.Protocol;
 
 namespace Gubb.Hosting.Vulkan;
 
@@ -127,6 +128,7 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     internal bool CollectFrameMetrics { get; set; }
     internal VulkanFrameMetrics LastFrameMetrics { get; private set; }
     bool IUiRenderSession.ReplacesWholeSurfaceIndependentlyOfPaintClip => true;
+    bool IUiRenderSession.SupportsTransparentFrameCorners => _renderer.SupportsTransparentFrameCorners;
 
     bool IUiFrameMetricsSource.CollectFrameMetrics
     {
@@ -186,7 +188,8 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
                     using (extension) extension.DestroySurface(instance, surface, null);
                 }, _text.TextProvider, _text.TextProvider,
                 (binding as FixedHostedVulkanBinding)?.Registration,
-                canvasRegistration: (binding as FixedVulkanCanvasBinding)?.Registration);
+                canvasRegistration: (binding as FixedVulkanCanvasBinding)?.Registration,
+                roundedFrameRequested: target.RoundedFrameRequested);
         }
         catch (VulkanRetainedFailureException creationError)
         {
@@ -250,6 +253,9 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
 
     public void SuspendCanvas() => _renderer.SuspendCanvas();
 
+    public Task<TestingSurfacePixels> CaptureSurfacePixelsAsync(CancellationToken token) =>
+        _renderer.CaptureSurfacePixelsAsync(token);
+
     private bool DrawCore(ICapturedDrawingFrame? frame, ICapturedDrawingFrame? overlay, IUiDirectDrawing? direct, UiGeometrySnapshot geometry)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -276,7 +282,8 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         }
         if (geometry.Frame is { } finalFrame) UiFrameDrawing.DrawFinalFrameBorder(drawing, geometry, finalFrame);
         _renderer.CollectFrameMetrics = CollectFrameMetrics;
-        bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, drawing.Operations);
+        bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, drawing.Operations,
+            geometry.FrameCornerContour, geometry.Public.Scale);
         LastFrameMetrics = _renderer.LastFrameMetrics;
         return drawn;
     }

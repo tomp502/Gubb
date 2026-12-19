@@ -36,6 +36,8 @@ internal static class TestingProtocol
     internal const string MenuV1 = "gubb-menu-v1";
     internal const string MenuV2 = "gubb-menu-v2";
     internal const string DialogRetirementProtocolName = "gubb-dialog-retirement-v1";
+    internal const string SurfaceScreenshotProtocolName = "gubb-wayland-surface-screenshot-v1";
+    internal const int MaximumSurfaceScreenshotBytes = 64 * 1024 * 1024;
     internal const string ComboBoxPopupV1 = "gubb-combobox-popup-v1";
     internal const string PipeEnvironment = "GUBB_TEST_PIPE";
     internal const string SessionEnvironment = "GUBB_TEST_SESSION";
@@ -68,6 +70,20 @@ internal static class TestingProtocol
         BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length);
         await stream.WriteAsync(header, token).ConfigureAwait(false);
         await stream.WriteAsync(payload, token).ConfigureAwait(false);
+    }
+
+    internal static async ValueTask ReadSurfacePixelsAsync(Stream stream, Memory<byte> destination, CancellationToken token)
+    {
+        if (destination.Length <= 0 || destination.Length > MaximumSurfaceScreenshotBytes)
+            throw new InvalidDataException("Gubb surface screenshot length is out of range.");
+        await stream.ReadExactlyAsync(destination, token).ConfigureAwait(false);
+    }
+
+    internal static async ValueTask WriteSurfacePixelsAsync(Stream stream, ReadOnlyMemory<byte> pixels, CancellationToken token)
+    {
+        if (pixels.Length <= 0 || pixels.Length > MaximumSurfaceScreenshotBytes)
+            throw new InvalidDataException("Gubb surface screenshot length is out of range.");
+        await stream.WriteAsync(pixels, token).ConfigureAwait(false);
     }
 }
 
@@ -215,6 +231,9 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
     public string? Win32CaptionButtonProtocol { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SurfaceScreenshotProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Win32CaptionButton { get; init; }
 }
 
@@ -223,6 +242,9 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingWaylandObservation? Wayland { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingSurfaceScreenshot? SurfaceScreenshot { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ToolTipProtocol { get; init; }
@@ -332,6 +354,12 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Win32HeaderPointerRouteTraceProtocol { get; init; }
 }
+
+internal sealed record TestingSurfaceScreenshot(int Width, int Height, string Format, int ByteLength,
+    bool RoundedFrameCorners);
+
+internal sealed record TestingSurfacePixels(int Width, int Height, string Format, byte[] Bytes,
+    bool RoundedFrameCorners);
 
 internal sealed record TestingWin32HeaderPointerRouteTraceState(bool HasViewport,
     double? ViewportLeft, double? ViewportTop, double? ViewportWidth, double? ViewportHeight,

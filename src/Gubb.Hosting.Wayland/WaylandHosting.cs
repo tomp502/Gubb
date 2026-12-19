@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Platform.Wayland;
 using Gubb.Ui;
@@ -832,6 +833,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     private readonly bool decorationProtocolAvailable;
     private readonly bool frameProofEnabled;
     private uint? pendingDecorationMode, configuredDecorationMode, effectiveDecorationMode;
+    private RoundedBoxContour? _appliedFrameWindowContour;
     private string? lastReportedDecorationProof;
 
     internal WaylandNativeWindow(WaylandNativeContext context, IUiNativeWindowClient window)
@@ -886,13 +888,16 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         }
     }
     internal nint Toplevel => toplevel;
-    public UiNativeTarget Target => new(UiNativeTargetKind.Wayland, context.Display, surface);
+    public UiNativeTarget Target => new(UiNativeTargetKind.Wayland, context.Display, surface,
+        window.OrdinaryWindow is not null && requestedFrame == UiFrameMode.GubbDrawn);
     internal nint Surface => surface;
     internal bool IsDestroyed => destroyed;
     internal bool IsConfigured => configured;
     internal bool IsKeyHeld(uint key) => heldKeys.Contains(key);
     internal bool CanPresent => configured && !destroyed && !submitted && width > 0 && height > 0;
     internal bool IsMaximised => maximised;
+    public bool SupportsRoundedFrameCorners => window.OrdinaryWindow is not null &&
+        requestedFrame == UiFrameMode.GubbDrawn && clientFrame && !maximised;
     internal int BoundGameWait(int waitMs) => frameCallback != 0 && !submitted && waitMs != 0
         ? waitMs < 0 ? 16 : Math.Min(waitMs, 16)
         : waitMs;
@@ -1057,6 +1062,79 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             checked((uint)(contentArea.Width * scale)), checked((uint)(contentArea.Height * scale)));
         window.ObserveNativeGeometry(geometry);
         return geometry;
+    }
+
+    public double ResolveFrameCornerRadius(double radius) => SupportsRoundedFrameCorners ? radius : 0;
+
+    public void ApplyFrameWindowRegion(UiGeometrySnapshot? geometry)
+    {
+        if (surface == 0) return;
+
+        RoundedBoxContour? next = SupportsRoundedFrameCorners ? geometry?.FrameCornerContour : null;
+        if (_appliedFrameWindowContour == next) return;
+
+        if (next is not { IsRounded: true } contour)
+        {
+            Request(surface, 5, args: [Arg.P(0)]);
+            _appliedFrameWindowContour = null;
+            return;
+        }
+
+        nint region = 0;
+        try
+        {
+            region = Request(context.Compositor, 1, WaylandProtocol.Region, 1, Arg.P(0));
+            if (region == 0)
+                throw new InvalidOperationException("wl_compositor.create_region returned a null region.");
+
+            int pixelHeight = checked((int)Math.Ceiling(contour.Bounds.Height));
+            int offsetY = checked((int)Math.Ceiling(contour.Bounds.Y));
+            int runX = 0;
+            int runWidth = 0;
+            int runY = 0;
+            int runHeight = 0;
+            for (int row = 0; row < pixelHeight; row++)
+            {
+                double centreY = contour.Bounds.Y + row + 0.5;
+                bool hasSpan = contour.TryGetHorizontalSpan(centreY, out double left, out double right);
+                int firstX = hasSpan ? checked((int)Math.Ceiling(left - 0.5)) : 0;
+                int endX = hasSpan ? checked((int)Math.Ceiling(right - 0.5)) : 0;
+                int width = endX - firstX;
+                if (width <= 0)
+                {
+                    AddRegionRun();
+                    continue;
+                }
+
+                if (runWidth == width && runX == firstX)
+                {
+                    runHeight++;
+                    continue;
+                }
+                AddRegionRun();
+                runX = firstX;
+                runWidth = width;
+                runY = row;
+                runHeight = 1;
+            }
+
+            AddRegionRun();
+
+            void AddRegionRun()
+            {
+                if (runWidth == 0) return;
+                Request(region, 1, args: [Arg.I(runX), Arg.I(offsetY + runY), Arg.I(runWidth), Arg.I(runHeight)]);
+                runWidth = 0;
+                runHeight = 0;
+            }
+
+            Request(surface, 5, args: [Arg.P(region)]);
+            _appliedFrameWindowContour = contour;
+        }
+        finally
+        {
+            WaylandProtocol.Destroy(ref region);
+        }
     }
 
     internal bool PrepareGameFrame(GameWindowFrame frame)
