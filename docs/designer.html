@@ -133,6 +133,13 @@ dotnet run --project tools/Gubb.Designer -- $form --project-root $root</code></p
 <pre><code class="language-shell">dotnet run --project samples/Gubb.Counter.Win32</code></pre>
 <p>Press Increment and check the count changes. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs">form’s C# handler</a> runs here. See <a href="ui-preview.html">UiPreview</a> to embed a document preview in your own tool.</p>
 
+<h2>Build the Visual Studio extension</h2>
+<p>The repository also contains a Visual Studio extension with Design, Split and Source views, Toolbox, Properties and Document Tree windows. It targets 64-bit Visual Studio Community 2026. Build it from a Windows source checkout with the Visual Studio extension development workload and the repository's .NET SDK installed; the build does not install it:</p>
+<pre><code class="language-powershell">&amp; "$env:ProgramFiles\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" `
+  tools/Gubb.VisualStudio/Gubb.VisualStudio.csproj /restore /t:BuildVSIX `
+  /p:Configuration=Debug /p:DeployExtension=false</code></pre>
+<p>To install the resulting VSIX, use <code>vswhere</code> to find the Visual Studio instance you intend to use and pass that instance's ID to <code>VSIXInstaller.exe</code>. Do not copy an instance ID from another machine. See the <a href="https://github.com/tomp502/Gubb/blob/main/tools/Gubb.VisualStudio/README.md">extension project README</a> for commands that select the same instance path and ID before installing it.</p>
+
 
 
     </article></main>

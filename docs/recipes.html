@@ -133,7 +133,18 @@ window.OpenForm(new StatusForm());        // independent Status</code></pre>
 
 <section aria-labelledby="file-heading">
   <h2 id="file-heading">Let the user choose a file</h2>
-  <p><code>UiWindow.PickFileAsync</code> returns a status as well as an optional selected path. The current Gubb-drawn picker can return <code>Selected</code>, <code>Cancelled</code>, <code>Busy</code>, <code>Unsupported</code> or <code>Failed</code>. A native provider is not available yet. Read or write files in application code after checking the status and path; the picker chooses the location but does not perform general document I/O for the app.</p>
+  <p><code>UiWindow.PickFileAsync</code> returns a status as well as an optional selected path. The default <code>UiFilePickerProvider.Gubb</code> opens Gubb's drawn browser. It supports file filters, save names and multiple-file selection through <code>PickFilesAsync</code>.</p>
+  <p>For one existing folder, request <code>UiFilePickerMode.OpenFolder</code> with <code>UiFilePickerProvider.Native</code>. Win32 uses its native folder dialog, but cannot cancel it with a cancellation token while it is open. Wayland uses the desktop folder portal and needs compositor support for the version 2 <code>xdg-foreign</code> owner handle. Both native providers return <code>Unsupported</code> for file-open, save-file and multiple-file requests. Check the result status before using its path; neither picker reads or writes the selected item for the application.</p>
+  <pre><code class="language-csharp">UiFilePickerResult result = await window.PickFileAsync(
+    new UiFilePickerOptions(
+        UiFilePickerMode.OpenFolder,
+        provider: UiFilePickerProvider.Native));
+
+if (result.Status == UiFilePickerStatus.Selected &amp;&amp; result.Path is { } folderPath)
+{
+    // Use folderPath in application code.
+}</code></pre>
+  <p>This call omits a cancellation token so it also works with the Win32 native dialog. The folder portal on Wayland accepts cancellation when the application needs it.</p>
   <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/TextEditorThemesFormSample.cs"><code>Shared/TextEditorThemesFormSample.cs</code></a> handles each result, reads selected UTF-8 text off the UI thread, and writes a captured save snapshot. It also checks cancellation and editor revision before applying a result. Reuse those checks if an operation can finish after the user changes or closes the editor.</p>
 </section>
 
@@ -149,7 +160,7 @@ _ = posts.TryPost(() =&gt; ApplyOutcome(formIdentity, request, outcome));</code>
 
 <section aria-labelledby="settings-heading">
   <h2 id="settings-heading">Persist application settings</h2>
-  <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Settings.Sample/Program.cs"><code>Gubb.Settings.Sample/Program.cs</code></a> is a console example of the current settings library, not a desktop settings service or a ready-made settings window. It declares typed defaults, loads saved overrides, stages edits in a separate map, validates application limits and saves that map. After a successful save it reloads to show the new effective and saved values. The sample accepts an optional application ID and custom settings path; otherwise it uses the user-configuration location.</p>
+  <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Settings.Sample/Program.cs"><code>Gubb.Settings.Sample/Program.cs</code></a> is a console example of the current settings library, not a desktop settings service or a ready-made settings window. It declares typed defaults, loads saved overrides, stages edits in a separate map, validates application limits and saves that map. After a successful save it reloads to show the new effective and saved values. The sample accepts an optional application ID and custom settings path; otherwise it uses <code>SettingsLocation.UserConfiguration</code>: under the user's LocalApplicationData directory on Windows, and under absolute <code>XDG_CONFIG_HOME</code> or <code>~/.config</code> on Linux. Project Workbench uses the same user-configuration location for its preferences; its project data is stored separately in the selected project folder.</p>
   <p>From the source checkout, run the sample with a separate application ID. Use a fresh file path for this example.</p>
   <pre><code class="language-powershell">dotnet run --project samples/Gubb.Settings.Sample -- demo.settings ./demo-settings.json</code></pre>
   <p>Enter these commands at the sample prompt:</p>
