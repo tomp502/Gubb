@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -39,6 +40,9 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
     private readonly TextBlock _selection = new();
     private readonly TextBlock _size = new();
     private readonly TextBlock _status = new();
+    private readonly StackPanel _origins = new();
+    private readonly System.Collections.Generic.Dictionary<string, TextBox> _sharedValueFields = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Generic.Dictionary<string, string> _loadedSharedValues = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBox _id = new();
     private readonly TextBox _classes = new();
     private readonly TextBox _width = new();
@@ -97,6 +101,8 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _colour.ToolTip = "Enter a CSS colour, or leave blank to clear the inline value.";
         _colourApply.Click += ApplyColour;
         content.Children.Add(StyledButton(_colourApply));
+        content.Children.Add(SectionHeading("CSS CASCADE", 14));
+        content.Children.Add(_origins);
         content.Children.Add(StyleText(_status, 12, FontWeights.Normal));
         Content = new ScrollViewer
         {
@@ -303,6 +309,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
     private void ShowProperties(CanvasControlProperties properties)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         _selection.Text = properties.ControlType;
         _size.Text = properties.HasMeasuredPlacement
             ? $"Measured {properties.MeasuredWidth:0.#} × {properties.MeasuredHeight:0.#} DIP"
@@ -313,6 +320,18 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _height.Text = properties.Height;
         _text.Text = properties.Text ?? string.Empty;
         _colour.Text = properties.Colour;
+        _origins.Children.Clear();
+        _sharedValueFields.Clear();
+        _loadedSharedValues.Clear();
+        foreach (string property in new[] { "width", "height", "color" })
+        {
+            CanvasPropertyOrigin? origin = properties.Origins.Find(item =>
+                string.Equals(item.Property, property, StringComparison.OrdinalIgnoreCase));
+            if (origin is null)
+                continue;
+
+            AddOrigin(property, origin);
+        }
         _loadedId = properties.Id;
         _loadedClasses = properties.Classes;
         _loadedWidth = properties.Width;
@@ -338,6 +357,126 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _colour.ToolTip = properties.CanEditColour ? "Enter a CSS colour, or leave blank to clear the inline value." : restriction;
         _hasValues = true;
         SetReason(restriction);
+    }
+
+    private void AddOrigin(string property, CanvasPropertyOrigin origin)
+    {
+        var detail = new TextBlock
+        {
+            Text = $"{property}: {origin.Origin}",
+            Foreground = GubbDark.TextBrush,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 0)
+        };
+        string source = origin.Path.Length == 0
+            ? origin.Selector
+            : $"{origin.Path} · {origin.Selector} · line {origin.Line}, column {origin.Column}";
+        detail.Text += source.Length == 0 ? string.Empty : $"\n{source}";
+        if (origin.Value.Length > 0)
+            detail.Text += $"\nValue: {origin.Value}";
+        if (origin.Reason.Length > 0)
+            detail.Text += origin.Important ? $"\nWarning: {origin.Reason}" : $"\n{origin.Reason}";
+        _origins.Children.Add(detail);
+
+        TextBox? sharedValue = null;
+        if (origin.Editable)
+        {
+            sharedValue = new TextBox { Text = origin.Value };
+            AddField(_origins, $"Shared {property} value", sharedValue);
+            _sharedValueFields[property] = sharedValue;
+            _loadedSharedValues[property] = origin.Value;
+        }
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        var navigate = StyledButton(new Button { Content = "Go to CSS declaration", Padding = new Thickness(7, 3, 7, 3) });
+        navigate.IsEnabled = origin.Path.Length > 0 && origin.Line > 0;
+        navigate.Click += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            NavigateToCss(origin);
+        };
+        actions.Children.Add(navigate);
+
+        var edit = StyledButton(new Button { Content = "Edit shared rule", Padding = new Thickness(7, 3, 7, 3) });
+        edit.IsEnabled = origin.Editable;
+        edit.Click += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            ApplySharedRule(property, origin, sharedValue!, edit);
+        };
+        actions.Children.Add(edit);
+        _origins.Children.Add(actions);
+    }
+
+    private void NavigateToCss(CanvasPropertyOrigin origin)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        string failure = string.Empty;
+        if (_pane is null || !_pane.NavigateToCssDeclaration(origin.Path, origin.Line, origin.Column, out failure))
+        {
+            SetReason(failure.Length == 0 ? "Could not open the CSS declaration." : failure);
+            return;
+        }
+
+        SetReason($"Opened {origin.Path} at line {origin.Line}, column {origin.Column}.");
+    }
+
+    private void ApplySharedRule(string property, CanvasPropertyOrigin origin, TextBox valueField, Button button)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_pane is null || _surface is null || _nodeIndex is not int nodeIndex)
+            return;
+
+        GubbDesignerDocumentPane targetPane = _pane;
+        DesignerSurface targetSurface = _surface;
+        long frameId = _frameId;
+        string value = valueField.Text;
+        if (!IsCurrentTarget(targetSurface, frameId, nodeIndex))
+        {
+            SetReason("The active form or selection changed. No CSS edit was started.");
+            return;
+        }
+
+        if (MessageBox.Show(
+                $"This edits the shared CSS rule '{origin.Selector}' in '{origin.Path}'. Every control matching that selector may change. Continue?",
+                "Edit shared CSS rule", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        if (!ReferenceEquals(_pane, targetPane) || !ReferenceEquals(_surface, targetSurface) ||
+            !IsCurrentTarget(targetSurface, frameId, nodeIndex) ||
+            !string.Equals(valueField.Text, value, StringComparison.Ordinal))
+        {
+            SetReason("The active form, selection or CSS value changed while confirming. No CSS edit was started.");
+            return;
+        }
+
+        button.IsEnabled = false;
+        bool started = targetPane.ApplySharedCssEdit(frameId, nodeIndex,
+            new CanvasSharedCssEdit
+            {
+                Property = property,
+                Value = value,
+                Path = origin.Path,
+                RuleIndex = origin.RuleIndex,
+                DeclarationIndex = origin.DeclarationIndex
+            },
+            () => IsCurrentTarget(targetSurface, frameId, nodeIndex),
+            (success, message) =>
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                SetReason(message);
+                if (success && IsCurrentTarget(targetSurface, frameId, nodeIndex))
+                {
+                    _hasValues = false;
+                    RefreshTarget();
+                }
+                else if (IsCurrentTarget(targetSurface, frameId, nodeIndex))
+                {
+                    button.IsEnabled = true;
+                }
+            });
+        if (!started)
+            button.IsEnabled = true;
     }
 
     private void ApplyIdentityAndSize(object sender, RoutedEventArgs args)
@@ -452,7 +591,12 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
     private bool HasDraftChanges()
     {
-        return _hasValues &&
+        if (!_hasValues)
+            return false;
+
+        bool sharedCssChanged = _sharedValueFields.Any(item =>
+            !string.Equals(item.Value.Text, _loadedSharedValues[item.Key], StringComparison.Ordinal));
+        return sharedCssChanged ||
             (!string.Equals(_id.Text, _loadedId, StringComparison.Ordinal) ||
              !string.Equals(_classes.Text, _loadedClasses, StringComparison.Ordinal) ||
              !string.Equals(_width.Text, _loadedWidth, StringComparison.Ordinal) ||
@@ -488,6 +632,9 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         _height.Text = string.Empty;
         _text.Text = string.Empty;
         _colour.Text = string.Empty;
+        _origins.Children.Clear();
+        _sharedValueFields.Clear();
+        _loadedSharedValues.Clear();
         _hasValues = false;
     }
 

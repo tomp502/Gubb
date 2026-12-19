@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Collections.Generic;
 using System.Linq;
+using Gubb.Designer.CanvasProtocol;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Editor;
 using Microsoft.VisualStudio.OLE.Interop;
@@ -141,6 +142,57 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
     private bool _closed;
     public DesignerSurface? Surface => _surface;
     public string FormPath => _formPath;
+
+    public bool NavigateToCssDeclaration(string path, int line, int column, out string failure)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        failure = string.Empty;
+        if (string.IsNullOrWhiteSpace(path) || line < 1 || column < 1)
+        {
+            failure = "The CSS declaration has no usable source location.";
+            return false;
+        }
+
+        if (_surface?.Mode == DesignerViewMode.Design)
+            _surface.SetMode(DesignerViewMode.Split);
+
+        SourceTab tab = GetOrCreateCssTab(path);
+        SelectSource(tab);
+        if (tab.Source is null || !tab.Source.TryNavigateTo(line, column, _adapters, out failure))
+            return false;
+        return true;
+    }
+
+    public bool ApplySharedCssEdit(long frameId, int nodeIndex, CanvasSharedCssEdit edit,
+        Func<bool> targetIsActive, Action<bool, string> completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        SourceTab tab = GetOrCreateCssTab(edit.Path);
+        SelectSource(tab);
+        ITextBuffer? buffer = tab.Source?.GetTextBuffer(_adapters);
+        if (buffer is null || _surface is null)
+        {
+            completed(false, "Visual Studio did not provide the open CSS editor buffer. No source was changed.");
+            return false;
+        }
+
+        _surface.ApplySharedCssPropertyEdit(frameId, nodeIndex, edit, buffer, targetIsActive, completed);
+        return true;
+    }
+
+    private SourceTab GetOrCreateCssTab(string path)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        string fullPath = Path.GetFullPath(path);
+        if (!_sourceTabs.TryGetValue(fullPath, out SourceTab? tab))
+        {
+            tab = new SourceTab(fullPath, isHtml: false);
+            _sourceTabs.Add(fullPath, tab);
+            AddTab(tab);
+        }
+
+        return tab;
+    }
 
     public GubbDesignerDocumentPane(GubbDesignerPackage package, IVsEditorAdaptersFactoryService adapters, ITextUndoHistoryRegistry undoHistories,
         OLEServiceProvider oleSite, IVsHierarchy hierarchy, uint itemId, string formPath, IVsTextLines lines, object primaryDocData) : base(null)
@@ -520,6 +572,35 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         public IOleCommandTarget CommandTarget => _commandTarget;
         public bool? IsDirty => _document?.IsDirty;
         public Button? TabButton { get; set; }
+
+        public ITextBuffer? GetTextBuffer(IVsEditorAdaptersFactoryService adapters)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            TryAttachDocument();
+            return adapters.GetDocumentBuffer(_lines);
+        }
+
+        public bool TryNavigateTo(int lineNumber, int columnNumber,
+            IVsEditorAdaptersFactoryService adapters, out string failure)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            failure = string.Empty;
+            if (!TryCreateView(adapters, out IWpfTextView? view, out string? viewFailure) || view is null)
+            {
+                failure = viewFailure ?? "Visual Studio could not create the CSS editor view.";
+                return false;
+            }
+
+            ITextSnapshot snapshot = view.TextBuffer.CurrentSnapshot;
+            int lineIndex = Math.Min(lineNumber - 1, snapshot.LineCount - 1);
+            ITextSnapshotLine line = snapshot.GetLineFromLineNumber(lineIndex);
+            int position = Math.Min(line.Start.Position + columnNumber - 1, line.End.Position);
+            SnapshotPoint point = new(snapshot, position);
+            view.Caret.MoveTo(point);
+            view.ViewScroller.EnsureSpanVisible(new SnapshotSpan(point, 0));
+            view.VisualElement.Focus();
+            return true;
+        }
 
         public bool TryCreateView(IVsEditorAdaptersFactoryService adapters, out IWpfTextView? view, out string? failure)
         {
