@@ -5,7 +5,7 @@ internal static class DesignerDocumentStartupCase
     internal static bool TryValidateArguments(string executable, string[] arguments, out string? error)
     {
         error = null;
-        if (!string.Equals(Path.GetFileName(executable), "Gubb.Designer.exe", StringComparison.OrdinalIgnoreCase))
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
         {
             error = "The designer-document-startup case requires the Gubb.Designer executable.";
             return false;
@@ -81,7 +81,7 @@ internal static class DesignerDocumentStartupCase
                 throw new InvalidDataException("Designer window identity or presentation changed during document startup observations.");
             initial = first;
         }, new GubbTestOptions { Arguments = childArguments }, token);
-        if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } closed ||
+        if (receipt.Outcome != "passed" || receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) ||
             closed.Renderer is not ("GDI" or "Vulkan") || initial is not { } opened ||
             closed.Id != opened.Id || closed.Handle != opened.Handle || receipt.ChildProcessId != opened.ProcessId ||
             receipt.ChildExitCode != 0 || !receipt.CloseRequested || receipt.UserCloseRequested ||
@@ -94,12 +94,12 @@ internal static class DesignerDocumentStartupCase
     }
     private static void RequirePositiveGeometry(GubbTestWindowGeometry geometry)
     {
-        if (geometry.Host != "Win32" || geometry.Handle == 0 || geometry.ProcessId == 0 ||
+        if (!DesignerCaseSupport.IsExpectedHost(geometry.Host) || !DesignerCaseSupport.HasExpectedHandle(geometry) || geometry.ProcessId == 0 ||
             !double.IsFinite(geometry.Scale) || geometry.Scale <= 0 ||
             !double.IsFinite(geometry.ContentWidth) || geometry.ContentWidth <= 0 ||
             !double.IsFinite(geometry.ContentHeight) || geometry.ContentHeight <= 0 ||
             geometry.PixelWidth <= 0 || geometry.PixelHeight <= 0)
-            throw new InvalidDataException("Designer did not publish positive Win32 window geometry.");
+            throw new InvalidDataException("Designer did not publish positive window geometry.");
     }
     private static bool HasPositiveBounds(GubbTestElementObservation observation) =>
         observation.Left is { } left && double.IsFinite(left) &&

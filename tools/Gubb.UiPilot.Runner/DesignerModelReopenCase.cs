@@ -8,8 +8,8 @@ internal static class DesignerModelReopenCase
     internal static async Task<GubbTestReceipt> RunAsync(string executable,
         Action<GubbTestReceipt> emitReceipt, CancellationToken token)
     {
-        if (!string.Equals(Path.GetFileName(executable), "Gubb.Designer.exe", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The designer-model-reopen case requires Gubb.Designer.exe.", nameof(executable));
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
+            throw new ArgumentException("The designer-model-reopen case requires Gubb.Designer executable.", nameof(executable));
 
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-model-reopen-");
         string root = fixture.FullName;
@@ -123,17 +123,17 @@ internal static class DesignerModelReopenCase
 
     private static void RequirePositiveGeometry(GubbTestWindowGeometry? geometry)
     {
-        if (geometry is not { Host: "Win32", Handle: not 0, ProcessId: not 0 } current ||
+        if (geometry is not { ProcessId: not 0 } current || !DesignerCaseSupport.IsExpectedHost(current.Host) || !DesignerCaseSupport.HasExpectedHandle(current) ||
             !double.IsFinite(current.Scale) || current.Scale <= 0 ||
             !double.IsFinite(current.ContentWidth) || current.ContentWidth <= 0 ||
             !double.IsFinite(current.ContentHeight) || current.ContentHeight <= 0)
-            throw new InvalidDataException("Designer did not publish positive Win32 window geometry.");
+            throw new InvalidDataException("Designer did not publish positive window geometry.");
     }
 
     private static void RequireNormalClose(GubbTestReceipt receipt, GubbTestWindowGeometry? opened, string message)
     {
         if (receipt.Outcome != "passed" || opened is not { } initial ||
-            receipt.Window is not { Host: "Win32" } closed || closed.Id != initial.Id || closed.Handle != initial.Handle ||
+            receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) || closed.Id != initial.Id || closed.Handle != initial.Handle ||
             receipt.ChildProcessId != initial.ProcessId || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
             receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
         {

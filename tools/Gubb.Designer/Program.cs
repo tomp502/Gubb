@@ -12,7 +12,11 @@ using Gubb.Contracts.Hosting;
 using Gubb.Controls;
 using Gubb.Diagnostics;
 using Gubb.Hosting;
+#if WINDOWS
 using Gubb.Hosting.Win32;
+#else
+using Gubb.Hosting.Wayland;
+#endif
 using Gubb.Hosting.Vulkan;
 using Gubb.Html;
 using Gubb.Layout;
@@ -48,7 +52,11 @@ internal static partial class Program
         try
         {
             if (args.Length == 1 && args[0] == "--visual-studio-canvas")
+#if WINDOWS
                 return RunVisualStudioCanvas();
+#else
+                throw new PlatformNotSupportedException("The Visual Studio canvas worker is available only on Windows.");
+#endif
             if (args.Length > 0 && args[0] == "--run")
             {
                 if (args.Length == 2) return RunCompiled(args[1]);
@@ -174,6 +182,67 @@ internal static partial class Program
         }
     }
 
+    private static bool TryGetCanvasInsertionLayout(ApplicationDocument document,
+        CompiledUiDescription model, int parentIndex, UiElement actualParent, int? referenceNodeIndex,
+        out int rawContentIndex, out bool horizontal, out bool reverse)
+    {
+        rawContentIndex = -1;
+        horizontal = false;
+        reverse = false;
+        if ((uint)parentIndex >= (uint)model.Nodes.Count) return false;
+        IReadOnlyList<CompiledContent> content = model.Nodes[parentIndex].Content;
+        IReadOnlyList<UiNode> actualChildren = actualParent.Children;
+        if (actualChildren.Count != content.Count) return false;
+        if (content.Any(item => item is CompiledContent.Text) &&
+            (!actualParent.TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> whiteSpace) ||
+             whiteSpace.Value is not (WhiteSpaceMode.Normal or WhiteSpaceMode.NoWrap))) return false;
+
+        for (int index = 0; index < content.Count; index++)
+        {
+            switch (content[index])
+            {
+                case CompiledContent.Text text:
+                    if (!IsCanvasWhitespace(text.Value) || actualChildren[index] is not UiText actualText ||
+                        !string.Equals(actualText.Text, text.Value, StringComparison.Ordinal)) return false;
+                    break;
+                case CompiledContent.Node node:
+                    if (actualChildren[index] is not UiElement child ||
+                        !ReferenceEquals(child, document.ElementAt(node.Index)) ||
+                        !child.TryGetEffectiveStyle(LayoutProperties.Position, out var position) || position.Value != PositionMode.Static ||
+                        !child.TryGetEffectiveStyle(LayoutProperties.Order, out var order) || order.Value != 0) return false;
+                    if (node.Index == referenceNodeIndex) rawContentIndex = index;
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        if (referenceNodeIndex is null) rawContentIndex = content.Count;
+        else if (rawContentIndex < 0) return false;
+        if (!actualParent.TryGetEffectiveStyle(LayoutProperties.Display, out var display)) return false;
+        if (display.Value == LayoutDisplay.Block) return !horizontal;
+        if (display.Value != LayoutDisplay.Flex ||
+            !actualParent.TryGetEffectiveStyle(LayoutProperties.Direction, out var direction) ||
+            !actualParent.TryGetEffectiveStyle(LayoutProperties.Wrap, out var wrap) || wrap.Value != FlexWrap.NoWrap)
+            return false;
+        switch (direction.Value)
+        {
+            case FlexDirection.Row: horizontal = true; break;
+            case FlexDirection.RowReverse: horizontal = true; reverse = true; break;
+            case FlexDirection.Column: break;
+            case FlexDirection.ColumnReverse: reverse = true; break;
+            default: return false;
+        }
+        return true;
+    }
+
+    private static bool IsCanvasWhitespace(string value)
+    {
+        foreach (char character in value)
+            if (character is not (' ' or '\t' or '\r' or '\n' or '\f')) return false;
+        return true;
+    }
+
     private static int RunCompiled(string path)
     {
         CompiledUiDescription description = ReadCompiledDescription(path);
@@ -255,7 +324,7 @@ internal static partial class Program
         if (presentation is not null) document.Root.SetThemeStyleSheets(appThemeSheets);
         root = document.Root;
         instance = document.Root.Children.OfType<UiInstance>().Single();
-        using UiContext context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+        using UiContext context = CreateHostContext(VulkanHosting.CreateRendering());
         UiWindow window = context.OpenWindow(UiContent.Automatic(document.Root), presentation is null
             ? new UiWindowOptions(legacyTitle ?? "Gubb Designer Run", 800, 500)
             : new UiWindowOptions(presentation.Title, presentation.Width, presentation.Height, Frame: presentation.FrameMode));
@@ -268,6 +337,15 @@ internal static partial class Program
         document.DetachAndDispose();
         return 0;
 
+    }
+
+    private static UiContext CreateHostContext(UiRendering rendering)
+    {
+#if WINDOWS
+        return Win32Hosting.CreateContext(rendering, new UiContextOptions());
+#else
+        return WaylandHosting.CreateContext(rendering, new UiContextOptions());
+#endif
     }
 
     private static StyleSheet[] BuildRunThemeSheets(string themeName, byte[]? appThemeCss)
@@ -1354,7 +1432,7 @@ internal static partial class Program
 
         internal int Run()
         {
-            using UiContext context = Win32Hosting.CreateContext(_rendering, new UiContextOptions());
+            using UiContext context = CreateHostContext(_rendering);
             string? tracePath = Environment.GetEnvironmentVariable("GUBB_DESIGNER_RESIZE_LOG");
             bool traceEnabled = !string.IsNullOrWhiteSpace(tracePath);
             UiWindow window = context.OpenWindow(UiContent.Automatic(_chrome),

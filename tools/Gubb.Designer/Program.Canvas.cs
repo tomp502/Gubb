@@ -46,67 +46,6 @@ internal static partial class Program
         }
     }
 
-    private static bool TryGetCanvasInsertionLayout(ApplicationDocument document,
-        CompiledUiDescription model, int parentIndex, UiElement actualParent, int? referenceNodeIndex,
-        out int rawContentIndex, out bool horizontal, out bool reverse)
-    {
-        rawContentIndex = -1;
-        horizontal = false;
-        reverse = false;
-        if ((uint)parentIndex >= (uint)model.Nodes.Count) return false;
-        IReadOnlyList<CompiledContent> content = model.Nodes[parentIndex].Content;
-        IReadOnlyList<UiNode> actualChildren = actualParent.Children;
-        if (actualChildren.Count != content.Count) return false;
-        if (content.Any(item => item is CompiledContent.Text) &&
-            (!actualParent.TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> whiteSpace) ||
-             whiteSpace.Value is not (WhiteSpaceMode.Normal or WhiteSpaceMode.NoWrap))) return false;
-
-        for (int index = 0; index < content.Count; index++)
-        {
-            switch (content[index])
-            {
-                case CompiledContent.Text text:
-                    if (!IsCanvasWhitespace(text.Value) || actualChildren[index] is not UiText actualText ||
-                        !string.Equals(actualText.Text, text.Value, StringComparison.Ordinal)) return false;
-                    break;
-                case CompiledContent.Node node:
-                    if (actualChildren[index] is not UiElement child ||
-                        !ReferenceEquals(child, document.ElementAt(node.Index)) ||
-                        !child.TryGetEffectiveStyle(LayoutProperties.Position, out var position) || position.Value != PositionMode.Static ||
-                        !child.TryGetEffectiveStyle(LayoutProperties.Order, out var order) || order.Value != 0) return false;
-                    if (node.Index == referenceNodeIndex) rawContentIndex = index;
-                    break;
-                default:
-                    return false;
-            }
-        }
-
-        if (referenceNodeIndex is null) rawContentIndex = content.Count;
-        else if (rawContentIndex < 0) return false;
-        if (!actualParent.TryGetEffectiveStyle(LayoutProperties.Display, out var display)) return false;
-        if (display.Value == LayoutDisplay.Block) return !horizontal;
-        if (display.Value != LayoutDisplay.Flex ||
-            !actualParent.TryGetEffectiveStyle(LayoutProperties.Direction, out var direction) ||
-            !actualParent.TryGetEffectiveStyle(LayoutProperties.Wrap, out var wrap) || wrap.Value != FlexWrap.NoWrap)
-            return false;
-        switch (direction.Value)
-        {
-            case FlexDirection.Row: horizontal = true; break;
-            case FlexDirection.RowReverse: horizontal = true; reverse = true; break;
-            case FlexDirection.Column: break;
-            case FlexDirection.ColumnReverse: reverse = true; break;
-            default: return false;
-        }
-        return true;
-    }
-
-    private static bool IsCanvasWhitespace(string value)
-    {
-        foreach (char character in value)
-            if (character is not (' ' or '\t' or '\r' or '\n' or '\f')) return false;
-        return true;
-    }
-
     private sealed class VisualStudioCanvasWorker : IDisposable
     {
         private CanvasRenderState? _current;

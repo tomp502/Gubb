@@ -28,8 +28,8 @@ internal static class DesignerSourceModelsCase
     internal static async Task<GubbTestReceipt> RunAsync(string executable, Action<GubbTestReceipt> emitReceipt,
         CancellationToken token)
     {
-        if (!string.Equals(Path.GetFileName(executable), "Gubb.Designer.exe", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The Designer source-model case requires Gubb.Designer.exe.", nameof(executable));
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
+            throw new ArgumentException("The Designer source-model case requires Gubb.Designer executable.", nameof(executable));
 
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-source-models-");
         string root = fixture.FullName;
@@ -164,8 +164,8 @@ internal static class DesignerSourceModelsCase
     private static async Task<GubbTestReceipt> RunInvalidSourceAsync(string executable,
         CancellationToken token, string initialHtml, string testName, bool isCheckbox)
     {
-        if (!string.Equals(Path.GetFileName(executable), "Gubb.Designer.exe", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The Designer invalid-source case requires Gubb.Designer.exe.", nameof(executable));
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
+            throw new ArgumentException("The Designer invalid-source case requires Gubb.Designer executable.", nameof(executable));
 
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("d-");
         string root = fixture.FullName;
@@ -387,8 +387,10 @@ internal static class DesignerSourceModelsCase
 
     private static void RequireOrdinaryClose(GubbTestReceipt receipt, GubbTestWindowGeometry? opened, string message)
     {
-        if (receipt.Outcome != "passed" || opened is not { Host: "Win32" } geometry ||
-            receipt.Window is not { Host: "Win32" } || receipt.ChildProcessId != geometry.ProcessId ||
+        if (receipt.Outcome != "passed" || opened is not { } geometry || !DesignerCaseSupport.IsExpectedHost(geometry.Host) || !DesignerCaseSupport.HasExpectedHandle(geometry) ||
+            receipt.Window is not { } closedWindow || !DesignerCaseSupport.IsExpectedHost(closedWindow.Host) ||
+            closedWindow.Id != geometry.Id || closedWindow.Handle != geometry.Handle ||
+            receipt.ChildProcessId != geometry.ProcessId ||
             receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
             receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
         {

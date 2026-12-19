@@ -6,7 +6,7 @@ internal static class DesignerCalculatorStartupCase
     internal static bool TryValidateArguments(string executable, string[] arguments, out string? error)
     {
         error = null;
-        if (!string.Equals(Path.GetFileNameWithoutExtension(executable), "Gubb.Designer", StringComparison.OrdinalIgnoreCase))
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
         {
             error = "The designer-calculator-startup case requires the Gubb.Designer executable.";
             return false;
@@ -32,7 +32,7 @@ internal static class DesignerCalculatorStartupCase
             return false;
         }
         StringComparison pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!string.Equals(Path.GetFileName(fullHtml), "calculator.html", StringComparison.OrdinalIgnoreCase) ||
+        if (!string.Equals(Path.GetFileName(fullHtml), "calculator.html", pathComparison) ||
             !string.Equals(Path.GetDirectoryName(fullHtml), fullRoot, pathComparison) ||
             !File.Exists(fullHtml) || !File.Exists(Path.Combine(fullRoot, "calculator.css")))
         {
@@ -78,12 +78,12 @@ internal static class DesignerCalculatorStartupCase
             initial = first;
         }, new GubbTestOptions { Arguments = childArguments }, token);
 
-        if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } closed ||
+        if (receipt.Outcome != "passed" || receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) ||
             initial is not { } opened || closed.Id != opened.Id || closed.Handle != opened.Handle ||
             receipt.ChildProcessId != opened.ProcessId || receipt.ChildExitCode != 0 ||
             !receipt.CloseRequested || receipt.UserCloseRequested || receipt.ForcedTermination ||
             receipt.CleanupErrors.Count != 0)
-            throw ReceiptFailure("The Calculator-in-Designer route did not retain its original Win32 window through normal owned-process close.", receipt);
+            throw ReceiptFailure("The Calculator-in-Designer route did not retain its original window through normal owned-process close.", receipt);
 
         RequireUnchanged(htmlPath, originalHtml, "Calculator HTML changed during read-only startup verification.");
         RequireUnchanged(cssPath, originalCss, "Calculator CSS changed during read-only startup verification.");
@@ -92,12 +92,12 @@ internal static class DesignerCalculatorStartupCase
 
     private static void RequirePositiveGeometry(GubbTestWindowGeometry geometry)
     {
-        if (geometry.Host != "Win32" || geometry.Handle == 0 || geometry.ProcessId == 0 ||
+        if (!DesignerCaseSupport.IsExpectedHost(geometry.Host) || !DesignerCaseSupport.HasExpectedHandle(geometry) || geometry.ProcessId == 0 ||
             !double.IsFinite(geometry.Scale) || geometry.Scale <= 0 ||
             !double.IsFinite(geometry.ContentWidth) || geometry.ContentWidth <= 0 ||
             !double.IsFinite(geometry.ContentHeight) || geometry.ContentHeight <= 0 ||
             geometry.PixelWidth <= 0 || geometry.PixelHeight <= 0)
-            throw new InvalidDataException("Designer did not publish positive Win32 window geometry.");
+            throw new InvalidDataException("Designer did not publish positive window geometry.");
     }
 
     private static bool HasPositiveBounds(GubbTestElementObservation observation) =>

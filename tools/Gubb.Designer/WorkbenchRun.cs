@@ -41,7 +41,9 @@ internal static class WorkbenchRun
         string outputDirectory = Path.Combine(root, "publish");
         string logPath = Path.Combine(root, "publish.log");
         string resourcePath = Path.Combine(resourceDirectory, "workbench.gubb");
-        string executablePath = Path.Combine(outputDirectory, "Gubb.ProjectWorkbench.exe");
+        string runtimeIdentifier = OperatingSystem.IsWindows() ? "win-x64" : "linux-x64";
+        string executableName = OperatingSystem.IsWindows() ? "Gubb.ProjectWorkbench.exe" : "Gubb.ProjectWorkbench";
+        string executablePath = Path.Combine(outputDirectory, executableName);
         Directory.CreateDirectory(resourceDirectory);
         Directory.CreateDirectory(outputDirectory);
 
@@ -69,7 +71,7 @@ internal static class WorkbenchRun
         start.ArgumentList.Add("--configuration");
         start.ArgumentList.Add("Release");
         start.ArgumentList.Add("--runtime");
-        start.ArgumentList.Add("win-x64");
+        start.ArgumentList.Add(runtimeIdentifier);
         start.ArgumentList.Add("--self-contained");
         start.ArgumentList.Add("false");
         start.ArgumentList.Add("--output");
@@ -126,7 +128,7 @@ internal static class WorkbenchRun
             };
             Process? process = Process.Start(start);
             return process is null
-                ? new(null, "Windows did not return a process for the published executable.")
+                ? new(null, "The operating system did not return a process for the published executable.")
                 : new(process, null);
         }
         catch (Exception error)

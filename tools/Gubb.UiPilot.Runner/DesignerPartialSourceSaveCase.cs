@@ -11,7 +11,7 @@ internal static class DesignerPartialSourceSaveCase
     internal static bool TryValidateArguments(string executable, string[] arguments, out string? error)
     {
         error = null;
-        if (!string.Equals(Path.GetFileName(executable), "Gubb.Designer.exe", StringComparison.OrdinalIgnoreCase))
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
         {
             error = "The designer-partial-source-save case requires the Gubb.Designer executable.";
             return false;
@@ -121,8 +121,8 @@ internal static class DesignerPartialSourceSaveCase
 
     private static void RequireNormalClose(GubbTestReceipt receipt, GubbTestWindowGeometry? opened, string message)
     {
-        if (receipt.Outcome != "passed" || opened is not { Host: "Win32" } initial ||
-            receipt.Window is not { Host: "Win32" } closed || closed.Id != initial.Id || closed.Handle != initial.Handle ||
+        if (receipt.Outcome != "passed" || opened is not { } initial || !DesignerCaseSupport.IsExpectedHost(initial.Host) ||
+            receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) || closed.Id != initial.Id || closed.Handle != initial.Handle ||
             receipt.ChildProcessId != initial.ProcessId || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
             receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
         {

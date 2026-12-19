@@ -5,7 +5,7 @@ internal static class DesignerStartupRecoveryCase
     internal static bool TryValidateArguments(string executable, string[] arguments, out string? error)
     {
         error = null;
-        if (!string.Equals(Path.GetFileName(executable), "Gubb.Designer.exe", StringComparison.OrdinalIgnoreCase))
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
         {
             error = "The designer-startup-recovery case requires the Gubb.Designer executable.";
             return false;
@@ -91,7 +91,7 @@ internal static class DesignerStartupRecoveryCase
                 }
             }, new GubbTestOptions { Arguments = [htmlPath], AllowInitialCaptionClick = true }, token);
             emitReceipt(receipt);
-            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } closed ||
+            if (receipt.Outcome != "passed" || receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) ||
                 receipt.ChildExitCode != 0 || !receipt.CloseRequested || receipt.UserCloseRequested ||
                 receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
                 throw ReceiptFailure("Designer startup recovery did not finish with an owned normal close.", receipt);

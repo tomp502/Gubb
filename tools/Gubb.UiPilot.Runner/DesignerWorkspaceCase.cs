@@ -14,7 +14,7 @@ internal static class DesignerWorkspaceCase
 
     internal static async Task<GubbTestReceipt> RunToolboxEnterAsync(string executable, CancellationToken token)
     {
-        if (!string.Equals(Path.GetFileNameWithoutExtension(executable), "Gubb.Designer", StringComparison.OrdinalIgnoreCase))
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
             throw new ArgumentException("The designer-workspace-toolbox-enter case requires Gubb.Designer.", nameof(executable));
 
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-toolbox-enter-");
@@ -34,7 +34,7 @@ internal static class DesignerWorkspaceCase
                 GubbTestWindow window = app.MainWindow;
                 GubbTestElement source = window.ById("designer-source");
                 initialGeometry = await window.ReadGeometryAsync(caseToken);
-                RequirePositiveWin32Geometry(initialGeometry);
+                RequirePositiveGeometry(initialGeometry);
                 await RequireTextAsync(source, InitialHtml, caseToken,
                     "Designer did not load the exact disposable Toolbox Enter workspace.");
                 await window.ById("designer-status").ExpectTextAsync(
@@ -72,11 +72,11 @@ internal static class DesignerWorkspaceCase
                 RequireBytes(cssPath, cssBytes, "Toolbox Enter changed the stylesheet bytes.");
             }, new GubbTestOptions { Arguments = [htmlPath, "--project-root", root], AllowInitialCaptionClick = true }, token);
 
-            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } closed ||
+            if (receipt.Outcome != "passed" || receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) ||
                 initialGeometry is not { } opened || closed.Id != opened.Id || closed.Handle != opened.Handle ||
                 receipt.ChildProcessId != opened.ProcessId || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
                 receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
-                throw ReceiptFailure("The Toolbox Enter case did not finish with a normal close of its original Win32 window.", receipt);
+                throw ReceiptFailure("The Toolbox Enter case did not finish with a normal close of its original window.", receipt);
             return receipt;
         }
         finally
@@ -87,7 +87,7 @@ internal static class DesignerWorkspaceCase
 
     internal static async Task<GubbTestReceipt> RunIdRenameAsync(string executable, CancellationToken token)
     {
-        if (!string.Equals(Path.GetFileNameWithoutExtension(executable), "Gubb.Designer", StringComparison.OrdinalIgnoreCase))
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
             throw new ArgumentException("The designer-id-rename case requires Gubb.Designer.", nameof(executable));
 
         string initialHtml = InitialHtml.Replace("class=\"workspace-button\" style=\"",
@@ -115,7 +115,7 @@ internal static class DesignerWorkspaceCase
                 GubbTestWindow window = app.MainWindow;
                 GubbTestElement source = window.ById("designer-source");
                 initialGeometry = await window.ReadGeometryAsync(caseToken);
-                RequirePositiveWin32Geometry(initialGeometry);
+                RequirePositiveGeometry(initialGeometry);
                 await RequireTextAsync(source, initialHtml, caseToken,
                     "Designer did not load the exact disposable ID-rename HTML.");
                 await window.ById("designer-status").ExpectTextAsync(
@@ -205,11 +205,11 @@ internal static class DesignerWorkspaceCase
                     "Saving the ID edit changed the exact authored source.");
             }, new GubbTestOptions { Arguments = [htmlPath, "--project-root", root], AllowInitialCaptionClick = true }, token);
 
-            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } closed ||
+            if (receipt.Outcome != "passed" || receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) ||
                 initialGeometry is not { } opened || closed.Id != opened.Id || closed.Handle != opened.Handle ||
                 receipt.ChildProcessId != opened.ProcessId || receipt.ChildExitCode != 0 ||
                 !receipt.CloseRequested || receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
-                throw ReceiptFailure("The Designer ID-rename case did not finish with a normal close of the original Win32 window.", receipt);
+                throw ReceiptFailure("The Designer ID-rename case did not finish with a normal close of the original window.", receipt);
 
             RequireBytes(htmlPath, Encoding.UTF8.GetBytes(renamedHtml),
                 "The saved HTML bytes did not match the exact confirmed ID-only edit.");
@@ -225,7 +225,7 @@ internal static class DesignerWorkspaceCase
 
     private static async Task<GubbTestReceipt> RunCoreAsync(string executable, bool controlsMode, CancellationToken token)
     {
-        if (!string.Equals(Path.GetFileNameWithoutExtension(executable), "Gubb.Designer", StringComparison.OrdinalIgnoreCase))
+        if (!DesignerCaseSupport.IsDesignerExecutable(executable))
             throw new ArgumentException("The designer-workspace case requires Gubb.Designer.", nameof(executable));
 
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-workspace-");
@@ -248,7 +248,7 @@ internal static class DesignerWorkspaceCase
                 GubbTestWindow window = app.MainWindow;
                 GubbTestElement source = window.ById("designer-source");
                 initialGeometry = await window.ReadGeometryAsync(caseToken);
-                RequirePositiveWin32Geometry(initialGeometry);
+                RequirePositiveGeometry(initialGeometry);
                 await RequireTextAsync(source, InitialHtml, caseToken, "Designer did not load the exact disposable workspace HTML.");
                 await window.ById("designer-status").ExpectTextAsync(
                     "Saved | preview current - Opened workspace.html.", caseToken);
@@ -421,11 +421,11 @@ internal static class DesignerWorkspaceCase
                 await RequirePanelAsync(window, "designer-properties-panel", visible: true, "restored Properties panel", caseToken);
             }, new GubbTestOptions { Arguments = [htmlPath, "--project-root", root], AllowInitialCaptionClick = true }, token);
 
-            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } closed ||
+            if (receipt.Outcome != "passed" || receipt.Window is not { } closed || !DesignerCaseSupport.IsExpectedHost(closed.Host) ||
                 initialGeometry is not { } opened || closed.Id != opened.Id || closed.Handle != opened.Handle ||
                 receipt.ChildProcessId != opened.ProcessId || receipt.ChildExitCode != 0 ||
                 !receipt.CloseRequested || receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
-                throw ReceiptFailure("The Designer workspace case did not finish with a normal close of the original Win32 window.", receipt);
+                throw ReceiptFailure("The Designer workspace case did not finish with a normal close of the original window.", receipt);
 
             RequireBytes(htmlPath, expectedFinalHtmlBytes, "The workspace journey did not leave the expected HTML bytes on disk.");
             RequireBytes(cssPath, cssBytes, "The workspace journey changed the linked CSS bytes on disk.");
@@ -446,7 +446,14 @@ internal static class DesignerWorkspaceCase
         if (current.Text == original) return;
         await source.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
-        await source.TypeTextAsync(original, token);
+        const int chunkLength = 64;
+        for (int offset = 0; offset < original.Length; offset += chunkLength)
+        {
+            int length = Math.Min(chunkLength, original.Length - offset);
+            await source.TypeTextAsync(original.Substring(offset, length), token);
+            await RequireTextAsync(source, original[..(offset + length)], token,
+                $"The restored Designer source did not retain the section through character {offset + length}.");
+        }
         await window.ById("designer-apply").ClickAsync(token);
         await RequireTextAsync(source, original, token, "The disposable source fixture could not be restored through the normal editor and Apply action.");
         string status = await ReadLabelAsync(window, "designer-status", token);
@@ -532,12 +539,12 @@ internal static class DesignerWorkspaceCase
         return count;
     }
 
-    private static void RequirePositiveWin32Geometry(GubbTestWindowGeometry? geometry)
+    private static void RequirePositiveGeometry(GubbTestWindowGeometry? geometry)
     {
-        if (geometry is not { Host: "Win32" } value || value.Handle == 0 || value.ProcessId == 0 ||
+        if (geometry is not { } value || !DesignerCaseSupport.IsExpectedHost(value.Host) || !DesignerCaseSupport.HasExpectedHandle(value) || value.ProcessId == 0 ||
             !double.IsFinite(value.Scale) || value.Scale <= 0 || value.ContentWidth <= 0 || value.ContentHeight <= 0 ||
             value.PixelWidth <= 0 || value.PixelHeight <= 0)
-            throw new InvalidDataException("Designer did not publish positive initial Win32 geometry.");
+            throw new InvalidDataException("Designer did not publish positive initial window geometry.");
     }
 
     private static void RequireBytes(string path, byte[] expected, string message)

@@ -91,7 +91,7 @@ public sealed class RepositoryStructureTests
             ["src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj"],
             ["src/Gubb.UiPilot/Gubb.UiPilot.csproj"] = ["src/Gubb.Contracts/Gubb.Contracts.csproj"],
             ["tools/Gubb.Build/Gubb.Build.csproj"] = ["src/Gubb.Html/Gubb.Html.csproj"],
-            ["tools/Gubb.Designer/Gubb.Designer.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj"],
+            ["tools/Gubb.Designer/Gubb.Designer.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj"],
             ["tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"] = [],
             ["tools/Gubb.WinFormsReference/Gubb.WinFormsReference.csproj"] = [],
             ["tools/Gubb.UiPilot.Runner/Gubb.UiPilot.Runner.csproj"] = ["src/Gubb.UiPilot/Gubb.UiPilot.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Assets/Gubb.Assets.csproj"],
@@ -231,6 +231,7 @@ public sealed class RepositoryStructureTests
                 : path is "samples/Calculator/Gubb.Calculator.csproj" or "samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj"
                     or "samples/JobsDesk/Gubb.JobsDesk.csproj"
                     or "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
+                    or "tools/Gubb.Designer/Gubb.Designer.csproj"
                     ? new[] { "net10.0", "net10.0-windows" }
                     : path is "samples/Gubb.CustomControls/Gubb.CustomControls.csproj"
                         or "samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj"
@@ -248,7 +249,6 @@ public sealed class RepositoryStructureTests
                         ? new[] { "net10.0" }
                     : path is "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj"
                     or "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj"
-                    or "tools/Gubb.Designer/Gubb.Designer.csproj"
                     or "tools/Gubb.WinFormsReference/Gubb.WinFormsReference.csproj"
                     or "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj"
                     or "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj"
@@ -264,7 +264,8 @@ public sealed class RepositoryStructureTests
 
             if (path is "samples/Calculator/Gubb.Calculator.csproj" or "samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj"
                 or "samples/JobsDesk/Gubb.JobsDesk.csproj"
-                or "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj")
+                or "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
+                or "tools/Gubb.Designer/Gubb.Designer.csproj")
             {
                 var runtimeFrameworks = targetFrameworks
                     .Where(targetFramework => ((string?)targetFramework.Attribute("Condition"))?.Contains("RuntimeIdentifier", StringComparison.Ordinal) == true)
