@@ -244,6 +244,9 @@ public sealed partial class UiWindow
             PointerX = pointer?.X,
             PointerY = pointer?.Y,
             ContentPointerMoveMessageSerial = _native.ContentPointerMoveMessageSerial,
+            ThemeAppearance = this.ThemeAppearance == Gubb.Styling.ThemeAppearance.Unspecified
+                ? null
+                : this.ThemeAppearance.ToString(),
             InputBlocked = inputBlocked
         };
         if (request.Win32CaptionButtonProtocol is not null)

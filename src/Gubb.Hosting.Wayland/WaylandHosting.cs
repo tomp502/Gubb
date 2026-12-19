@@ -5,6 +5,7 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Platform.Wayland;
+using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 using static Gubb.Platform.Wayland.WaylandProtocol;
 
@@ -1066,6 +1067,30 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
 
     public double ResolveFrameCornerRadius(double radius) => SupportsRoundedFrameCorners ? radius : 0;
 
+    internal TestingWaylandFrameChrome? ReadTestingFrameChrome(double? currentPointerX, double? currentPointerY)
+    {
+        if (destroyed || !clientFrame || window.OrdinaryWindow is not { } ordinary)
+            return null;
+
+        int button = FrameButton;
+        TestingWaylandFrameButtonBounds[] buttons = Enumerable.Range(1, 3)
+            .Where(candidate => UiFrameChromeLayout.IsButtonPresent(candidate, window.CreationOptions.CaptionPolicy))
+            .Select(candidate =>
+            {
+                LogicalBounds bounds = UiFrameChromeLayout.ButtonBounds(candidate, width, FrameBorder,
+                    FrameTitleHeight, EffectiveCaptionLayout);
+                return new TestingWaylandFrameButtonBounds(candidate, bounds.X, bounds.Y, bounds.Width, bounds.Height);
+            })
+            .ToArray();
+
+        return new TestingWaylandFrameChrome(maximised, (int)window.CreationOptions.CaptionPolicy,
+            (int)EffectiveCaptionLayout, ordinary.CaptionLayoutGeneration, width, height,
+            FrameBorder, FrameTitleHeight, currentPointerX, currentPointerY, button, buttons,
+            ResizeEdge(), IsTitleArea, pressedButton,
+            pressedFrameLayoutGeneration == ordinary.CaptionLayoutGeneration,
+            nativeFrameGesture);
+    }
+
     public void ApplyFrameWindowRegion(UiGeometrySnapshot? geometry)
     {
         if (surface == 0) return;
@@ -1610,6 +1635,9 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 hasLastTitleClick = false; pressedButton = FrameButton;
                 pressedFrameLayoutGeneration = window.OrdinaryWindow?.CaptionLayoutGeneration ?? 0;
                 dirty = true;
+                if (pressedButton == 2 && active && window.OrdinaryWindow is { } ordinary &&
+                    ordinary.CaptionLayoutGeneration == pressedFrameLayoutGeneration && FrameButton == 2)
+                    ordinary.NotifyTestingCaptionButtonPressed(pressedButton, pressedFrameLayoutGeneration);
             }
             else if (IsTitleArea)
             {

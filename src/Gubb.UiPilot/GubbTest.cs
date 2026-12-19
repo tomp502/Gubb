@@ -554,6 +554,14 @@ public sealed class GubbTestWindow
         return _session.RunCaptionThemeSwitchProofAsync(cancellationToken);
     }
 
+    internal Task<GubbTestWaylandCaptionThemeSwitchProofReceipt> RunWaylandCaptionThemeSwitchProofAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_dialogToken is not null)
+            throw new NotSupportedException("Caption theme-switch checks are available for the ordinary main window only.");
+        return _session.RunWaylandCaptionThemeSwitchProofAsync(cancellationToken);
+    }
+
     internal Task<GubbTestCaptionButtonActionReceipt> CancelCaptionButtonDragAsync(GubbTestCaptionButton button,
         CancellationToken cancellationToken = default)
     {
@@ -1711,7 +1719,11 @@ public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, str
 /// <param name="PixelHeight">Physical-pixel height of the full client surface.</param>
 /// <param name="Revision">Revision used to detect stale geometry.</param>
 public sealed record GubbTestWindowGeometry(string Id, long Handle, uint ProcessId, string Host, string Renderer,
-    string Frame, double Scale, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight, long Revision);
+    string Frame, double Scale, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight, long Revision)
+{
+    /// <summary>Gets the effective theme reported by the authenticated window, when the host provides it.</summary>
+    public string? ThemeAppearance { get; init; }
+}
 
 internal sealed record GubbTestScreenshot(int Width, int Height, byte[] Pixels,
     bool PremultipliedAlpha = false, bool RoundedFrameCorners = false);
@@ -1733,6 +1745,10 @@ internal sealed record GubbTestCaptionThemeSwitchProofReceipt(string WindowId, l
     int PressClientX, int PressClientY, int PressScreenX, int PressScreenY, int XpRightEdgeHitAfterSwitch,
     int StillMaximiseHitAtPressPoint, long XpLayoutRevision, long Windows7LayoutRevision,
     bool MaximisedAfterRelease, bool CaptureRetired, int AttemptedInputEvents, int InsertedInputEvents);
+internal sealed record GubbTestWaylandCaptionThemeSwitchProofReceipt(string WindowId, uint SurfaceId,
+    double PressSurfaceX, double PressSurfaceY, int ButtonBeforeSwitch, int ButtonAfterSwitch,
+    long XpLayoutRevision, long Windows7LayoutRevision, bool MaximisedAfterRelease,
+    bool PressRetired, int AttemptedInputEvents, int InsertedInputEvents);
 internal sealed record GubbTestCaptionBoundaryReceipt(string WindowId, long WindowHandle, string Renderer,
     int Dpi, double Scale, double SurfaceWidth, double SurfaceHeight, double Border, double TitleHeight,
     long LayoutRevision, IReadOnlyList<TestingWin32CaptionBoundaryHit> Hits,

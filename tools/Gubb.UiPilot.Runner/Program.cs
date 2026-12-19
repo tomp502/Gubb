@@ -124,9 +124,10 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         "tabs-themes" or "text-editor-themes" or "text-editor-middle-scroll" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
         "retained-tab-command" or "retained-tab-drag" or "text-editor-caret-clip" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
         "data-grid-locks" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wheel" or
-        "calculator-theme" or "property-grid-form" or "collections-acceptance" or "slider-values" or "combo-box-popup" or "calendar-date" or
+        "calculator-theme" or "calculator-xp-caption" or "property-grid-form" or "collections-acceptance" or "slider-values" or "combo-box-popup" or "calendar-date" or
         "context-menu-overflow" or "quote-tooltip" or "tabs-close" or "colour-picker-channel" or "gallery-link" or "list-view-resize" or
         "message-box" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or
+        "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme" or "tool-window-caption" or
         "jobs-desk-quantity" or "gallery-split" or "workbench"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "workbench" && childArguments.Length != 0)
@@ -175,10 +176,24 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         ["--ui", "html", "--renderer", "vulkan", "--frame", "gubb"] or
         ["--ui", "csharp", "--renderer", "vulkan", "--frame", "gubb"]))
         return UsageError("The Linux calculator-theme case accepts no child arguments or a checked Vulkan/Gubb route.");
+    if (caseName == "calculator-xp-caption" && childArguments is not
+        (["--frame", "gubb"] or ["--ui", "html", "--frame", "gubb"] or ["--ui", "csharp", "--frame", "gubb"]))
+        return UsageError("The Linux calculator-xp-caption case requires --frame gubb, with optional --ui html|csharp; the native Wayland renderer is selected by the sample.");
     if (caseName == "gallery-themes" && childArguments is not ["--combined-themes"])
         return UsageError("The gallery-themes case requires -- --combined-themes.");
     if (caseName == "combined-gallery" && childArguments is not ["--combined-themes"])
         return UsageError("The combined-gallery case requires -- --combined-themes.");
+    if (caseName is ("xp-caption-actions" or "win7-caption-actions") && childArguments is not ["--combined-themes"])
+        return UsageError($"The {caseName} case requires the ordinary -- --combined-themes Wayland sample.");
+    if (caseName == "win32-caption-held-theme" && childArguments is not
+        ["--combined-themes", "--caption-theme-switch-test-proof"])
+        return UsageError("The win32-caption-held-theme case requires -- --combined-themes --caption-theme-switch-test-proof on Wayland.");
+    if (caseName == "tool-window-caption" && childArguments is not
+        (["--tool-window", "--caption-test-proof", "--theme", "windows7"] or
+         ["--tool-window", "--caption-test-proof", "--theme", "xp-blue"] or
+         ["--tool-window", "--renderer", "vulkan", "--caption-test-proof", "--theme", "windows7"] or
+         ["--tool-window", "--renderer", "vulkan", "--caption-test-proof", "--theme", "xp-blue"]))
+        return UsageError("The Wayland tool-window-caption case requires -- --tool-window --caption-test-proof --theme windows7|xp-blue.");
     if (caseName == "xp-win7-controls" && childArguments is not ["--combined-themes"])
         return UsageError("The xp-win7-controls case requires -- --combined-themes.");
     if (caseName == "button-space" && childArguments is not ["--button-semantics"])
@@ -265,6 +280,39 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
                 throw new InvalidDataException("The calculator-theme case requires the shared Calculator route on Vulkan and checks a Gubb-drawn frame when --frame gubb was requested.");
             return receipt;
         };
+    else if (caseName == "calculator-xp-caption")
+    {
+        GubbTestWindowGeometry? initialGeometry = null;
+        run = async token =>
+        {
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], async (app, caseToken) =>
+            {
+                GubbTestWindowGeometry geometry = await app.MainWindow.ReadGeometryAsync(caseToken);
+                if (geometry.Host != "Wayland" ||
+                    !geometry.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) || geometry.Handle != 0 ||
+                    geometry.Renderer != "Vulkan" || geometry.ProcessId == 0 ||
+                    geometry.ThemeAppearance is not ("Light" or "Dark"))
+                    throw new InvalidOperationException($"Expected the authenticated Wayland Calculator's current Light or Dark appearance; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}, handle={geometry.Handle}, appearance={geometry.ThemeAppearance ?? "unreported"}.");
+                initialGeometry = geometry;
+                int pressesToXp = geometry.ThemeAppearance == "Light" ? 3 : 2;
+                await CalculatorXpCaptionCase.RunAsync(app, pressesToXp, caseToken,
+                    requireXpCaptionGeometry: true);
+            }, options, token);
+            GubbTestStep? close = receipt.Steps.LastOrDefault(step => step.Action == "physically activate Gubb-drawn Close button");
+            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
+                !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
+                receipt.ChildExitCode != 0 || receipt.ForcedTermination || !receipt.CloseRequested || !receipt.UserCloseRequested ||
+                receipt.CleanupErrors.Count != 0 || initialGeometry is not { } initial || window.Id != initial.Id ||
+                receipt.ChildProcessId != initial.ProcessId ||
+                close is not { Phase: "complete", Status: "physical-user-close-requested", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
+            {
+                var error = new InvalidDataException("The Wayland Calculator XP-caption case did not show the selected startup appearance, current frame actions and normal shell shutdown.");
+                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                throw error;
+            }
+            return receipt;
+        };
+    }
     else if (caseName == "xp-win7-controls")
         run = async token =>
         {
@@ -277,6 +325,75 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
                 throw new InvalidDataException("The xp-win7-controls receipt did not show the shared control journey on the normal Wayland Vulkan/Gubb-drawn route followed by a clean close.");
             return receipt;
         };
+    else if (caseName is "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme")
+    {
+        Func<GubbTestApp, CancellationToken, Task> captionJourney = caseName switch
+        {
+            "win7-caption-actions" => CaptionActionsCase.RunWindows7Async,
+            "win32-caption-held-theme" => CaptionActionsCase.RunHeldThemeAsync,
+            _ => CaptionActionsCase.RunXpAsync
+        };
+        var captionOptions = new GubbTestOptions { Arguments = childArguments };
+        run = async token =>
+        {
+            GubbTestWindowGeometry? initialGeometry = null;
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], async (app, caseToken) =>
+            {
+                GubbTestWindowGeometry geometry = await app.MainWindow.ReadGeometryAsync(caseToken);
+                if (geometry.Host != "Wayland" || !geometry.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) || geometry.Handle != 0 ||
+                    geometry.Renderer != "Vulkan" || geometry.ProcessId == 0 || geometry.ContentWidth <= 900)
+                    throw new InvalidOperationException($"Expected a focused Wayland Vulkan/Gubb-drawn main surface with resize headroom; observed host={geometry.Host}, frame={geometry.Frame}, renderer={geometry.Renderer}, handle={geometry.Handle}, width={geometry.ContentWidth}.");
+                initialGeometry = geometry;
+                await captionJourney(app, caseToken);
+            }, captionOptions, token);
+            GubbTestStep? resize = receipt.Steps.LastOrDefault(step => step.Action == "resize main window from right edge");
+            GubbTestStep? physicalClose = receipt.Steps.LastOrDefault(step => step.Action == "physically activate Gubb-drawn Close button");
+            bool heldTheme = caseName == "win32-caption-held-theme";
+            bool validClose = physicalClose is { Phase: "complete", Status: "physical-user-close-requested",
+                AttemptedInputEvents: 2, InsertedInputEvents: 2 };
+            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } observed ||
+                !observed.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
+                receipt.ChildExitCode != 0 || receipt.ForcedTermination || !receipt.CloseRequested || !receipt.UserCloseRequested ||
+                receipt.CleanupErrors.Count != 0 || initialGeometry is not { } initial ||
+                observed.Id != initial.Id || receipt.ChildProcessId != initial.ProcessId ||
+                heldTheme && !validClose || !heldTheme &&
+                (resize is not { Phase: "complete", Status: "resized", AttemptedInputEvents: 2, InsertedInputEvents: 2 } ||
+                 resize.ExpectedWindowHandle is not null || resize.ExpectedProcessId != receipt.ChildProcessId || !validClose))
+            {
+                var error = new InvalidDataException($"The {caseName} receipt did not show the selected Wayland caption journey and normal shell shutdown.");
+                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                throw error;
+            }
+            return receipt;
+        };
+    }
+    else if (caseName == "tool-window-caption")
+    {
+        string expectedTheme = childArguments[^1];
+        var toolWindowOptions = new GubbTestOptions { Arguments = childArguments };
+        run = async token =>
+        {
+            GubbTestWindowGeometry? initialGeometry = null;
+            GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], async (app, caseToken) =>
+            {
+                initialGeometry = await app.MainWindow.ReadGeometryAsync(caseToken);
+                await ToolWindowCaptionCase.RunAsync(app, expectedTheme, "Vulkan", caseToken);
+            }, toolWindowOptions, token);
+            GubbTestStep? physicalClose = receipt.Steps.LastOrDefault(step => step.Action == "physically activate Gubb-drawn Close button");
+            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
+                !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
+                receipt.ChildExitCode != 0 || receipt.ForcedTermination || !receipt.CloseRequested || !receipt.UserCloseRequested ||
+                receipt.CleanupErrors.Count != 0 || initialGeometry is not { } initial || initial.Id != window.Id ||
+                initial.ProcessId != receipt.ChildProcessId ||
+                physicalClose is not { Phase: "complete", Status: "physical-user-close-requested", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
+            {
+                var error = new InvalidDataException("The Wayland tool-window caption receipt did not show an authenticated Close action and normal owner shutdown.");
+                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                throw error;
+            }
+            return receipt;
+        };
+    }
     else if (caseName == "quote-tooltip")
         run = async token =>
         {
@@ -1124,7 +1241,7 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-csharp-startup, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker, jobs-desk-quantity, workbench, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace-toolbox-enter, designer-run-compiled, window-screenshot, rounded-renderer-pixels, text-editor-caret-clip)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, calculator-xp-caption, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-csharp-startup, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker, jobs-desk-quantity, workbench, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, tool-window-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace-toolbox-enter, designer-run-compiled, window-screenshot, rounded-renderer-pixels, text-editor-caret-clip)");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");

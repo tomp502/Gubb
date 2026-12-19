@@ -202,16 +202,18 @@ if (args.Contains("--rich-text-editor-form", StringComparer.Ordinal))
 if (args.Contains("--combined-themes", StringComparer.Ordinal))
 {
     bool messageBoxProof = args is ["--combined-themes", "--message-box-test-proof"];
-    if (args is not ["--combined-themes"] && !messageBoxProof)
+    bool captionThemeSwitchProof = args is ["--combined-themes", "--caption-theme-switch-test-proof"];
+    if (args is not ["--combined-themes"] && !messageBoxProof && !captionThemeSwitchProof)
     {
-        Console.Error.WriteLine("Use --combined-themes [--message-box-test-proof].");
+        Console.Error.WriteLine("Use --combined-themes [--message-box-test-proof|--caption-theme-switch-test-proof].");
         return 2;
     }
     try
     {
-        var sample = new CombinedThemesFormSample(includeMessageBoxTestAction: messageBoxProof);
+        var sample = new CombinedThemesFormSample(includeMessageBoxTestAction: messageBoxProof,
+            captionThemeSwitchTestProof: captionThemeSwitchProof);
         Console.WriteLine($"Control Gallery: a control tree with a themed preview and dropdown. It starts with {sample.CurrentThemeName}; the selected theme applies to the Gallery window.");
-        WaylandHostedProgram.RunCombinedThemes(sample);
+        WaylandHostedProgram.RunCombinedThemes(sample, captionThemeSwitchProof);
         return 0;
     }
     catch (Exception error)

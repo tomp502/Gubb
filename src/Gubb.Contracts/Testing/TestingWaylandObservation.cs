@@ -3,7 +3,19 @@ namespace Gubb.UiPilot.Protocol;
 internal sealed record TestingWaylandObservation(string Marker, string RequestedTitle, long TitleRevision,
     uint SurfaceId, TestingWaylandGeometry Geometry, bool PointerEntered, bool KeyboardEntered,
     long InputSequence, TestingWaylandInputBatch? Input, TestingWaylandKeyboardState? Keyboard = null)
-{ }
+{
+    public TestingWaylandFrameChrome? FrameChrome { get; init; }
+}
+
+// Wayland has no HWND or Win32 non-client hit code. These values describe the current Gubb-drawn
+// frame and the hit selected by the Wayland host for the actual surface-local pointer position.
+internal sealed record TestingWaylandFrameChrome(bool Maximised, int CaptionPolicy, int CaptionLayout,
+    long LayoutRevision, double SurfaceWidth, double SurfaceHeight, double Border, double TitleHeight,
+    double? PointerX, double? PointerY, int FrameButton, TestingWaylandFrameButtonBounds[] Buttons,
+    uint ResizeEdge, bool IsTitleArea, int PressedButton, bool PressedLayoutCurrent, bool ResizeGestureActive);
+
+internal readonly record struct TestingWaylandFrameButtonBounds(int Button, double Left, double Top,
+    double Width, double Height);
 
 internal sealed record TestingWaylandKeyboardState(bool Shift, bool Control, bool Alt, bool Super,
     bool LevelThree, bool CapsLock, bool NumLock, bool ScrollLock, TestingWaylandKeyMapping[] Keys);
