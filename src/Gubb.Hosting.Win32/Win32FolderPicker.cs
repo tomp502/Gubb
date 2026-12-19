@@ -11,6 +11,7 @@ internal static unsafe class Win32FolderPicker
     private static readonly Guid FileOpenDialogInterface = new("D57C7288-D4AD-4768-BE02-9D969532D960");
     private static readonly Guid FileSaveDialogClass = new("C0B4E2F3-BA21-4773-8DBA-335EC946EB8B");
     private static readonly Guid FileSaveDialogInterface = new("84BCCD23-5FDE-4CDB-AEA4-AF64B83D78AB");
+    private static readonly Guid ShellItemInterface = new("43826D1E-E718-42EE-BC55-A1E261C37BFE");
     private const uint ClsctxInprocServer = 1;
     private const uint CoInitApartmentThreaded = 2;
     private const uint FosOverwritePrompt = 0x00000002;
@@ -26,16 +27,20 @@ internal static unsafe class Win32FolderPicker
 
     internal static string? PickFolder(UiWindow owner) => Pick(owner, PickerKind.Folder, null, null);
 
+    internal static string? PickFolder(UiWindow owner, string? startingDirectory) =>
+        Pick(owner, PickerKind.Folder, null, null, startingDirectory, ownerModalReserved: true);
+
     internal static string? PickOpenFile(UiWindow owner, string? suggestedName,
         IReadOnlyList<Win32FileTypeFilter>? filters)
-        => Pick(owner, PickerKind.OpenFile, suggestedName, filters);
+        => Pick(owner, PickerKind.OpenFile, suggestedName, filters, null);
 
     internal static string? PickSaveFile(UiWindow owner, string? suggestedName,
         IReadOnlyList<Win32FileTypeFilter>? filters)
-        => Pick(owner, PickerKind.SaveFile, suggestedName, filters);
+        => Pick(owner, PickerKind.SaveFile, suggestedName, filters, null);
 
     private static string? Pick(UiWindow owner, PickerKind kind, string? suggestedName,
-        IReadOnlyList<Win32FileTypeFilter>? filters)
+        IReadOnlyList<Win32FileTypeFilter>? filters, string? startingDirectory = null,
+        bool ownerModalReserved = false)
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (suggestedName?.Contains('\0') == true)
@@ -52,7 +57,7 @@ internal static unsafe class Win32FolderPicker
             }
         }
         Win32NativeWindow native = owner.GetOpenNativeWindow<Win32NativeWindow>();
-        if (owner.IsNativePickerAdmissionBlocked)
+        if (!ownerModalReserved && owner.IsNativePickerAdmissionBlocked)
             throw new InvalidOperationException("A native file picker cannot start while another modal operation is active for this window.");
         if (native.Handle == 0) throw new InvalidOperationException("The owner has no live Win32 window handle.");
         if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
@@ -63,16 +68,17 @@ internal static unsafe class Win32FolderPicker
         string? result;
         using (owner.EnterNativeOperation())
         {
-            result = Show(owner, native.Handle, kind, suggestedName, filterSnapshot);
+            result = Show(owner, native.Handle, kind, suggestedName, filterSnapshot, startingDirectory);
         }
         return owner.NativeIsOpen ? result : null;
     }
 
     private static string? Show(UiWindow owner, nint ownerHandle, PickerKind kind, string? suggestedName,
-        Win32FileTypeFilter[]? filters)
+        Win32FileTypeFilter[]? filters, string? startingDirectory)
     {
         nint dialog = 0;
         nint shellItem = 0;
+        nint startingFolder = 0;
         nint path = 0;
         bool ownerClosing = false;
         bool showing = false;
@@ -113,6 +119,12 @@ internal static unsafe class Win32FolderPicker
             }
             ThrowIfFailed(InvokeSetOptions(dialog, options));
 
+            if (kind == PickerKind.Folder && startingDirectory is not null)
+            {
+                ThrowIfFailed(SHCreateItemFromParsingName(startingDirectory, 0, ShellItemInterface, out startingFolder));
+                ThrowIfFailed(InvokeSetFolder(dialog, startingFolder));
+            }
+
             if (suggestedName is not null)
             {
                 nint name = Marshal.StringToCoTaskMemUni(suggestedName);
@@ -139,6 +151,7 @@ internal static unsafe class Win32FolderPicker
             try
             {
                 if (path != 0) CoTaskMemFree(path);
+                if (startingFolder != 0) Release(startingFolder);
                 if (shellItem != 0) Release(shellItem);
                 if (dialog != 0) Release(dialog);
             }
@@ -184,6 +197,7 @@ internal static unsafe class Win32FolderPicker
     private static int InvokeSetFileTypes(nint self, uint count, FilterSpec* filters) => ((delegate* unmanaged[Stdcall]<nint, uint, FilterSpec*, int>*)VTable(self))[4](self, count, filters);
     private static int InvokeSetOptions(nint self, uint options) => ((delegate* unmanaged[Stdcall]<nint, uint, int>*)VTable(self))[9](self, options);
     private static int InvokeGetOptions(nint self, uint* options) => ((delegate* unmanaged[Stdcall]<nint, uint*, int>*)VTable(self))[10](self, options);
+    private static int InvokeSetFolder(nint self, nint folder) => ((delegate* unmanaged[Stdcall]<nint, nint, int>*)VTable(self))[12](self, folder);
     private static int InvokeSetFileName(nint self, char* name) => ((delegate* unmanaged[Stdcall]<nint, char*, int>*)VTable(self))[15](self, name);
     private static int InvokeGetResult(nint self, nint* item) => ((delegate* unmanaged[Stdcall]<nint, nint*, int>*)VTable(self))[20](self, item);
     private static int InvokeClose(nint self, int result) => ((delegate* unmanaged[Stdcall]<nint, int, int>*)VTable(self))[23](self, result);
@@ -208,6 +222,10 @@ internal static unsafe class Win32FolderPicker
 
     [DllImport("ole32.dll", ExactSpelling = true)]
     private static extern int CoCreateInstance(in Guid clsid, nint outer, uint context, in Guid iid, out nint instance);
+
+    [DllImport("shell32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int SHCreateItemFromParsingName([MarshalAs(UnmanagedType.LPWStr)] string path,
+        nint bindContext, in Guid iid, out nint item);
 
     [DllImport("ole32.dll", ExactSpelling = true)]
     private static extern void CoTaskMemFree(nint memory);

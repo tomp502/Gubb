@@ -29,6 +29,8 @@ internal static unsafe class WaylandProtocol
     internal static readonly nint Toplevel = Descriptor("xdg_toplevel");
     internal static readonly nint DecorationManager = Descriptor("zxdg_decoration_manager_v1");
     internal static readonly nint Decoration = Descriptor("zxdg_toplevel_decoration_v1");
+    internal static readonly nint XdgExporterV2 = Descriptor("zxdg_exporter_v2");
+    internal static readonly nint XdgExportedV2 = Descriptor("zxdg_exported_v2");
 
     static WaylandProtocol()
     {
@@ -37,6 +39,8 @@ internal static unsafe class WaylandProtocol
         Set(Toplevel, [Msg("destroy", ""), Msg("set_parent", "?o", Toplevel), Msg("set_title", "s"), Msg("set_app_id", "s"), Msg("show_window_menu", "ouii", Seat, 0, 0, 0), Msg("move", "ou", Seat, 0), Msg("resize", "ouu", Seat, 0, 0), Msg("set_max_size", "ii"), Msg("set_min_size", "ii"), Msg("set_maximized", ""), Msg("unset_maximized", ""), Msg("set_fullscreen", "?o", Output), Msg("unset_fullscreen", ""), Msg("set_minimized", "")], [Msg("configure", "iia"), Msg("close", "")]);
         Set(DecorationManager, [Msg("destroy", ""), Msg("get_toplevel_decoration", "no", Decoration, Toplevel)], []);
         Set(Decoration, [Msg("destroy", ""), Msg("set_mode", "u"), Msg("unset_mode", "")], [Msg("configure", "u")]);
+        Set(XdgExporterV2, [Msg("destroy", ""), Msg("export_toplevel", "no", XdgExportedV2, Surface)], []);
+        Set(XdgExportedV2, [Msg("destroy", "")], [Msg("handle", "s")]);
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 8)]

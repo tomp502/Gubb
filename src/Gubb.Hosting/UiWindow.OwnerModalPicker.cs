@@ -18,7 +18,7 @@ public sealed partial class UiWindow
     private (OwnerModalTestingRole Role, long Revision, nint Handle, uint? SurfaceId)? _verifiedOwnerModalTestingRetirement;
     internal long OwnerModalInputRevision { get; private set; }
 
-    private sealed class OwnerModalReservation(OwnerModalTestingRole? testingRole,
+    internal sealed class OwnerModalReservation(OwnerModalTestingRole? testingRole,
         Action<UiWindow, OwnerModalChildRetirement>? onRetired, OwnerModalFormSession? formSession = null)
     {
         internal OwnerModalTestingRole? TestingRole { get; } = testingRole;
@@ -32,6 +32,79 @@ public sealed partial class UiWindow
     internal bool IsNativePickerAdmissionBlocked => IsOwnerModalAdmissionBlocked || _prompt is not null ||
         _filePickerRequest is not null || _interactionsStopped;
     internal bool IsOwnerModalChild => Owner?._ownerModalReservation is { } reservation && ReferenceEquals(reservation.Child, this);
+
+    internal NativeOwnerModalOperation? TryBeginNativeOwnerModalOperation(Action? nativeClosing)
+    {
+        VerifyOpen();
+        if (_context.IsRetained || _context.FormOpeningCancelled || _geometry is null ||
+            _coordinator is not { } coordinator || IsNativePickerAdmissionBlocked)
+            return null;
+
+        CancelMiddleClickGesture();
+        if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) ||
+            IsNativePickerAdmissionBlocked)
+            return null;
+
+        var reservation = new OwnerModalReservation(null, null);
+        Operation operation = EnterOperation();
+        bool closingRegistered = false;
+        try
+        {
+            _ownerModalReservation = reservation;
+            OwnerModalInputRevision = unchecked(OwnerModalInputRevision + 1);
+            ClearPendingOwnerModalFocus();
+            if (nativeClosing is not null)
+            {
+                RegisterNativeClosing(nativeClosing);
+                closingRegistered = true;
+            }
+
+            var focus = coordinator.CaptureKeyboardFocus();
+            if (!ReferenceEquals(_ownerModalReservation, reservation) || _state != UiWindowState.Open ||
+                _context.IsRetained || !ReferenceEquals(_coordinator, coordinator))
+                return null;
+
+            _ownerModalRestoreFocus = focus.Control;
+            _ownerModalRestoreAttachment = focus.AttachmentVersion;
+            CancelMiddleClickGesture();
+            if (!ReferenceEquals(_ownerModalReservation, reservation) || _state != UiWindowState.Open ||
+                _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) ||
+                !CancelCompetingInput(coordinator, () => ReferenceEquals(_ownerModalReservation, reservation) &&
+                    _state == UiWindowState.Open && !_context.IsRetained && !_context.FormOpeningCancelled))
+                return null;
+
+            reservation.Started = true;
+            return new NativeOwnerModalOperation(this, reservation, nativeClosing);
+        }
+        finally
+        {
+            if (!reservation.Started)
+            {
+                if (closingRegistered) UnregisterNativeClosing(nativeClosing!);
+                if (ReferenceEquals(_ownerModalReservation, reservation))
+                    ClearOwnerModalReservation(reservation, restoreFocus: false);
+            }
+            operation.Dispose();
+        }
+    }
+
+    internal sealed class NativeOwnerModalOperation(UiWindow owner,
+        OwnerModalReservation reservation, Action? nativeClosing) : IDisposable
+    {
+        private UiWindow? _owner = owner;
+
+        public void Dispose()
+        {
+            UiWindow? currentOwner = Interlocked.Exchange(ref _owner, null);
+            if (currentOwner is null) return;
+            currentOwner.VerifyOwnerThread();
+            if (nativeClosing is not null) currentOwner.UnregisterNativeClosing(nativeClosing);
+            if (ReferenceEquals(currentOwner._ownerModalReservation, reservation))
+                currentOwner.ClearOwnerModalReservation(reservation,
+                    restoreFocus: currentOwner._state == UiWindowState.Open && !currentOwner._context.IsRetained,
+                    preserveCurrentFocus: true);
+        }
+    }
 
     internal void ValidateOwnerModalFrame(UiFrameMode requestedFrame)
     {

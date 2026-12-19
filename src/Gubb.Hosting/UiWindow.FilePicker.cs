@@ -6,19 +6,44 @@ public sealed partial class UiWindow
 {
     private FilePickerRequest? _filePickerRequest;
 
-    /// <summary>Opens a Gubb-drawn file picker owned by this window, including file and folder selection modes.</summary>
+    /// <summary>Opens a file picker owned by this window, including file and folder selection modes.</summary>
     public ValueTask<UiFilePickerResult> PickFileAsync(UiFilePickerOptions options,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Provider == UiFilePickerProvider.Native)
+            return PickNativeFileAsync(options, cancellationToken);
+
         FilePickerRequest? request = StartFilePicker(options, multipleSelection: false, cancellationToken, out UiFilePickerResult immediate);
         return request is null ? ValueTask.FromResult(immediate) : request.SingleValueTask;
+    }
+
+    private ValueTask<UiFilePickerResult> PickNativeFileAsync(UiFilePickerOptions options,
+        CancellationToken cancellationToken)
+    {
+        Verify();
+        if (options.Mode != UiFilePickerMode.OpenFolder)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Unsupported,
+                "Native file pickers are not available yet."));
+        if (options.SuggestedFileName is not null || options.Filters.Count != 0)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Unsupported,
+                "Folder selection does not accept file names or file filters."));
+        if (_state != UiWindowState.Open || _context.IsRetained || cancellationToken.IsCancellationRequested)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
+        if (_filePickerRequest is not null || IsNativePickerAdmissionBlocked)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Busy));
+        if (_native is not IUiNativeFolderPicker picker)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Unsupported,
+                "The current platform does not provide a native folder picker."));
+
+        return picker.PickFolderAsync(this, options, cancellationToken);
     }
 
     /// <summary>Opens a Gubb-drawn picker that returns several files from its current directory.</summary>
     /// <param name="options">Open-mode picker options.</param>
     /// <param name="cancellationToken">Cancels this picker operation.</param>
     /// <remarks>The Gubb picker selects files from its current directory. It returns at most 512 distinct paths.
-    /// Native providers currently return <see cref="UiFilePickerStatus.Unsupported"/>.</remarks>
+    /// Native providers return <see cref="UiFilePickerStatus.Unsupported"/> for multiple-file selection.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="options"/> does not request Open mode.</exception>
     public ValueTask<UiFilePickerMultipleResult> PickFilesAsync(UiFilePickerOptions options,
@@ -27,6 +52,9 @@ public sealed partial class UiWindow
         ArgumentNullException.ThrowIfNull(options);
         if (options.Mode != UiFilePickerMode.Open)
             throw new ArgumentException("Selecting several files is supported only in Open mode.", nameof(options));
+        if (options.Provider == UiFilePickerProvider.Native)
+            return ValueTask.FromResult(UiFilePickerMultipleResult.Create(UiFilePickerStatus.Unsupported,
+                "Native file pickers are not available yet."));
         FilePickerRequest? request = StartFilePicker(options, multipleSelection: true, cancellationToken, out UiFilePickerResult immediate);
         return request is null
             ? ValueTask.FromResult(UiFilePickerMultipleResult.FromSingle(immediate))
@@ -49,11 +77,6 @@ public sealed partial class UiWindow
         if (_state != UiWindowState.Open || _context.IsRetained || cancellationToken.IsCancellationRequested)
         {
             immediate = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
-            return null;
-        }
-        if (options.Provider == UiFilePickerProvider.Native)
-        {
-            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Unsupported, "Native file pickers are not available yet.");
             return null;
         }
         if (_filePickerRequest is not null || IsOwnerModalAdmissionBlocked || _prompt is not null || _interactionsStopped)
