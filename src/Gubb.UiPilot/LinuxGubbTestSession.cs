@@ -265,7 +265,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             xMotion.ContentX is not { } xContentX || xMotion.ContentY is not { } xContentY ||
             yMotion.ContentX is not { } yContentX || yMotion.ContentY is not { } yContentY ||
             xContentX - xObservation.Wayland!.Geometry.ViewportX != xSurface ||
-            yContentY - yObservation.Wayland.Geometry.ViewportY != ySurface)
+            yContentY - yObservation.Wayland!.Geometry.ViewportY != ySurface)
             throw new InvalidOperationException("The separated local pointer probes did not return current surface-local positions.");
         double xScale = (xContentX - originContentX) / (xProbe - origin.X);
         double yScale = (yContentY - originContentY) / (yProbe - origin.Y);
