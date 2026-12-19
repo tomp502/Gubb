@@ -261,7 +261,7 @@ internal sealed partial class LinuxGubbTestSession
             throw new InvalidOperationException("The exact Wayland point no longer resolves to the selected DataGrid cell.");
 
         VerifySameSurface(wayland);
-        return expected with { Window = exactWindow, Wayland = exactWayland, Action = exactAction };
+        return expected with { Window = exactWindow, Wayland = exactWayland, Action = action };
     }
 
     private async Task<uint> ConfirmGridButtonPairAsync(string id, GubbTestDataGridCellLocator cell,

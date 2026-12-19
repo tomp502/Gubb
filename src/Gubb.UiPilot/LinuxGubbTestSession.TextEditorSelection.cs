@@ -95,9 +95,13 @@ internal sealed partial class LinuxGubbTestSession
             { AfterInputSequence = movedWayland.InputSequence }, attempt, token).ConfigureAwait(false);
         if (ReadBatch(exactInput, movedWayland.InputSequence).Length != 0)
             throw new InvalidOperationException("Wayland input changed before the TextEditor selection drag.");
-        TestingObservation exactStart = await ObserveWaylandTextEditorPointAsync(id, admission.X, admission.Y,
+        TestingObservation exactStart = await ObserveWaylandTextEditorPointAsync(id, startPointerX, startPointerY,
             attempt, token).ConfigureAwait(false);
-        RequireWaylandTextEditorPoint(exactStart, admission, movedWayland.InputSequence);
+        if (exactStart.Window is not { } exactStartWindow || exactStartWindow.PointerX != startPointerX ||
+            exactStartWindow.PointerY != startPointerY)
+            throw new InvalidOperationException("The observed TextEditor selection start is no longer the current pointer point.");
+        RequireWaylandTextEditorPoint(exactStart, admission with { X = startPointerX, Y = startPointerY },
+            movedWayland.InputSequence);
 
         var confirmedEvents = new List<GubbTestWaylandEvent>();
         var evidence = new GubbTestWaylandInput("unconfirmed", movedWayland.InputSequence, 0x110, ToEvent(startMotion), []);
@@ -127,9 +131,9 @@ internal sealed partial class LinuxGubbTestSession
             long gestureGeneration = capturedScroll.SelectionGestureGeneration!.Value;
             var continuation = new TestingTextEditorSelectionContinuation(admission.Identity, gestureGeneration,
                 admission.Attachment, capturedScroll.ContentRevision, capturedScroll.LayoutRevision);
-            TestingObservation capturedStart = await ObserveWaylandTextEditorPointAsync(id, admission.X, admission.Y,
+            TestingObservation capturedStart = await ObserveWaylandTextEditorPointAsync(id, startPointerX, startPointerY,
                 attempt, token, continuation).ConfigureAwait(false);
-            RequireWaylandTextEditorSelectionPoint(capturedStart, admission, continuation, admission.X, admission.Y);
+            RequireWaylandTextEditorSelectionPoint(capturedStart, admission, continuation, startPointerX, startPointerY);
 
             (int endInputX, int endInputY) = map.ToInput(logicalEndX, logicalEndY, movedWayland.Geometry);
             TestingWaylandObservation currentWayland = _wayland ?? movedWayland;
@@ -147,9 +151,9 @@ internal sealed partial class LinuxGubbTestSession
                 endWindowId != admission.Window.Id || Math.Abs(exactEndX - logicalEndX) > 1 ||
                 Math.Abs(exactEndY - logicalEndY) > 1 || exactEndWayland.Geometry != endWayland.Geometry)
                 throw new InvalidOperationException("The authenticated Wayland capture or pointer changed before selection release.");
-            TestingObservation endpoint = await ObserveWaylandTextEditorPointAsync(id, logicalEndX, logicalEndY,
+            TestingObservation endpoint = await ObserveWaylandTextEditorPointAsync(id, exactEndX, exactEndY,
                 attempt, token, continuation).ConfigureAwait(false);
-            RequireWaylandTextEditorSelectionPoint(endpoint, admission, continuation, logicalEndX, logicalEndY);
+            RequireWaylandTextEditorSelectionPoint(endpoint, admission, continuation, exactEndX, exactEndY);
             if (endpoint.Wayland?.InputSequence != endWayland.InputSequence)
                 throw new InvalidOperationException("Wayland input changed during the exact TextEditor selection recheck.");
 
