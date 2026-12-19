@@ -28,6 +28,7 @@ internal sealed class CanvasRequest
     [DataMember(Order = 13)] public string ControlKind { get; set; } = string.Empty;
     [DataMember(Order = 14)] public int? NodeIndex { get; set; }
     [DataMember(Order = 15)] public CanvasPropertyEdit? PropertyEdit { get; set; }
+    [DataMember(Order = 16)] public int? InsertionOffset { get; set; }
 }
 
 [DataContract]
