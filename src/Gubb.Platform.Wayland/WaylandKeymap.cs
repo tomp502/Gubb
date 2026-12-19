@@ -193,6 +193,39 @@ internal sealed class WaylandKeymap : IDisposable
     internal bool HasLevelThreeModifier => state != 0 &&
         (xkb_state_mod_name_is_active(state, "LevelThree", 1u << 3) > 0 ||
          xkb_state_mod_name_is_active(state, "Mod5", 1u << 3) > 0);
+    internal bool SafeAltF4
+    {
+        get
+        {
+            if (keymap == 0 || state == 0 || HasShiftModifier || HasControlModifier ||
+                HasAltModifier || HasSuperModifier || HasLevelThreeModifier)
+                return false;
+
+            nint simulatedState = xkb_state_new(keymap);
+            if (simulatedState == 0) return false;
+
+            try
+            {
+                uint lockedModifiers = xkb_state_serialize_mods(state, 1u << 2);
+                uint layout = xkb_state_serialize_layout(state, 1u << 7);
+                xkb_state_update_mask(simulatedState, 0, 0, lockedModifiers, 0, 0, layout);
+                xkb_state_update_key(simulatedState, 56 + 8, 1);
+
+                bool altActive = xkb_state_mod_name_is_active(simulatedState, "Mod1", 1u << 3) > 0;
+                bool noOtherModifier = xkb_state_mod_name_is_active(simulatedState, "Shift", 1u << 3) == 0 &&
+                    xkb_state_mod_name_is_active(simulatedState, "Control", 1u << 3) == 0 &&
+                    xkb_state_mod_name_is_active(simulatedState, "Mod4", 1u << 3) == 0 &&
+                    xkb_state_mod_name_is_active(simulatedState, "LevelThree", 1u << 3) == 0 &&
+                    xkb_state_mod_name_is_active(simulatedState, "Mod5", 1u << 3) == 0;
+                return altActive && noOtherModifier &&
+                    xkb_state_key_get_one_sym(simulatedState, 62 + 8) == 0xFFC1;
+            }
+            finally
+            {
+                xkb_state_unref(simulatedState);
+            }
+        }
+    }
     internal bool CapsLockLocked => state != 0 && xkb_state_mod_name_is_active(state, "Lock", 1u << 2) > 0;
     internal bool NumLockLocked => state != 0 && xkb_state_mod_name_is_active(state, "NumLock", 1u << 2) > 0;
     internal bool ScrollLockLocked => state != 0 && xkb_state_mod_name_is_active(state, "ScrollLock", 1u << 2) > 0;
@@ -255,6 +288,7 @@ internal sealed class WaylandKeymap : IDisposable
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern int xkb_state_key_get_utf8(nint state, uint key, nint buffer, nuint size);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern int xkb_state_mod_name_is_active(nint state, string name, uint type);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern uint xkb_state_update_mask(nint state, uint depressed, uint latched, uint locked, uint depressedLayout, uint latchedLayout, uint lockedLayout);
+    [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern uint xkb_state_update_key(nint state, uint key, uint direction);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern uint xkb_state_serialize_mods(nint state, uint type);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern uint xkb_state_serialize_layout(nint state, uint type);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern uint xkb_keymap_mod_get_index(nint keymap, string name);

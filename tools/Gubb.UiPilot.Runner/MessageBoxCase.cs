@@ -220,7 +220,7 @@ internal static class MessageBoxCase
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestElement help = window.ById(HelpId);
-        GubbTestDialog dialog = await OpenConfirmationAsync(window, token, directChildProof).ConfigureAwait(false);
+        GubbTestDialog dialog = await OpenConfirmationAsync(window, token, directChildProof, wayland).ConfigureAwait(false);
         if (!wayland)
             AssertOwnedDialogFacts(await dialog.ReadNativeInputFactsAsync(token).ConfigureAwait(false));
 
@@ -233,7 +233,7 @@ internal static class MessageBoxCase
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestElement help = window.ById(HelpId);
-        GubbTestDialog original = await OpenConfirmationAsync(window, token, directChildProof).ConfigureAwait(false);
+        GubbTestDialog original = await OpenConfirmationAsync(window, token, directChildProof, wayland).ConfigureAwait(false);
         GubbTestOwnedDialogInputFacts? originalFacts = null;
         if (!wayland)
         {
@@ -246,7 +246,7 @@ internal static class MessageBoxCase
         await ExpectOwnerFocusAsync(window, directChildProof, token).ConfigureAwait(false);
 
         // Open a same-title successor before observing retirement of the first child.
-        GubbTestDialog successor = await OpenConfirmationAsync(window, token, directChildProof).ConfigureAwait(false);
+        GubbTestDialog successor = await OpenConfirmationAsync(window, token, directChildProof, wayland).ConfigureAwait(false);
         if (!wayland)
         {
             GubbTestOwnedDialogInputFacts successorFacts = await successor.ReadNativeInputFactsAsync(token).ConfigureAwait(false);
@@ -273,11 +273,15 @@ internal static class MessageBoxCase
     }
 
     private static async Task<GubbTestDialog> OpenConfirmationAsync(GubbTestWindow window,
-        CancellationToken token, bool directChildProof = false)
+        CancellationToken token, bool directChildProof = false, bool wayland = false)
     {
         if (directChildProof)
         {
             GubbTestElement opener = window.ById(DirectChildButtonId);
+            if (wayland)
+                return await window.ClickAndWaitForDialogAsync(DirectChildButtonId,
+                    GubbTestDialogRole.MessageBox, ChildTitle, token).ConfigureAwait(false);
+
             await opener.ClickAsync(token).ConfigureAwait(false);
         }
         else
@@ -291,6 +295,10 @@ internal static class MessageBoxCase
             GubbTestMenuSnapshot menu = await help.OpenMenuAsync(token).ConfigureAwait(false);
             if (!menu.Rows.Any(row => row.Level == 0 && row.Enabled && row.Label == QuestionRow))
                 throw new InvalidOperationException("The Help menu did not expose the enabled Question (Yes/No) row.");
+            if (wayland)
+                return await window.ActivateMenuRowAndWaitForDialogAsync(HelpId, QuestionRow,
+                    GubbTestDialogRole.MessageBox, ChildTitle, token).ConfigureAwait(false);
+
             await help.ActivateMenuRowAsync(QuestionRow, token).ConfigureAwait(false);
         }
         return await window.WaitForDialogAsync(GubbTestDialogRole.MessageBox, ChildTitle, token)
@@ -312,10 +320,18 @@ internal static class MessageBoxCase
     {
         GubbTestStep step = receipt.Steps.LastOrDefault() ??
             throw new InvalidOperationException("The blocked-owner run returned no terminal click step.");
-        bool selectedWaylandDialog = receipt.Steps.Any(candidate => candidate.Action == "wait for dialog" &&
-            candidate.Locator == ChildTitle && candidate.Status == "ok");
-        bool selectedDirectOpener = receipt.Steps.Any(candidate => candidate.Action == "click" &&
-            candidate.Locator == DirectChildButtonId && candidate.Error is null);
+        string openerLocator = directChildProof ? DirectChildButtonId : $"{HelpId} / {QuestionRow}";
+        bool selectedWaylandDialog = receipt.Steps.Any(candidate =>
+            candidate.Action == (directChildProof ? "open owned dialog" : "open owned dialog from menu") &&
+            candidate.Locator == openerLocator && candidate.Status == "dialog-opened" &&
+            candidate.ObservedText == $"Owned dialog: MessageBox; title={ChildTitle}" &&
+            candidate.WaylandInput is { Status: "confirmed", Events.Count: 2 });
+        bool selectedDirectOpener = wayland
+            ? receipt.Steps.Any(candidate => candidate.Action == "open owned dialog" &&
+                candidate.Locator == DirectChildButtonId && candidate.Error is null &&
+                candidate.WaylandInput is { Status: "confirmed", Events.Count: 2 })
+            : receipt.Steps.Any(candidate => candidate.Action == "click" &&
+                candidate.Locator == DirectChildButtonId && candidate.Error is null);
         bool recordedPlatformFacts = wayland
             ? receipt.Window is { Host: "Wayland", Handle: 0 } && selectedWaylandDialog && step.Status == "ok"
             : receipt.Steps.Any(candidate => candidate.Action == "read owned message-box input facts" &&
@@ -351,8 +367,12 @@ internal static class MessageBoxCase
         int requiredOwnerStatusChecks = directChildProof ? 2 : 1;
         bool ownerRecovered = ownerStatusChecks >= requiredOwnerStatusChecks &&
             (directChildProof
-                ? receipt.Steps.Count(candidate => candidate.Action == "click" &&
-                    candidate.Locator == DirectChildButtonId && candidate.Error is null) >= 2
+                ? wayland
+                    ? receipt.Steps.Count(candidate => candidate.Action == "open owned dialog" &&
+                        candidate.Locator == DirectChildButtonId && candidate.Status == "dialog-opened" &&
+                        candidate.WaylandInput is { Status: "confirmed", Events.Count: 2 }) >= 2
+                    : receipt.Steps.Count(candidate => candidate.Action == "click" &&
+                        candidate.Locator == DirectChildButtonId && candidate.Error is null) >= 2
                 : receipt.Steps.Count(candidate => candidate.Action == "open menu" && candidate.Locator == HelpId) >= 2 &&
                     receipt.Steps.Any(candidate => candidate.Action == "dismiss menu" && candidate.Locator == HelpId));
         string ownerFocusId = directChildProof ? DirectChildButtonId : FieldId;
@@ -361,8 +381,12 @@ internal static class MessageBoxCase
             candidate.Locator == ownerFocusId && candidate.Error is null) >= requiredFocusWitnesses;
         bool recordedFacts = wayland
             ? receipt.Window is { Host: "Wayland", Handle: 0 } &&
-                receipt.Steps.Count(candidate => candidate.Action == "wait for dialog" &&
-                    candidate.Locator == ChildTitle && candidate.Status == "ok") >= 2
+                receipt.Steps.Count(candidate => candidate.Action == (directChildProof
+                        ? "open owned dialog" : "open owned dialog from menu") &&
+                    candidate.Locator == (directChildProof ? DirectChildButtonId : $"{HelpId} / {QuestionRow}") &&
+                    candidate.Status == "dialog-opened" &&
+                    candidate.ObservedText == $"Owned dialog: MessageBox; title={ChildTitle}" &&
+                    candidate.WaylandInput is { Status: "confirmed", Events.Count: 2 }) >= 2
             : receipt.Steps.Any(candidate => candidate.Action == "read owned message-box input facts" &&
                 candidate.ObservedText?.Contains("childEnabled=True; ownerEnabled=True; ownerInputBlocked=True", StringComparison.Ordinal) == true);
         var failed = new List<string>();

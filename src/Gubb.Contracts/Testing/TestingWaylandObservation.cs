@@ -18,7 +18,10 @@ internal readonly record struct TestingWaylandFrameButtonBounds(int Button, doub
     double Width, double Height);
 
 internal sealed record TestingWaylandKeyboardState(bool Shift, bool Control, bool Alt, bool Super,
-    bool LevelThree, bool CapsLock, bool NumLock, bool ScrollLock, TestingWaylandKeyMapping[] Keys);
+    bool LevelThree, bool CapsLock, bool NumLock, bool ScrollLock, TestingWaylandKeyMapping[] Keys)
+{
+    public bool SafeAltF4 { get; init; }
+}
 
 internal readonly record struct TestingWaylandKeyMapping(uint Code, uint Keysym, string Text,
     uint ShiftedKeysym, string ShiftedText);

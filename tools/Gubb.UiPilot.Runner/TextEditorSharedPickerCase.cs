@@ -40,8 +40,7 @@ internal static class TextEditorSharedPickerCase
                 if (initialEditor is not { Kind: "TextEditor", Text: { } initialText })
                     throw new InvalidDataException("The shared-picker sample did not expose its TextEditor.");
 
-                await window.ById("text-editor-pick-files").ClickAsync(cancellation);
-                GubbTestDialog picker = await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open file", cancellation);
+                GubbTestDialog picker = await OpenPickerAsync(window, "text-editor-pick-files", "Open file", wayland, cancellation);
                 await picker.FileRow(names[0]).ClickAsync(cancellation);
                 await RequireFileSelectionAsync(picker, names, 0, cancellation);
 
@@ -53,8 +52,7 @@ internal static class TextEditorSharedPickerCase
                 await RequireEditorTextAsync(editor, initialText, cancellation);
                 RequireFixtureFiles(paths, names, contents);
 
-                await window.ById("text-editor-pick-files").ClickAsync(cancellation);
-                GubbTestDialog cancelled = await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open file", cancellation);
+                GubbTestDialog cancelled = await OpenPickerAsync(window, "text-editor-pick-files", "Open file", wayland, cancellation);
                 await cancelled.PressAsync(GubbTestKey.Escape, cancellation);
                 await cancelled.WaitForRetirementAsync(cancellation);
                 await status.ExpectTextAsync("File selection cancelled.", cancellation);
@@ -146,15 +144,13 @@ internal static class TextEditorSharedPickerCase
             GubbTestElement editor = window.ById("text-editor-theme-editor");
             GubbTestElement status = window.ById("text-editor-theme-status");
 
-            await window.ById("text-editor-open-file").ClickAsync(cancellation);
-            GubbTestDialog open = await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open file", cancellation);
+            GubbTestDialog open = await OpenPickerAsync(window, "text-editor-open-file", "Open file", wayland, cancellation);
             await open.FileRow("sample.txt").ClickAsync(cancellation);
             await open.ByButtonLabel("Open").ClickAsync(cancellation);
             await status.ExpectTextAsync("Opened sample.txt.", cancellation);
             await RequireEditorTextAsync(editor, ExpectedText, cancellation);
 
-            await window.ById("text-editor-save-as").ClickAsync(cancellation);
-            GubbTestDialog save = await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Save as", cancellation);
+            GubbTestDialog save = await OpenPickerAsync(window, "text-editor-save-as", "Save as", wayland, cancellation);
             GubbTestElement fileName = save.ByFileName();
             await fileName.ClickAsync(cancellation);
             await save.PressChordAsync(GubbTestChord.ControlA, cancellation);
@@ -167,8 +163,7 @@ internal static class TextEditorSharedPickerCase
             await window.PressChordAsync(GubbTestChord.ControlA, cancellation);
             await editor.TypeTextAsync(ReplacementText, cancellation);
             byte[] replacementBytes = new System.Text.UTF8Encoding(false).GetBytes(ReplacementText);
-            await window.ById("text-editor-save-as").ClickAsync(cancellation);
-            GubbTestDialog cancelOverwrite = await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Save as", cancellation);
+            GubbTestDialog cancelOverwrite = await OpenPickerAsync(window, "text-editor-save-as", "Save as", wayland, cancellation);
             GubbTestElement cancelName = cancelOverwrite.ByFileName();
             await cancelName.ClickAsync(cancellation);
             await cancelOverwrite.PressChordAsync(GubbTestChord.ControlA, cancellation);
@@ -180,8 +175,7 @@ internal static class TextEditorSharedPickerCase
             await cancelOverwrite.WaitForRetirementAsync(cancellation);
             await VerifyOwnerAcceptsKeyboardAsync(window, editor, ReplacementText, cancellation);
 
-            await window.ById("text-editor-save-as").ClickAsync(cancellation);
-            GubbTestDialog replaceOverwrite = await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Save as", cancellation);
+            GubbTestDialog replaceOverwrite = await OpenPickerAsync(window, "text-editor-save-as", "Save as", wayland, cancellation);
             GubbTestElement replaceName = replaceOverwrite.ByFileName();
             await replaceName.ClickAsync(cancellation);
             await replaceOverwrite.PressChordAsync(GubbTestChord.ControlA, cancellation);
@@ -192,8 +186,7 @@ internal static class TextEditorSharedPickerCase
             RequireBytes(copyPath, replacementBytes, "Replacing the existing copy did not write the exact replacement bytes");
             await replaceOverwrite.WaitForRetirementAsync(cancellation);
 
-            await window.ById("text-editor-open-file").ClickAsync(cancellation);
-            GubbTestDialog cancelledOpen = await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open file", cancellation);
+            GubbTestDialog cancelledOpen = await OpenPickerAsync(window, "text-editor-open-file", "Open file", wayland, cancellation);
             await cancelledOpen.PressAsync(GubbTestKey.Escape, cancellation);
             await cancelledOpen.WaitForRetirementAsync(cancellation);
             await status.ExpectTextAsync("Open cancelled.", cancellation);
@@ -203,6 +196,21 @@ internal static class TextEditorSharedPickerCase
 
             markFinalRefusal();
             await cancelledOpen.ByFileName().TypeTextAsync("stale.txt", cancellation);
+        }
+    }
+
+    private static Task<GubbTestDialog> OpenPickerAsync(GubbTestWindow window, string openerId,
+        string title, bool wayland, CancellationToken token)
+    {
+        if (wayland)
+            return window.ClickAndWaitForDialogAsync(openerId, GubbTestDialogRole.FilePicker, title, token);
+
+        return OpenAfterClickAsync();
+
+        async Task<GubbTestDialog> OpenAfterClickAsync()
+        {
+            await window.ById(openerId).ClickAsync(token);
+            return await window.WaitForDialogAsync(GubbTestDialogRole.FilePicker, title, token);
         }
     }
 
