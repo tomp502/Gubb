@@ -3809,6 +3809,13 @@ internal static partial class Program
             return CreateAddedNodeAt(model, kind, parent, selected, DropPosition.After, out addedIndex, out sourceIndexMap);
         }
 
+        internal static CompiledUiDescription CreateVisualStudioStarter(CompiledUiDescription model,
+            string kind, int parentIndex, out int addedIndex)
+        {
+            return CreateAddedNodeAt(model, kind, parentIndex, null, DropPosition.Append,
+                out addedIndex, out _);
+        }
+
         private static CompiledUiDescription CreateAddedNodeAt(CompiledUiDescription model, string kind, int parent,
             int? referenceNodeIndex, DropPosition position, out int addedIndex, out Dictionary<int, int> sourceIndexMap)
         {
