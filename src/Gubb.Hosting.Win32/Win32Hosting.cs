@@ -2000,11 +2000,14 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     double pixelDistance = distance * ScrollBar.WheelStep;
                     double horizontalPixels = message == NativeMethods.WmMouseHWheel ? pixelDistance : 0;
                     double verticalPixels = message == NativeMethods.WmMouseWheel ? -pixelDistance : 0;
+                    double horizontalDelta = message == NativeMethods.WmMouseHWheel ? -distance : 0;
+                    double verticalDelta = message == NativeMethods.WmMouseWheel ? distance : 0;
                     if (ordinary?.RouteMenuWheel(p.X, p.Y, horizontalPixels, verticalPixels,
                         shift) == true)
                         return 0;
                     if (ordinary?.RoutePopupWheel(p.X, p.Y, horizontalPixels, verticalPixels,
-                        shift, control, alt, super) == true)
+                        shift, control, alt, super,
+                        new PopupWheelDelta(horizontalDelta, verticalDelta, PointerWheelDeltaUnit.Detents)) == true)
                         return 0;
                     if (ordinary?.IsStatusBarBandPoint(p.X, p.Y) == true) return 0;
                     if (ordinary?.IsMenuInputBlocked == true) return 0;
@@ -3285,7 +3288,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 return true;
             }
             if (previouslyOffered && !originalFocusCurrent) return true;
-            if (previouslyOffered && ownerKey is EditorKey.Enter or EditorKey.Escape) return true;
+            if (allowWindowActions && previouslyOffered &&
+                ownerKey is (EditorKey.Enter or EditorKey.Escape)) return true;
         }
 
         RangeControlKey? rangeKey = key == NativeMethods.VkLeft ? RangeControlKey.Left : key == NativeMethods.VkRight ? RangeControlKey.Right :

@@ -331,7 +331,8 @@ internal sealed class AnchoredPopupSession : IPopupSession
     }
 
     public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y,
-        double dx, double dy, bool shift, bool control = false, bool alt = false, bool super = false)
+        double dx, double dy, bool shift, bool control = false, bool alt = false, bool super = false,
+        PopupWheelDelta? nativeDelta = null)
     {
         if (!ObserveBeforeInput(context)) return new(_cancelRequested ? PopupRoute.Cancel : PopupRoute.Consumed);
         ControlCoordinator? controls = _controls;
@@ -341,8 +342,12 @@ internal sealed class AnchoredPopupSession : IPopupSession
         try
         {
             bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) && IsCurrent(context, false);
-            controls.PointerWheelDistance(x, y, dx, dy, shift, control, alt, super,
-                nativeEligibility: StillCurrent);
+            if (nativeDelta is { Unit: PointerWheelDeltaUnit.Detents } detents)
+                controls.PointerWheel(x, y, detents.Horizontal, detents.Vertical, shift, control, alt, super,
+                    nativeEligibility: StillCurrent);
+            else
+                controls.PointerWheelDistance(x, y, dx, dy, shift, control, alt, super,
+                    nativeEligibility: StillCurrent);
             return PendingRoute();
         }
         finally { EndBusy(); }

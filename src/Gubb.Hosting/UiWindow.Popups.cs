@@ -620,14 +620,14 @@ public sealed partial class UiWindow
     }
 
     internal bool RoutePopupWheel(double x, double y, double dx, double dy, bool shift,
-        bool control = false, bool alt = false, bool super = false)
+        bool control = false, bool alt = false, bool super = false, PopupWheelDelta? nativeDelta = null)
     {
         IPopupSession? session = _popupSession;
         if (session?.IsModal != true) return false;
         if (_state != UiWindowState.Open || _interactionsStopped) return true;
         long captureGeneration = _nativePointerCaptureGeneration;
         PopupRouteResult route = session.RouteWheel(CreatePopupOperationContext(session), x, y, dx, dy,
-            shift, control, alt, super);
+            shift, control, alt, super, nativeDelta);
         return RoutePopupRoute(session, route, PopupKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
     }
 

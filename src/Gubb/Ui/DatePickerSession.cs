@@ -325,7 +325,8 @@ internal sealed class DatePickerSession : IPopupSession
     }
 
     public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y, double dx, double dy,
-        bool shift, bool control = false, bool alt = false, bool super = false)
+        bool shift, bool control = false, bool alt = false, bool super = false,
+        PopupWheelDelta? nativeDelta = null)
     {
         return RunGuarded<PopupRouteResult>(context, () =>
         {

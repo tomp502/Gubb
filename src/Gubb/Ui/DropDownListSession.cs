@@ -732,7 +732,8 @@ internal sealed class DropDownListSession : IPopupSession
     }
 
     public PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y,
-        double dx, double dy, bool shift, bool control = false, bool alt = false, bool super = false)
+        double dx, double dy, bool shift, bool control = false, bool alt = false, bool super = false,
+        PopupWheelDelta? nativeDelta = null)
     {
         if (_busy) return new(PopupRoute.Consumed);
         if (!IsOpen) return new(PopupRoute.ContinueContent);
