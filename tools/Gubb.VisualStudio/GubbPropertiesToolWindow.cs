@@ -304,7 +304,9 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
     private void ShowProperties(CanvasControlProperties properties)
     {
         _selection.Text = properties.ControlType;
-        _size.Text = $"Measured {properties.MeasuredWidth:0.#} × {properties.MeasuredHeight:0.#} DIP";
+        _size.Text = properties.HasMeasuredPlacement
+            ? $"Measured {properties.MeasuredWidth:0.#} × {properties.MeasuredHeight:0.#} DIP"
+            : "Measured geometry unavailable for this element";
         _id.Text = properties.Id;
         _classes.Text = properties.Classes;
         _width.Text = properties.Width;

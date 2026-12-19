@@ -113,8 +113,11 @@ internal sealed class DesignerSurface : IDisposable
     public DesignerViewMode Mode => _mode;
     public long CurrentSelectionFrameId => _selectedNodeFrameId;
     public int? CurrentSelectedNodeIndex => _selectedNodeIndex;
+    public long CurrentFrameId => _displayedFrameId;
+    public IReadOnlyList<CanvasSourceControl> CurrentFrameSourceControls => _displayedSourceControls;
     public event Action<IReadOnlyList<string>, bool>? CssPathsChanged;
     public event Action<long, int?>? SelectedNodeChanged;
+    public event Action<long, IReadOnlyList<CanvasSourceControl>, int?>? FrameSourceControlsChanged;
     public event Action? HtmlSourceSelectionRequested;
 
     public void RequestProperties(long frameId, int nodeIndex, Action<CanvasControlProperties?> completed)
@@ -765,6 +768,7 @@ internal sealed class DesignerSurface : IDisposable
                     ShowSelectedControl(pinnedControl);
                 }
             }
+            FrameSourceControlsChanged?.Invoke(_displayedFrameId, _displayedSourceControls, _selectedNodeIndex);
             SetStatus("Rendered from the current Visual Studio buffer.");
         }
         catch (Exception ex)
@@ -873,6 +877,26 @@ internal sealed class DesignerSurface : IDisposable
         SelectedNodeChanged?.Invoke(_displayedFrameId, nodeIndex);
     }
 
+    public bool SelectSourceNodeFromOutline(long frameId, int nodeIndex)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!IsDisplayedFrameCurrent() || frameId != _displayedFrameId ||
+            _displayedSnapshot is not ITextSnapshot snapshot)
+            return false;
+
+        CanvasSourceControl? control = _displayedSourceControls.FirstOrDefault(item => item.NodeIndex == nodeIndex);
+        if (control is null || control.StartOffset < 0 || control.StartOffset >= control.EndOffset ||
+            control.EndOffset > snapshot.Length)
+            return false;
+
+        _selectionGeneration++;
+        if (!NavigateToSource(control, snapshot, focusSource: false))
+            return false;
+        SetSelectedNode(nodeIndex);
+        ShowSelectedControl(control);
+        return true;
+    }
+
     private void ShowSelectedControl(CanvasSourceControl? control)
     {
         if (_selectedControlOutline is null || control is null ||
@@ -960,36 +984,16 @@ internal sealed class DesignerSurface : IDisposable
             if (nodeIndex.HasValue && control is null)
                 return;
 
-            SnapshotPoint? viewPoint = null;
-            if (control is not null)
+            if (control is null)
             {
-                if (control.StartOffset < 0 || control.StartOffset >= control.EndOffset || control.EndOffset > snapshot.Length)
-                    return;
-
-                SnapshotPoint sourcePoint = new SnapshotPoint(snapshot, control.StartOffset);
-                viewPoint = _view.BufferGraph.MapUpToBuffer(
-                    sourcePoint,
-                    PointTrackingMode.Positive,
-                    PositionAffinity.Successor,
-                    _view.TextBuffer);
-                if (viewPoint is null)
-                    return;
+                SetSelectedNode(null);
+                ShowSelectedControl(null);
+                return;
             }
-
+            if (!NavigateToSource(control, snapshot, focusSource: true))
+                return;
             SetSelectedNode(nodeIndex);
             ShowSelectedControl(control);
-            if (control is null)
-                return;
-
-            if (_mode == DesignerViewMode.Split && !_htmlSourceSelected)
-                HtmlSourceSelectionRequested?.Invoke();
-            _view.Selection.Clear();
-            _view.Caret.MoveTo(viewPoint!.Value);
-            if (_mode == DesignerViewMode.Split && _sourceWorkspace.IsVisible)
-            {
-                _view.ViewScroller.EnsureSpanVisible(new SnapshotSpan(viewPoint.Value, 0), EnsureSpanVisibleOptions.MinimumScroll);
-                _view.VisualElement.Focus();
-            }
         }
         catch (Exception ex)
         {
@@ -999,14 +1003,39 @@ internal sealed class DesignerSurface : IDisposable
         }
     }
 
+    private bool NavigateToSource(CanvasSourceControl control, ITextSnapshot snapshot, bool focusSource)
+    {
+        if (control.StartOffset < 0 || control.StartOffset >= control.EndOffset || control.EndOffset > snapshot.Length)
+            return false;
+
+        SnapshotPoint sourcePoint = new SnapshotPoint(snapshot, control.StartOffset);
+        SnapshotPoint? viewPoint = _view.BufferGraph.MapUpToBuffer(
+            sourcePoint, PointTrackingMode.Positive, PositionAffinity.Successor, _view.TextBuffer);
+        if (viewPoint is null)
+            return false;
+
+        if (_mode != DesignerViewMode.Design && !_htmlSourceSelected)
+            HtmlSourceSelectionRequested?.Invoke();
+        _view.Selection.Clear();
+        _view.Caret.MoveTo(viewPoint.Value);
+        if (_mode != DesignerViewMode.Design && _sourceWorkspace.IsVisible)
+        {
+            _view.ViewScroller.EnsureSpanVisible(new SnapshotSpan(viewPoint.Value, 0), EnsureSpanVisibleOptions.MinimumScroll);
+            if (focusSource)
+                _view.VisualElement.Focus();
+        }
+        return true;
+    }
+
     private bool IsDisplayedFrameCurrent()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_viewport is null || _displayedSnapshot is not ITextSnapshot snapshot ||
-            !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) || !_viewport.IsVisible)
+            !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) ||
+            _mode != DesignerViewMode.Source && !_viewport.IsVisible)
             return false;
 
-        return GeometryMatches(_displayedWidth, _displayedHeight, _displayedScale) &&
+        return (_mode == DesignerViewMode.Source || GeometryMatches(_displayedWidth, _displayedHeight, _displayedScale)) &&
             string.Equals(CaptureCurrentCssBufferStamp(), _displayedCssBufferStamp, StringComparison.Ordinal) &&
             string.Equals(GetResolvedCssDiskStamp(), _displayedCssDiskStamp, StringComparison.Ordinal);
     }

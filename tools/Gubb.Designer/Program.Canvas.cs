@@ -782,6 +782,7 @@ internal static partial class Program
         internal IReadOnlySet<int> PartialNodes { get; }
         internal bool HasPartials { get; }
         private HashSet<int> _sourceControlIndices = new();
+        private HashSet<int> _placedSourceControlIndices = new();
 
         internal CanvasRenderState(CanvasRequest request, VisualStudioCanvasWorker.CompileResult compiled,
             ApplicationDocument document, GdiDesignerCanvas canvas)
@@ -816,7 +817,8 @@ internal static partial class Program
         {
             properties = new CanvasControlProperties { NodeIndex = index };
             if (!_sourceControlIndices.Contains(index) || (uint)index >= (uint)Description.Nodes.Count ||
-                PartialNodes.Contains(index) || !Placements.TryGetValue(ElementAt(index), out var placement)) return false;
+                PartialNodes.Contains(index)) return false;
+            bool hasPlacement = TryGetVisiblePlacement(index, out LogicalBounds visiblePlacement);
             CompiledNodeDefinition node = Description.Nodes[index];
             if (DesignerSourceEdits.IsAuthoredMenuNode(Description, index)) return false;
             bool textSupported = node.Kind is "label" or "button" or "splitbutton" or "textbox";
@@ -857,10 +859,11 @@ internal static partial class Program
                 Height = DesignerSourceEdits.InlineDimensionText(node, "height"),
                 Text = text,
                 Colour = colourText,
-                MeasuredWidth = placement.Bounds.Width,
-                MeasuredHeight = placement.Bounds.Height,
+                MeasuredWidth = hasPlacement ? visiblePlacement.Width : 0,
+                MeasuredHeight = hasPlacement ? visiblePlacement.Height : 0,
                 CanEditIdentitySize = !HasPartials,
                 CanEditColour = !HasPartials && (colour?.Value.Value is RgbColor || colour is null),
+                HasMeasuredPlacement = hasPlacement,
                 EditRestriction = HasPartials
                     ? "Property edits are disabled while the form uses HTML partials."
                     : text is not null || !textSupported ? string.Empty : "Text is not representable by the current source editor."
@@ -873,40 +876,112 @@ internal static partial class Program
             IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> spans =
                 DesignerSourceEdits.ReadSourceSpans(_html, Description, _formPath);
             var controls = new List<CanvasSourceControl>();
-            var viewport = new LogicalBounds(0, 0, _width, _height);
-            foreach ((int index, (int startOffset, int endOffset)) in spans)
+            var parentIndices = new Dictionary<int, int?>();
+            foreach (int index in spans.Keys)
             {
-                if (PartialNodes.Contains(index) || !Placements.TryGetValue(ElementAt(index), out var placement)) continue;
-                LogicalBounds visible = Intersect(Intersect(placement.Bounds, placement.Clip), viewport);
-                if (visible.Width <= 0 || visible.Height <= 0 ||
-                    !double.IsFinite(visible.X) || !double.IsFinite(visible.Y) ||
-                    !double.IsFinite(visible.Width) || !double.IsFinite(visible.Height)) continue;
-                controls.Add(new CanvasSourceControl
+                int? parentIndex = null;
+                for (UiNode? parent = ElementAt(index).Parent; parent is not null; parent = parent.Parent)
+                {
+                    if (parent is not UiElement parentElement || !_document.TryGetIndex(parentElement, out int candidate))
+                        continue;
+                    if (spans.ContainsKey(candidate) && !PartialNodes.Contains(candidate))
+                    {
+                        parentIndex = candidate;
+                        break;
+                    }
+                }
+                parentIndices[index] = parentIndex;
+            }
+
+            var orderedIndices = spans.Keys
+                .Where(index => !PartialNodes.Contains(index))
+                .OrderBy(index => spans[index].StartOffset)
+                .ThenBy(index => spans[index].EndOffset)
+                .ToArray();
+            var siblingOrdinals = new Dictionary<int, int>();
+            var siblingIdOccurrences = new Dictionary<(int ParentIndex, string Id), int>();
+            var expansionKeys = new Dictionary<int, string>();
+            foreach (int index in orderedIndices)
+            {
+                int? parentIndex = parentIndices[index];
+                int ordinal = siblingOrdinals.GetValueOrDefault(parentIndex ?? -1);
+                siblingOrdinals[parentIndex ?? -1] = ordinal + 1;
+                CompiledNodeDefinition node = Description.Nodes[index];
+                string keySegment;
+                if (node.Id is { Length: > 0 } id)
+                {
+                    int parentKey = parentIndex ?? -1;
+                    var occurrenceKey = (parentKey, id);
+                    int occurrence = siblingIdOccurrences.GetValueOrDefault(occurrenceKey) + 1;
+                    siblingIdOccurrences[occurrenceKey] = occurrence;
+                    keySegment = "id:" + Uri.EscapeDataString(id);
+                    if (occurrence > 1)
+                        keySegment += "#" + occurrence.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    keySegment = "index:" + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                string expansionKey = parentIndex is int parent
+                    ? expansionKeys[parent] + "/" + keySegment
+                    : "root/" + keySegment;
+                expansionKeys[index] = expansionKey;
+                string caption = $"<{node.Tag ?? node.Kind}>";
+                if (node.Id is { Length: > 0 } authoredId)
+                    caption += "  #" + authoredId;
+                else if (node.Classes.Count > 0)
+                    caption += "  ." + string.Join(".", node.Classes);
+                var sourceControl = new CanvasSourceControl
                 {
                     NodeIndex = index,
-                    StartOffset = startOffset,
-                    EndOffset = endOffset,
-                    X = visible.X,
-                    Y = visible.Y,
-                    Width = visible.Width,
-                    Height = visible.Height
-                });
+                    StartOffset = spans[index].StartOffset,
+                    EndOffset = spans[index].EndOffset,
+                    ParentNodeIndex = parentIndex,
+                    Caption = caption,
+                    ExpansionKey = expansionKey
+                };
+                if (TryGetVisiblePlacement(index, out LogicalBounds visible))
+                {
+                    sourceControl.X = visible.X;
+                    sourceControl.Y = visible.Y;
+                    sourceControl.Width = visible.Width;
+                    sourceControl.Height = visible.Height;
+                    sourceControl.HasPlacement = true;
+                }
+                controls.Add(sourceControl);
             }
             return controls;
 
-            static LogicalBounds Intersect(LogicalBounds left, LogicalBounds right)
-            {
-                double x = Math.Max(left.X, right.X);
-                double y = Math.Max(left.Y, right.Y);
-                double rightEdge = Math.Max(x, Math.Min(left.Right, right.Right));
-                double bottomEdge = Math.Max(y, Math.Min(left.Bottom, right.Bottom));
-                return new LogicalBounds(x, y, rightEdge - x, bottomEdge - y);
-            }
+        }
+
+        private bool TryGetVisiblePlacement(int index, out LogicalBounds visible)
+        {
+            visible = default;
+            if (!Placements.TryGetValue(ElementAt(index), out var placement))
+                return false;
+
+            visible = Intersect(Intersect(placement.Bounds, placement.Clip), new LogicalBounds(0, 0, _width, _height));
+            return visible.Width > 0 && visible.Height > 0 &&
+                double.IsFinite(visible.X) && double.IsFinite(visible.Y) &&
+                double.IsFinite(visible.Width) && double.IsFinite(visible.Height);
+        }
+
+        private static LogicalBounds Intersect(LogicalBounds left, LogicalBounds right)
+        {
+            double x = Math.Max(left.X, right.X);
+            double y = Math.Max(left.Y, right.Y);
+            double rightEdge = Math.Max(x, Math.Min(left.Right, right.Right));
+            double bottomEdge = Math.Max(y, Math.Min(left.Bottom, right.Bottom));
+            return new LogicalBounds(x, y, rightEdge - x, bottomEdge - y);
         }
 
         internal void SetSourceControls(List<CanvasSourceControl> sourceControls)
         {
             _sourceControlIndices = sourceControls.Select(control => control.NodeIndex).ToHashSet();
+            _placedSourceControlIndices = sourceControls
+                .Where(control => control.HasPlacement)
+                .Select(control => control.NodeIndex)
+                .ToHashSet();
         }
 
         internal int? TrySelect(double x, double y)
@@ -915,7 +990,7 @@ internal static partial class Program
             for (UiNode? current = target; current is not null; current = current.Parent)
             {
                 if (current is not UiElement element || !_document.TryGetIndex(element, out int index)) continue;
-                return _sourceControlIndices.Contains(index) ? index : null;
+                if (_placedSourceControlIndices.Contains(index)) return index;
             }
             return null;
         }

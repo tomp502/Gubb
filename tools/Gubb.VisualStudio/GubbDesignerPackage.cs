@@ -21,6 +21,7 @@ namespace Gubb.VisualStudio;
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]
 [ProvideToolWindow(typeof(GubbPropertiesToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.PropertyBrowser, Orientation = ToolWindowOrientation.Right, Width = 320, Height = 520)]
+[ProvideToolWindow(typeof(GubbDocumentTreeToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.PropertyBrowser, Orientation = ToolWindowOrientation.Right, Width = 320, Height = 520)]
 [Guid(PackageGuidString)]
 public sealed class GubbDesignerPackage : AsyncPackage
 {
@@ -29,6 +30,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
     private const int OpenInDesignerCommandId = 0x0100;
     private const int ShowToolboxCommandId = 0x0101;
     private const int ShowPropertiesCommandId = 0x0102;
+    private const int ShowDocumentTreeCommandId = 0x0103;
     private IVsMonitorSelection? _monitorSelection;
     private IVsEditorAdaptersFactoryService? _editorAdapters;
     private ITextDocumentFactoryService? _documents;
@@ -65,6 +67,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
             commands.AddCommand(command);
             commands.AddCommand(new OleMenuCommand(ShowToolbox, new CommandID(CommandSetGuid, ShowToolboxCommandId)));
             commands.AddCommand(new OleMenuCommand(ShowProperties, new CommandID(CommandSetGuid, ShowPropertiesCommandId)));
+            commands.AddCommand(new OleMenuCommand(ShowDocumentTree, new CommandID(CommandSetGuid, ShowDocumentTreeCommandId)));
         }
     }
 
@@ -111,6 +114,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
             pane.Configure(projectRoot, _runningDocuments, _runningDocuments4, _documents);
             ShowToolbox(this, EventArgs.Empty);
             ShowProperties(this, EventArgs.Empty);
+            ShowDocumentTree(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
@@ -147,6 +151,20 @@ public sealed class GubbDesignerPackage : AsyncPackage
         if (window?.Frame is not IVsWindowFrame frame)
         {
             ShowDesignerUnavailable("Visual Studio could not open the Gubb Properties window.");
+            return;
+        }
+
+        window.Configure(_monitorSelection);
+        frame.Show();
+    }
+
+    private void ShowDocumentTree(object sender, EventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var window = FindToolWindow(typeof(GubbDocumentTreeToolWindow), 0, create: true) as GubbDocumentTreeToolWindow;
+        if (window?.Frame is not IVsWindowFrame frame)
+        {
+            ShowDesignerUnavailable("Visual Studio could not open the Gubb Document tree window.");
             return;
         }
 
