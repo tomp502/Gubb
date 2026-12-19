@@ -4,6 +4,7 @@ using Gubb.Playground.Shared;
 using Gubb.Hosting;
 using Gubb.Hosting.Wayland;
 using Gubb.Hosting.Vulkan;
+using Gubb.Themes;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 using System.Diagnostics;
@@ -139,14 +140,21 @@ if (args.Length == 1 && args[0] == "--help")
 }
 if (args.Contains("--clipboard-form", StringComparer.Ordinal))
 {
-    if (args is not ["--clipboard-form"])
+    bool shortcutProof = args is ["--clipboard-form", "--clipboard-shortcuts"];
+    if (args is not ["--clipboard-form"] && !shortcutProof)
     {
-        Console.Error.WriteLine("Use --clipboard-form by itself; run a second instance to exchange text between windows.");
+        Console.Error.WriteLine("Use --clipboard-form [--clipboard-shortcuts]; run a second instance to exchange text between windows.");
         return 2;
     }
-    using var sample = new ClipboardFormSample();
-    Console.WriteLine("Clipboard proof: seed a multiline, empty, or editor-sized payload, then Copy or Paste. Run a second instance to exchange text between windows.");
-    return WaylandHostedProgram.RunManual("Gubb Clipboard Proof", sample.Root, _ => sample.Placements, opened: sample.Bind);
+    using var sample = new ClipboardFormSample(shortcutProof);
+    Console.WriteLine(shortcutProof
+        ? "Clipboard shortcut proof: set the documented ASCII sentinel before launch; it is restored when the window closes normally."
+        : "Clipboard proof: seed a multiline, empty, or editor-sized payload, then Copy or Paste. Run a second instance to exchange text between windows.");
+    return WaylandHostedProgram.RunManual("Gubb Clipboard Proof", sample.Root, _ => sample.Placements, opened: window =>
+    {
+        sample.Bind(window);
+        if (shortcutProof) sample.BeginShortcutProof();
+    });
 }
 if (args.Contains("--frame-proof", StringComparer.Ordinal))
 {
@@ -779,15 +787,26 @@ if (args.Contains("--theme-form", StringComparer.Ordinal))
 if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
 {
     bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"];
-    bool sharedPickerProof = args is ["--text-editor-themes", "--shared-picker-proof"];
+    bool sharedPickerProof = args is ["--text-editor-themes", "--shared-picker-proof"] or
+        ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", _];
+    string? startFolder = null;
+    if (args is ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", var selectedFolder])
+    {
+        if (!Path.IsPathFullyQualified(selectedFolder) || !Directory.Exists(selectedFolder))
+        {
+            Console.Error.WriteLine("--shared-picker-start-folder requires an existing absolute directory.");
+            return 2;
+        }
+        startFolder = Path.GetFullPath(selectedFolder);
+    }
     if (!verticalScrollBarProof && !sharedPickerProof && args is not ["--text-editor-themes"])
     {
-        Console.Error.WriteLine("Use --text-editor-themes [--vertical-scrollbar-proof | --shared-picker-proof].");
+        Console.Error.WriteLine("Use --text-editor-themes [--vertical-scrollbar-proof | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
         return 2;
     }
     try
     {
-        var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof);
+        var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof, startFolder);
         Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text; try Ctrl+arrow navigation and deletion, Ctrl+Home/End, PageUp/PageDown, Enter, clipboard shortcuts and wheel scrolling. Disable the editor, set and clear local colours, and close. The TextEditor route covers Western/Latin text with printable ASCII keyboard entry. Wayland keyboard, clipboard and editor-scroll routes have source/build coverage only; runtime acceptance is pending.");
         WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, frame: UiFrameMode.GubbDrawn,
             opened: window =>
@@ -994,16 +1013,29 @@ if (args.Contains("--tabs-form", StringComparer.Ordinal))
         });
     return 0;
 }
-if (args.Contains("--retained-tab-transfer-form", StringComparer.Ordinal))
+if (args.Contains("--collections-acceptance", StringComparer.Ordinal))
 {
-    if (args is not ["--retained-tab-transfer-form"])
+    if (args is not ["--collections-acceptance"])
     {
-        Console.Error.WriteLine("Use --retained-tab-transfer-form by itself.");
+        Console.Error.WriteLine("Use --collections-acceptance by itself.");
         return 2;
     }
-    using var sample = new RetainedTabTransferSample();
+    using var sample = new CollectionsAcceptanceFormSample();
+    return WaylandHostedProgram.RunAutomatic("Gubb collections acceptance", sample.Root,
+        width: 760, height: 860, frame: UiFrameMode.GubbDrawn);
+}
+if (args.Contains("--retained-tab-transfer-form", StringComparer.Ordinal))
+{
+    bool testProof = args is ["--retained-tab-transfer-form", "--retained-tab-transfer-proof"];
+    if (args is not ["--retained-tab-transfer-form"] && !testProof)
+    {
+        Console.Error.WriteLine("Use --retained-tab-transfer-form by itself, or add --retained-tab-transfer-proof for the opt-in test fixture.");
+        return 2;
+    }
+    using var sample = new RetainedTabTransferSample(emptyRightGroup: testProof);
     Console.WriteLine("Retained tabs: edit and select text, then use F7 to move the left selected page right or Shift+F7 to move the right selected page left. The buttons do the same.");
-    WaylandHostedProgram.RunAutomatic("Gubb retained tab transfer", sample.Root, frame: UiFrameMode.GubbDrawn,
+    WaylandHostedProgram.RunAutomatic("Gubb retained tab transfer", sample.Root,
+        width: testProof ? 960 : 800, height: testProof ? 640 : 500, frame: UiFrameMode.GubbDrawn,
         opened: window =>
         {
             sample.AttachWindow(window);
@@ -1016,12 +1048,13 @@ if (args.Contains("--retained-tab-transfer-form", StringComparer.Ordinal))
 }
 if (args.Contains("--colour-picker-form", StringComparer.Ordinal))
 {
-    if (args is not ["--colour-picker-form"])
+    bool testProof = args is ["--colour-picker-form", "--test-proof"];
+    if (args is not ["--colour-picker-form"] && !testProof)
     {
-        Console.Error.WriteLine("Use --colour-picker-form by itself.");
+        Console.Error.WriteLine("Use --colour-picker-form [--test-proof].");
         return 2;
     }
-    using var sample = new ColourPickerFormSample();
+    using var sample = new ColourPickerFormSample(testProof);
     WaylandHostedProgram.RunAutomatic("Gubb ColourPicker", sample.Root, frame: UiFrameMode.GubbDrawn);
     return 0;
 }
@@ -1052,28 +1085,36 @@ if (args.Contains("--bar-chart-form", StringComparer.Ordinal))
 
 if (args.Contains("--property-grid-form", StringComparer.Ordinal))
 {
-    if (args is not ["--property-grid-form"])
+    bool testProof = args is ["--property-grid-form", "--test-proof"];
+    if (args is not ["--property-grid-form"] && !testProof)
     {
-        Console.Error.WriteLine("Use --property-grid-form by itself.");
+        Console.Error.WriteLine("Use --property-grid-form [--test-proof].");
         return 2;
     }
-    using var sample = new PropertyGridFormSample();
+    using var sample = new PropertyGridFormSample(testProof);
     WaylandHostedProgram.RunAutomatic("Gubb PropertyGrid", sample.Root, frame: UiFrameMode.GubbDrawn,
         opened: sample.AttachWindow, connectTesting: false);
     return 0;
 }
 if (args.Contains("--context-menu-form", StringComparer.Ordinal))
 {
-    if (args is not ["--context-menu-form"])
+    bool shortInitial = args is ["--context-menu-form", "--short-initial"] or
+        ["--context-menu-form", "--short-initial", "--theme", "xp-blue"] or
+        ["--context-menu-form", "--short-initial", "--theme", "windows7"];
+    bool themeXpBlue = args is ["--context-menu-form", "--short-initial", "--theme", "xp-blue"];
+    bool themeWindows7 = args is ["--context-menu-form", "--short-initial", "--theme", "windows7"];
+    if (args is not ["--context-menu-form"] && !shortInitial)
     {
-        Console.Error.WriteLine("Use --context-menu-form by itself.");
+        Console.Error.WriteLine("Use --context-menu-form [--short-initial [--theme xp-blue|windows7]].");
         return 2;
     }
-    var sample = new ContextMenuFormSample(includeMenuBar: true);
+    var sample = new ContextMenuFormSample(includeMenuBar: true, shortInitial: shortInitial);
     Console.WriteLine("Content-only menus: use File or right-click the Actions button. Click Actions to cycle available actions; use Up/Down, Enter and Escape in a menu.");
     WaylandHostedProgram.RunManual("Gubb Context Menu — Wayland", sample.Root, sample.Layout, frame: UiFrameMode.GubbDrawn,
         opened: window =>
         {
+            if (themeXpBlue) window.Context.ThemeSet = [SuppliedThemes.WindowsXpBlue];
+            if (themeWindows7) window.Context.ThemeSet = [SuppliedThemes.Windows7];
             sample.Bind(window);
             IDisposable menu = window.RegisterContextMenu(sample.Target, () => sample.Actions);
             IDisposable menuBar = window.RegisterMenuBar(sample.MenuBarEntries);
