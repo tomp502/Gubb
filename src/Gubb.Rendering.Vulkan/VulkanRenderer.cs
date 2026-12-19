@@ -609,6 +609,14 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         }
         else if (submitted == Result.ErrorDeviceLost)
         {
+            if (surfaceCapture is { } lostCapture && surfaceReadback is { } lostReadback)
+            {
+                _surfaceReadbackPending = lostReadback;
+                CompleteSurfaceCapture(lostCapture, null,
+                    new VulkanFailure(submitted, "submit surface screenshot frame"));
+                surfaceCapture = null;
+                surfaceReadback = null;
+            }
             _canvasWorker?.ReportDeviceLost();
             AbandonCanvasRecording();
         }
@@ -620,9 +628,10 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
         if (submitted != Result.Success && surfaceCapture is not null && surfaceReadback is not null)
         {
             _surfaceReadbackPending = surfaceReadback;
+            var error = new VulkanFailure(submitted, "submit surface screenshot frame");
             _retainParents = true;
-            _retainedError = new VulkanFailure(submitted, "submit surface screenshot frame");
-            CompleteSurfaceCapture(surfaceCapture, null, _retainedError);
+            _retainedError = error;
+            CompleteSurfaceCapture(surfaceCapture, null, error);
             surfaceCapture = null;
             surfaceReadback = null;
         }
@@ -635,13 +644,37 @@ internal sealed unsafe partial class VulkanRenderer : IDisposable
             Result readbackCompletion = _vk.WaitForFences(_device, 1, &readbackFence, true, 2_000_000_000);
             if (readbackCompletion != Result.Success)
             {
-                _surfaceReadbackPending = completedReadback;
-                _retainParents = true;
-                _completionUnknown = true;
-                _retainedError = new VulkanFailure(readbackCompletion, "wait for surface screenshot frame");
-                CompleteSurfaceCapture(completedCapture, null, _retainedError);
+                var error = new VulkanFailure(readbackCompletion, "wait for surface screenshot frame");
+                CompleteSurfaceCapture(completedCapture, null, error);
                 surfaceCapture = null;
                 surfaceReadback = null;
+                if (readbackCompletion == Result.ErrorDeviceLost)
+                {
+                    _deviceLost = true;
+                    _framePending = false;
+                    _hostedReleaseReason = HostedVulkanReleaseReason.DeviceLost;
+                    try
+                    {
+                        _canvasWorker?.ReportDeviceLost();
+                        CompleteCanvasConsumer(deviceLost: true);
+                    }
+                    finally
+                    {
+                        try { DestroySurfaceReadback(completedReadback); }
+                        finally
+                        {
+                            if (ReferenceEquals(_surfaceReadbackPending, completedReadback))
+                                _surfaceReadbackPending = null;
+                        }
+                    }
+                }
+                else
+                {
+                    _surfaceReadbackPending = completedReadback;
+                    _retainParents = true;
+                    _completionUnknown = true;
+                    _retainedError = error;
+                }
                 Check(readbackCompletion, "wait for surface screenshot frame");
             }
 

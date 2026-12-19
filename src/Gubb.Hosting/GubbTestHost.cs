@@ -1972,6 +1972,7 @@ public static partial class GubbTestHost
                     stateBounds is { } raw ? ToBounds(raw) : null,
                     clippedBounds is { } effective ? ToBounds(effective) : null)
                 {
+                    TextReadOnly = (found as TextBox)?.IsReadOnly,
                     Value = GubbTestHost.GetTestingControlValue(found),
                     SliderAction = request.SliderActionTarget is { } admittedSliderAction
                         ? GubbTestHost.GetTestingSliderAction(owner, admittedSliderAction, found, identity, found.AttachmentVersion,

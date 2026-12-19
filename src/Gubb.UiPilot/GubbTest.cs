@@ -484,11 +484,11 @@ public sealed class GubbTestWindow
     public Task<GubbTestMenuSnapshot?> ReadMenuAsync(CancellationToken cancellationToken = default) =>
         _session.ReadMenuAsync(_dialogToken, cancellationToken);
 
-    /// <summary>Reads committed client geometry and verifies it against the exact Win32 window.</summary>
+    /// <summary>Reads committed client geometry and verifies it against the selected native window.</summary>
     /// <param name="cancellationToken">Cancels the bounded observation.</param>
     /// <returns>Current logical client size, physical pixel size, scale and geometry revision.</returns>
-    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process.</remarks>
-    /// <exception cref="NotSupportedException">The selected test host does not expose Win32 window geometry.</exception>
+    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Win32 geometry is checked against the current HWND and process; Wayland geometry is checked against the authenticated surface and application window.</remarks>
+    /// <exception cref="NotSupportedException">The selected test host does not expose native window geometry.</exception>
     public Task<GubbTestWindowGeometry> ReadGeometryAsync(CancellationToken cancellationToken = default)
     {
         if (_dialogToken is not null) throw new NotSupportedException("Window geometry is available for the ordinary main window only.");
@@ -552,6 +552,14 @@ public sealed class GubbTestWindow
         if (_dialogToken is not null)
             throw new NotSupportedException("Caption theme-switch checks are available for the ordinary main window only.");
         return _session.RunCaptionThemeSwitchProofAsync(cancellationToken);
+    }
+
+    internal Task<GubbTestWaylandCaptionThemeSwitchProofReceipt> RunWaylandCaptionThemeSwitchProofAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_dialogToken is not null)
+            throw new NotSupportedException("Caption theme-switch checks are available for the ordinary main window only.");
+        return _session.RunWaylandCaptionThemeSwitchProofAsync(cancellationToken);
     }
 
     internal Task<GubbTestCaptionButtonActionReceipt> CancelCaptionButtonDragAsync(GubbTestCaptionButton button,
@@ -1699,7 +1707,7 @@ public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, str
 
 /// <summary>Current committed client geometry paired with the exact native window identity.</summary>
 /// <param name="Id">Window identity reported by the authenticated host.</param>
-/// <param name="Handle">The exact Win32 HWND verified with <paramref name="ProcessId"/>.</param>
+/// <param name="Handle">The exact Win32 HWND, or zero for a Wayland surface, verified with <paramref name="ProcessId"/>.</param>
 /// <param name="ProcessId">Process that owns the window.</param>
 /// <param name="Host">Current host name.</param>
 /// <param name="Renderer">Current renderer name.</param>
@@ -1711,7 +1719,11 @@ public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, str
 /// <param name="PixelHeight">Physical-pixel height of the full client surface.</param>
 /// <param name="Revision">Revision used to detect stale geometry.</param>
 public sealed record GubbTestWindowGeometry(string Id, long Handle, uint ProcessId, string Host, string Renderer,
-    string Frame, double Scale, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight, long Revision);
+    string Frame, double Scale, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight, long Revision)
+{
+    /// <summary>Gets the effective theme reported by the authenticated window, when the host provides it.</summary>
+    public string? ThemeAppearance { get; init; }
+}
 
 internal sealed record GubbTestScreenshot(int Width, int Height, byte[] Pixels,
     bool PremultipliedAlpha = false, bool RoundedFrameCorners = false);
@@ -1733,6 +1745,10 @@ internal sealed record GubbTestCaptionThemeSwitchProofReceipt(string WindowId, l
     int PressClientX, int PressClientY, int PressScreenX, int PressScreenY, int XpRightEdgeHitAfterSwitch,
     int StillMaximiseHitAtPressPoint, long XpLayoutRevision, long Windows7LayoutRevision,
     bool MaximisedAfterRelease, bool CaptureRetired, int AttemptedInputEvents, int InsertedInputEvents);
+internal sealed record GubbTestWaylandCaptionThemeSwitchProofReceipt(string WindowId, uint SurfaceId,
+    double PressSurfaceX, double PressSurfaceY, int ButtonBeforeSwitch, int ButtonAfterSwitch,
+    long XpLayoutRevision, long Windows7LayoutRevision, bool MaximisedAfterRelease,
+    bool PressRetired, int AttemptedInputEvents, int InsertedInputEvents);
 internal sealed record GubbTestCaptionBoundaryReceipt(string WindowId, long WindowHandle, string Renderer,
     int Dpi, double Scale, double SurfaceWidth, double SurfaceHeight, double Border, double TitleHeight,
     long LayoutRevision, IReadOnlyList<TestingWin32CaptionBoundaryHit> Hits,

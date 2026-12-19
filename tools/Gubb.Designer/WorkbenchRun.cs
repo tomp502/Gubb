@@ -35,7 +35,7 @@ internal static class WorkbenchRun
         if (!File.Exists(project))
             throw new FileNotFoundException("The configured ProjectWorkbench project does not exist.", project);
 
-        string root = Path.Combine(Path.GetTempPath(), $"Gubb.ProjectWorkbench-{Guid.NewGuid():N}");
+        string root = Directory.CreateTempSubdirectory("Gubb.ProjectWorkbench-").FullName;
         string resourceDirectory = Path.Combine(root, "resource");
         string artifactsDirectory = Path.Combine(root, "artifacts");
         string outputDirectory = Path.Combine(root, "publish");

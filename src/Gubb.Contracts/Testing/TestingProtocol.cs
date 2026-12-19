@@ -391,6 +391,8 @@ internal sealed record TestingWindow(string Id, long Handle, string Host, string
     public double? PointerY { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ContentPointerMoveMessageSerial { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ThemeAppearance { get; init; }
     public bool InputBlocked { get; init; }
 }
 
@@ -428,6 +430,9 @@ internal sealed record TestingControlState(long Identity, long Attachment, long 
     string WindowId, bool Enabled, bool Visible, bool Focused, bool PointerCandidateEligible,
     TestingBounds? Bounds, TestingBounds? ClipBounds)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TextReadOnly { get; init; }
+
     public TestingControlValue? Value { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

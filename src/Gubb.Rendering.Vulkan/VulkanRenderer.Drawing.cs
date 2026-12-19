@@ -63,6 +63,20 @@ internal sealed unsafe partial class VulkanRenderer
         };
         _vk.CmdCopyImageToBuffer(_commandBuffer, image, ImageLayout.TransferSrcOptimal, destination, 1, &copy);
 
+        var toHost = new BufferMemoryBarrier
+        {
+            SType = StructureType.BufferMemoryBarrier,
+            SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = AccessFlags.HostReadBit,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Buffer = destination,
+            Offset = 0,
+            Size = Vk.WholeSize
+        };
+        _vk.CmdPipelineBarrier(_commandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit,
+            0, 0, null, 1, &toHost, 0, null);
+
         var toPresent = new ImageMemoryBarrier
         {
             SType = StructureType.ImageMemoryBarrier,

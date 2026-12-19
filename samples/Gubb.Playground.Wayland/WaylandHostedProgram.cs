@@ -30,13 +30,13 @@ internal static class WaylandHostedProgram
         Action? afterRun = null, bool showDiagnostics = false)
         => Run(title, root, UiContent.Manual(root, arrange), width, height, frame, opened, afterRun, showDiagnostics);
 
-    internal static int RunCombinedThemes(CombinedThemesFormSample sample)
+    internal static int RunCombinedThemes(CombinedThemesFormSample sample, bool captionThemeSwitchTestProof = false)
     {
         ArgumentNullException.ThrowIfNull(sample);
         UiContext? context = null;
         UiWindow? owner = null, child = null;
         CombinedThemesDialogSample? childSample = null;
-        IDisposable? menu = null, splitButtonMenu = null, expanderShortcut = null, testing = null;
+        IDisposable? menu = null, splitButtonMenu = null, expanderShortcut = null, captionThemeShortcut = null, testing = null;
         Action? openRequested = null, closeRequested = null, themeChanged = null;
         bool ownerReturned = false, childReturned = false, unreturnedChild = false;
         Exception? failure = null;
@@ -54,6 +54,8 @@ internal static class WaylandHostedProgram
             splitButtonMenu = sample.RegisterSplitButtonMenu(owner);
             closeRequested = owner.RequestClose;
             sample.Menu.CloseRequested += closeRequested;
+            if (captionThemeSwitchTestProof)
+                captionThemeShortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme);
             expanderShortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F7), sample.ToggleTabsExpanded);
             owner.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
             themeChanged = () =>
@@ -61,6 +63,23 @@ internal static class WaylandHostedProgram
                 if (ownerWindow.State == UiWindowState.Open) ownerWindow.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
             };
             sample.ThemeChanged += themeChanged;
+            if (captionThemeSwitchTestProof)
+            {
+                if (testing is null)
+                    throw new InvalidOperationException("The held-caption theme proof requires the opted-in read-only Gubb test host.");
+                bool themeAdvanceConsumed = false;
+                owner.SetTestingCaptionButtonPressedCallback((button, generation) =>
+                {
+                    if (themeAdvanceConsumed || button != 2 || ownerWindow.State != UiWindowState.Open ||
+                        ownerWindow.CaptionLayoutGeneration != generation || sample.CurrentThemeName != "Windows XP Blue")
+                        return;
+                    themeAdvanceConsumed = true;
+                    ownerWindow.SetTestingCaptionButtonPressedCallback(null);
+                    sample.SelectNextTheme();
+                    if (sample.CurrentThemeName != "Windows 7")
+                        throw new InvalidOperationException("The held XP Blue Maximise press did not advance to Windows 7.");
+                });
+            }
             openRequested = () =>
             {
                 if (ownerWindow.State != UiWindowState.Open || child is not null) return;
@@ -116,6 +135,7 @@ internal static class WaylandHostedProgram
                 if (themeChanged is not null) sample.ThemeChanged -= themeChanged;
                 if (closeRequested is not null) sample.Menu.CloseRequested -= closeRequested;
                 try { expanderShortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
+                try { captionThemeShortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
                 try { menu?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
                 try { splitButtonMenu?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             }

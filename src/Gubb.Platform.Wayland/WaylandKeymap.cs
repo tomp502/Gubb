@@ -69,22 +69,16 @@ internal sealed class WaylandKeymap : IDisposable
     {
         if (keymap == 0 || state == 0) return [];
 
-        nint baseState = xkb_state_new(keymap);
-        if (baseState == 0) throw new InvalidOperationException("xkb_state_new failed while observing the active testing keymap.");
         nint shiftedState = xkb_state_new(keymap);
         if (shiftedState == 0)
-        {
-            xkb_state_unref(baseState);
             throw new InvalidOperationException("xkb_state_new failed while observing shifted testing keys.");
-        }
 
         try
         {
             uint lockedModifiers = xkb_state_serialize_mods(state, 1u << 2);
-            uint layout = xkb_state_serialize_layout(state, 1u << 3);
+            uint layout = xkb_state_serialize_layout(state, 1u << 7);
             uint shiftIndex = xkb_keymap_mod_get_index(keymap, "Shift");
             uint shiftMask = shiftIndex < 32 ? 1u << checked((int)shiftIndex) : 0;
-            xkb_state_update_mask(baseState, 0, 0, lockedModifiers, 0, 0, layout);
             xkb_state_update_mask(shiftedState, shiftMask, 0, lockedModifiers, 0, 0, layout);
 
             var mappings = new (uint Code, uint Keysym, string Text, uint ShiftedKeysym, string ShiftedText)[127];
@@ -96,7 +90,6 @@ internal sealed class WaylandKeymap : IDisposable
         finally
         {
             xkb_state_unref(shiftedState);
-            xkb_state_unref(baseState);
         }
     }
 

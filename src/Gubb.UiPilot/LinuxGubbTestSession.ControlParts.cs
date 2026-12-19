@@ -502,7 +502,8 @@ internal sealed partial class LinuxGubbTestSession
             input.PointerUp(recordUp);
         }
         await ConfirmInputAsync(currentWayland, null, null, evidence, "pointer-button", attempt, token,
-            [(0x110, false)], cumulativeEvents: confirmedEvents, allowBlockedAfterInput: true).ConfigureAwait(false);
+            [(0x110, false)], cumulativeEvents: confirmedEvents, allowBlockedAfterInput: true,
+            allowBlockedAtAdmission: expectedInputBlocked).ConfigureAwait(false);
 
         (TestingObservation afterReleaseSource, TestingObservation afterReleaseDestination) =
             await ReadTransferPairAsync(sourceId, destinationId, attempt, token).ConfigureAwait(false);
@@ -644,7 +645,7 @@ internal sealed partial class LinuxGubbTestSession
                 input.PointerUp((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
             }
             await ConfirmInputAsync(beforeUp, null, null, evidence, "pointer-button", attempt, token,
-                [(0x110, false)], cumulativeEvents: confirmedEvents).ConfigureAwait(false);
+                [(0x110, false)], cumulativeEvents: confirmedEvents, allowBlockedAtAdmission: true).ConfigureAwait(false);
         }
         catch (Exception error)
         {

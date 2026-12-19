@@ -4,13 +4,6 @@ using static Gubb.Platform.Wayland.WaylandProtocol;
 
 namespace Gubb.Hosting.Wayland;
 
-internal sealed partial class WaylandNativeContext
-{
-    private WaylandNativeWindow? testingWindow;
-
-    internal void AttachTestingWindow(WaylandNativeWindow window) => testingWindow = window;
-}
-
 internal sealed unsafe partial class WaylandNativeWindow : IUiTestingWaylandWindow
 {
     private WaylandTestingEvidence? testingEvidence;
@@ -32,7 +25,6 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiTestingWaylandWind
         uint surfaceId = wl_proxy_get_id(surface);
         SetTitle(marker);
         testingEvidence = new WaylandTestingEvidence(this, surfaceId, marker, token);
-        context.AttachTestingWindow(this);
     }
 
     internal void StartOwnedTestingObservation(string title, CancellationToken token)
@@ -153,7 +145,11 @@ internal sealed class WaylandTestingEvidence(WaylandNativeWindow window, uint su
         return new TestingWaylandObservation(marker, changedTitle ?? marker, titleRevision,
             surfaceId, window.ReadTestingGeometry(), pointerEntered, keyboardEntered, sequence,
             afterInputSequence is { } after ? ReadAfter(after) : null,
-            includeKeyboard ? ReadKeyboard(window.Context.Keymap) : null);
+            includeKeyboard ? ReadKeyboard(window.Context.Keymap) : null)
+        {
+            FrameChrome = window.ReadTestingFrameChrome(pointerEntered ? fixedX / 256d : null,
+                pointerEntered ? fixedY / 256d : null)
+        };
     }
 
     private static TestingWaylandKeyboardState ReadKeyboard(WaylandKeymap keymap)
