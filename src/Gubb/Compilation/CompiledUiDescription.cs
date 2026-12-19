@@ -1036,7 +1036,7 @@ public sealed class CompiledUiRegistry
             static v => v.Kind == CompiledValueKind.String && v.Value is string json && DropDownList.IsValidCompiledOptions(json));
         registry.RegisterEvent("select", "SelectionChanged",
             static (element, handler) => ((DropDownList)element).SelectionChanged += (sender, args) => handler(sender, args));
-        foreach (string kind in new[] { "textbox", "textarea", "button", "splitbutton", "checkbox", "radiobutton", "slider", "rating", "rangeslider", "select" })
+        foreach (string kind in new[] { "textbox", "textarea", "button", "splitbutton", "checkbox", "radiobutton", "slider", "rating", "rangeslider", "select", "component" })
             registry.RegisterAutofocusMarker(kind);
         registry.RegisterBuiltInComboBox();
         registry.RegisterProperty("combobox", "model", CompiledValueKind.String,

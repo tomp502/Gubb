@@ -506,8 +506,10 @@ public static class CompiledUiCodec
                 if (componentKeys.Length != 1 || componentKeys[0]?.Value.Value is not string key || !CompiledComponentRegistration.IsValidKey(key))
                     throw new InvalidDataException("A compiled component requires one valid namespaced 'component-key'.");
                 CompiledPropertyValue[] parameterMaps = node.Properties.Where(property => property?.Key == "component-parameters").ToArray();
-                if (parameterMaps.Length > 1 || node.Properties.Count != 1 + parameterMaps.Length)
-                    throw new InvalidDataException("A compiled component accepts only its 'component-key' and one valid 'component-parameters' map.");
+                int autofocusMarkers = node.Properties.Count(property => property?.Key == "autofocus");
+                if (parameterMaps.Length > 1 || autofocusMarkers > 1 ||
+                    node.Properties.Count != 1 + parameterMaps.Length + autofocusMarkers)
+                    throw new InvalidDataException("A compiled component accepts its 'component-key', one optional valid 'component-parameters' map and one optional autofocus marker.");
                 IReadOnlyDictionary<string, string> authored = CompiledComponentParameters.Empty;
                 if (parameterMaps.Length == 1)
                 {

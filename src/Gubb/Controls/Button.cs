@@ -63,6 +63,8 @@ public class Button : Control
     private bool _frameworkDefaultActionCue;
     internal string? AuthoredMenuJson { get; set; }
     private EventHandler? _click;
+    private UiElement? _registeredInputFocusOwner;
+    private Button? _registeredInputFocusTarget;
     internal event EventHandler? OwnerClick;
     internal Func<Button, long>? ClickDispatching { get; set; }
     internal Action<Button, long, bool>? ClickDispatched { get; set; }
@@ -504,9 +506,45 @@ public class Button : Control
     }
 
     internal override UiElement? ResolvePressTarget() => this;
-    internal override UiElement? ResolveInputFocusTarget() => CollectionOwner is { } owner && owner.OwnsInputPart(this)
-            ? owner.ResolveOwnedButtonInputFocusTarget(this)
-            : this;
+    internal override UiElement? ResolveInputFocusTarget()
+    {
+        if (CollectionOwner is { } owner && owner.OwnsInputPart(this))
+            return owner.ResolveOwnedButtonInputFocusTarget(this);
+
+        if (_registeredInputFocusOwner is not { } registeredOwner || _registeredInputFocusTarget is not { } target)
+            return this;
+        if (registeredOwner.IsDisposed || !registeredOwner.IsInputEligible || target.IsDisposed || !target.IsAttached ||
+            !IsDescendantOf(this, registeredOwner) || !IsDescendantOf(target, registeredOwner))
+            return this;
+
+        return target;
+    }
+
+    internal bool TryRegisterInputFocusTarget(UiElement owner, Button target)
+    {
+        if (!ReferenceEquals(target.ResolveInputFocusTarget(), target)) return false;
+        if (CollectionOwner is { } partOwner && partOwner.OwnsInputPart(this))
+            return ReferenceEquals(partOwner.ResolveOwnedButtonInputFocusTarget(this), target);
+        if (_registeredInputFocusOwner is not null) return false;
+
+        _registeredInputFocusOwner = owner;
+        _registeredInputFocusTarget = target;
+        return true;
+    }
+
+    internal void ClearRegisteredInputFocusTarget(UiElement owner, Button target)
+    {
+        if (!ReferenceEquals(_registeredInputFocusOwner, owner) || !ReferenceEquals(_registeredInputFocusTarget, target)) return;
+        _registeredInputFocusOwner = null;
+        _registeredInputFocusTarget = null;
+    }
+
+    private static bool IsDescendantOf(UiNode node, UiElement ancestor)
+    {
+        for (UiNode? current = node.Parent; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, ancestor)) return true;
+        return false;
+    }
 
     internal bool UpdateOwnedButtonPress(ControlCoordinator root, long identity, double x, double y)
     {
@@ -1147,6 +1185,8 @@ public class Button : Control
             _menuBarPointerReturnFocusReceipt = null;
             _menuBarSpaceActivation = null;
             _semanticNameOverride = null;
+            _registeredInputFocusOwner = null;
+            _registeredInputFocusTarget = null;
             _icon = null;
             _reserveIconSlot = false;
             CollectionOwner = null;

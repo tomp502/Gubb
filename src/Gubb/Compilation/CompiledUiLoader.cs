@@ -16,12 +16,12 @@ public sealed class PreparedUi : IDisposable
     public UiInstance Instance { get; }
     /// <summary>Gets the style sheet created from the description's rules.</summary>
     public StyleSheet StyleSheet { get; }
-    internal Control? InitialFocusTarget { get; }
+    internal UiElement? InitialFocusTarget { get; }
     internal IReadOnlyList<AuthoredMenuBinding> AuthoredMenus { get; }
     internal IReadOnlyList<UiElement>? DesignerNodeIndex { get; }
     private bool _disposed;
 
-    internal PreparedUi(UiInstance instance, StyleSheet styleSheet, Control? initialFocusTarget,
+    internal PreparedUi(UiInstance instance, StyleSheet styleSheet, UiElement? initialFocusTarget,
         List<AuthoredMenuBinding>? authoredMenus = null, IReadOnlyList<UiElement>? designerNodeIndex = null) =>
         (Instance, StyleSheet, InitialFocusTarget, AuthoredMenus, DesignerNodeIndex) = (instance, styleSheet, initialFocusTarget,
             authoredMenus is null ? Array.Empty<AuthoredMenuBinding>() : Array.AsReadOnly(authoredMenus.ToArray()),
@@ -149,7 +149,7 @@ public static class CompiledUiLoader
         var styleSources = IndexStyleSources(description.SourceMap);
         var authoredParents = loadingMetadata.AuthoredParents;
         List<AuthoredMenuBinding>? authoredMenus = null;
-        Control? initialFocusTarget = null;
+        UiElement? initialFocusTarget = null;
 
         UiNode?[] created = new UiNode[description.Nodes.Count];
         var colourFieldCaptures = CapturesFor<ColourField.CompiledCapture>("colourfield");
@@ -371,14 +371,21 @@ public static class CompiledUiLoader
                     RequireCurrentFactoryOwnership(element);
                     if (initialFocusTarget is null && propertyDefinition.IsAutofocusMarker)
                     {
-                        initialFocusTarget = element as Control;
-                        if (initialFocusTarget is null)
-                            element.TryChooseFocusPart(null, (part, isCurrent) =>
-                            {
-                                if (!isCurrent()) return false;
-                                initialFocusTarget = part;
-                                return true;
-                            });
+                        if (definition.Kind == "component")
+                        {
+                            initialFocusTarget = element;
+                        }
+                        else
+                        {
+                            initialFocusTarget = element as Control;
+                            if (initialFocusTarget is null)
+                                element.TryChooseFocusPart(null, (part, isCurrent) =>
+                                {
+                                    if (!isCurrent()) return false;
+                                    initialFocusTarget = part;
+                                    return true;
+                                });
+                        }
                     }
                     if (registry.SupportsAuthoredMenus && property.Key == "authored-menu")
                     {

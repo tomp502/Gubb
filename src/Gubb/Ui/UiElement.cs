@@ -246,11 +246,24 @@ public class UiElement : UiNode
         ControlCoordinator coordinator, double x, double y) => false;
     internal virtual void EndOwnedButtonPress(Button button, long identity, object receipt) { }
     internal virtual bool TryChooseFocusPart(Control? current,
-        Func<Control, Func<bool>, bool> choose) => false;
+        Func<Control, Func<bool>, bool> choose)
+    {
+        Control? target = GetFocusTarget();
+        if (target is null || !IsFocusTargetDescendant(target)) return false;
+
+        bool IsCurrent()
+        {
+            if (!IsFocusTargetDescendant(target) || !IsInputEligible) return false;
+            if (!ReferenceEquals(GetFocusTarget(), target)) return false;
+            return IsFocusTargetDescendant(target);
+        }
+        return choose(target, IsCurrent);
+    }
     internal virtual long FocusModelRevision => 0;
     internal virtual long FocusLifecycleRevision => 0;
-    internal virtual bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => false;
-    internal virtual bool IsCompositeFocusOwnerEnabled() => false;
+    internal virtual bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) =>
+        modelRevision == FocusModelRevision && lifecycleRevision == FocusLifecycleRevision;
+    internal virtual bool IsCompositeFocusOwnerEnabled() => IsInputEligible;
     internal virtual bool TryCaptureFocusTarget(Control target, out Func<bool> ownerCurrent,
         out Func<Control, Control> prepareTarget)
     { ownerCurrent = static () => true; prepareTarget = static candidate => candidate; return false; }
@@ -1579,6 +1592,23 @@ public class UiElement : UiNode
     }
     internal virtual void OnAttached() { }
     internal virtual void OnDetaching() { }
+    /// <summary>Chooses the focusable control used when this composite receives a focus request.</summary>
+    /// <returns>A live descendant control, or <see langword="null"/> when the composite has no focus target.</returns>
+    /// <remarks>Override this for composites such as a search field whose editor is the useful focus target.</remarks>
+    protected virtual Control? GetFocusTarget() => null;
+
+    private bool IsFocusTargetDescendant(Control target)
+    {
+        if (IsDisposed || !IsAttached || target.IsDisposed || !target.IsAttached) return false;
+        int? ownerThread = OwnerThreadId;
+        if (ownerThread is null || target.OwnerThreadId != ownerThread)
+            return false;
+
+        for (UiNode? current = target.Parent; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, this)) return true;
+        return false;
+    }
+
     /// <summary>Runs after this element receives its tree owner during attachment.</summary>
     /// <remarks>Override to initialise state that requires attachment. The owner thread is assigned before this hook, but child attachment runs after it; do not assume resolved styles or completed layout.</remarks>
     protected virtual void OnTreeAttached() { }

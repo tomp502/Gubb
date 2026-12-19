@@ -265,7 +265,7 @@ public abstract class UiForm
     private void OnWindowInitialised(UiWindow window)
     {
         RegisterAuthoredMenuBar(window);
-        Control? initialFocusTarget = _preparedUi?.InitialFocusTarget;
+        UiElement? initialFocusTarget = _preparedUi?.InitialFocusTarget;
         long initialAttachment = initialFocusTarget?.AttachmentVersion ?? 0;
         OnLoad(window);
         if (window.ClosedCleanlyDuringOpening) return;

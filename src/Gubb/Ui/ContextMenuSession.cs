@@ -271,7 +271,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (_target is Control control)
             return coordinator.TryGetDisplayPlacement(control, out bounds, out clip);
 
-        if (!coordinator.TryGetDisplayPlacement(_target, out bounds, out clip) || _target.IsDisposed || !_target.IsEnabled)
+        if (!coordinator.TryGetDisplayPlacement(_target, out bounds, out clip) || _target.IsDisposed || !_target.IsInputEligible)
         {
             bounds = clip = default;
             return false;
@@ -535,7 +535,7 @@ internal sealed class ContextMenuSession : IDisposable
             }
             if (context.PlacementAnchor is { } placementAnchor)
             {
-                if (placementAnchor.IsDisposed || !ReferenceEquals(placementAnchor.Parent, _target) ||
+                if (placementAnchor.IsDisposed || !IsDescendantOf(placementAnchor, _target) ||
                     !context.MainCoordinator.TryGetDisplayPlacement(placementAnchor,
                         out LogicalBounds anchorBounds, out LogicalBounds anchorClip, completedLayoutOnly: true))
                     return MenuOpenResult.InvalidTarget;
@@ -553,7 +553,7 @@ internal sealed class ContextMenuSession : IDisposable
             bool PlacementAnchorCurrent()
             {
                 if (context.PlacementAnchor is not { } anchor) return true;
-                return !anchor.IsDisposed && ReferenceEquals(anchor.Parent, _target) &&
+                return !anchor.IsDisposed && IsDescendantOf(anchor, _target) &&
                     context.MainCoordinator.TryGetDisplayPlacement(anchor, out LogicalBounds currentBounds,
                         out LogicalBounds currentClip, completedLayoutOnly: true) &&
                     currentBounds == capturedAnchorBounds && currentClip == capturedAnchorClip;
@@ -631,6 +631,13 @@ internal sealed class ContextMenuSession : IDisposable
                 }
             }
         }
+    }
+
+    private static bool IsDescendantOf(UiElement element, UiElement ancestor)
+    {
+        for (UiNode? current = element.Parent; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, ancestor)) return true;
+        return false;
     }
 
     internal bool Observe(MenuOperationContext context, Func<bool>? continuation = null)
