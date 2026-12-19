@@ -1,3 +1,4 @@
+using System.Globalization;
 using Gubb.Controls;
 using Gubb.Compilation;
 using Gubb.Designer.CanvasProtocol;
@@ -1626,6 +1627,17 @@ internal static partial class Program
         internal IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)> Placements =>
             _canvas.Placements;
 
+        internal bool TryGetLayoutBox(int index, out LayoutBox box)
+        {
+            if ((uint)index >= (uint)Description.Nodes.Count)
+            {
+                box = default;
+                return false;
+            }
+
+            return _canvas.TryGetLayoutBox(ElementAt(index), out box);
+        }
+
         internal UiElement ElementAt(int index) => _document.ElementAt(index);
         internal ApplicationDocument DocumentForDrop => _document;
 
@@ -1790,6 +1802,8 @@ internal static partial class Program
                 LayoutLengthKind.None => "none",
                 _ => string.Empty
             };
+        }
+
         private static List<CanvasAuthoredEvent> ReadAuthoredEvents(CompiledNodeDefinition node)
         {
             var events = new List<CanvasAuthoredEvent>();
