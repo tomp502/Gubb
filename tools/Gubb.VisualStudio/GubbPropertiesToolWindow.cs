@@ -592,7 +592,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
     private void RunCodeBehindAction(string action)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (_surface is null || _nodeIndex is not int nodeIndex || _currentProperties is null)
+        if (_surface is null || _nodeIndex is not int nodeIndex)
             return;
 
         CanvasAuthoredEvent? selectedEvent = _eventSelector.SelectedItem as CanvasAuthoredEvent;
@@ -606,7 +606,6 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
         DesignerSurface targetSurface = _surface;
         long frameId = _frameId;
-        CanvasControlProperties properties = _currentProperties;
         string eventName = selectedEvent?.EventName ?? string.Empty;
         string handlerKey = action == "go-to-handler" && selectedEvent is { HandlerKey.Length: > 0 }
             ? selectedEvent.HandlerKey
@@ -619,7 +618,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         }
 
         SetCodeActionsEnabled(false);
-        targetSurface.ExecuteCodeBehindAction(frameId, nodeIndex, properties, action,
+        targetSurface.ExecuteCodeBehindAction(frameId, nodeIndex, action,
             eventName, handlerKey, methodName,
             () => IsCurrentTarget(targetSurface, frameId, nodeIndex),
             (success, message) =>

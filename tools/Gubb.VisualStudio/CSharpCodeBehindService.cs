@@ -42,7 +42,7 @@ internal sealed class CSharpCodeBehindService
     }
 
     public Task ExecuteAsync(IVsHierarchy hierarchy, uint itemId, string htmlFormPath, string action,
-        CanvasCodeModel model, CanvasControlProperties? properties, string? handlerKey, string? methodName,
+        CanvasCodeModel? model, string? handlerKey, string? methodName,
         ITextBuffer htmlBuffer, ITextSnapshot htmlSnapshot, CanvasSourceReplacement? htmlReplacement,
         Func<bool> stillCurrent, Action<bool, string> completed)
     {
@@ -52,7 +52,7 @@ internal sealed class CSharpCodeBehindService
             string message;
             try
             {
-                message = await ExecuteCoreAsync(hierarchy, itemId, htmlFormPath, action, model, properties,
+                message = await ExecuteCoreAsync(hierarchy, itemId, htmlFormPath, action, model,
                     handlerKey, methodName, htmlBuffer, htmlSnapshot, htmlReplacement, stillCurrent,
                     value => success = value);
             }
@@ -67,7 +67,7 @@ internal sealed class CSharpCodeBehindService
     }
 
     private async Task<string> ExecuteCoreAsync(IVsHierarchy hierarchy, uint itemId, string htmlFormPath,
-        string action, CanvasCodeModel model, CanvasControlProperties? properties, string? handlerKey,
+        string action, CanvasCodeModel? model, string? handlerKey,
         string? methodName, ITextBuffer htmlBuffer, ITextSnapshot htmlSnapshot,
         CanvasSourceReplacement? htmlReplacement, Func<bool> stillCurrent, Action<bool> setSuccess)
     {
@@ -104,10 +104,14 @@ internal sealed class CSharpCodeBehindService
         CodeBehindGeneration generated;
         if (action == "regenerate-controls")
         {
+            if (model is null)
+                return "The canvas worker did not return a current code model.";
             generated = CSharpCodeBehindGenerator.RegenerateNamedControls(csharp, form.Tree, model, form.MetadataName);
         }
         else if (action is "create-handler" or "bind-handler")
         {
+            if (model is null)
+                return "The canvas worker did not return a current code model.";
             if (string.IsNullOrWhiteSpace(handlerKey) || string.IsNullOrWhiteSpace(methodName))
                 return "Choose an event handler and method name first.";
             string selectedHandlerKey = handlerKey ?? throw new InvalidOperationException("Choose an event handler first.");
