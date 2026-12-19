@@ -174,6 +174,21 @@ public static class CompiledUiLoader
             if (HasCurrentFactoryOwnership(element)) return;
             throw new InvalidOperationException("A compiled control changed ownership while applying its initial metadata.");
         }
+        void ApplyFactoryMetadataChange(UiElement element, Action change)
+        {
+            try { change(); }
+            catch (Exception callbackError)
+            {
+                try { RequireCurrentFactoryOwnership(element); }
+                catch (Exception ownershipError)
+                {
+                    throw new AggregateException("Compiled metadata callback failed after changing control ownership.",
+                        callbackError, ownershipError);
+                }
+                throw;
+            }
+            RequireCurrentFactoryOwnership(element);
+        }
         bool IsFreshIndependentFactoryReturn(UiNode root)
         {
             if (root.IsDisposed || root.OwnerThreadId.HasValue || root.Parent is not null || root.ParentLinkRevision != 0 ||
@@ -329,8 +344,8 @@ public static class CompiledUiLoader
                     if (element is not RangeSlider rangeSlider)
                         throw new InvalidDataException("A range slider requires a RangeSlider control.");
                     (int minimum, int maximum, int lower, int upper) = CompiledUiCodec.ReadRangeSliderSelection(definition);
-                    rangeSlider.SetRange(minimum, maximum);
-                    rangeSlider.SetSelection(lower, upper);
+                    ApplyFactoryMetadataChange(rangeSlider, () => rangeSlider.SetRange(minimum, maximum));
+                    ApplyFactoryMetadataChange(rangeSlider, () => rangeSlider.SetSelection(lower, upper));
                 }
                 List<object>? expectedInline = CapturesInlineDeclarations(definition.Kind) ? [] : null;
                 string? authoredHighlightLanguage = null;
@@ -357,18 +372,7 @@ public static class CompiledUiLoader
                         if (property.Key == "highlight-palette") { authoredHighlightPalette = (string)property.Value.Value!; continue; }
                     }
                     var propertyDefinition = registry.Properties[(definition.Kind, property.Key)];
-                    try { propertyDefinition.Set(element, property.Value); }
-                    catch (Exception callbackError)
-                    {
-                        try { RequireCurrentFactoryOwnership(element); }
-                        catch (Exception ownershipError)
-                        {
-                            throw new AggregateException("Compiled metadata callback failed after changing control ownership.",
-                                callbackError, ownershipError);
-                        }
-                        throw;
-                    }
-                    RequireCurrentFactoryOwnership(element);
+                    ApplyFactoryMetadataChange(element, () => propertyDefinition.Set(element, property.Value));
                     if (initialFocusTarget is null && propertyDefinition.IsAutofocusMarker)
                     {
                         if (definition.Kind == "component")
