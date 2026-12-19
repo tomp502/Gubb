@@ -260,6 +260,7 @@ internal sealed class PaintApplication : IDisposable
 
             _canvas = new PaintCanvasHost(useGdi, CaptureSnapshot, Draw, RecordSnapshot);
             unattachedCanvas = _canvas;
+            _canvas.Element.Id = "paint-canvas";
             SetSize(_canvas.Element, CanvasWidth, CanvasHeight);
             _canvas.Element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             _canvas.Element.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.ContentBox);

@@ -59,7 +59,8 @@ internal sealed class PriceTable
         _rows.Clear();
         foreach (IReadOnlyList<string> row in rows)
         {
-            var item = new PriceRow(row[0], row[1], row[2], row[3]);
+            bool isFirstRow = _rows.Count == 0;
+            var item = new PriceRow(row[0], row[1], row[2], row[3], isFirstRow);
             _rows.Add(item);
             _content.AddChild(item.Container);
         }
@@ -94,7 +95,7 @@ internal sealed class PriceTable
         row.AddChild(label);
     }
 
-    private static Label AddPriceCell(UiElement row, string text)
+    private static Label AddPriceCell(UiElement row, string text, string? id = null)
     {
         var cell = new UiElement { Tag = "div" };
         cell.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -105,6 +106,8 @@ internal sealed class PriceTable
         cell.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         cell.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(HeaderHeight));
         var label = new Label { Text = text };
+        if (id is not null)
+            label.Id = id;
         label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(HeaderHeight));
         label.LocalStyle.Set(LayoutProperties.PaddingLeft, 4d);
@@ -120,12 +123,12 @@ internal sealed class PriceTable
     {
         internal UiElement Container { get; } = Row();
         internal Label[] Prices { get; }
-        internal PriceRow(string symbol, string price1, string price2, string price3)
+        internal PriceRow(string symbol, string price1, string price2, string price3, bool isFirstRow)
         {
             AddSymbolCell(Container, symbol);
             Prices =
             [
-                AddPriceCell(Container, price1),
+                AddPriceCell(Container, price1, isFirstRow ? "dashboard-first-price" : null),
                 AddPriceCell(Container, price2),
                 AddPriceCell(Container, price3)
             ];

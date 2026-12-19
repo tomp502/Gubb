@@ -591,9 +591,23 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("Initial caption activation requires the authenticated main HWND and PID.");
         if (Win32TestDesktop.IsForeground(window, processId)) return;
 
-        Update(attempt, step => step with { Phase = "prepare one verified title-bar activation click" });
-        TestingObservation observation = await ObserveAsync(new TestingRequest(), attempt, token,
-            allowUnsupported: true, recordText: false, allowBlocked: true).ConfigureAwait(false);
+        TestingObservation observation;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (window != WindowHandle || expectedProcessId != processId)
+                throw new InvalidOperationException("Initial caption activation requires the authenticated main HWND and PID.");
+            if (Win32TestDesktop.IsForeground(window, processId)) return;
+
+            Update(attempt, step => step with { Phase = "prepare one verified title-bar activation click" });
+            observation = await ObserveAsync(new TestingRequest(), attempt, token,
+                allowUnsupported: true, recordText: false, allowBlocked: true).ConfigureAwait(false);
+            if (observation != new TestingObservation("not-ready", Detail: "Waiting for completed window layout."))
+                break;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
         if (observation.Status != "ok" || observation.Window is not { } current ||
             current.Id != _initialWindow?.Id || current.Handle != _initialWindow?.Handle || current.Host != "Win32" ||
             current.InputBlocked)
@@ -3246,8 +3260,16 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 dialogToken: dialogToken).ConfigureAwait(false);
             if (observation.Status == "not-ready")
             {
+                bool exactInitialLayoutTransient = offset == 0 && initialTarget is null &&
+                    dialogToken is null && dialogPart is null && dialogLabel is null &&
+                    observation == new TestingObservation("not-ready", Detail: "Waiting for completed window layout.");
                 bool exactEditorLayoutTransient = ordinaryEditorContinuation &&
                     observation.Detail == "Waiting for completed window layout.";
+                if (exactInitialLayoutTransient)
+                {
+                    await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                    continue;
+                }
                 if (exactEditorLayoutTransient)
                 {
                     if (observation.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollDriverProtocolName ||

@@ -2,22 +2,26 @@
 
 ## Unreleased
 
-### Visual Studio and Linux launch
+### Linux and UiPilot
 
-- Removed the Visual Studio WSL launch profiles from the sample projects. Linux samples run directly in a local Wayland session; automated Linux checks use the source-built runner. WSLg runtime evidence remains historical.
-- Removed the WSLg target, projection receipt and relay path from `Gubb.UiPilot`, along with the runner's `--wslg` command-line form. This is a breaking API and CLI change; native Win32 and local Linux runner paths remain.
+- Removed the Visual Studio WSL launch profiles, the WSLg target, projection receipt and relay API from `Gubb.UiPilot`, and the runner's `--wslg` command-line form. This is a breaking API and CLI change. WSLg runtime evidence remains historical.
+- UiPilot can launch an application by its executable path in a local Wayland session. The source-built Linux runner supports shared journeys for keyboard and clipboard input, collections, menus, editor selection, scrolling, dialogs and window startup. Native input requires access to `/dev/uinput` as the logged-in desktop user. No Linux UiPilot NuGet package is provided.
+- The Linux `window-screenshot` case captures the presented Vulkan client surface as a PNG, including its alpha channel. It captures no compositor decorations or overlapping windows.
+- The standalone Designer, Project Workbench, Jobs Desk, Paint and Live Dashboard now have native Wayland Vulkan hosts. More Playground fixtures run on Wayland, including the C# startup sample and rounded renderer and tool-window examples.
 
 ### Performance
 
 - In the Live Dashboard benchmark on Windows with Vulkan, the 95th-percentile gap between successful draws during the price burst fell from 40 to 28 ms. Estimated allocation was 260 MiB/s, compared with 463 MiB/s originally and 42 MiB/s after the initial changes. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).
 - Fixed-height Labels can repaint locally when replacement text measures the same width, even when the background changes.
 - Gubb skips fully clipped drawings during capture, reuses captured drawing lists and avoids a second Win32 paint when the current frame covers the change. Vulkan collects glyph requirements in one pass.
+- GDI resolves the selected TextEditor font family directly, preserving its installed spelling, and skips the caret-only eligibility walk for framed windows.
 
 ### Drawing and animation
 
 - Custom controls in the main window content can use `CustomControlPaintInput.PaintTimestamp` to time animations and call `CustomDrawingBuilder.RequestNextFrame()` on each paint while the animation is running.
 - Live Dashboard now runs with `--renderer gdi` as well as `--renderer vulkan` on Windows. Both use the same animated marker. The saved results and console output identify the selected renderer.
 - `CustomDrawingBuilder.DrawRoundedBox` now uses the outline colour for the bottom edge when no override is supplied. A bottom edge specified on its own is visible on both GDI and Vulkan.
+- Gubb-drawn Wayland frames share the fallback stylesheet with Win32. Vulkan draws transparent rounded corners and Wayland uses the frame contour for pointer input when the surface supports premultiplied alpha. Otherwise the frame has square, opaque corners.
 
 ### Styling and controls
 
@@ -51,6 +55,15 @@
 - The file picker includes Drives, Home and Documents. During overwrite confirmation, Save As rechecks the destination if it changes. Formatted text that the target editor cannot accept leaves its draft intact; a failed binding Cancel reload preserves the draft.
 - Tooltip hit testing uses the current target after layout changes. UiPilot can read Rating and RangeSlider values and report a TextEditor’s styled viewport and horizontal range even when the scroll bar is hidden.
 - Derived controls created by compiled factories can subscribe to events in their constructors. Initial property notifications are sent before the entire form is ready, so handlers should not assume sibling controls have already been created.
+- The Gubb file picker supports `UiFilePickerMode.OpenFolder` through `UiWindow.PickFileAsync`. Users can navigate and select an existing folder, including an empty one. File filters and suggested file names are unsupported in this mode.
+- Win32 accessibility point queries honour painted order and visible clipped bounds, including open dropdown rows, overlapping controls and synthetic radio or toolbar groups. TextEditor text-range bounds follow the displayed text after ancestor and editor scrolling.
+
+### Custom and library controls
+
+- `CustomControl` offers content-local pointer activation and movement, hover and opt-in captured dragging. Focused controls can handle navigation keys through `OnNavigationKey`. Custom drawing can fit an `IconImage` inside a rectangle with `CustomDrawingBuilder.DrawImage`, optionally tinting it with the current colour.
+- A composite can choose a focus target with `GetFocusTarget`, including for compiled autofocus, and opt into propagating its enabled state to its children without overwriting their local values. `UiWindow.RegisterAnchoredMenu` gives a composite the same anchored menu behaviour used by SplitButton.
+- Compiled controls retain compatible constructor defaults, classes and owned children. Both component registration routes add registered style sheets once, in registration order before the form's author sheet. Component styles use the shared form cascade, so libraries should qualify their selectors. The SearchField consumer can use version-matched SearchField and CustomControls library packages in place of their source projects.
+- Children added during owner attachment are attached once. Derived flex-item measurements contribute to the parent's intrinsic size, and derived element containers can use paired `overflow: clip` for drawing and hit testing.
 
 ### Designer and samples
 
@@ -61,6 +74,7 @@
 - Project binding preflight identifies the `BindingClass` form item that needs attention, and unsupported CSS at-rule diagnostics name the actual rule.
 - The Shipping/Billing sample uses replaceable bindings, default and cancel keys and Replace order in package mode with Gubb 0.8.1.
 - Designer can edit the new control examples in HTML. The current `Gubb.CustomControls` source sample demonstrates an application-owned popup through `UiWindow.TryOpenPopup` and `AnchoredPopup`. Build it from current source or with matching packages. The 0.8.1 SDK predates this API.
+- The source includes a Gubb Designer VSIX project for 64-bit Visual Studio Community 2026. It provides Design, Split and Source views, dockable Toolbox, Properties and Document Tree windows, supported HTML and CSS edits and bounded C# control and event-handler generation through Visual Studio undo and save. Build the extension from source; code-behind actions require a resolved target framework.
 
 ## 0.8.1 — 2026-12-16
 
