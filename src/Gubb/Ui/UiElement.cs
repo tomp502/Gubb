@@ -296,8 +296,12 @@ public class UiElement : UiNode
         bool shift, bool control) => false;
     internal virtual void ObserveInputPointerTarget(Control? target, bool unmodified) { }
     internal virtual void ObserveInputPointerMove(double x, double y) { }
-    internal virtual void ObserveResolvedPointerPosition(double localX, double localY, double contentWidth, double contentHeight) { }
-    internal virtual void OnHoverChanged(bool hovered) { }
+    /// <summary>Receives the current content-local pointer position while this element is the visible hit target.</summary>
+    /// <param name="position">The pointer coordinates and current content size, in logical pixels.</param>
+    protected internal virtual void ObserveResolvedPointerPosition(CustomControlPointerPosition position) { }
+    /// <summary>Receives a change to whether the pointer is over this element.</summary>
+    /// <param name="hovered"><see langword="true"/> when the element is under the pointer.</param>
+    protected internal virtual void OnHoverChanged(bool hovered) { }
     internal virtual void InvalidatePendingInputActivation() { }
     internal virtual bool AllowsDescendantScrollBarKeyboardFocus => true;
     internal virtual bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
@@ -458,7 +462,7 @@ public class UiElement : UiNode
     }
     internal virtual void EndInputPressForCancellation(long identity) => EndInputPress(identity);
     internal virtual bool CompleteInputPress(ControlCoordinator root, long identity, bool activate,
-        Func<bool> continuationCurrent)
+        Func<bool> continuationCurrent, CustomControlPointerPosition? pointerPosition = null)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(root);
@@ -468,9 +472,11 @@ public class UiElement : UiNode
         ClearInputPressAppearance(root);
         if (!IsCurrentInputPressCompletion(identity)) return true;
         if (!activate || !continuationCurrent() || !IsCurrentInputPressCompletion(identity)) return true;
-        ActivateInputPress(identity);
+        ActivateInputPress(identity, pointerPosition);
         return true;
     }
+    internal virtual bool ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition) =>
+        ActivateInputPress(identity);
     internal virtual bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp) => false;
     internal virtual Control? ResolvePointerGestureTarget() => null;
     internal virtual long PointerInteractionRevision => 0;
