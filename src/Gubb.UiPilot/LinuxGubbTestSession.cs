@@ -4,7 +4,7 @@ using System.Diagnostics;
 namespace Gubb.UiPilot;
 
 /// <summary>Runs the selected local Wayland actions over the authenticated child observation pipe.</summary>
-internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string marker, TimeSpan actionTimeout,
+internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, string marker, TimeSpan actionTimeout,
     CancellationToken lifetime, Func<string, string> clean, LinuxUInputDevice input)
     : GubbTestSession(actionTimeout, lifetime, clean)
 {
@@ -71,7 +71,12 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null)
     {
-        if (dialogPart is not null || dataGridCell is not null || requireMenuHeader)
+        if (dataGridCell is not null)
+        {
+            await ClickDataGridCellAsync(id, dataGridCell, attempt, token).ConfigureAwait(false);
+            return;
+        }
+        if (dialogPart is not null || requireMenuHeader)
             throw new NotSupportedException("Local Linux pointer input currently supports ordinary stable-ID elements only.");
         TestingObservation selected = await ResolveClickAsync(id, attempt, token).ConfigureAwait(false);
         if (selected is not { Status: "ok", Window: { } window, Wayland: { } wayland,
@@ -517,10 +522,6 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
         }
     }
 
-    protected override Task WheelDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell, GubbTestDataGridWheelAxis axis,
-        int detents, ActionAttempt attempt, CancellationToken token) => Unsupported();
-    protected override Task DoubleClickDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell, ActionAttempt attempt,
-        CancellationToken token) => Unsupported();
     protected override Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell, string text, ActionAttempt attempt,
         CancellationToken token) => Unsupported();
     protected override Task PressChordAsync(GubbTestChord chord, string? dialogToken, ActionAttempt attempt, CancellationToken token) => Unsupported();

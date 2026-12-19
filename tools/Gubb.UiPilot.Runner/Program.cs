@@ -94,7 +94,7 @@ if (OperatingSystem.IsLinux())
     if (caseName is not (
         "counter" or "counter-inspect" or "calculator" or "button-semantics" or
         "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or
-        "picker-fields" or "status-bar-band" or "textarea-key"))
+        "picker-fields" or "status-bar-band" or "textarea-key" or "data-grid-wheel"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
@@ -102,6 +102,8 @@ if (OperatingSystem.IsLinux())
         return UsageError("The Linux status-bar-band case requires -- --status-bar-band-form --min both; resize headroom is Win32-only.");
     if (caseName == "textarea-key" && childArguments is not ["--textarea"])
         return UsageError("The textarea-key case requires the opted-in --textarea fixture.");
+    if (caseName == "data-grid-wheel" && childArguments is not ["--data-grid-form", "--large"])
+        return UsageError("The data-grid-wheel case requires -- --data-grid-form --large.");
     if (caseName == "button-semantics" && childArguments is not ["--button-semantics"])
         return UsageError("The button-semantics case requires -- --button-semantics.");
     if (caseName == "progress-bar-form" && childArguments is not ["--progress-bar-form"])

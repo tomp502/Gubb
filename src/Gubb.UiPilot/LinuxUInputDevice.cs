@@ -7,9 +7,9 @@ namespace Gubb.UiPilot;
 /// <summary>One process-owned absolute pointer and keyboard exposed through Linux uinput.</summary>
 internal sealed class LinuxUInputDevice : IDisposable
 {
-    private const int EvSyn = 0, EvKey = 1, EvAbs = 3;
-    private const int AbsX = 0, AbsY = 1, BtnLeft = 0x110;
-    private const ulong UiSetEvBit = 0x40045564, UiSetKeyBit = 0x40045565, UiSetAbsBit = 0x40045567;
+    private const int EvSyn = 0, EvKey = 1, EvRel = 2, EvAbs = 3;
+    private const int AbsX = 0, AbsY = 1, RelHWheel = 6, RelWheel = 8, BtnLeft = 0x110;
+    private const ulong UiSetEvBit = 0x40045564, UiSetKeyBit = 0x40045565, UiSetRelBit = 0x40045566, UiSetAbsBit = 0x40045567;
     private const ulong UiDevCreate = 0x5501, UiDevDestroy = 0x5502;
     private const int InputEventSize = 24;
     private const ulong UiDevSetup = 0x405c5503, UiAbsSetup = 0x401c5504;
@@ -41,8 +41,11 @@ internal sealed class LinuxUInputDevice : IDisposable
     {
         int fd = checked((int)_stream.SafeFileHandle.DangerousGetHandle());
         Ioctl(fd, UiSetEvBit, EvKey);
+        Ioctl(fd, UiSetEvBit, EvRel);
         Ioctl(fd, UiSetEvBit, EvAbs);
         Ioctl(fd, UiSetKeyBit, BtnLeft);
+        Ioctl(fd, UiSetRelBit, RelWheel);
+        Ioctl(fd, UiSetRelBit, RelHWheel);
         // Advertise the ordinary key range so libinput recognises a keyboard as well as a pointer.
         for (int key = 1; key < 256; key++) Ioctl(fd, UiSetKeyBit, key);
         Ioctl(fd, UiSetAbsBit, AbsX);
@@ -86,6 +89,15 @@ internal sealed class LinuxUInputDevice : IDisposable
         WriteInputEvent(EvKey, BtnLeft, 0, recordInsertion);
         WriteInputEvent(EvSyn, 0, 0, null);
         _buttonDown = false;
+    }
+
+    internal void Wheel(bool horizontal, int detents, Action<int, int> recordInsertion)
+    {
+        if (detents is < -8 or > 8 || detents == 0)
+            throw new ArgumentOutOfRangeException(nameof(detents));
+        int code = horizontal ? RelHWheel : RelWheel;
+        WriteInputEvent(EvRel, code, detents, recordInsertion);
+        WriteEvent(EvSyn, 0, 0);
     }
 
     internal void Press(uint code, Action<int, int> recordInsertion)
