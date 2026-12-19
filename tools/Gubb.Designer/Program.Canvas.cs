@@ -340,8 +340,8 @@ internal static partial class Program
                 return Failure(request, "The canvas frame is stale. Render the current source before probing a drop.");
             try
             {
-                if (request.ControlKind is not ("label" or "button" or "textbox" or "container"))
-                    throw new InvalidOperationException("ControlKind must be label, button, textbox or container.");
+                if (!DesignerToolboxCatalogue.CanInsertInVisualStudio(request.ControlKind))
+                    throw new InvalidOperationException(ToolboxInsertionError(request.ControlKind));
                 if (!double.IsFinite(request.DropX) || !double.IsFinite(request.DropY))
                     throw new InvalidOperationException("Drop coordinates must be finite.");
                 if (current.HasPartials)
@@ -363,14 +363,32 @@ internal static partial class Program
             try
             {
                 ValidateSourceRequest(request);
+                if (!DesignerToolboxCatalogue.CanInsertInVisualStudio(request.ControlKind))
+                    throw new InvalidOperationException(ToolboxInsertionError(request.ControlKind));
                 CompileResult compiled = Compile(request, discovered);
-                string markup = Snippet(request.ControlKind, compiled.Description,
-                    out _, out _, out _);
+                if (request.InsertionOffset is not int offset)
+                    throw new InvalidOperationException("A source insertion offset is required to generate a control snippet.");
+                if (compiled.Partials.Count != 0 || compiled.PartialNodes.Count != 0)
+                    throw new InvalidOperationException("Control insertion into forms that use HTML partials is not supported.");
+                string markup = CreateVisualStudioStarterMarkup(compiled.Description, request.ControlKind,
+                    request.ControlKind == "container"
+                        ? compiled.Description.RootNodeIndex
+                        : FindStarterParent(compiled.Description, request.ControlKind),
+                    out string expectedKind, out string expectedTag, out string? expectedId);
+                string updated = InsertAtSourceOffset(request.Html, offset, markup);
+                Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(compiled.Inputs);
+                CompileResult candidate = CompileCandidate(request, updated, cssDrafts);
+                if (!SameCss(compiled.Inputs, candidate.Inputs) || candidate.Partials.Count != 0 ||
+                    candidate.PartialNodes.Count != 0 ||
+                    !TryFindInsertedNode(candidate.Description, request.FormPath, updated, offset,
+                        expectedKind, expectedTag, expectedId, out _))
+                    throw new InvalidOperationException("The control cannot be inserted at this source position.");
                 return new CanvasResponse
                 {
                     RequestId = request.RequestId,
                     Success = true,
                     CssPaths = compiled.Inputs.Select(input => input.Path).ToList(),
+                    InsertionOffset = offset,
                     InsertionMarkup = markup
                 };
             }
@@ -430,6 +448,8 @@ internal static partial class Program
             try
             {
                 ValidateRequest(request);
+                if (!DesignerToolboxCatalogue.CanInsertInVisualStudio(request.ControlKind))
+                    throw new InvalidOperationException(ToolboxInsertionError(request.ControlKind));
                 if (!current.Matches(request))
                     throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before dropping a control.");
                 var discovered = new List<RelativeCssInput>();
@@ -442,7 +462,7 @@ internal static partial class Program
                         out int? afterIndex, out int? beforeIndex, out _))
                     throw new InvalidOperationException("Drop on an unambiguous ordinary div using block or non-wrapping flex layout.");
 
-                string markup = Snippet(request.ControlKind, current.Description,
+                string markup = CreateVisualStudioStarterMarkup(current.Description, request.ControlKind, parentIndex,
                     out string expectedKind, out string expectedTag, out string? expectedId);
                 int offset = DesignerSourceEdits.ResolveInsertionOffset(request.Html, current.Description,
                     parentIndex, afterIndex, beforeIndex);
@@ -455,7 +475,8 @@ internal static partial class Program
                         expectedKind, expectedTag, expectedId, out int insertedIndex))
                     throw new InvalidOperationException("The compiler did not produce one intended direct child at the selected source position.");
                 int candidateParent = ParentOf(candidate.Description, insertedIndex);
-                if (candidateParent < 0 || !SameSourceNode(current.Description, candidate.Description,
+                if (candidateParent < 0 ||
+                    !SameSourceNode(current.Description, candidate.Description,
                         parentIndex, candidateParent, request.FormPath))
                     throw new InvalidOperationException("The candidate control is not a direct authored child of the selected div.");
                 return new CanvasResponse
@@ -622,21 +643,76 @@ internal static partial class Program
             return found;
         }
 
-        private static string Snippet(string kind, CompiledUiDescription model,
+        private static string CreateVisualStudioStarterMarkup(CompiledUiDescription model, string kind, int parentIndex,
             out string expectedKind, out string expectedTag, out string? expectedId)
         {
-            expectedId = kind == "container" ? null : NextId(model);
-            (string Markup, string Kind, string Tag) snippet = kind switch
+            if (!DesignerToolboxCatalogue.CanInsertInVisualStudio(kind))
+                throw new InvalidOperationException(ToolboxInsertionError(kind));
+
+            if (kind == "container")
             {
-                "label" => ($"<label id=\"{expectedId}\">Label</label>", "label", "label"),
-                "button" => ($"<button id=\"{expectedId}\" type=\"button\">Button</button>", "button", "button"),
-                "textbox" => ($"<input id=\"{expectedId}\" type=\"text\">", "textbox", "input"),
-                "container" => ("<div>\n</div>", "element", "div"),
-                _ => throw new InvalidOperationException("ControlKind must be label, button, textbox or container.")
-            };
-            expectedKind = snippet.Kind;
-            expectedTag = snippet.Tag;
-            return snippet.Markup;
+                expectedKind = "element";
+                expectedTag = "div";
+                expectedId = null;
+                return "<div>\n</div>";
+            }
+
+            CompiledUiDescription withStarter = DesignerEditor.CreateVisualStudioStarter(model, kind,
+                parentIndex, out int addedIndex);
+            CompiledNodeDefinition starter = withStarter.Nodes[addedIndex];
+            expectedKind = starter.Kind;
+            expectedTag = starter.Tag ?? string.Empty;
+            expectedId = starter.Id;
+
+            CompiledNodeDefinition[] nodesWithoutDesignerHandlers = withStarter.Nodes.Select(node =>
+                new CompiledNodeDefinition(node.Kind, node.Id, node.Tag, node.Classes, node.Properties,
+                    node.InlineStyle, node.Content,
+                    node.Events.Where(binding => binding.HandlerKey != NoopHandler).ToArray(), node.IsInstanceBoundary))
+                .ToArray();
+            var serializable = new CompiledUiDescription(nodesWithoutDesignerHandlers, withStarter.Rules,
+                withStarter.RootNodeIndex);
+            return HtmlSourceWriter.WriteSubtree(serializable, addedIndex);
+        }
+
+        private static string ToolboxInsertionError(string? kind)
+        {
+            foreach (DesignerToolboxEntry entry in DesignerToolboxCatalogue.Entries)
+            {
+                if (entry.Kind != kind) continue;
+                return entry.VisualStudioUnavailableReason ?? "This control cannot be inserted by the Visual Studio Designer.";
+            }
+            return "The selected control kind is not in the Designer toolbox.";
+        }
+
+        private static string InsertAtSourceOffset(string source, int offset, string markup)
+        {
+            if ((uint)offset > (uint)source.Length)
+                throw new InvalidOperationException("The source insertion offset is outside the form.");
+            if (offset > 0 && offset < source.Length && char.IsHighSurrogate(source[offset - 1]) &&
+                char.IsLowSurrogate(source[offset]))
+                throw new InvalidOperationException("The source insertion offset splits a Unicode character.");
+            return source.Insert(offset, markup);
+        }
+
+        private static int FindStarterParent(CompiledUiDescription model, string kind)
+        {
+            if (CanGenerateUnder(model.Nodes[model.RootNodeIndex], kind)) return model.RootNodeIndex;
+
+            for (int index = 0; index < model.Nodes.Count; index++)
+            {
+                CompiledNodeDefinition node = model.Nodes[index];
+                if (node.Kind == "element" && node.Tag == "div" && CanGenerateUnder(node, kind)) return index;
+            }
+            for (int index = 0; index < model.Nodes.Count; index++)
+                if (CanGenerateUnder(model.Nodes[index], kind)) return index;
+            throw new InvalidOperationException("This form has no parent that accepts toolbox controls.");
+        }
+
+        private static bool CanGenerateUnder(CompiledNodeDefinition parent, string kind)
+        {
+            if (parent.Kind is "tabview" or "splitcontainer") return false;
+            if (parent.Kind == "toolbar" && kind != "button") return false;
+            return true;
         }
 
         private static void ValidateRequest(CanvasRequest request)
