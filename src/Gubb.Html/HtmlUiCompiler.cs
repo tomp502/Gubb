@@ -1409,7 +1409,7 @@ public static class HtmlUiCompiler
             {
                 if (autofocusAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(autofocusAttribute.Value, "autofocus"))
                     Fail(autofocusAttribute.Offset, "autofocus must be bare, empty, or exactly \"autofocus\".");
-                if (kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rating" or "rangeslider" or "select"))
+                if (kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rating" or "rangeslider" or "select" or "component"))
                     Fail(autofocusAttribute.Offset, $"autofocus is unsupported for control kind '{kind}'.");
                 allowed = allowed.Append("autofocus").ToArray();
                 if (++autofocusCount > 1) Fail(autofocusAttribute.Offset, "A form can have only one autofocus control.");
