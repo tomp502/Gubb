@@ -11,7 +11,7 @@ namespace Gubb.Designer.CanvasProtocol;
 internal sealed class CanvasRequest
 {
     [DataMember(Order = 1)] public long RequestId { get; set; }
-    // Expected values are "render", "snippet", "probe", "drop" and "select".
+    // Expected values include "properties" and "set-property".
     [DataMember(Order = 2)] public string Operation { get; set; } = string.Empty;
     [DataMember(Order = 3)] public string FormPath { get; set; } = string.Empty;
     [DataMember(Order = 4)] public string ProjectRoot { get; set; } = string.Empty;
@@ -26,6 +26,8 @@ internal sealed class CanvasRequest
     [DataMember(Order = 11)] public double DropX { get; set; }
     [DataMember(Order = 12)] public double DropY { get; set; }
     [DataMember(Order = 13)] public string ControlKind { get; set; } = string.Empty;
+    [DataMember(Order = 14)] public int? NodeIndex { get; set; }
+    [DataMember(Order = 15)] public CanvasPropertyEdit? PropertyEdit { get; set; }
 }
 
 [DataContract]
@@ -54,6 +56,47 @@ internal sealed class CanvasResponse
     [DataMember(Order = 11)] public CanvasDropHint? DropHint { get; set; }
     [DataMember(Order = 12)] public List<CanvasSourceControl> SourceControls { get; set; } = new();
     [DataMember(Order = 13)] public int? SelectedNodeIndex { get; set; }
+    [DataMember(Order = 14)] public CanvasControlProperties? Properties { get; set; }
+    [DataMember(Order = 15)] public CanvasSourceReplacement? Replacement { get; set; }
+}
+
+[DataContract]
+internal sealed class CanvasControlProperties
+{
+    [DataMember(Order = 1)] public int NodeIndex { get; set; }
+    [DataMember(Order = 2)] public string ControlType { get; set; } = string.Empty;
+    [DataMember(Order = 3)] public string Id { get; set; } = string.Empty;
+    [DataMember(Order = 4)] public string Classes { get; set; } = string.Empty;
+    [DataMember(Order = 5)] public string Width { get; set; } = string.Empty;
+    [DataMember(Order = 6)] public string Height { get; set; } = string.Empty;
+    [DataMember(Order = 7)] public string? Text { get; set; }
+    [DataMember(Order = 8)] public string Colour { get; set; } = string.Empty;
+    [DataMember(Order = 9)] public double MeasuredWidth { get; set; }
+    [DataMember(Order = 10)] public double MeasuredHeight { get; set; }
+    [DataMember(Order = 11)] public bool CanEditIdentitySize { get; set; }
+    [DataMember(Order = 12)] public bool CanEditColour { get; set; }
+    [DataMember(Order = 13)] public string EditRestriction { get; set; } = string.Empty;
+}
+
+[DataContract]
+internal sealed class CanvasPropertyEdit
+{
+    [DataMember(Order = 1)] public string Group { get; set; } = string.Empty;
+    [DataMember(Order = 2)] public string Id { get; set; } = string.Empty;
+    [DataMember(Order = 3)] public string Classes { get; set; } = string.Empty;
+    [DataMember(Order = 4)] public string Width { get; set; } = string.Empty;
+    [DataMember(Order = 5)] public string Height { get; set; } = string.Empty;
+    [DataMember(Order = 6)] public string Text { get; set; } = string.Empty;
+    [DataMember(Order = 7)] public string Colour { get; set; } = string.Empty;
+    [DataMember(Order = 8)] public bool ConfirmIdChange { get; set; }
+}
+
+[DataContract]
+internal sealed class CanvasSourceReplacement
+{
+    [DataMember(Order = 1)] public int Offset { get; set; }
+    [DataMember(Order = 2)] public int Length { get; set; }
+    [DataMember(Order = 3)] public string Text { get; set; } = string.Empty;
 }
 
 [DataContract]

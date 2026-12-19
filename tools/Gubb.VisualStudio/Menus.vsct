@@ -9,6 +9,7 @@
       <IDSymbol name="OpenInGubbDesigner" value="0x0100" />
       <IDSymbol name="GubbViewGroup" value="0x1021" />
       <IDSymbol name="ShowGubbToolbox" value="0x0101" />
+      <IDSymbol name="ShowGubbProperties" value="0x0102" />
     </GuidSymbol>
   </Symbols>
   <Commands package="guidGubbDesignerPackage">
@@ -32,6 +33,12 @@
         <Parent guid="guidGubbDesignerCommands" id="GubbViewGroup" />
         <Strings>
           <ButtonText>Gubb Toolbox</ButtonText>
+        </Strings>
+      </Button>
+      <Button guid="guidGubbDesignerCommands" id="ShowGubbProperties" priority="0x0101" type="Button">
+        <Parent guid="guidGubbDesignerCommands" id="GubbViewGroup" />
+        <Strings>
+          <ButtonText>Gubb Properties</ButtonText>
         </Strings>
       </Button>
     </Buttons>

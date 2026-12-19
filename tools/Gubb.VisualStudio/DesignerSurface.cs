@@ -63,12 +63,15 @@ internal sealed class DesignerSurface : IDisposable
     private ITextSnapshot? _lastRequestedSnapshot;
     private ITextSnapshot? _displayedSnapshot;
     private long _requestId;
+    private long _latestRenderRequestId;
+    private ITrackingPoint? _propertySelectionPin;
     private long _displayedFrameId;
     private IReadOnlyList<CanvasSourceControl> _displayedSourceControls = Array.Empty<CanvasSourceControl>();
     private int? _selectedNodeIndex;
     private long _selectedNodeFrameId;
     private long _selectionGeneration;
     private bool _disposed;
+    private bool _applyingPropertyEdit;
     private bool _activated;
     private bool _hasInputOverride;
     private bool _previousInputOptionWasLocal;
@@ -112,6 +115,250 @@ internal sealed class DesignerSurface : IDisposable
     public event Action<IReadOnlyList<string>, bool>? CssPathsChanged;
     public event Action<long, int?>? SelectedNodeChanged;
     public event Action? HtmlSourceSelectionRequested;
+
+    public void RequestProperties(long frameId, int nodeIndex, Action<CanvasControlProperties?> completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!TryCreatePropertyRequest("properties", frameId, nodeIndex, out CanvasRequest? request,
+                out ITextSnapshot? snapshot, out string cssBufferStamp, out string cssDiskStamp, out _))
+        {
+            completed(null);
+            return;
+        }
+
+        _ = ReadPropertiesAsync(request!, snapshot!, frameId, nodeIndex, cssBufferStamp, cssDiskStamp, completed);
+    }
+
+    public void ApplyPropertyEdit(long frameId, int nodeIndex, CanvasPropertyEdit propertyEdit,
+        Func<bool> targetIsActive, Action<bool, string> completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!TryCreatePropertyRequest("set-property", frameId, nodeIndex, out CanvasRequest? request,
+                out ITextSnapshot? snapshot, out string cssBufferStamp, out string cssDiskStamp, out string failure))
+        {
+            completed(false, failure);
+            return;
+        }
+
+        request!.PropertyEdit = propertyEdit;
+        _ = ApplyPropertyEditAsync(request, snapshot!, frameId, nodeIndex, cssBufferStamp, cssDiskStamp,
+            targetIsActive, completed);
+    }
+
+    private bool TryCreatePropertyRequest(string operation, long frameId, int nodeIndex,
+        out CanvasRequest? request, out ITextSnapshot? snapshot, out string cssBufferStamp,
+        out string cssDiskStamp, out string failure)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        request = null;
+        snapshot = null;
+        cssBufferStamp = string.Empty;
+        cssDiskStamp = string.Empty;
+        failure = "The form changed. Wait for the preview to refresh, then try again.";
+
+        if (_disposed || !_activated || _view.IsClosed || _viewport is null || _cssCapture is null ||
+            _displayedSnapshot is not ITextSnapshot displayed ||
+            !ReferenceEquals(displayed, _buffer.CurrentSnapshot) || frameId != _displayedFrameId ||
+            _selectedNodeFrameId != frameId || _selectedNodeIndex != nodeIndex)
+            return false;
+
+        double width = _viewport.ActualWidth;
+        double height = _viewport.ActualHeight;
+        double scale = VisualTreeHelper.GetDpi(_viewport).DpiScaleX;
+        if (_mode != DesignerViewMode.Source &&
+            (Math.Abs(width - _displayedWidth) > 1 || Math.Abs(height - _displayedHeight) > 1 ||
+             Math.Abs(scale - _displayedScale) > 0.001))
+            return false;
+
+        List<CanvasCssDraft> cssDrafts;
+        try
+        {
+            cssDrafts = _cssCapture.Capture(out cssBufferStamp);
+        }
+        catch (Exception ex)
+        {
+            failure = $"Could not read open CSS documents: {ex.Message}";
+            return false;
+        }
+
+        cssDiskStamp = GetResolvedCssDiskStamp();
+        if (!string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal) ||
+            !string.Equals(cssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal))
+            return false;
+
+        snapshot = displayed;
+        request = new CanvasRequest
+        {
+            RequestId = ++_requestId,
+            Operation = operation,
+            FormPath = operation == "properties" ? string.Empty : _formPath,
+            ProjectRoot = operation == "properties" ? string.Empty : _projectRoot,
+            Html = operation == "properties" ? string.Empty : displayed.GetText(),
+            CssDrafts = operation == "properties" ? new List<CanvasCssDraft>() : cssDrafts,
+            Width = operation == "properties" ? 0 : _displayedWidth,
+            Height = operation == "properties" ? 0 : _displayedHeight,
+            Scale = operation == "properties" ? 0 : _displayedScale,
+            FrameId = frameId,
+            NodeIndex = nodeIndex
+        };
+        failure = string.Empty;
+        return true;
+    }
+
+    private async System.Threading.Tasks.Task ReadPropertiesAsync(CanvasRequest request, ITextSnapshot snapshot,
+        long frameId, int nodeIndex, string cssBufferStamp, string cssDiskStamp,
+        Action<CanvasControlProperties?> completed)
+    {
+        CanvasResponse? response = null;
+        try
+        {
+            response = await _worker.SendAsync(request).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
+
+        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (!IsCurrentPropertyRequest(request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp))
+        {
+            completed(null);
+            return;
+        }
+
+        completed(response is { Success: true, Properties: not null } &&
+            response.RequestId == request.RequestId && response.FrameId == frameId &&
+            response.Properties.NodeIndex == nodeIndex && response.SelectedNodeIndex == nodeIndex
+                ? response.Properties
+                : null);
+    }
+
+    private async System.Threading.Tasks.Task ApplyPropertyEditAsync(CanvasRequest request, ITextSnapshot snapshot,
+        long frameId, int nodeIndex, string cssBufferStamp, string cssDiskStamp,
+        Func<bool> targetIsActive, Action<bool, string> completed)
+    {
+        CanvasResponse? response = null;
+        try
+        {
+            response = await _worker.SendAsync(request).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            completed(false, $"Could not update the selected control: {ex.Message}");
+            return;
+        }
+
+        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (!IsCurrentPropertyRequest(request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp) ||
+            response is not { Success: true } || response.RequestId != request.RequestId ||
+            response.FrameId != frameId || response.SelectedNodeIndex != nodeIndex || !targetIsActive())
+        {
+            completed(false, response?.Error is { Length: > 0 } error
+                ? error
+                : "The form or its CSS changed before the edit could be applied. No source was changed.");
+            return;
+        }
+
+        if (response.Replacement is null)
+        {
+            completed(true, "Properties are unchanged.");
+            return;
+        }
+
+        if (response.Replacement.Offset < 0 || response.Replacement.Length < 0 ||
+            response.Replacement.Offset > snapshot.Length ||
+            response.Replacement.Length > snapshot.Length - response.Replacement.Offset)
+        {
+            completed(false, "The canvas worker returned an invalid source range. No source was changed.");
+            return;
+        }
+
+        if (!_undoHistories.TryGetHistory(_buffer, out ITextUndoHistory history))
+        {
+            completed(false, "Visual Studio did not provide undo history for this form, so no source was changed.");
+            return;
+        }
+
+        try
+        {
+            if (!targetIsActive())
+            {
+                completed(false, "The active form or selected control changed. No source was changed.");
+                return;
+            }
+
+            CanvasSourceControl? selectedControl = _displayedSourceControls.FirstOrDefault(control => control.NodeIndex == nodeIndex);
+            ITrackingPoint? propertySelectionPin = selectedControl is null
+                ? null
+                : snapshot.CreateTrackingPoint(selectedControl.StartOffset, PointTrackingMode.Negative);
+            using ITextUndoTransaction transaction = history.CreateTransaction("Edit Gubb control properties");
+            using ITextEdit edit = _buffer.CreateEdit();
+            if (!edit.Replace(response.Replacement.Offset, response.Replacement.Length, response.Replacement.Text))
+            {
+                transaction.Cancel();
+                completed(false, "Visual Studio did not accept the property edit.");
+                return;
+            }
+
+            _applyingPropertyEdit = true;
+            ITextSnapshot? applied;
+            try
+            {
+                applied = edit.Apply();
+            }
+            finally
+            {
+                _applyingPropertyEdit = false;
+            }
+            if (applied is null || edit.Canceled)
+            {
+                transaction.Cancel();
+                completed(false, "Visual Studio did not accept the property edit.");
+                return;
+            }
+
+            transaction.Complete();
+            _propertySelectionPin = propertySelectionPin;
+            _lastRequestedSnapshot = null;
+            _displayedSnapshot = null;
+            _refreshTimer.Stop();
+            _refreshTimer.Start();
+            completed(true, "Property edit applied. Use Visual Studio Undo or Save.");
+        }
+        catch (Exception ex)
+        {
+            completed(false, $"Could not apply the property edit: {ex.Message}");
+        }
+    }
+
+    private bool IsCurrentPropertyRequest(CanvasRequest request, ITextSnapshot snapshot, long frameId,
+        int nodeIndex, string cssBufferStamp, string cssDiskStamp)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_disposed || !_activated || _view.IsClosed ||
+            _viewport is null || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) ||
+            !ReferenceEquals(snapshot, _displayedSnapshot) || request.FrameId != _displayedFrameId ||
+            _selectedNodeFrameId != frameId || _selectedNodeIndex != nodeIndex ||
+            (_mode != DesignerViewMode.Source &&
+             (Math.Abs(_viewport.ActualWidth - _displayedWidth) > 1 ||
+              Math.Abs(_viewport.ActualHeight - _displayedHeight) > 1 ||
+              Math.Abs(VisualTreeHelper.GetDpi(_viewport).DpiScaleX - _displayedScale) > 0.001)))
+            return false;
+
+        try
+        {
+            string currentCssBufferStamp = CaptureCurrentCssBufferStamp();
+            string currentCssDiskStamp = GetResolvedCssDiskStamp();
+            return string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal) &&
+                string.Equals(cssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal) &&
+                string.Equals(currentCssBufferStamp, cssBufferStamp, StringComparison.Ordinal) &&
+                string.Equals(currentCssDiskStamp, cssDiskStamp, StringComparison.Ordinal);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     public void SetHtmlSourceSelected(bool selected) => _htmlSourceSelected = selected;
 
@@ -430,6 +677,7 @@ internal sealed class DesignerSurface : IDisposable
             Height = viewportHeight,
             Scale = dpiScale
         };
+        _latestRenderRequestId = requestId;
         _renderInFlight = true;
         SetStatus("Rendering current form…");
         _ = RenderAsync(request, snapshot, _mode, _lastWidth, _lastHeight, cssBufferStamp, cssDiskStamp, dpiScale);
@@ -457,7 +705,7 @@ internal sealed class DesignerSurface : IDisposable
             if (_disposed || !_activated || _view.IsClosed)
                 return;
 
-            if (request.RequestId != _requestId || response.RequestId != request.RequestId)
+            if (request.RequestId != _latestRenderRequestId || response.RequestId != request.RequestId)
                 return;
 
             if (mode != _mode || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot))
@@ -494,12 +742,23 @@ internal sealed class DesignerSurface : IDisposable
             _displayedCssBufferStamp = cssBufferStamp; _displayedCssDiskStamp = cssDiskStamp;
             _displayedWidth = width; _displayedHeight = height; _displayedScale = scale;
             UpdateCaretSelection();
+            if (_propertySelectionPin is not null)
+            {
+                SnapshotPoint pin = _propertySelectionPin.GetPoint(snapshot);
+                CanvasSourceControl? pinnedControl = _displayedSourceControls.FirstOrDefault(control => control.StartOffset == pin.Position);
+                _propertySelectionPin = null;
+                if (pinnedControl is not null)
+                {
+                    SetSelectedNode(pinnedControl.NodeIndex);
+                    ShowSelectedControl(pinnedControl);
+                }
+            }
             SetStatus("Rendered from the current Visual Studio buffer.");
         }
         catch (Exception ex)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            if (!_disposed && request.RequestId == _requestId && !_view.IsClosed) SetStatus($"Canvas preview unavailable: {ex.Message}");
+            if (!_disposed && request.RequestId == _latestRenderRequestId && !_view.IsClosed) SetStatus($"Canvas preview unavailable: {ex.Message}");
         }
         finally
         {
@@ -541,6 +800,8 @@ internal sealed class DesignerSurface : IDisposable
     private void OnCaretPositionChanged(object? sender, CaretPositionChangedEventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        if (!_applyingPropertyEdit)
+            _propertySelectionPin = null;
         _selectionGeneration++;
         UpdateCaretSelection();
     }
@@ -625,6 +886,7 @@ internal sealed class DesignerSurface : IDisposable
     private void OnCanvasMouseLeftButtonDown(object sender, MouseButtonEventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        _propertySelectionPin = null;
         if (_mode == DesignerViewMode.Source || _renderInFlight || _dropInFlight || _viewport is null)
             return;
 
