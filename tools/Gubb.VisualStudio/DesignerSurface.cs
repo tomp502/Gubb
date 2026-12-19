@@ -91,7 +91,6 @@ internal sealed class DesignerSurface : IDisposable
     private ITextSnapshot? _structureDragSnapshot;
     private bool _structureDragStarted;
     private CanvasDropHint? _structureDropHint;
-    private int? _structureInsertionOffset;
     private long _structureDragGeneration;
     private bool _structureProbeInFlight;
     private double _resizeChangeWidth;
@@ -162,116 +161,92 @@ internal sealed class DesignerSurface : IDisposable
         _ = ReadPropertiesAsync(request!, snapshot!, frameId, nodeIndex, cssBufferStamp, cssDiskStamp, completed);
     }
 
-    public void ExecuteCodeBehindAction(long frameId, int nodeIndex, CanvasControlProperties properties,
-        string action, string eventName, string handlerKey, string methodName,
+    public void ExecuteCodeBehindAction(long frameId, int nodeIndex, string action, string eventName,
+        string handlerKey, string methodName,
         Func<bool> targetIsActive, Action<bool, string> completed)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (!TryCreatePropertyRequest("code-behind", frameId, nodeIndex, out CanvasRequest? request,
+        string operation = action switch
+        {
+            "create-handler" or "bind-handler" => "set-event",
+            "go-to-handler" => "properties",
+            _ => "code-behind"
+        };
+        if (!TryCreatePropertyRequest(operation, frameId, nodeIndex, out CanvasRequest? request,
                 out ITextSnapshot? snapshot, out string cssBufferStamp, out string cssDiskStamp, out string failure))
         {
             completed(false, failure);
             return;
         }
 
+        if (operation == "set-event")
+            request!.EventEdit = new CanvasEventEdit { EventName = eventName, HandlerKey = handlerKey };
+
         _ = ExecuteCodeBehindActionAsync(request!, snapshot!, frameId, nodeIndex, cssBufferStamp,
-            cssDiskStamp, properties, action, eventName, handlerKey, methodName, targetIsActive, completed);
+            cssDiskStamp, action, handlerKey, methodName, targetIsActive, completed);
     }
 
     private async System.Threading.Tasks.Task ExecuteCodeBehindActionAsync(CanvasRequest request,
         ITextSnapshot snapshot, long frameId, int nodeIndex, string cssBufferStamp, string cssDiskStamp,
-        CanvasControlProperties properties, string action, string eventName, string handlerKey, string methodName,
+        string action, string handlerKey, string methodName,
         Func<bool> targetIsActive, Action<bool, string> completed)
     {
-        CanvasResponse? response;
-        try
-        {
-            response = await _worker.SendAsync(request).ConfigureAwait(false);
-        }
-        catch (Exception error)
-        {
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            completed(false, $"Could not read the form code model: {error.Message}");
-            return;
-        }
-
-        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-        bool codeModelRequestIsCurrent = IsCurrentPropertyRequest(
-            request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp);
-        if (!codeModelRequestIsCurrent || !targetIsActive())
-        {
-            completed(false, "The form or selected control changed. No code-behind edit was started.");
-            return;
-        }
-
-        if (response is not { Success: true, CodeModel: not null } ||
-            response.RequestId != request.RequestId || response.FrameId != frameId)
-        {
-            completed(false, response?.Error is { Length: > 0 } error
-                ? error
-                : "The canvas worker did not return a current code model.");
-            return;
-        }
-
-        CanvasCodeModel codeModel = response.CodeModel;
+        CanvasCodeModel? codeModel = null;
         CanvasSourceReplacement? replacement = null;
-        if (string.Equals(action, "bind-handler", StringComparison.Ordinal) ||
-            string.Equals(action, "create-handler", StringComparison.Ordinal))
+        if (action != "go-to-handler")
         {
-            if (!TryCreatePropertyRequest("set-event", frameId, nodeIndex, out CanvasRequest? eventRequest,
-                    out ITextSnapshot? eventSnapshot, out string eventCssBufferStamp, out string eventCssDiskStamp,
-                    out string eventFailure))
-            {
-                completed(false, eventFailure);
-                return;
-            }
-
-            if (!ReferenceEquals(snapshot, eventSnapshot) ||
-                !string.Equals(cssBufferStamp, eventCssBufferStamp, StringComparison.Ordinal) ||
-                !string.Equals(cssDiskStamp, eventCssDiskStamp, StringComparison.Ordinal))
-            {
-                completed(false, "The form or its CSS changed while preparing the event edit. No source was changed.");
-                return;
-            }
-
-            eventRequest!.EventEdit = new CanvasEventEdit { EventName = eventName, HandlerKey = handlerKey };
-            CanvasResponse? eventResponse;
+            CanvasResponse? response;
             try
             {
-                eventResponse = await _worker.SendAsync(eventRequest).ConfigureAwait(false);
+                response = await _worker.SendAsync(request).ConfigureAwait(false);
             }
             catch (Exception error)
             {
                 await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                completed(false, $"Could not prepare the event binding: {error.Message}");
+                completed(false, action == "regenerate-controls"
+                    ? $"Could not read the form code model: {error.Message}"
+                    : $"Could not prepare the event binding: {error.Message}");
                 return;
             }
 
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            bool eventRequestIsCurrent = IsCurrentPropertyRequest(eventRequest, eventSnapshot!, frameId,
-                nodeIndex, eventCssBufferStamp, eventCssDiskStamp);
-            if (!eventRequestIsCurrent || !targetIsActive())
+            bool requestIsCurrent = IsCurrentPropertyRequest(
+                request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp);
+            if (!requestIsCurrent || !targetIsActive())
             {
-                completed(false, "The form or selected control changed. No source was changed.");
+                completed(false, action == "regenerate-controls"
+                    ? "The form or selected control changed. No code-behind edit was started."
+                    : "The form or selected control changed. No source was changed.");
                 return;
             }
 
-            if (eventResponse is not { Success: true, CodeModel: not null, Replacement: not null } ||
-                eventResponse.RequestId != eventRequest.RequestId || eventResponse.FrameId != frameId ||
-                eventResponse.SelectedNodeIndex != nodeIndex)
+            bool responseIsCurrent = response is { Success: true, CodeModel: not null } &&
+                response.RequestId == request.RequestId && response.FrameId == frameId;
+            if (!responseIsCurrent)
             {
-                completed(false, eventResponse?.Error is { Length: > 0 } error
+                completed(false, response?.Error is { Length: > 0 } error
                     ? error
-                    : "The canvas worker did not return the requested event binding.");
+                    : "The canvas worker did not return a current code model.");
                 return;
             }
 
-            codeModel = eventResponse.CodeModel;
-            replacement = eventResponse.Replacement;
+            codeModel = response!.CodeModel;
+            if (request.Operation == "set-event")
+            {
+                if (response.Replacement is null || response.SelectedNodeIndex != nodeIndex)
+                {
+                    completed(false, response.Error.Length > 0
+                        ? response.Error
+                        : "The canvas worker did not return the requested event binding.");
+                    return;
+                }
+
+                replacement = response.Replacement;
+            }
         }
 
-        bool actionRequestIsCurrent = IsCurrentPropertyRequest(
-            request, snapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp);
+        bool actionRequestIsCurrent = IsCurrentPropertyRequest(request, snapshot, frameId, nodeIndex,
+            cssBufferStamp, cssDiskStamp);
         if (!actionRequestIsCurrent || !targetIsActive())
         {
             completed(false, "The form or selected control changed. No source was changed.");
@@ -285,7 +260,7 @@ internal sealed class DesignerSurface : IDisposable
                 targetIsActive();
         }
 
-        _ = _codeBehind.ExecuteAsync(_hierarchy, _itemId, _formPath, action, codeModel, properties,
+        _ = _codeBehind.ExecuteAsync(_hierarchy, _itemId, _formPath, action, codeModel,
             handlerKey, methodName, _buffer, snapshot, replacement, StillCurrent, completed);
     }
 
@@ -1677,7 +1652,6 @@ internal sealed class DesignerSurface : IDisposable
         {
             _structureDragGeneration++;
             _structureDropHint = null;
-            _structureInsertionOffset = null;
             HideDropHint();
         }
         _structureDragPoint = point;
@@ -1706,7 +1680,7 @@ internal sealed class DesignerSurface : IDisposable
 
         Point point = _viewport is null ? _structureDragPoint : args.GetPosition(_viewport);
         bool shouldMove = _structureDragStarted && _structureDropHint is not null &&
-            _structureInsertionOffset.HasValue && point == _structureDragPoint;
+            point == _structureDragPoint;
         bool dragWasStarted = _structureDragStarted;
         int? nodeIndex = _structureDragNodeIndex;
         long frameId = _structureDragFrameId;
@@ -1745,7 +1719,6 @@ internal sealed class DesignerSurface : IDisposable
         _structureDragStarted = false;
         _structureDragGeneration++;
         _structureDropHint = null;
-        _structureInsertionOffset = null;
         HideDropHint();
         if (Mouse.Captured == _viewport)
             Mouse.Capture(null);
@@ -1800,10 +1773,9 @@ internal sealed class DesignerSurface : IDisposable
         }
 
         string cssBufferStamp;
-        List<CanvasCssDraft> cssDrafts;
         try
         {
-            cssDrafts = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
+            _cssCapture.CaptureStamp(out cssBufferStamp, _resolvedCssPaths);
         }
         catch (Exception ex)
         {
@@ -1827,13 +1799,6 @@ internal sealed class DesignerSurface : IDisposable
         {
             RequestId = ++_requestId,
             Operation = "move-probe",
-            FormPath = _formPath,
-            ProjectRoot = _projectRoot,
-            Html = snapshot.GetText(),
-            CssDrafts = cssDrafts,
-            Width = _displayedWidth,
-            Height = _displayedHeight,
-            Scale = scale,
             FrameId = frameId,
             NodeIndex = nodeIndex,
             DropX = probePoint.X,
@@ -1868,7 +1833,6 @@ internal sealed class DesignerSurface : IDisposable
             if (!response.Success)
             {
                 _structureDropHint = null;
-                _structureInsertionOffset = null;
                 HideDropHint();
                 SetStatus(string.IsNullOrWhiteSpace(response.Error)
                     ? "This control cannot be moved to that location."
@@ -1883,14 +1847,12 @@ internal sealed class DesignerSurface : IDisposable
                 offset < 0 || offset > snapshot.Length)
             {
                 _structureDropHint = null;
-                _structureInsertionOffset = null;
                 HideDropHint();
                 SetStatus("Move to a supported container with an unambiguous insertion point.");
                 return;
             }
 
             _structureDropHint = response.DropHint;
-            _structureInsertionOffset = offset;
             ShowDropHint(response.DropHint);
         }
         catch (Exception ex)
@@ -2364,7 +2326,7 @@ internal sealed class DesignerSurface : IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_cssCapture is null) return "unavailable";
-        _ = _cssCapture.Capture(out string stamp, _resolvedCssPaths);
+        _cssCapture.CaptureStamp(out string stamp, _resolvedCssPaths);
         return stamp;
     }
     private void ApplyMode()

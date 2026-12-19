@@ -277,7 +277,7 @@ internal static partial class Program
                 return Failure(request, "The canvas frame is stale. Render the current source before moving a control.");
             try
             {
-                if (request.NodeIndex is not int index || !current.TryGetControlProperties(index, out _))
+                if (request.NodeIndex is not int index || !current.HasSourceControl(index))
                     throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
                 if (!double.IsFinite(request.DropX) || !double.IsFinite(request.DropY))
                     throw new InvalidOperationException("Move coordinates must be finite.");
@@ -314,7 +314,7 @@ internal static partial class Program
                     throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
                 if (current.HasPartials || current.PartialNodes.Contains(index))
                     throw new InvalidOperationException("Structure edits on HTML partials are not supported.");
-                if (edit.Kind is "move" or "resize" && !current.TryGetControlProperties(index, out _))
+                if (edit.Kind is "move" or "resize" && !current.HasSourceControl(index))
                     throw new InvalidOperationException("The selected source node has no visible canvas bounds.");
                 if (edit.Kind is "move" or "resize" && DesignerSourceEdits.IsAuthoredMenuNode(current.Description, index))
                     throw new InvalidOperationException("Authored menu controls cannot be edited in the canvas.");
@@ -496,7 +496,7 @@ internal static partial class Program
             if (!double.IsFinite(edit.ChangeWidth) || !double.IsFinite(edit.ChangeHeight))
                 throw new InvalidOperationException("Resize changes must be finite.");
             if (edit.ChangeWidth == 0 && edit.ChangeHeight == 0) return request.Html;
-            if (!current.TryGetControlProperties(index, out _))
+            if (!current.HasSourceControl(index))
                 throw new InvalidOperationException("The selected control has no measured canvas bounds.");
             if (!current.TryGetLayoutBox(index, out LayoutBox box))
                 throw new InvalidOperationException("The selected control has no current layout box.");
@@ -706,7 +706,8 @@ internal static partial class Program
                     throw new InvalidOperationException("A source node and property edit are required.");
                 if (!current.Matches(request))
                     throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before editing properties.");
-                if (!current.TryGetControlProperties(index, out _))
+                if (!current.HasSourceControl(index) ||
+                    DesignerSourceEdits.IsAuthoredMenuNode(current.Description, index))
                     throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
 
                 var discovered = new List<RelativeCssInput>();
@@ -1580,9 +1581,8 @@ internal static partial class Program
         internal bool TryGetControlProperties(int index, out CanvasControlProperties properties)
         {
             properties = new CanvasControlProperties { NodeIndex = index };
-            if (!_sourceControlIndices.Contains(index) || (uint)index >= (uint)Description.Nodes.Count ||
-                PartialNodes.Contains(index)) return false;
-            bool hasPlacement = TryGetVisiblePlacement(index, out LogicalBounds visiblePlacement);
+            if (!HasSourceControl(index)) return false;
+            bool hasPlacement = TryGetLayoutBox(index, out LayoutBox layoutBox);
             CompiledNodeDefinition node = Description.Nodes[index];
             if (DesignerSourceEdits.IsAuthoredMenuNode(Description, index)) return false;
             bool textSupported = node.Kind is "label" or "button" or "splitbutton" or "textbox";
@@ -1624,8 +1624,8 @@ internal static partial class Program
                 Height = DesignerSourceEdits.InlineDimensionText(node, "height"),
                 Text = text,
                 Colour = colourText,
-                MeasuredWidth = hasPlacement ? visiblePlacement.Width : 0,
-                MeasuredHeight = hasPlacement ? visiblePlacement.Height : 0,
+                MeasuredWidth = hasPlacement ? layoutBox.BorderBox.Width : 0,
+                MeasuredHeight = hasPlacement ? layoutBox.BorderBox.Height : 0,
                 CanEditIdentitySize = !HasPartials,
                 CanEditColour = !HasPartials && (colour?.Value.Value is RgbColor || colour is null),
                 HasMeasuredPlacement = hasPlacement,
@@ -1637,6 +1637,11 @@ internal static partial class Program
             };
             return true;
         }
+
+        internal bool HasSourceControl(int index) =>
+            (uint)index < (uint)Description.Nodes.Count &&
+            _sourceControlIndices.Contains(index) &&
+            !PartialNodes.Contains(index);
 
         private List<CanvasPropertyOrigin> BuildPropertyOrigins(int index)
         {

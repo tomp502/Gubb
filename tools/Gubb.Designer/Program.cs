@@ -585,47 +585,6 @@ internal static partial class Program
             Increment = 1
         };
         private readonly ColourField _colour = CreateColourField();
-        private readonly DropDownList _addKind = new(
-            [
-                new DropDownOption("Label", "label"),
-                new DropDownOption("Button", "button"),
-                new DropDownOption("TextBox", "textbox"),
-                new DropDownOption("Slider", "slider"),
-                new DropDownOption("RangeSlider", "rangeslider"),
-                new DropDownOption("ProgressBar", "progress"),
-                new DropDownOption("Rating", "rating"),
-                new DropDownOption("CheckBox", "checkbox"),
-                new DropDownOption("DropDownList", "select"),
-                new DropDownOption("ListBox", "listbox"),
-                new DropDownOption("TreeView", "treeview"),
-                new DropDownOption("GroupBox", "groupbox"),
-                new DropDownOption("Expander", "expander"),
-                new DropDownOption("ScrollPanel", "scrollpanel"),
-                new DropDownOption("TimePicker", "timepicker"),
-                new DropDownOption("ColourPicker", "colourpicker"),
-                new DropDownOption("DatePicker", "datepicker"),
-                new DropDownOption("FileBrowser", "filebrowser"),
-                new DropDownOption("DomainUpDown", "domainupdown"),
-                new DropDownOption("BarChart", "barchart"),
-                new DropDownOption("NumericUpDown", "numericupdown"),
-                new DropDownOption("ToggleButton", "togglebutton"),
-                new DropDownOption("LinkLabel", "linklabel"),
-                new DropDownOption("ComboBox", "combobox"),
-                new DropDownOption("ListView", "listview"),
-                new DropDownOption("ToolBar", "toolbar"),
-                new DropDownOption("TextEditor", "textarea"),
-                new DropDownOption("ColourField", "colourfield"),
-                new DropDownOption("TabView", "tabview"),
-                new DropDownOption("SplitContainer", "splitcontainer"),
-                new DropDownOption("PropertyGrid", "propertygrid"),
-                new DropDownOption("DataGrid", "datagrid"),
-                new DropDownOption("RichTextView", "richtextview"),
-                new DropDownOption("StatusBar", "statusbar"),
-                new DropDownOption("Calendar", "calendar"),
-                new DropDownOption("Image", "image"),
-                new DropDownOption("RadioButton group", "radiobutton"),
-                new DropDownOption("ScrollBar with viewport", "scrollbar")
-            ], selectedIndex: 0);
         private readonly TextEditor _inlineStyle = new(null)
         {
             Highlighting = TextEditorHighlighting.FollowTheme(TextEditorLanguage.Css,
@@ -690,7 +649,6 @@ internal static partial class Program
         private readonly Button _promptSave = new("Save");
         private readonly Button _promptDiscard = new("Discard");
         private readonly Button _promptCancel = new("Cancel");
-        private const int DragPageSize = 6;
         private const string ImageStarterPayload = "iVBORw0KGgoAAAANSUhEUgAAAIAAAABQCAYAAADRAH3kAAABD0lEQVR42u3bsQ2AMAwAwexCkyaTMASrMB4NQ9CwAXWgQrQIFAl8ln4B60o7LaXUyOWpD10CAAAAAAAAAAAAAAAAAAAAAIBLbw0AZ6lxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAgBAAAAADASRgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPwCQh7VGbpu70AEAAAAAAAAAAAAAAAAAAHyv8UnHEu4GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeA0DAAAAAAAAAAAAAAAAAABo2g4J7kixcHQ2LgAAAABJRU5ErkJggg==";
         private static readonly (string Kind, string Caption)[] PaletteKinds = DesignerToolboxCatalogue.Entries
             .Where(entry => entry.Standalone)
@@ -702,8 +660,8 @@ internal static partial class Program
                 .Select(item => item.Kind).ToArray()))
             .ToArray();
         private static readonly StyleSheet DesignerChromeStyles = CreateDesignerChromeStyles();
-        private readonly Button[] _dragButtons = Enumerable.Range(0, DragPageSize).Select(_ => new Button("")).ToArray();
-        private readonly Button[] _dragRepresentations = Enumerable.Range(0, DragPageSize).Select(_ => new Button("New control")).ToArray();
+        private readonly Button _sourceLabelDragButton = new("Label");
+        private readonly Button _sourceLabelDragRepresentation = new("New Label");
         private readonly TextBox _toolboxSearch = new() { Placeholder = "Search controls" };
         private readonly Label _addTargetHint = new() { FontSize = 12 };
         private readonly TreeView _toolbox = new() { IsTabStop = true };
@@ -711,9 +669,6 @@ internal static partial class Program
         private bool _rebuildingToolbox;
         private bool _toolboxFilterActive;
         private bool _toolboxEnabledBeforePrompt;
-        private readonly Button _palettePrevious = new("‹") { IsEnabled = false };
-        private readonly Button _paletteNext = new("›");
-        private readonly Label _palettePageLabel = new() { Text = "1/6", FontSize = 12 };
         private readonly Button _statusPrevious = new("Prev msg") { IsEnabled = false };
         private readonly Button _statusNext = new("Next msg") { IsEnabled = false };
         private UiPostHandle? _posts;
@@ -773,7 +728,6 @@ internal static partial class Program
         private bool _cssVisible;
         private int _statusPage;
         private int _statusPageCount = 1;
-        private int _palettePage;
         private int _statusLineCharacters = 76;
         private bool _disposed;
         private LogicalBounds _lastViewport = new(0, 0, 1180, 760);
@@ -950,9 +904,6 @@ internal static partial class Program
             _promptCancel.Click += (_, _) => CancelPrompt();
             _statusPrevious.Click += (_, _) => PageStatus(-1);
             _statusNext.Click += (_, _) => PageStatus(1);
-            _palettePrevious.Click += (_, _) => PagePalette(-1);
-            _paletteNext.Click += (_, _) => PagePalette(1);
-            _addKind.SelectionChanged += (_, args) => ShowPaletteKind(args.NewValue);
             _toolboxSearch.TextChanged += (_, _) => RefreshToolbox();
             _toolbox.SelectionChanged += (_, _) =>
             {
@@ -1051,7 +1002,6 @@ internal static partial class Program
             _numericValue.Id = "designer-property-number";
             _applyInspectorFields.Id = "designer-property-apply-fields";
             _applyPropertiesButton.Id = "designer-property-apply-content";
-            _addKind.Id = "designer-toolbox-add-kind";
             _toolboxTabButton.Click += (_, _) => SelectLeftToolView(LeftToolView.Toolbox);
             _filesTabButton.Click += (_, _) => SelectLeftToolView(LeftToolView.Files);
             _outlineTabButton.Click += (_, _) => SelectPanel(LeftToolView.Toolbox, outline: true, properties: false);
@@ -1275,18 +1225,12 @@ internal static partial class Program
             _toolCanvas.AddChild(_formFiles);
             _toolCanvas.AddChild(_addTargetHint); _chromeControls.Add(_addTargetHint);
             _toolCanvas.AddChild(_toolbox);
-            _toolCanvas.AddChild(_addKind); _chromeControls.Add(_addKind);
             _toolCanvas.AddChild(add); _chromeControls.Add(add);
-            foreach (Control control in new Control[] { _palettePrevious, _palettePageLabel, _paletteNext })
-            { _toolCanvas.AddChild(control); _chromeControls.Add(control); }
-            foreach (Button dragButton in _dragButtons)
-            {
-                dragButton.LocalStyle.Set(StyleProperties.FontSize, 12d);
-                _toolCanvas.AddChild(dragButton); _chromeControls.Add(dragButton);
-            }
+            _sourceLabelDragButton.LocalStyle.Set(StyleProperties.FontSize, 12d);
+            _toolCanvas.AddChild(_sourceLabelDragButton); _chromeControls.Add(_sourceLabelDragButton);
             foreach (var group in ToolboxGroups) _toolboxExpansion[group.Key] = true;
             RefreshToolbox();
-            RefreshPaletteSlots();
+            RefreshSourceLabelDrag();
             _previewCanvas.AddChild(_framePreview); _chromeControls.Add(_framePreview);
             _previewCanvas.AddChild(_preview); _chromeControls.Add(_preview);
             _workSplit.PreferredFirstSizeChanged += (_, args) =>
@@ -1369,15 +1313,12 @@ internal static partial class Program
             _colour.Swatch.IsEnabled = false;
             _inlineStyle.IsEnabled = false;
             _applyInlineStyleButton.IsEnabled = false;
-            _addKind.IsEnabled = false;
             _toolboxSearch.IsEnabled = false;
             _toolbox.IsEnabled = false;
-            _palettePrevious.IsEnabled = false;
-            _paletteNext.IsEnabled = false;
             _applyPropertiesButton.IsEnabled = false;
             foreach (string caption in new[] { "Run", "Clear colour", "Remove", "Up", "Down" })
                 FindButton(caption).IsEnabled = false;
-            foreach (Button button in _dragButtons) button.IsEnabled = false;
+            _sourceLabelDragButton.IsEnabled = false;
         }
 
         private void RefreshRelativeCssModeControls()
@@ -1402,13 +1343,12 @@ internal static partial class Program
             _colour.Swatch.IsEnabled = true;
             bool canEditSelectedInlineStyle = _inlineStyle.IsEnabled;
             _applyInlineStyleButton.IsEnabled = _cssInputs.Count == 0 && canEditSelectedInlineStyle;
-            _addKind.IsEnabled = true;
             _toolboxSearch.IsEnabled = !PreserveSource;
             _toolbox.IsEnabled = !PreserveSource;
             _applyPropertiesButton.IsEnabled = true;
             foreach (string caption in new[] { "Run", "Clear colour", "Remove", "Up", "Down" })
                 FindButton(caption).IsEnabled = true;
-            RefreshPaletteSlots();
+            RefreshSourceLabelDrag();
             ApplyLayout(_lastViewport);
         }
 
@@ -1430,19 +1370,14 @@ internal static partial class Program
             _colour.Swatch.IsEnabled = false;
             _inlineStyle.IsEnabled = false;
             _applyInlineStyleButton.IsEnabled = false;
-            _addKind.ReplaceOptions([new DropDownOption("Label", "label")], 0);
-            _addKind.IsEnabled = false;
             _toolboxSearch.IsEnabled = false;
             _toolbox.IsEnabled = false;
-            _palettePrevious.IsEnabled = false;
-            _paletteNext.IsEnabled = false;
             foreach (string caption in new[] { "Run", "Clear colour", "Remove" })
                 FindButton(caption).IsEnabled = false;
             _applyPropertiesButton.IsEnabled = false;
             FindButton("Up").IsEnabled = false;
             FindButton("Down").IsEnabled = false;
-            for (int i = 1; i < _dragButtons.Length; i++) _dragButtons[i].IsEnabled = false;
-            RefreshPaletteSlots();
+            RefreshSourceLabelDrag();
         }
 
         private static string SourceOnlyStatus(string message) =>
@@ -1549,8 +1484,8 @@ internal static partial class Program
             _formFileIcons = null;
             _preview.ElementClicked -= PreviewElementClicked;
             _outline.SelectionChanged -= OutlineSelectionChanged;
-            foreach (Button representation in _dragRepresentations)
-                try { representation.Dispose(); } catch (Exception caught) { error = error is null ? caught : new AggregateException(error, caught); }
+            try { _sourceLabelDragRepresentation.Dispose(); }
+            catch (Exception caught) { error = error is null ? caught : new AggregateException(error, caught); }
             try { _dragTargetRegistration?.Dispose(); } catch (Exception caught) { error = error is null ? caught : new AggregateException(error, caught); }
             _dragTargetRegistration = null;
             _dragDrop = null;
@@ -2110,9 +2045,11 @@ internal static partial class Program
             SetIfChanged(_toolboxSearch.LocalStyle, LayoutProperties.Display, showToolbox ? LayoutDisplay.Block : LayoutDisplay.None);
             SetIfChanged(_addTargetHint.LocalStyle, LayoutProperties.Display, toolboxPage ? LayoutDisplay.Block : LayoutDisplay.None);
             SetIfChanged(FindButton("Add").LocalStyle, LayoutProperties.Display,
-                legacyPalette || showToolbox ? LayoutDisplay.Block : LayoutDisplay.None);
-            foreach (UiElement control in new UiElement[] { _addKind, _palettePrevious, _palettePageLabel, _paletteNext }.Concat(_dragButtons))
-                SetIfChanged(control.LocalStyle, LayoutProperties.Display, legacyPalette ? LayoutDisplay.Block : LayoutDisplay.None);
+                showToolbox ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_sourceLabelDragButton.LocalStyle, LayoutProperties.Display,
+                legacyPalette ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_sourceLabelDragButton.LocalStyle, StyleProperties.Visibility,
+                legacyPalette ? VisibilityMode.Visible : VisibilityMode.Hidden);
 
             if (!toolboxPage)
             {
@@ -2132,20 +2069,10 @@ internal static partial class Program
             }
             if (legacyPalette)
             {
-                double addWidth = Math.Min(72, Math.Max(58, width * .32));
-                double addX = width - 8 - addWidth;
-                PlaceChrome(_addKind, 4, 4, Math.Max(1, addX - 12), 30);
-                PlaceChrome(FindButton("Add"), addX, 4, addWidth, 30);
-                PlaceChrome(_palettePrevious, 4, 38, 24, 26);
-                PlaceChrome(_palettePageLabel, 32, 38, 40, 26);
-                PlaceChrome(_paletteNext, 76, 38, 24, 26);
-                int columns = width < 170 ? 2 : 3;
-                double cell = Math.Max(1, (width - (columns - 1) * 4 - 8) / columns);
-                for (int i = 0; i < _dragButtons.Length; i++)
-                    PlaceChrome(_dragButtons[i], 4 + (i % columns) * (cell + 4), 70 + (i / columns) * 24, cell, 20);
-                double paletteHeight = 76 + ((_dragButtons.Length + columns - 1) / columns) * 24;
-                PlaceChrome(_addTargetHint, 4, paletteHeight + 4, width - 8, 32);
-                return paletteHeight + 44;
+                PlaceChrome(_sourceLabelDragButton, 8, 8, width - 16, 28);
+                double hintHeight = WrappedTextHeight(_addTargetHint.Text, Math.Max(1, width - 16), 12);
+                PlaceChrome(_addTargetHint, 8, 42, width - 16, hintHeight);
+                return 46 + hintHeight;
             }
 
             if (showToolbox)
@@ -5471,12 +5398,6 @@ internal static partial class Program
             RefreshEditor();
         }
 
-        private void ShowPaletteKind(string? kind)
-        {
-            int index = Array.FindIndex(PaletteKinds, item => item.Kind == kind);
-            if (index >= 0) PagePalette(index / DragPageSize - _palettePage);
-        }
-
         private void RefreshToolbox()
         {
             RetireDragSource();
@@ -5516,7 +5437,7 @@ internal static partial class Program
             _toolbox.IsEnabled = !PreserveSource && !SourceOnly && !_promptVisible;
             _toolboxSearch.IsEnabled = !PreserveSource && !SourceOnly && !_promptVisible;
             RefreshAddPresentation();
-            RefreshPaletteSlots();
+            RefreshSourceLabelDrag();
             RegisterDragSourceIfReady();
             KeepPromptControlsDisabled();
         }
@@ -5610,38 +5531,10 @@ internal static partial class Program
             return (new ToolboxAddTarget(model, kind, parentIndex, after), $"Add {caption} inside <{parentName}> {position}.", false);
         }
 
-        private void PagePalette(int delta)
+        private void RefreshSourceLabelDrag()
         {
-            if (SourceOnly || PreserveSource) return;
-            int pageCount = (PaletteKinds.Length + DragPageSize - 1) / DragPageSize;
-            int next = Math.Clamp(_palettePage + delta, 0, pageCount - 1);
-            if (next == _palettePage) return;
-            RetireDragSource();
-            unchecked { _dragRevision++; }
-            _palettePage = next;
-            RefreshPaletteSlots();
-            RegisterDragSourceIfReady();
-        }
-
-        private void RefreshPaletteSlots()
-        {
-            int start = PreserveSource ? 0 : _palettePage * DragPageSize;
-            int count = PreserveSource ? 1 : Math.Min(DragPageSize, PaletteKinds.Length - start);
-            for (int i = 0; i < _dragButtons.Length; i++)
-            {
-                bool visible = PreserveSource && i < count;
-                _dragButtons[i].LocalStyle.Set(LayoutProperties.Display, visible ? LayoutDisplay.Block : LayoutDisplay.None);
-                _dragButtons[i].LocalStyle.Set(StyleProperties.Visibility, visible ? VisibilityMode.Visible : VisibilityMode.Hidden);
-                _dragButtons[i].IsEnabled = visible && !SourceOnly &&
-                    (!PreserveSource || TryGetSupportedDropRoot(out _, out _));
-                if (i >= count) continue;
-                var item = PaletteKinds[start + i];
-                _dragButtons[i].Caption = item.Caption;
-                _dragRepresentations[i].Caption = $"New {item.Caption}";
-            }
-            _palettePageLabel.Text = PreserveSource ? "Label" : $"{_palettePage + 1}/{(PaletteKinds.Length + DragPageSize - 1) / DragPageSize}";
-            _palettePrevious.IsEnabled = PreserveSource && !SourceOnly && _palettePage > 0;
-            _paletteNext.IsEnabled = PreserveSource && !SourceOnly && _palettePage + 1 < (PaletteKinds.Length + DragPageSize - 1) / DragPageSize;
+            _sourceLabelDragButton.IsEnabled = PreserveSource && !SourceOnly &&
+                TryGetSupportedDropRoot(out _, out _);
         }
 
         private void SelectParent()
@@ -5928,7 +5821,7 @@ internal static partial class Program
             if (_idReplacementConfirmation is { } confirmation && confirmation.Index != _selectedNodeIndex)
                 _idReplacementConfirmation = null;
             ClearValidatedInsertionHint();
-            RefreshPaletteSlots();
+            RefreshSourceLabelDrag();
             RefreshRows();
             RefreshAddPresentation();
             int? selectedIndex = _selectedNodeIndex;
@@ -5967,7 +5860,7 @@ internal static partial class Program
                     _applyPropertiesButton.IsEnabled = false;
                     FindButton("Up").IsEnabled = false;
                     FindButton("Down").IsEnabled = false;
-                    RefreshPaletteSlots();
+                    RefreshSourceLabelDrag();
                 }
                 KeepPromptControlsDisabled();
                 return;
@@ -6100,7 +5993,7 @@ internal static partial class Program
                 _applyPropertiesButton.IsEnabled = _text.IsEnabled;
                 FindButton("Up").IsEnabled = CanMovePreservedToolbarButton(_description!, selectedNodeIndex, -1);
                 FindButton("Down").IsEnabled = CanMovePreservedToolbarButton(_description!, selectedNodeIndex, 1);
-                RefreshPaletteSlots();
+                RefreshSourceLabelDrag();
                 SetStatus(_text.IsEnabled
                     ? "Preserve-source edits captions exactly; Up/Down reorder toolbar Buttons, and the Label palette item inserts after a Label in a div."
                     : "Preserve-source visual edits are limited to simple Label/Button captions, toolbar Button order, and Label insertion after a Label in a div.");
@@ -6260,26 +6153,19 @@ internal static partial class Program
                 }
                 return;
             }
-            int start = _palettePage * DragPageSize;
-            int count = 1;
-            for (int i = 0; i < count; i++)
-            {
-                int sourceIndex = i;
-                string kind = PaletteKinds[start + i].Kind;
-                long revision = _dragRevision;
-                UiRoot sourceRoot = root;
-                _dragSourceRegistrations.Add(_dragDrop.RegisterSource(_dragButtons[i],
-                    () => TryGetSupportedDropRoot(out _, out UiRoot currentRoot) &&
-                        revision == _dragRevision && ReferenceEquals(currentRoot, sourceRoot)
-                        ? new DesignerDragPayload(kind)
-                        : null,
-                    completed: _ =>
-                    {
-                        if (revision == _dragRevision && ReferenceEquals(_preview.ContentRoot, sourceRoot))
-                            ClearValidatedInsertionHint();
-                    },
-                    representation: new ControlPlacement(_dragRepresentations[sourceIndex], new LogicalBounds(12, 12, 120, 30))));
-            }
+            long labelDragRevision = _dragRevision;
+            UiRoot sourceRoot = root;
+            _dragSourceRegistrations.Add(_dragDrop.RegisterSource(_sourceLabelDragButton,
+                () => TryGetSupportedDropRoot(out _, out UiRoot currentRoot) &&
+                    labelDragRevision == _dragRevision && ReferenceEquals(currentRoot, sourceRoot)
+                    ? new DesignerDragPayload("label")
+                    : null,
+                completed: _ =>
+                {
+                    if (labelDragRevision == _dragRevision && ReferenceEquals(_preview.ContentRoot, sourceRoot))
+                        ClearValidatedInsertionHint();
+                },
+                representation: new ControlPlacement(_sourceLabelDragRepresentation, new LogicalBounds(12, 12, 120, 30))));
         }
 
         private void PreviewDropFeedback(DragFeedback feedback)
@@ -6774,9 +6660,9 @@ internal static partial class Program
                 _applyPropertiesButton.IsEnabled = false;
                 FindButton("Up").IsEnabled = false;
                 FindButton("Down").IsEnabled = false;
-                RefreshPaletteSlots();
+                RefreshSourceLabelDrag();
             }
-            else RefreshPaletteSlots();
+            else RefreshSourceLabelDrag();
             RefreshAddPresentation();
             _statusMessage = IsKnownPartialSource
                 ? "Shared partial changed. Save here, then Apply the containing form to preview it."
