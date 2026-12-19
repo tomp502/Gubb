@@ -6,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Runtime.InteropServices;
+using Gubb.Designer;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Editor;
 using Microsoft.VisualStudio.Shell;
@@ -60,6 +61,13 @@ internal sealed class GubbToolboxControl : UserControl
             FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(2, 0, 2, 8)
         });
+        header.Children.Add(new TextBlock
+        {
+            Text = "Search controls",
+            Foreground = GubbDark.TextBrush,
+            FontSize = 11,
+            Margin = new Thickness(2, 0, 2, 3)
+        });
 
         _search = new TextBox
         {
@@ -113,6 +121,7 @@ internal sealed class GubbToolboxControl : UserControl
         ThreadHelper.ThrowIfNotOnUIThread();
         string filter = _search.Text.Trim();
         _groups.Children.Clear();
+        _entryButtons.Clear();
 
         foreach (string groupKey in DesignerToolboxCatalogue.GroupKeys)
         {
@@ -166,6 +175,7 @@ internal sealed class GubbToolboxControl : UserControl
         _entryButtons[entry.Kind] = button;
         button.Click += (_, _) =>
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (_suppressClickAfterDrag)
             {
                 _suppressClickAfterDrag = false;
@@ -183,6 +193,7 @@ internal sealed class GubbToolboxControl : UserControl
         };
         button.PreviewMouseMove += (_, args) =>
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (args.LeftButton != MouseButtonState.Pressed || _dragStarted || !CanDrag(entry))
                 return;
 
@@ -353,7 +364,7 @@ internal sealed class GubbToolboxControl : UserControl
     private void InsertSnippet(string kind)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (!TryGetActiveDesigner(out DesignerSurface surface, out string message))
+        if (!TryGetActiveDesigner(out DesignerSurface surface, out string message, selectHtmlSource: true))
         {
             _status.Text = message;
             SetEntriesEnabled(false);
@@ -364,7 +375,7 @@ internal sealed class GubbToolboxControl : UserControl
         surface.RequestGeneratedSnippet(kind, status => _status.Text = status);
     }
 
-    private bool TryGetActiveDesigner(out DesignerSurface surface, out string message)
+    private bool TryGetActiveDesigner(out DesignerSurface surface, out string message, bool selectHtmlSource = false)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         surface = null!;
@@ -384,7 +395,8 @@ internal sealed class GubbToolboxControl : UserControl
             return false;
         }
 
-        pane.SetHtmlSourceSelected();
+        if (selectHtmlSource)
+            pane.SetHtmlSourceSelected();
         surface = activeSurface;
         message = string.Empty;
         return true;
