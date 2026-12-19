@@ -97,7 +97,7 @@ if (OperatingSystem.IsLinux())
         "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or
         "picker-fields" or "status-bar-band" or "textarea-key" or "gallery-themes" or "button-space" or
         "tabs-themes" or "text-editor-themes" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
-        "retained-tab-command" or "data-grid-wheel" or "combo-box-popup" or "calendar-date" or
+        "retained-tab-command" or "data-grid-wheel" or "combo-box-popup" or "calendar-date" or "quote-tooltip" or
         "context-menu-overflow"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
@@ -140,7 +140,11 @@ if (OperatingSystem.IsLinux())
             return UsageError($"'{childArguments[0]}' is not a supported Wayland catalogue startup mode.");
     }
     var options = new GubbTestOptions { Arguments = childArguments };
-    if (caseName is "sample-startup" or "catalogue-startup")
+    if (caseName == "combo-box-popup")
+        run = token => ComboBoxPopupCase.RunAsync(runnerArguments[2], token);
+    else if (caseName == "context-menu-overflow")
+        run = token => ContextMenuOverflowCase.RunAsync(runnerArguments[2], childArguments, token);
+    else if (caseName is "sample-startup" or "catalogue-startup")
         run = token => SampleStartupCase.RunWaylandAsync(runnerArguments[2], childArguments, token);
     else
         run = token => GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
@@ -204,6 +208,9 @@ else if (runnerArguments is [_, "--app", var executable])
 
     if (caseName == "combo-box-popup" && childArguments is not ["--combo-box"])
         return UsageError("The combo-box-popup case requires the opted-in --combo-box fixture.");
+
+    if (caseName == "quote-tooltip" && childArguments is not ["--quote-form", "--tooltip-test-proof"])
+        return UsageError("The Linux quote-tooltip case requires the opted-in --quote-form --tooltip-test-proof fixture.");
 
     if (caseName == "context-menu-overflow" && childArguments.Length != 0)
         return UsageError("The Linux context-menu-overflow case uses the native --context-menu-form fixture.");
@@ -675,9 +682,17 @@ else if (runnerArguments is [_, "--app", var executable])
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, ToolTipCase.RunAsync, options, token);
-            string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
-            if (receipt.Window is not { Host: "Win32" } window || window.Renderer != expectedRenderer)
-                throw new InvalidOperationException($"Expected Win32 renderer {expectedRenderer}; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}.");
+            if (OperatingSystem.IsLinux())
+            {
+                if (receipt.Window is not { Host: "Wayland", Handle: 0 })
+                    throw new InvalidOperationException($"Expected an authenticated Wayland tool-tip window; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}.");
+            }
+            else
+            {
+                string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
+                if (receipt.Window is not { Host: "Win32" } window || window.Renderer != expectedRenderer)
+                    throw new InvalidOperationException($"Expected Win32 renderer {expectedRenderer}; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}.");
+            }
             return receipt;
         };
     }
