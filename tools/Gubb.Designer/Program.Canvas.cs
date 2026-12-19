@@ -1582,7 +1582,7 @@ internal static partial class Program
             properties = new CanvasControlProperties { NodeIndex = index };
             if (!_sourceControlIndices.Contains(index) || (uint)index >= (uint)Description.Nodes.Count ||
                 PartialNodes.Contains(index)) return false;
-            bool hasPlacement = TryGetVisiblePlacement(index, out LogicalBounds visiblePlacement);
+            bool hasPlacement = TryGetLayoutBox(index, out LayoutBox layoutBox);
             CompiledNodeDefinition node = Description.Nodes[index];
             if (DesignerSourceEdits.IsAuthoredMenuNode(Description, index)) return false;
             bool textSupported = node.Kind is "label" or "button" or "splitbutton" or "textbox";
@@ -1624,8 +1624,8 @@ internal static partial class Program
                 Height = DesignerSourceEdits.InlineDimensionText(node, "height"),
                 Text = text,
                 Colour = colourText,
-                MeasuredWidth = hasPlacement ? visiblePlacement.Width : 0,
-                MeasuredHeight = hasPlacement ? visiblePlacement.Height : 0,
+                MeasuredWidth = hasPlacement ? layoutBox.BorderBox.Width : 0,
+                MeasuredHeight = hasPlacement ? layoutBox.BorderBox.Height : 0,
                 CanEditIdentitySize = !HasPartials,
                 CanEditColour = !HasPartials && (colour?.Value.Value is RgbColor || colour is null),
                 HasMeasuredPlacement = hasPlacement,
