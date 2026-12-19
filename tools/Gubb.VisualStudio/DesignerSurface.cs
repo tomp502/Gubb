@@ -91,7 +91,6 @@ internal sealed class DesignerSurface : IDisposable
     private ITextSnapshot? _structureDragSnapshot;
     private bool _structureDragStarted;
     private CanvasDropHint? _structureDropHint;
-    private int? _structureInsertionOffset;
     private long _structureDragGeneration;
     private bool _structureProbeInFlight;
     private double _resizeChangeWidth;
@@ -1653,7 +1652,6 @@ internal sealed class DesignerSurface : IDisposable
         {
             _structureDragGeneration++;
             _structureDropHint = null;
-            _structureInsertionOffset = null;
             HideDropHint();
         }
         _structureDragPoint = point;
@@ -1682,7 +1680,7 @@ internal sealed class DesignerSurface : IDisposable
 
         Point point = _viewport is null ? _structureDragPoint : args.GetPosition(_viewport);
         bool shouldMove = _structureDragStarted && _structureDropHint is not null &&
-            _structureInsertionOffset.HasValue && point == _structureDragPoint;
+            point == _structureDragPoint;
         bool dragWasStarted = _structureDragStarted;
         int? nodeIndex = _structureDragNodeIndex;
         long frameId = _structureDragFrameId;
@@ -1721,7 +1719,6 @@ internal sealed class DesignerSurface : IDisposable
         _structureDragStarted = false;
         _structureDragGeneration++;
         _structureDropHint = null;
-        _structureInsertionOffset = null;
         HideDropHint();
         if (Mouse.Captured == _viewport)
             Mouse.Capture(null);
@@ -1778,7 +1775,7 @@ internal sealed class DesignerSurface : IDisposable
         string cssBufferStamp;
         try
         {
-            _ = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
+            _cssCapture.CaptureStamp(out cssBufferStamp, _resolvedCssPaths);
         }
         catch (Exception ex)
         {
@@ -1836,7 +1833,6 @@ internal sealed class DesignerSurface : IDisposable
             if (!response.Success)
             {
                 _structureDropHint = null;
-                _structureInsertionOffset = null;
                 HideDropHint();
                 SetStatus(string.IsNullOrWhiteSpace(response.Error)
                     ? "This control cannot be moved to that location."
@@ -1851,14 +1847,12 @@ internal sealed class DesignerSurface : IDisposable
                 offset < 0 || offset > snapshot.Length)
             {
                 _structureDropHint = null;
-                _structureInsertionOffset = null;
                 HideDropHint();
                 SetStatus("Move to a supported container with an unambiguous insertion point.");
                 return;
             }
 
             _structureDropHint = response.DropHint;
-            _structureInsertionOffset = offset;
             ShowDropHint(response.DropHint);
         }
         catch (Exception ex)
@@ -2332,7 +2326,7 @@ internal sealed class DesignerSurface : IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_cssCapture is null) return "unavailable";
-        _ = _cssCapture.Capture(out string stamp, _resolvedCssPaths);
+        _cssCapture.CaptureStamp(out string stamp, _resolvedCssPaths);
         return stamp;
     }
     private void ApplyMode()

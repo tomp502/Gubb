@@ -39,6 +39,20 @@ internal sealed class CanvasCssDocumentCapture
     public List<CanvasCssDraft> Capture(out string stamp, IReadOnlyCollection<string>? includedPaths = null)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        return CaptureCore(out stamp, includedPaths, includeDraftText: true);
+    }
+
+    public string CaptureStamp(out string stamp, IReadOnlyCollection<string>? includedPaths = null)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        CaptureCore(out stamp, includedPaths, includeDraftText: false);
+        return stamp;
+    }
+
+    private List<CanvasCssDraft> CaptureCore(out string stamp, IReadOnlyCollection<string>? includedPaths,
+        bool includeDraftText)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
         var drafts = new List<CanvasCssDraft>();
         var observed = new List<KeyValuePair<string, ITextSnapshot>>();
         _runningDocuments.GetRunningDocumentsEnum(out IEnumRunningDocuments enumerator);
@@ -74,22 +88,34 @@ internal sealed class CanvasCssDocumentCapture
             }
             ITextSnapshot snapshot = buffer.CurrentSnapshot;
             string documentPath = path;
-            bool hasUtf8Bom;
+            ITextDocument? textDocument = null;
             if (_documents.TryGetTextDocument(buffer, out ITextDocument document))
             {
+                textDocument = document;
                 documentPath = document.FilePath;
-                byte[] preamble = document.Encoding.GetPreamble();
-                hasUtf8Bom = preamble.Length >= 3 && preamble[0] == 0xef && preamble[1] == 0xbb && preamble[2] == 0xbf;
             }
-            else
+            else if (includeDraftText)
             {
                 if (_runningDocuments4.IsDocumentDirty(cookie))
                     throw new InvalidOperationException($"The open CSS document '{path}' has unsaved edits, but Visual Studio did not expose its text document metadata.");
-                hasUtf8Bom = HasUtf8Bom(path);
             }
             string fullPath = Path.GetFullPath(documentPath);
             if (includedPaths is not null && !includedPaths.Any(candidate => string.Equals(candidate, fullPath, StringComparison.OrdinalIgnoreCase))) continue;
-            drafts.Add(new CanvasCssDraft { Path = fullPath, Text = snapshot.GetText(), HasUtf8Bom = hasUtf8Bom });
+            if (includeDraftText)
+            {
+                bool hasUtf8Bom;
+                if (textDocument is not null)
+                {
+                    byte[] preamble = textDocument.Encoding.GetPreamble();
+                    hasUtf8Bom = preamble.Length >= 3 && preamble[0] == 0xef && preamble[1] == 0xbb && preamble[2] == 0xbf;
+                }
+                else
+                {
+                    hasUtf8Bom = HasUtf8Bom(path);
+                }
+
+                drafts.Add(new CanvasCssDraft { Path = fullPath, Text = snapshot.GetText(), HasUtf8Bom = hasUtf8Bom });
+            }
             observed.Add(new KeyValuePair<string, ITextSnapshot>(fullPath, snapshot));
         }
         observed.Sort((left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Key, right.Key));
