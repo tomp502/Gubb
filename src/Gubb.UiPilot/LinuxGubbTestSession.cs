@@ -601,8 +601,6 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
     }
 
-    protected override Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell, string text, ActionAttempt attempt,
-        CancellationToken token) => Unsupported();
     protected override async Task PressChordAsync(GubbTestChord chord, string? dialogToken,
         ActionAttempt attempt, CancellationToken token)
     {
@@ -645,22 +643,34 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             KeyStroke current = ResolveText(text[index].ToString(), wayland.Keyboard!)[0];
             if (current != strokes[index])
                 throw new InvalidOperationException("The active Wayland keymap changed during text input; no further character was sent.");
-
-            uint[] codes = current.Shift ? [ResolveModifierCode(wayland.Keyboard!, 0xFFE1), current.Code] : [current.Code];
-            var expectedEvents = new List<(uint Code, bool Down)>(codes.Length * 2);
-            foreach (uint code in codes) expectedEvents.Add((code, true));
-            for (int codeIndex = codes.Length - 1; codeIndex >= 0; codeIndex--) expectedEvents.Add((codes[codeIndex], false));
-            var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, current.Code, null, confirmedEvents.ToArray());
-            lock (InputGate)
-            {
-                VerifyCanSendInput(token);
-                VerifySameSurface(wayland);
-                input.Press(codes, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-                Update(attempt, step => step with { Phase = "local Linux uinput text", WaylandInput = evidence });
-            }
-            await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
-                expectedEvents, id, confirmedEvents).ConfigureAwait(false);
+            await SendKeyStrokeAsync(wayland, current, id, confirmedEvents, "local Linux uinput text",
+                attempt, token).ConfigureAwait(false);
         }
+    }
+
+    private async Task SendKeyStrokeAsync(TestingWaylandObservation wayland, KeyStroke stroke,
+        string? expectedFocusedElementId, List<GubbTestWaylandEvent> confirmedEvents, string phase,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        uint[] codes = stroke.Shift
+            ? [ResolveModifierCode(wayland.Keyboard!, 0xFFE1), stroke.Code]
+            : [stroke.Code];
+        var expectedEvents = new List<(uint Code, bool Down)>(codes.Length * 2);
+        foreach (uint code in codes) expectedEvents.Add((code, true));
+        for (int index = codes.Length - 1; index >= 0; index--) expectedEvents.Add((codes[index], false));
+
+        var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, stroke.Code,
+            null, confirmedEvents.ToArray());
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            VerifySameSurface(wayland);
+            input.Press(codes, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            Update(attempt, step => step with { Phase = phase, WaylandInput = evidence });
+        }
+
+        await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
+            expectedEvents, expectedFocusedElementId, confirmedEvents).ConfigureAwait(false);
     }
 
     private static (uint Modifier, uint Key) ResolveChord(GubbTestChord chord, TestingWaylandKeyboardState keyboard)
