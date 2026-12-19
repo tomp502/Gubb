@@ -52,6 +52,7 @@ internal static class WorkbenchCase
                 if (selectedFolder.Selected != true)
                     throw new InvalidOperationException("The selected Workbench folder row did not report its current selection.");
                 await folderPicker.ByButtonLabel("Select folder").ClickAsync(token);
+                await folderPicker.WaitForRetirementAsync(token);
                 await window.ById("status").ExpectTextAsync($"Opened {browseFolder} read-only.", token);
                 _ = await window.ReadTreeViewLeafLocatorAsync("tree", ["read-only.txt"], token);
                 await window.ById("open-sample").ClickAsync(token);
