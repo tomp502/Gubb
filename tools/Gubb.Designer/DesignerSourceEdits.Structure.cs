@@ -128,6 +128,10 @@ internal static partial class DesignerSourceEdits
                 edits.Add((radioGroup.RawValueOffset - root.Offset, radioGroup.RawValueLength,
                     EncodeAttribute(clonedGroup, radioGroup.QuoteCharacter)));
             }
+            if (element.Attributes.TryGetValue("data-gubb-viewport", out var viewport) &&
+                idMap.TryGetValue(viewport.Value, out string? clonedViewport))
+                edits.Add((viewport.RawValueOffset - root.Offset, viewport.RawValueLength,
+                    EncodeAttribute(clonedViewport, viewport.QuoteCharacter)));
         }
 
         string markup = source.Substring(root.Offset, root.EndOffset - root.Offset);
