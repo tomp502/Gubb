@@ -588,32 +588,15 @@ internal static partial class Program
         private readonly Button _promptCancel = new("Cancel");
         private const int DragPageSize = 6;
         private const string ImageStarterPayload = "iVBORw0KGgoAAAANSUhEUgAAAIAAAABQCAYAAADRAH3kAAABD0lEQVR42u3bsQ2AMAwAwexCkyaTMASrMB4NQ9CwAXWgQrQIFAl8ln4B60o7LaXUyOWpD10CAAAAAAAAAAAAAAAAAAAAAIBLbw0AZ6lxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAgBAAAAADASRgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPwCQh7VGbpu70AEAAAAAAAAAAAAAAAAAAHyv8UnHEu4GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeA0DAAAAAAAAAAAAAAAAAABo2g4J7kixcHQ2LgAAAABJRU5ErkJggg==";
-        private static readonly (string Kind, string Caption)[] PaletteKinds =
-        [
-            ("label", "Label"), ("button", "Button"), ("textbox", "TextBox"),
-            ("slider", "Slider"), ("rangeslider", "RangeSlider"), ("progress", "ProgressBar"), ("rating", "Rating"), ("checkbox", "CheckBox"),
-            ("select", "DropDownList"), ("listbox", "ListBox"), ("treeview", "TreeView"),
-            ("groupbox", "GroupBox"), ("expander", "Expander"), ("scrollpanel", "ScrollPanel"),
-            ("timepicker", "TimePicker"), ("colourpicker", "ColourPicker"), ("datepicker", "DatePicker"),
-            ("domainupdown", "DomainUpDown"), ("barchart", "BarChart"),
-            ("numericupdown", "NumericUpDown"), ("togglebutton", "ToggleButton"),
-            ("linklabel", "LinkLabel"), ("combobox", "ComboBox"),
-            ("listview", "ListView"), ("toolbar", "ToolBar"),
-            ("textarea", "TextEditor"), ("colourfield", "ColourField"),
-            ("tabview", "TabView"), ("splitcontainer", "SplitContainer"),
-            ("propertygrid", "PropertyGrid"), ("datagrid", "DataGrid"),
-            ("richtextview", "RichTextView"), ("statusbar", "StatusBar"),
-            ("calendar", "Calendar"), ("filebrowser", "FileBrowser"), ("image", "Image"), ("radiobutton", "RadioButton group"),
-            ("scrollbar", "ScrollBar with viewport")
-        ];
-        private static readonly (string Key, string Caption, string[] Kinds)[] ToolboxGroups =
-        [
-            ("inputs", "Inputs", ["textbox", "textarea", "slider", "rangeslider", "progress", "rating", "numericupdown", "domainupdown"]),
-            ("choices", "Choices and pickers", ["checkbox", "radiobutton", "select", "listbox", "combobox", "togglebutton", "linklabel", "timepicker", "colourpicker", "datepicker", "calendar"]),
-            ("containers", "Containers and navigation", ["groupbox", "expander", "scrollpanel", "filebrowser", "tabview", "splitcontainer", "toolbar", "scrollbar"]),
-            ("data", "Data", ["treeview", "listview", "propertygrid", "datagrid", "barchart"]),
-            ("display", "Display", ["label", "button", "image", "colourfield", "richtextview", "statusbar"])
-        ];
+        private static readonly (string Kind, string Caption)[] PaletteKinds = DesignerToolboxCatalogue.Entries
+            .Where(entry => entry.Standalone)
+            .Select(entry => (entry.Kind, entry.Caption))
+            .ToArray();
+        private static readonly (string Key, string Caption, string[] Kinds)[] ToolboxGroups = DesignerToolboxCatalogue.GroupDefinitions
+            .Select(group => (group.Key, group.Caption, PaletteKinds
+                .Where(item => DesignerToolboxCatalogue.Entries.Any(entry => entry.Kind == item.Kind && entry.GroupKey == group.Key))
+                .Select(item => item.Kind).ToArray()))
+            .ToArray();
         private static readonly StyleSheet DesignerChromeStyles = CreateDesignerChromeStyles();
         private readonly Button[] _dragButtons = Enumerable.Range(0, DragPageSize).Select(_ => new Button("")).ToArray();
         private readonly Button[] _dragRepresentations = Enumerable.Range(0, DragPageSize).Select(_ => new Button("New control")).ToArray();
@@ -3824,6 +3807,13 @@ internal static partial class Program
             if (selectedChild < 0)
                 throw new InvalidOperationException("The selected insertion sibling is not a direct child of its parent.");
             return CreateAddedNodeAt(model, kind, parent, selected, DropPosition.After, out addedIndex, out sourceIndexMap);
+        }
+
+        internal static CompiledUiDescription CreateVisualStudioStarter(CompiledUiDescription model,
+            string kind, int parentIndex, out int addedIndex)
+        {
+            return CreateAddedNodeAt(model, kind, parentIndex, null, DropPosition.Append,
+                out addedIndex, out _);
         }
 
         private static CompiledUiDescription CreateAddedNodeAt(CompiledUiDescription model, string kind, int parent,

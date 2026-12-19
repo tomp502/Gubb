@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using System.Windows.Threading;
+using Gubb.Designer;
 using Gubb.Designer.CanvasProtocol;
 using Microsoft.VisualStudio.Editor;
 using Microsoft.VisualStudio.Shell;
@@ -425,6 +426,11 @@ internal sealed class DesignerSurface : IDisposable
     public void RequestGeneratedSnippet(string kind, Action<string> reportStatus)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        if (!DesignerToolboxCatalogue.CanInsertInVisualStudio(kind))
+        {
+            reportStatus("This control is unavailable in the Visual Studio toolbox.");
+            return;
+        }
         _ = InsertGeneratedSnippetAsync(kind, reportStatus);
     }
 
@@ -470,8 +476,12 @@ internal sealed class DesignerSurface : IDisposable
             reportStatus("Visual Studio's active caret is not mapped to the form source buffer; no markup was inserted.");
             return;
         }
-        int caret = caretPoint.TranslateTo(_buffer.CurrentSnapshot, PointTrackingMode.Positive).Position;
-        if (caret < 0 || caret > snapshot.Length) { reportStatus("The active caret is outside the current form buffer."); return; }
+        int caret = caretPoint.TranslateTo(snapshot, PointTrackingMode.Positive).Position;
+        if (caret < 0 || caret > snapshot.Length)
+        {
+            reportStatus("The active caret is outside the current form buffer.");
+            return;
+        }
         string cssBufferStamp = CaptureCurrentCssBufferStamp();
         string cssDiskStamp = GetResolvedCssDiskStamp();
         List<CanvasCssDraft> cssDrafts = _cssCapture.Capture(out _);
@@ -485,7 +495,8 @@ internal sealed class DesignerSurface : IDisposable
             ProjectRoot = _projectRoot,
             Html = snapshot.GetText(),
             CssDrafts = cssDrafts,
-            ControlKind = kind
+            ControlKind = kind,
+            InsertionOffset = caret
         };
         reportStatus("Preparing control markup…");
         _dropInFlight = true;
@@ -522,7 +533,8 @@ internal sealed class DesignerSurface : IDisposable
                 return;
             }
             bool responseIsInvalid = !response.Success ||
-                response.RequestId != requestId ||
+                response.RequestId != request.RequestId ||
+                response.InsertionOffset != request.InsertionOffset ||
                 string.IsNullOrEmpty(response.InsertionMarkup);
             if (responseIsInvalid)
             {
@@ -773,8 +785,12 @@ internal sealed class DesignerSurface : IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         string? kind = args.Data.GetDataPresent(ToolboxDataFormat) ? args.Data.GetData(ToolboxDataFormat) as string : null;
-        bool allowed = kind is "label" or "button" or "textbox" or "container" && _displayedSnapshot is not null &&
-            ReferenceEquals(_displayedSnapshot, _buffer.CurrentSnapshot) && _mode != DesignerViewMode.Source && !_renderInFlight && !_dropInFlight;
+        bool allowed = DesignerToolboxCatalogue.CanInsertInVisualStudio(kind) &&
+            _displayedSnapshot is not null &&
+            ReferenceEquals(_displayedSnapshot, _buffer.CurrentSnapshot) &&
+            _mode != DesignerViewMode.Source &&
+            !_renderInFlight &&
+            !_dropInFlight;
         args.Effects = allowed ? DragDropEffects.Copy : DragDropEffects.None; args.Handled = true;
         if (!allowed) { _latestProbePoint = null; HideDropHint(); return; }
         Point point = args.GetPosition(_viewport!);
@@ -1088,7 +1104,12 @@ internal sealed class DesignerSurface : IDisposable
         ThreadHelper.ThrowIfNotOnUIThread();
         InvalidateDropHint();
         if (_dropInFlight || _renderInFlight) { SetStatus("Wait for the current canvas operation to finish before placing another control."); return; }
-        if (!args.Data.GetDataPresent(ToolboxDataFormat) || args.Data.GetData(ToolboxDataFormat) is not string kind || _displayedSnapshot is not ITextSnapshot snapshot || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot)) return;
+        if (!args.Data.GetDataPresent(ToolboxDataFormat) ||
+            args.Data.GetData(ToolboxDataFormat) is not string kind ||
+            !DesignerToolboxCatalogue.CanInsertInVisualStudio(kind) ||
+            _displayedSnapshot is not ITextSnapshot snapshot ||
+            !ReferenceEquals(snapshot, _buffer.CurrentSnapshot))
+            return;
         args.Handled = true;
         ITextSnapshot captured = _buffer.CurrentSnapshot;
         long frameId = _displayedFrameId;
