@@ -330,6 +330,18 @@ public static partial class GubbTestHost
 
     internal static TestingObservation? ValidateRequestFields(TestingRequest request)
     {
+        if (request.WaylandKeyboardProtocol is not null)
+        {
+            if (request.WaylandKeyboardProtocol != TestingProtocol.WaylandKeyboardProtocolName)
+                return new TestingObservation("unsupported", Detail: "The requested Wayland keyboard protocol is unsupported.");
+            TestingRequest ordinaryKeyboardRequest = request with
+            {
+                WaylandKeyboardProtocol = null,
+                AfterInputSequence = null
+            };
+            if (ordinaryKeyboardRequest != new TestingRequest(request.Id))
+                return new TestingObservation("invalid", Detail: "Wayland keyboard observation accepts only an optional ordinary element ID and input sequence cursor.");
+        }
         if (request.Id is "" || (request.X.HasValue != request.Y.HasValue) ||
             request.X is double x && (request.Id is null || !double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
             return new TestingObservation("invalid", Detail: "An exact hit requires an element ID and two finite coordinates.");

@@ -30,8 +30,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiTestingWaylandWind
         context.AttachTestingWindow(this);
     }
 
-    TestingWaylandObservation? IUiTestingWaylandWindow.ObserveTestingWayland(long? afterInputSequence) =>
-        ActiveTestingEvidence?.Observe(afterInputSequence);
+    TestingWaylandObservation? IUiTestingWaylandWindow.ObserveTestingWayland(long? afterInputSequence, bool includeKeyboard) =>
+        ActiveTestingEvidence?.Observe(afterInputSequence, includeKeyboard);
 
     internal TestingWaylandGeometry ReadTestingGeometry()
     {
@@ -127,11 +127,23 @@ internal sealed class WaylandTestingEvidence(WaylandNativeWindow window, uint su
         Record("keyboard-key", serial, time, key, state == 1);
     }
 
-    internal TestingWaylandObservation Observe(long? afterInputSequence)
+    internal TestingWaylandObservation Observe(long? afterInputSequence, bool includeKeyboard)
     {
         return new TestingWaylandObservation(marker, changedTitle ?? marker, titleRevision,
             surfaceId, window.ReadTestingGeometry(), pointerEntered, keyboardEntered, sequence,
-            afterInputSequence is { } after ? ReadAfter(after) : null);
+            afterInputSequence is { } after ? ReadAfter(after) : null,
+            includeKeyboard ? ReadKeyboard(window.Context.Keymap) : null);
+    }
+
+    private static TestingWaylandKeyboardState ReadKeyboard(WaylandKeymap keymap)
+    {
+        var keys = keymap.TestingMappings()
+            .Select(mapping => new TestingWaylandKeyMapping(mapping.Code, mapping.Keysym, mapping.Text,
+                mapping.ShiftedKeysym, mapping.ShiftedText))
+            .ToArray();
+        return new TestingWaylandKeyboardState(keymap.HasShiftModifier, keymap.HasControlModifier,
+            keymap.HasAltModifier, keymap.HasSuperModifier, keymap.HasLevelThreeModifier,
+            keymap.CapsLockLocked, keymap.NumLockLocked, keymap.ScrollLockLocked, keys);
     }
 
     private TestingWaylandInputBatch ReadAfter(long after)

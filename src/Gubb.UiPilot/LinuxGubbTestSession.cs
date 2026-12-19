@@ -103,7 +103,8 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
             _lastPointer = (x, y);
             Update(attempt, step => step with { WaylandInput = evidence });
         }
-        await ConfirmInputAsync(id, currentElement, baseline, actualX, actualY, evidence, "pointer-button", attempt, token).ConfigureAwait(false);
+        await ConfirmInputAsync(baseline, actualX, actualY, evidence, "pointer-button", attempt, token,
+            [(0x110u, true), (0x110u, false)]).ConfigureAwait(false);
     }
 
     private async Task<(TestingObservation Observation, double ActualX, double ActualY, TestingWaylandInputReceipt Motion)> ConfirmPointerTargetAsync(
@@ -303,21 +304,10 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
     protected override async Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt, CancellationToken token)
     {
         if (dialogToken is not null) throw new NotSupportedException("Local Linux key input does not support scoped dialogs.");
-        uint evdev = key switch
-        {
-            GubbTestKey.Digit7 => 8, GubbTestKey.Enter => 28, GubbTestKey.Escape => 1,
-            _ => throw new NotSupportedException($"Local Linux key '{key}' is not supported; no key was sent.")
-        };
-        TestingObservation before;
-        while (true)
-        {
-            before = await ObserveAsync(new TestingRequest(), attempt, token).ConfigureAwait(false);
-            if (before is { Status: "ok", Window: { KeyboardFocused: true, InputBlocked: false }, Wayland: { KeyboardEntered: true } }) break;
-            if (before.Status is not ("ok" or "not-ready"))
-                throw new InvalidOperationException($"Keyboard focus observation returned '{before.Status}'. {before.Detail}");
-            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
-        }
+        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token).ConfigureAwait(false);
         TestingWaylandObservation wayland = before.Wayland!;
+        uint evdev = ResolveKey(key, wayland.Keyboard!);
+        var expectedEvents = new (uint Code, bool Down)[] { (evdev, true), (evdev, false) };
         var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, evdev, null, []);
         lock (InputGate)
         {
@@ -326,7 +316,65 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
             input.Press(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
             Update(attempt, step => step with { Phase = "local Linux uinput key", WaylandInput = evidence });
         }
-        await ConfirmInputAsync(null, null, wayland, null, null, evidence, "keyboard-key", attempt, token).ConfigureAwait(false);
+        await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token, expectedEvents)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token)
+    {
+        while (true)
+        {
+            var request = new TestingRequest(id) { WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName };
+            TestingObservation observation = await ObserveAsync(request, attempt, token).ConfigureAwait(false);
+            if (observation.Status == "ok" && observation.Wayland?.Keyboard is null)
+                throw new NotSupportedException("The application host does not expose the active Wayland keymap for guarded input.");
+            if (observation is { Status: "ok", Window: { KeyboardFocused: true, InputBlocked: false },
+                    Wayland: { KeyboardEntered: true, Keyboard: { } keyboard } })
+            {
+                if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
+                    throw new InvalidOperationException("The Wayland keyboard has a held modifier; no key was sent.");
+                if (id is not null && observation.Element is not { Enabled: true, Visible: true, Focused: true })
+                    throw new InvalidOperationException($"The exact text target '{clean(id)}' is not the focused enabled control.");
+                return observation;
+            }
+            if (observation.Status is not ("ok" or "not-ready"))
+                throw new InvalidOperationException($"Keyboard focus observation returned '{observation.Status}'. {observation.Detail}");
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
+
+    private static uint ResolveKey(GubbTestKey key, TestingWaylandKeyboardState keyboard)
+    {
+        if (key == GubbTestKey.Digit7) return RequireMappedText(keyboard, 8, "7", key);
+        if (key == GubbTestKey.Space) return RequireMappedText(keyboard, 57, " ", key);
+
+        (uint? keysym, string? text) = key switch
+        {
+            GubbTestKey.Enter => (0xFF0D, null), GubbTestKey.Escape => (0xFF1B, null),
+            GubbTestKey.Tab => (0xFF09, null), GubbTestKey.Left => (0xFF51, null),
+            GubbTestKey.Up => (0xFF52, null), GubbTestKey.Right => (0xFF53, null),
+            GubbTestKey.Down => (0xFF54, null), GubbTestKey.Home => (0xFF50, null),
+            GubbTestKey.End => (0xFF57, null), GubbTestKey.F2 => (0xFFBF, null),
+            GubbTestKey.F3 => (0xFFC0, null), GubbTestKey.F6 => (0xFFC3, null),
+            GubbTestKey.F8 => (0xFFC5, null),
+            _ => throw new NotSupportedException($"Local Linux key '{key}' is not supported; no key was sent.")
+        };
+
+        TestingWaylandKeyMapping? match = keyboard.Keys.Where(candidate =>
+                keysym is uint wantedSymbol ? candidate.Keysym == wantedSymbol : candidate.Text == text)
+            .Select(candidate => (TestingWaylandKeyMapping?)candidate).FirstOrDefault();
+        if (match is null || keysym is not null && match.Value.Keysym == 0 || text is not null && match.Value.Text != text)
+            throw new NotSupportedException($"The active Wayland keymap does not provide '{key}' as the required physical key.");
+        return match.Value.Code;
+    }
+
+    private static uint RequireMappedText(TestingWaylandKeyboardState keyboard, uint code, string text, GubbTestKey key)
+    {
+        TestingWaylandKeyMapping? match = keyboard.Keys.Where(candidate => candidate.Code == code)
+            .Select(candidate => (TestingWaylandKeyMapping?)candidate).FirstOrDefault();
+        if (match is null || match.Value.Text != text)
+            throw new NotSupportedException($"The active Wayland keymap does not map the main keyboard '{key}' key as required.");
+        return code;
     }
 
     protected override async Task RequestMainWindowCloseCoreAsync(ActionAttempt attempt, CancellationToken token)
@@ -361,8 +409,10 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
         }
     }
 
-    private async Task ConfirmInputAsync(string? id, TestingElement? expectedElement, TestingWaylandObservation before, double? x, double? y,
-        GubbTestWaylandInput evidence, string kind, ActionAttempt attempt, CancellationToken token)
+    private async Task ConfirmInputAsync(TestingWaylandObservation before, double? x, double? y,
+        GubbTestWaylandInput evidence, string kind, ActionAttempt attempt, CancellationToken token,
+        IReadOnlyList<(uint Code, bool Down)> expectedEvents, string? expectedFocusedElementId = null,
+        List<GubbTestWaylandEvent>? cumulativeEvents = null)
     {
         if (x is not null && evidence.TargetMotion is null)
             throw new InvalidOperationException("The click has no authenticated pointer-motion receipt to bind its button pair.");
@@ -373,7 +423,9 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
             TestingObservation observed = await ObserveAsync(new TestingRequest
                 { AfterInputSequence = cursor }, attempt, token).ConfigureAwait(false);
             TestingWaylandInputReceipt[] batch;
-            if (observed.Wayland?.Input is { Status: "ok" }) batch = ReadBatch(observed, cursor);
+            if (observed.Wayland?.Input is { Status: "ok" })
+                batch = ReadBatch(observed, cursor, kind == "pointer-button" ? before.Geometry : null,
+                    validateGeometry: kind == "pointer-button");
             else if (observed.Wayland?.Input is { } inputBatch)
                 throw new InvalidOperationException($"Wayland input receipts returned '{inputBatch.Status}' during delivery confirmation.");
             else if (observed.Status == "not-ready")
@@ -382,23 +434,28 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
                 continue;
             }
             else throw new InvalidOperationException("Wayland input receipts were unavailable during delivery confirmation.");
-            VerifySameSurface(before);
+            VerifySameSurfaceIdentity(before);
             foreach (TestingWaylandInputReceipt receipt in batch)
             {
                 if (receipt.Kind == "pointer-leave")
                     throw new InvalidOperationException("The authenticated Wayland pointer left the surface during input delivery confirmation.");
                 if (receipt.Kind is "keyboard-leave" or "keyboard-enter")
                     throw new InvalidOperationException("The authenticated Wayland keyboard focus changed during delivery confirmation.");
-                if (receipt.Kind != kind || receipt.Code != evidence.Code || receipt.Serial is null || receipt.Time is null ||
-                    events.Count == 2 || receipt.Down != (events.Count == 0) ||
+                if (receipt.Kind != kind || receipt.Serial is null || receipt.Time is null ||
+                    events.Count == expectedEvents.Count || receipt.Down != expectedEvents[events.Count].Down ||
+                    receipt.Code != expectedEvents[events.Count].Code ||
+                    kind == "pointer-button" && receipt.Geometry != before.Geometry ||
                     x is not null && (receipt.ContentX != evidence.TargetMotion?.ContentX ||
                         receipt.ContentY != evidence.TargetMotion?.ContentY || receipt.FixedX != evidence.TargetMotion?.FixedX ||
                         receipt.FixedY != evidence.TargetMotion?.FixedY))
                     throw new InvalidOperationException("The Wayland receipt did not contain one unambiguous matching input down/up pair.");
-                events.Add(new GubbTestWaylandEvent(receipt.Sequence, receipt.Kind, receipt.SurfaceId, receipt.Serial, receipt.Time,
-                    receipt.Code, receipt.Down, receipt.FixedX, receipt.FixedY, receipt.ContentX, receipt.ContentY, receipt.Geometry.ConfigureGeneration));
+                var receivedEvent = new GubbTestWaylandEvent(receipt.Sequence, receipt.Kind, receipt.SurfaceId, receipt.Serial, receipt.Time,
+                    receipt.Code, receipt.Down, receipt.FixedX, receipt.FixedY, receipt.ContentX, receipt.ContentY, receipt.Geometry.ConfigureGeneration);
                 cursor = receipt.Sequence;
-                Update(attempt, step => step with { WaylandInput = evidence with { Events = events.ToArray() } });
+                events.Add(receivedEvent);
+                cumulativeEvents?.Add(receivedEvent);
+                GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
+                Update(attempt, step => step with { WaylandInput = evidence with { Events = retainedEvents } });
             }
             if (observed.Status == "not-ready")
             {
@@ -416,14 +473,13 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
             if (window.KeyboardFocused != true || observed.Wayland?.KeyboardEntered != true)
                 throw new InvalidOperationException("The authenticated Wayland keyboard focus was lost during input delivery confirmation.");
             bool blocked = window.InputBlocked;
-            if (blocked && !(kind == "pointer-button" && events.Count is 1 or 2))
+            if (blocked && !(kind == "pointer-button" && events.Count > 0 && events.Count <= expectedEvents.Count))
                 throw new InvalidOperationException("An input blocker appeared outside the confirmed pointer-button down/up sequence.");
-            if (events.Count == 2 && !blocked)
+            if (events.Count == expectedEvents.Count && !blocked)
             {
                 while (true)
                 {
-                    TestingRequest request = id is null ? new TestingRequest { AfterInputSequence = cursor } :
-                        new TestingRequest(id, x, y) { AfterInputSequence = cursor };
+                    TestingRequest request = new(expectedFocusedElementId) { AfterInputSequence = cursor };
                     TestingObservation final = await ObserveAsync(request, attempt, token).ConfigureAwait(false);
                     TestingWaylandInputReceipt[] finalBatch;
                     if (final.Wayland?.Input is { Status: "ok" }) finalBatch = ReadBatch(final, cursor);
@@ -439,7 +495,7 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
                         throw new InvalidOperationException("The authenticated Wayland pointer left the surface during the final input check.");
                     if (finalBatch.Any(receipt => receipt.Kind is "keyboard-leave" or "keyboard-enter"))
                         throw new InvalidOperationException("The authenticated Wayland keyboard focus changed during the final input check.");
-                    VerifySameSurface(before);
+                    VerifySameSurfaceIdentity(before);
                     if (final.Status == "not-ready")
                     {
                         await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
@@ -447,18 +503,16 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
                     }
                     if (finalBatch.Length != 0)
                         throw new InvalidOperationException("Wayland input changed during the final local target recheck.");
+                    bool targetFocusChanged = expectedFocusedElementId is not null &&
+                        !IsFocusedElement(final.Element, expectedFocusedElementId);
                     if (final is not { Status: "ok", Window: { } finalWindow, Wayland: { } finalWayland } ||
-                        finalWindow.Id != _windowId || finalWindow.InputBlocked || finalWayland.Geometry != before.Geometry ||
+                        finalWindow.Id != _windowId || finalWindow.InputBlocked ||
                         kind == "keyboard-key" && (finalWindow.KeyboardFocused != true || finalWayland.KeyboardEntered != true) ||
-                        kind == "pointer-button" && (finalWayland.PointerEntered != true || finalWindow.KeyboardFocused != true ||
-                            finalWindow.PointerX != x || finalWindow.PointerY != y ||
-                            final.Element is not { } finalElement || finalElement.Id != id || finalElement.Enabled != true || finalElement.Visible != true ||
-                            finalElement.HitX != x || finalElement.HitY != y || expectedElement is null ||
-                            finalElement.Kind != expectedElement.Kind || finalElement.Scope != expectedElement.Scope ||
-                            finalElement.Left != expectedElement.Left || finalElement.Top != expectedElement.Top ||
-                            finalElement.Width != expectedElement.Width || finalElement.Height != expectedElement.Height))
-                        throw new InvalidOperationException("The delivered Wayland input target or focus changed after input.");
-                    Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = events.ToArray() } });
+                        kind == "pointer-button" && finalWayland.PointerEntered != true ||
+                        targetFocusChanged)
+                        throw new InvalidOperationException("The delivered Wayland input left its authenticated surface, focus, or input state.");
+                    GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
+                    Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = retainedEvents } });
                     return;
                 }
             }
@@ -489,14 +543,23 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
             throw new InvalidOperationException("The authenticated Wayland surface or geometry changed before local input.");
     }
 
-    private TestingWaylandInputReceipt[] ReadBatch(TestingObservation observation, long after)
+    private void VerifySameSurfaceIdentity(TestingWaylandObservation expected)
+    {
+        if (_wayland is not { } current || current.SurfaceId != expected.SurfaceId || current.Marker != expected.Marker ||
+            current.TitleRevision != expected.TitleRevision)
+            throw new InvalidOperationException("The authenticated Wayland surface changed during input delivery.");
+    }
+
+    private TestingWaylandInputReceipt[] ReadBatch(TestingObservation observation, long after,
+        TestingWaylandGeometry? expectedGeometry = null, bool validateGeometry = true)
     {
         if (observation.Wayland is not { Input: { Status: "ok" } batch } wayland ||
             after < 0 || wayland.InputSequence < after || wayland.InputSequence - after != batch.Receipts.Length)
             throw new InvalidOperationException("The Wayland input receipt cursor is unavailable or incomplete.");
         long sequence = after;
         foreach (TestingWaylandInputReceipt receipt in batch.Receipts)
-            if (receipt.Sequence != ++sequence || receipt.SurfaceId != _surfaceId || receipt.TitleRevision != wayland.TitleRevision || receipt.Geometry != wayland.Geometry)
+            if (receipt.Sequence != ++sequence || receipt.SurfaceId != _surfaceId || receipt.TitleRevision != wayland.TitleRevision ||
+                validateGeometry && receipt.Geometry != (expectedGeometry ?? wayland.Geometry))
                 throw new InvalidOperationException("The Wayland input receipt sequence belongs to a changed surface or geometry.");
         return batch.Receipts;
     }
@@ -523,9 +586,142 @@ internal sealed class LinuxGubbTestSession(Stream pipe, uint processId, string m
         CancellationToken token) => Unsupported();
     protected override Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell, string text, ActionAttempt attempt,
         CancellationToken token) => Unsupported();
-    protected override Task PressChordAsync(GubbTestChord chord, string? dialogToken, ActionAttempt attempt, CancellationToken token) => Unsupported();
-    protected override Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart, string? dialogLabel,
-        ActionAttempt attempt, CancellationToken token) => Unsupported();
+    protected override async Task PressChordAsync(GubbTestChord chord, string? dialogToken,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        if (dialogToken is not null) throw new NotSupportedException("Local Linux key input does not support scoped dialogs.");
+        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token).ConfigureAwait(false);
+        TestingWaylandObservation wayland = before.Wayland!;
+        (uint modifier, uint key) = ResolveChord(chord, wayland.Keyboard!);
+        uint[] codes = [modifier, key];
+        var expectedEvents = new (uint Code, bool Down)[]
+        {
+            (modifier, true), (key, true), (key, false), (modifier, false)
+        };
+        var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, key, null, []);
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            VerifySameSurface(wayland);
+            input.Press(codes, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            Update(attempt, step => step with { Phase = "local Linux uinput key chord", WaylandInput = evidence });
+        }
+        await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token, expectedEvents)
+            .ConfigureAwait(false);
+    }
+
+    protected override async Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+        string? dialogLabel, ActionAttempt attempt, CancellationToken token)
+    {
+        if (dialogToken is not null || dialogPart is not null || dialogLabel is not null)
+            throw new NotSupportedException("Local Linux text input supports ordinary window controls only.");
+
+        TestingObservation initial = await ObserveKeyboardReadyAsync(id, attempt, token).ConfigureAwait(false);
+        KeyStroke[] strokes = ResolveText(text, initial.Wayland!.Keyboard!);
+        var confirmedEvents = new List<GubbTestWaylandEvent>();
+        for (int index = 0; index < strokes.Length; index++)
+        {
+            TestingObservation before = index == 0
+                ? initial
+                : await ObserveKeyboardReadyAsync(id, attempt, token).ConfigureAwait(false);
+            TestingWaylandObservation wayland = before.Wayland!;
+            KeyStroke current = ResolveText(text[index].ToString(), wayland.Keyboard!)[0];
+            if (current != strokes[index])
+                throw new InvalidOperationException("The active Wayland keymap changed during text input; no further character was sent.");
+
+            uint[] codes = current.Shift ? [ResolveModifierCode(wayland.Keyboard!, 0xFFE1), current.Code] : [current.Code];
+            var expectedEvents = new List<(uint Code, bool Down)>(codes.Length * 2);
+            foreach (uint code in codes) expectedEvents.Add((code, true));
+            for (int codeIndex = codes.Length - 1; codeIndex >= 0; codeIndex--) expectedEvents.Add((codes[codeIndex], false));
+            var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, current.Code, null, confirmedEvents.ToArray());
+            lock (InputGate)
+            {
+                VerifyCanSendInput(token);
+                VerifySameSurface(wayland);
+                input.Press(codes, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                Update(attempt, step => step with { Phase = "local Linux uinput text", WaylandInput = evidence });
+            }
+            await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
+                expectedEvents, id, confirmedEvents).ConfigureAwait(false);
+        }
+    }
+
+    private static (uint Modifier, uint Key) ResolveChord(GubbTestChord chord, TestingWaylandKeyboardState keyboard)
+    {
+        bool shift = chord is GubbTestChord.ShiftEnter or GubbTestChord.ShiftTab or GubbTestChord.ShiftF8 or
+            GubbTestChord.ShiftF3 or GubbTestChord.ShiftHome or GubbTestChord.ShiftEnd;
+        uint key = chord switch
+        {
+            GubbTestChord.ControlF or GubbTestChord.ControlS or GubbTestChord.ControlZ or GubbTestChord.ControlY or
+            GubbTestChord.ControlA or GubbTestChord.ControlC or GubbTestChord.ControlX or GubbTestChord.ControlV =>
+                ResolveLetterChord(chord, keyboard),
+            GubbTestChord.ShiftEnter => ResolveKey(GubbTestKey.Enter, keyboard),
+            GubbTestChord.ShiftTab => ResolveKey(GubbTestKey.Tab, keyboard),
+            GubbTestChord.ShiftF8 => ResolveKey(GubbTestKey.F8, keyboard),
+            GubbTestChord.ShiftF3 => ResolveKey(GubbTestKey.F3, keyboard),
+            GubbTestChord.ShiftHome => ResolveKey(GubbTestKey.Home, keyboard),
+            GubbTestChord.ShiftEnd => ResolveKey(GubbTestKey.End, keyboard),
+            _ => throw new NotSupportedException($"Local Linux chord '{chord}' is not supported; no key was sent.")
+        };
+        uint modifier = ResolveModifierCode(keyboard, shift ? 0xFFE1 : 0xFFE3);
+        return (modifier, key);
+    }
+
+    private static uint ResolveLetterChord(GubbTestChord chord, TestingWaylandKeyboardState keyboard)
+    {
+        char letter = chord switch
+        {
+            GubbTestChord.ControlF => 'f', GubbTestChord.ControlS => 's', GubbTestChord.ControlZ => 'z',
+            GubbTestChord.ControlY => 'y', GubbTestChord.ControlA => 'a', GubbTestChord.ControlC => 'c',
+            GubbTestChord.ControlX => 'x', GubbTestChord.ControlV => 'v',
+            _ => throw new ArgumentOutOfRangeException(nameof(chord))
+        };
+        TestingWaylandKeyMapping? match = keyboard.Keys.Where(candidate => candidate.Text.Length == 1 &&
+                char.ToLowerInvariant(candidate.Text[0]) == letter)
+            .Select(candidate => (TestingWaylandKeyMapping?)candidate).FirstOrDefault();
+        if (match is null) throw new NotSupportedException($"The active Wayland keymap has no physical '{letter}' key.");
+        return match.Value.Code;
+    }
+
+    private static uint ResolveModifierCode(TestingWaylandKeyboardState keyboard, uint expectedKeysym)
+    {
+        TestingWaylandKeyMapping? match = keyboard.Keys.Where(candidate => candidate.Keysym == expectedKeysym)
+            .Select(candidate => (TestingWaylandKeyMapping?)candidate).FirstOrDefault();
+        if (match is null) throw new NotSupportedException("The active Wayland keymap has no required left-side modifier key.");
+        return match.Value.Code;
+    }
+
+    private static KeyStroke[] ResolveText(string text, TestingWaylandKeyboardState keyboard)
+    {
+        var strokes = new KeyStroke[text.Length];
+        for (int index = 0; index < text.Length; index++)
+        {
+            if (text[index] is < '\u0020' or > '\u007E')
+                throw new NotSupportedException("Local Linux text input supports printable ASCII only; no text was inserted.");
+            string character = text[index].ToString();
+            TestingWaylandKeyMapping? direct = keyboard.Keys.Where(candidate => candidate.Text == character)
+                .Select(candidate => (TestingWaylandKeyMapping?)candidate).FirstOrDefault();
+            if (direct is { } key)
+            {
+                strokes[index] = new KeyStroke(key.Code, false);
+                continue;
+            }
+            TestingWaylandKeyMapping? shifted = keyboard.Keys.Where(candidate => candidate.ShiftedText == character)
+                .Select(candidate => (TestingWaylandKeyMapping?)candidate).FirstOrDefault();
+            if (shifted is { } shiftedKey)
+            {
+                strokes[index] = new KeyStroke(shiftedKey.Code, true);
+                continue;
+            }
+            throw new NotSupportedException($"The active Wayland keymap cannot type U+{(int)text[index]:X4}; no text was inserted.");
+        }
+        return strokes;
+    }
+
+    private static bool IsFocusedElement(TestingElement? element, string id) =>
+        element is { Enabled: true, Visible: true, Focused: true } && element.Id == id;
+
+    private readonly record struct KeyStroke(uint Code, bool Shift);
     protected override Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel, int detents,
         ActionAttempt attempt, CancellationToken token) => Unsupported();
     protected override Task PressMenuEscapeAsync(TestingMenuSnapshot expected, string? dialogToken, ActionAttempt attempt,

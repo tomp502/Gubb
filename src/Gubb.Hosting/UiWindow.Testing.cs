@@ -9,7 +9,7 @@ namespace Gubb.Hosting;
 internal interface IUiTestingWaylandWindow
 {
     void StartTestingObservation(string marker, CancellationToken token);
-    TestingWaylandObservation? ObserveTestingWayland(long? afterInputSequence);
+    TestingWaylandObservation? ObserveTestingWayland(long? afterInputSequence, bool includeKeyboard);
 }
 
 internal interface IUiTestingKeyboardFactsWindow
@@ -143,7 +143,10 @@ public sealed partial class UiWindow
         if (GubbTestHost.ValidateRequestFields(request) is { } requestError) return requestError;
         bool requestingDataGrid = request.DataGridProtocol is not null;
         TestingWaylandObservation? wayland = (_native as IUiTestingWaylandWindow)?
-            .ObserveTestingWayland(request.AfterInputSequence);
+            .ObserveTestingWayland(request.AfterInputSequence,
+                request.WaylandKeyboardProtocol == TestingProtocol.WaylandKeyboardProtocolName);
+        if (request.WaylandKeyboardProtocol is not null && wayland is null)
+            return new TestingObservation("unsupported", Detail: "Wayland keyboard observation requires an active authenticated Wayland testing session.");
         if (request.AfterInputSequence.HasValue && wayland is null)
             return new TestingObservation("invalid", Detail: "The window did not opt into Wayland input receipts.");
         if (_native is not { } native || _geometry is not { } geometry || _coordinator is not { } coordinator ||
