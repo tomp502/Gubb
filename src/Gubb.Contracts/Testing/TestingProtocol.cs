@@ -27,6 +27,7 @@ internal static class TestingProtocol
     internal const string TabViewActionProtocolName = "gubb-tab-actions-v1";
     internal const string TreeViewActionProtocolName = "gubb-tree-row-actions-v1";
     internal const string DataGridProtocolName = "gubb-data-grid-v1";
+    internal const string WaylandKeyboardProtocolName = "gubb-wayland-keyboard-v1";
     internal const int MaximumDataGridColumns = 128;
     internal const int MaximumDataGridCells = 16;
     internal const int MaximumDataGridTextLength = 4096;
@@ -74,6 +75,8 @@ internal sealed record TestingHello(int Version, string Session, string Secret);
 
 internal sealed record TestingRequest(string? Id = null, double? X = null, double? Y = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WaylandKeyboardProtocol { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingTextEditorScrollContinuation? TextEditorScrollContinuation { get; init; }
 
