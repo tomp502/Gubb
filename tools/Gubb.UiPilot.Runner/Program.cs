@@ -58,7 +58,8 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["data-grid-empty-exit"] = DataGridEditingCase.RunEmptyExitAsync,
     ["data-grid-locks"] = DataGridEditingCase.RunLocksAsync,
     ["clipboard-form"] = ClipboardFormCase.RunAsync,
-    ["clipboard-shortcuts"] = (app, token) => ClipboardShortcutsCase.RunAsync(app, token),
+    ["clipboard-shortcuts"] = (app, token) => ClipboardShortcutsCase.RunAsync(app, token,
+        seedSentinel: childArguments.Contains("--seed-sentinel", StringComparer.Ordinal)),
     ["jobs-desk-quantity"] = JobsDeskQuantityCase.RunAsync,
     ["textarea"] = TextAreaCase.RunAsync,
     ["textarea-key"] = TextAreaCase.RunKeyAsync,
@@ -97,6 +98,10 @@ if (placeInPrimaryLeftThird)
 cases.TryGetValue(caseName, out var testCase);
 if (testCase is null && caseName is not ("window-screenshot" or "rounded-renderer-pixels" or "calculator-xp-caption" or "designer-linked-css" or "designer-model-reopen" or "designer-source-models" or "designer-source-models-invalid-checkbox" or "designer-source-models-invalid-combobox" or "designer-calculator-startup" or "designer-document-startup" or "designer-startup-recovery" or "designer-partial-source-save" or "designer-partial-placement-refresh" or "designer-shipping-properties" or "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-id-rename" or "designer-run-compiled" or "tabs-close" or "workbench" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "message-box" or "tool-window-caption" or "data-grid-state" or "data-grid-virtualised-editing" or "combo-box-popup" or "context-menu-overflow" or "property-grid-form" or "catalogue-startup"))
     return UsageError($"Unknown test case '{caseName}'.");
+
+string? sharedArgumentsError = ValidateSharedArguments(caseName, childArguments);
+if (sharedArgumentsError is not null)
+    return UsageError(sharedArgumentsError);
 
 bool sharedDesignerCase = IsSharedDesignerCase(caseName);
 if (OperatingSystem.IsLinux() && sharedDesignerCase &&
@@ -230,15 +235,6 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         ["--text-editor-themes", "--csharp-startup-proof", "light", "--renderer", "vulkan"] or
         ["--text-editor-themes", "--csharp-startup-proof", "dark", "--renderer", "vulkan"]))
         return UsageError("The Linux text-editor-csharp-startup case requires -- --text-editor-themes --csharp-startup-proof light|dark [--renderer vulkan].");
-    if (caseName == "clipboard-shortcuts" && childArguments is not (["--clipboard-form", "--clipboard-shortcuts"] or
-        ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"]))
-        return UsageError("Use -- --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the clipboard-shortcuts case.");
-    if (caseName == "retained-tab-command" && childArguments is not ["--retained-tab-transfer-form", "--retained-tab-transfer-proof"])
-        return UsageError("The retained-tab-command case requires the opted-in --retained-tab-transfer-form --retained-tab-transfer-proof fixture.");
-    if (caseName == "retained-tab-drag" && childArguments is not ["--retained-tab-transfer-form"])
-        return UsageError("The retained-tab-drag case requires the ordinary --retained-tab-transfer-form fixture.");
-    if (caseName == "shipping-billing-keyboard" && childArguments.Length != 0)
-        return UsageError("The shipping-billing-keyboard case does not accept child arguments.");
     if (caseName == "jobs-desk-quantity" && childArguments.Length != 0)
         return UsageError("The jobs-desk-quantity case does not accept child arguments.");
     if (caseName == "button-semantics" && childArguments is not ["--button-semantics"])
@@ -247,10 +243,6 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("The progress-bar-form case requires -- --progress-bar-form.");
     if (caseName == "clipboard-form" && childArguments is not ["--clipboard-form"])
         return UsageError("The clipboard-form case requires -- --clipboard-form.");
-    if (caseName == "sample-startup" && childArguments.Length != 0)
-        return UsageError("The sample-startup case accepts no child arguments; it must exercise the sample's normal launch route.");
-    if ((caseName is "paint-actions" or "live-dashboard-actions") && childArguments.Length != 0)
-        return UsageError($"The {caseName} case exercises the sample's ordinary launch route and accepts no child arguments.");
     if (caseName == "sample-startup" && string.Equals(Path.GetFileName(runnerArguments[2]), "Gubb.Playground.Wayland", StringComparison.OrdinalIgnoreCase))
         return UsageError("The Playground ordinary route can open multiple windows; use catalogue-startup with a supported single-window mode.");
     if (caseName == "catalogue-startup")
@@ -271,9 +263,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
-            GubbTestStep? boundaryArrow = receipt.Steps.LastOrDefault(step => step.Action == "press Slider arrow");
-            if (boundaryArrow is not { Phase: "complete", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
-                throw new InvalidOperationException($"The maximum-boundary Slider arrow was not delivered as a successful no-op (phase={boundaryArrow?.Phase ?? "missing"}, attempted={boundaryArrow?.AttemptedInputEvents ?? 0}, inserted={boundaryArrow?.InsertedInputEvents ?? 0}).");
+            RequireSliderMaximumArrowDelivered(receipt);
             return receipt;
         };
     else if (caseName is "sample-startup" or "catalogue-startup")
@@ -321,7 +311,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
                 close is not { Phase: "complete", Status: "physical-user-close-requested", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
             {
                 var error = new InvalidDataException("The Wayland Calculator XP-caption case did not show the selected startup appearance, current frame actions and normal shell shutdown.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -341,12 +331,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         };
     else if (caseName is "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme")
     {
-        Func<GubbTestApp, CancellationToken, Task> captionJourney = caseName switch
-        {
-            "win7-caption-actions" => CaptionActionsCase.RunWindows7Async,
-            "win32-caption-held-theme" => CaptionActionsCase.RunHeldThemeAsync,
-            _ => CaptionActionsCase.RunXpAsync
-        };
+        Func<GubbTestApp, CancellationToken, Task> captionJourney = testCase!;
         var captionOptions = new GubbTestOptions { Arguments = childArguments };
         run = async token =>
         {
@@ -375,7 +360,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
                  resize.ExpectedWindowHandle is not null || resize.ExpectedProcessId != receipt.ChildProcessId || !validClose))
             {
                 var error = new InvalidDataException($"The {caseName} receipt did not show the selected Wayland caption journey and normal shell shutdown.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -402,7 +387,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
                 physicalClose is not { Phase: "complete", Status: "physical-user-close-requested", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
             {
                 var error = new InvalidDataException("The Wayland tool-window caption receipt did not show an authenticated Close action and normal owner shutdown.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -425,10 +410,6 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         run = token => TextEditorSharedPickerCase.RunMultiplePickerAsync(runnerArguments[2], token, wayland: true);
     else if (caseName == "workbench")
         run = token => WorkbenchCase.RunAsync(runnerArguments[2], token, wayland: true);
-    else if (caseName == "clipboard-shortcuts")
-        run = token => GubbTest.RunAsync(runnerArguments[2],
-            (app, caseToken) => ClipboardShortcutsCase.RunAsync(app, caseToken,
-                seedSentinel: childArguments.Contains("--seed-sentinel", StringComparer.Ordinal)), options, token);
     else if (caseName == "text-editor-csharp-startup")
         run = token => RunTextEditorCSharpStartupAsync(runnerArguments[2], childArguments, wayland: true, token);
     else
@@ -517,16 +498,6 @@ else if (runnerArguments is [_, "--app", var executable])
     if (caseName == "property-grid-form" && childArguments is not ["--property-grid-form", "--test-proof"])
         return UsageError("The property-grid-form case requires the opted-in --property-grid-form --test-proof fixture.");
 
-    if (caseName == "clipboard-shortcuts" && childArguments is not (["--clipboard-form", "--clipboard-shortcuts"] or
-        ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"]))
-        return UsageError("Use -- --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the clipboard-shortcuts case.");
-
-    if (caseName == "retained-tab-command" && childArguments is not ["--retained-tab-transfer-form", "--retained-tab-transfer-proof"])
-        return UsageError("The retained-tab-command case requires the opted-in --retained-tab-transfer-form --retained-tab-transfer-proof fixture.");
-    if (caseName == "retained-tab-drag" && childArguments is not ["--retained-tab-transfer-form"])
-        return UsageError("The retained-tab-drag case requires the ordinary --retained-tab-transfer-form fixture.");
-    if (caseName == "shipping-billing-keyboard" && childArguments.Length != 0)
-        return UsageError("The shipping-billing-keyboard case does not accept child arguments.");
 
     if (caseName == "quote-tooltip" && childArguments is not
         (["--quote-form", "--tooltip-test-proof"] or
@@ -534,10 +505,6 @@ else if (runnerArguments is [_, "--app", var executable])
          ["--quote-form", "--tooltip-test-proof", "--renderer", "vulkan"]))
         return UsageError("The quote-tooltip case requires the opted-in --quote-form --tooltip-test-proof fixture [--renderer gdi|vulkan].");
 
-    if (caseName == "sample-startup" && childArguments.Length != 0)
-        return UsageError("The sample-startup case accepts no child arguments; it must exercise the sample's normal launch route.");
-    if ((caseName is "paint-actions" or "live-dashboard-actions") && childArguments.Length != 0)
-        return UsageError($"The {caseName} case exercises the sample's ordinary launch route and accepts no child arguments.");
     if (caseName == "designer-calculator-startup" && !DesignerCalculatorStartupCase.TryValidateArguments(executable, childArguments, out string? startupError))
         return UsageError(startupError!);
     if (caseName == "designer-document-startup" && !DesignerDocumentStartupCase.TryValidateArguments(executable, childArguments, out string? documentStartupError))
@@ -657,7 +624,7 @@ else if (runnerArguments is [_, "--app", var executable])
                 minimise is not { Action: "physically activate exact Gubb-drawn Minimise button", Phase: "complete", Status: "caption-minimise-verified", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
             {
                 var error = new InvalidDataException("The Windows 7 Minimise receipt did not show a completed Minimise action on the original Win32 window followed by normal WM_CLOSE teardown.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -685,7 +652,7 @@ else if (runnerArguments is [_, "--app", var executable])
                 physicalClose is not { Phase: "complete", Status: "physical-user-close-requested", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
             {
                 var error = new InvalidDataException($"The compact owned {expectedTheme} palette receipt was incomplete or did not close the owner normally.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -694,12 +661,7 @@ else if (runnerArguments is [_, "--app", var executable])
     else if (caseName is "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme")
     {
         string expectedRenderer = childArguments[2] == "gdi" ? "GDI" : "Vulkan";
-        Func<GubbTestApp, CancellationToken, Task> captionJourney = caseName switch
-        {
-            "win7-caption-actions" => CaptionActionsCase.RunWindows7Async,
-            "win32-caption-held-theme" => CaptionActionsCase.RunHeldThemeAsync,
-            _ => CaptionActionsCase.RunXpAsync
-        };
+        Func<GubbTestApp, CancellationToken, Task> captionJourney = testCase!;
         if (caseName == "win32-caption-held-theme" &&
             childArguments is not (["--combined-themes", "--renderer", "gdi", "--frame", "gubb", "--caption-theme-switch-test-proof"] or
                 ["--combined-themes", "--renderer", "vulkan", "--frame", "gubb", "--caption-theme-switch-test-proof"]))
@@ -733,7 +695,7 @@ else if (runnerArguments is [_, "--app", var executable])
                     heldInitial.Id != heldWindow.Id || heldInitial.Handle != heldWindow.Handle || heldInitial.ProcessId != receipt.ChildProcessId)
                 {
                     var error = new InvalidDataException("The held-caption receipt was incomplete or did not show a clean physical close.");
-                    error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                    GubbTest.AttachReceipt(error, receipt);
                     throw error;
                 }
                 return receipt;
@@ -747,7 +709,7 @@ else if (runnerArguments is [_, "--app", var executable])
                 physicalClose is not { Phase: "complete", Status: "physical-user-close-requested", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
             {
                 var error = new InvalidDataException($"The {caseName} receipt was incomplete or did not match the requested Win32 renderer and Gubb frame.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -779,7 +741,7 @@ else if (runnerArguments is [_, "--app", var executable])
                 !receipt.CloseRequested || receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
             {
                 var error = new InvalidDataException("The xp-win7-controls receipt did not show a clean normal close of the observed Win32 window.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -811,7 +773,7 @@ else if (runnerArguments is [_, "--app", var executable])
                 initialGeometry is not { } calculatorInitial || calculatorInitial.ProcessId != receipt.ChildProcessId)
             {
                 var error = new InvalidDataException("The Calculator XP caption receipt did not show a normal close of the observed Win32 window.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -852,7 +814,7 @@ else if (runnerArguments is [_, "--app", var executable])
                 userClose.ExpectedWindowHandle != window.Handle || userClose.ExpectedProcessId != receipt.ChildProcessId)
             {
                 var error = new InvalidDataException("The status-bar resize or in-script normal close receipt was incomplete or inconsistent.");
-                error.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(error, receipt);
                 throw error;
             }
             return receipt;
@@ -893,9 +855,7 @@ else if (runnerArguments is [_, "--app", var executable])
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, testCase!, options, token);
-            GubbTestStep? boundaryArrow = receipt.Steps.LastOrDefault(step => step.Action == "press Slider arrow");
-            if (boundaryArrow is not { Phase: "complete", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
-                throw new InvalidOperationException($"The maximum-boundary Slider arrow was not delivered as a successful no-op (phase={boundaryArrow?.Phase ?? "missing"}, attempted={boundaryArrow?.AttemptedInputEvents ?? 0}, inserted={boundaryArrow?.InsertedInputEvents ?? 0}).");
+            RequireSliderMaximumArrowDelivered(receipt);
             return receipt;
         };
     }
@@ -1014,12 +974,7 @@ else if (runnerArguments is [_, "--app", var executable])
                     "clipboard-shortcuts" or "retained-tab-command"),
             AllowInitialCaptionClick = true
         };
-        if (caseName == "clipboard-shortcuts")
-            run = token => GubbTest.RunAsync(executable,
-                (app, caseToken) => ClipboardShortcutsCase.RunAsync(app, caseToken,
-                    seedSentinel: childArguments.Contains("--seed-sentinel", StringComparer.Ordinal)), options, token);
-        else
-            run = token => GubbTest.RunAsync(executable, testCase!, options, token);
+        run = token => GubbTest.RunAsync(executable, testCase!, options, token);
     }
 }
 else
@@ -1084,21 +1039,40 @@ static async Task<GubbTestReceipt> RunTextEditorCSharpStartupAsync(string execut
     GubbTestReceipt receipt = await GubbTest.RunAsync(executable,
         (app, caseToken) => TextEditorCSharpStartupCase.RunAsync(app, palette, caseToken), options, token);
 
-    if (wayland)
+    try
     {
-        if (receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
-            !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
-            window.Frame.Length == "Gubb-drawn".Length)
-            throw new InvalidOperationException($"Expected an authenticated Wayland/Vulkan Gubb-drawn window with a descriptive frame; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
+        if (wayland)
+        {
+            if (receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" } window ||
+                !window.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal) ||
+                window.Frame.Length == "Gubb-drawn".Length)
+                throw new InvalidOperationException($"Expected an authenticated Wayland/Vulkan Gubb-drawn window with a descriptive frame; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
+
+            return receipt;
+        }
+
+        string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
+        if (receipt.Window is not { Frame: "Gubb-drawn" } win32Window || win32Window.Renderer != expectedRenderer)
+            throw new InvalidOperationException($"Expected renderer {expectedRenderer} and Gubb-drawn frame; observed renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
 
         return receipt;
     }
+    catch (Exception error)
+    {
+        GubbTest.AttachReceipt(error, receipt);
+        throw;
+    }
+}
 
-    string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
-    if (receipt.Window is not { Frame: "Gubb-drawn" } win32Window || win32Window.Renderer != expectedRenderer)
-        throw new InvalidOperationException($"Expected renderer {expectedRenderer} and Gubb-drawn frame; observed renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
+static void RequireSliderMaximumArrowDelivered(GubbTestReceipt receipt)
+{
+    GubbTestStep? boundaryArrow = receipt.Steps.LastOrDefault(step => step.Action == "press Slider arrow");
+    if (boundaryArrow is { Phase: "complete", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
+        return;
 
-    return receipt;
+    var error = new InvalidOperationException($"The maximum-boundary Slider arrow was not delivered as a successful no-op (phase={boundaryArrow?.Phase ?? "missing"}, attempted={boundaryArrow?.AttemptedInputEvents ?? 0}, inserted={boundaryArrow?.InsertedInputEvents ?? 0}).");
+    GubbTest.AttachReceipt(error, receipt);
+    throw error;
 }
 
 static bool IsSharedDesignerCase(string name) => name is
@@ -1229,7 +1203,7 @@ static void VerifyCalculatorStartup(GubbTestReceipt receipt, bool expectedLight)
     }
     catch (Exception error)
     {
-        error.Data["Gubb.UiPilot.Receipt"] = receipt;
+        GubbTest.AttachReceipt(error, receipt);
         throw;
     }
 }
@@ -1247,6 +1221,27 @@ static async Task<(double DisplayLeft, double DisplayTop, double DisplayWidth, d
 }
 
 static bool IsAbsoluteLinuxPath(string path) => path.StartsWith('/') && !path.Contains('\0');
+
+static string? ValidateSharedArguments(string caseName, string[] childArguments)
+{
+    return caseName switch
+    {
+        "clipboard-shortcuts" when childArguments is not (["--clipboard-form", "--clipboard-shortcuts"] or
+            ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"]) =>
+            "Use -- --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the clipboard-shortcuts case.",
+        "retained-tab-command" when childArguments is not ["--retained-tab-transfer-form", "--retained-tab-transfer-proof"] =>
+            "The retained-tab-command case requires the opted-in --retained-tab-transfer-form --retained-tab-transfer-proof fixture.",
+        "retained-tab-drag" when childArguments is not ["--retained-tab-transfer-form"] =>
+            "The retained-tab-drag case requires the ordinary --retained-tab-transfer-form fixture.",
+        "shipping-billing-keyboard" when childArguments.Length != 0 =>
+            "The shipping-billing-keyboard case does not accept child arguments.",
+        "sample-startup" when childArguments.Length != 0 =>
+            "The sample-startup case accepts no child arguments; it must exercise the sample's normal launch route.",
+        "paint-actions" or "live-dashboard-actions" when childArguments.Length != 0 =>
+            $"The {caseName} case exercises the sample's ordinary launch route and accepts no child arguments.",
+        _ => null
+    };
+}
 
 static int UsageError(string error)
 {

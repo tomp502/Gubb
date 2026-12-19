@@ -114,7 +114,7 @@ internal static class DesignerDocumentStartupCase
     private static InvalidDataException ReceiptFailure(string message, GubbTestReceipt receipt)
     {
         var error = new InvalidDataException(message);
-        error.Data["Gubb.UiPilot.Receipt"] = receipt;
+        GubbTest.AttachReceipt(error, receipt);
         return error;
     }
 }

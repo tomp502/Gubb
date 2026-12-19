@@ -1857,13 +1857,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 state.RowGeneration != target.RowGeneration)
                 throw new InvalidOperationException("The DataGrid cell or editor identity changed before Latin key input.");
 
-            GubbTestDataGridCell? targetCell = state.Cells.SingleOrDefault(candidate =>
-                candidate.Row == target.Row && candidate.Column == target.Column && candidate.RowIdentity == target.RowIdentity);
-            if (!state.Enabled || !state.Visible || state.DraftCell != target || state.DraftText is null ||
-                !state.DraftEditorFocused || state.DraftParked || targetCell is not
-                    { Enabled: true, Visible: true, Focused: true, ReadOnly: false, RowEnabled: true, ColumnEnabled: true } ||
-                targetCell.Geometry is not { Width: > 0, Height: > 0, ClipWidth: > 0, ClipHeight: > 0 })
-                throw new InvalidOperationException("Latin key input requires the exact visible, enabled, focused editable DataGrid draft.");
+            GubbTestDataGridCell targetCell = RequireEditableDataGridDraft(state, target);
 
             return new LatinKeyAdmission(window, state, targetCell, keyboardFacts);
         }
@@ -2484,13 +2478,9 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     }
 
     protected override async Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnCoreAsync(string id, GubbTestControlState expected,
-        long identity, long attachment, double targetWidth, ActionAttempt attempt, CancellationToken token)
+        TestingListViewResizeTarget target, ActionAttempt attempt, CancellationToken token)
     {
-        const double firstWidth = 270;
-        const double neighbourWidth = 220;
-        const string caption = "Name";
-        var target = new TestingListViewResizeTarget(identity, attachment, 0, caption,
-            firstWidth, neighbourWidth, targetWidth);
+        double firstWidth = target.StartWidth;
         nint targetWindow = TargetWindow(null);
         Update(attempt, step => step with { Phase = "admit the committed ListView first-column divider" });
         TestingObservation candidate = await ObserveListViewResizeAsync(id, target, attempt, token).ConfigureAwait(false);
@@ -2500,9 +2490,9 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         Win32TestDesktop.ClickPoint start = Win32TestDesktop.GetClickPoint(candidate.Window!, processId,
             admission.StartX!.Value, admission.StartY!.Value);
         Win32TestDesktop.ClickPoint requestedEnd = Win32TestDesktop.GetClickPoint(candidate.Window!, processId,
-            start.LogicalX + (targetWidth - firstWidth), start.LogicalY);
+            start.LogicalX + (target.TargetWidth - firstWidth), start.LogicalY);
         double realisedWidth = firstWidth + (requestedEnd.LogicalX - start.LogicalX);
-        if (realisedWidth <= firstWidth || realisedWidth > 330)
+        if (realisedWidth <= firstWidth || realisedWidth > MaximumListViewWidth)
             throw new InvalidOperationException("The requested ListView divider destination is not reachable; no pointer input was sent.");
         var realisedTarget = target with
         {
@@ -2600,7 +2590,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { Phase = "verify the exact ListView resize operation and widths" });
             TestingListViewResizeAdmission resized = await WaitForListViewResizeCaptureAsync(id, realisedTarget,
                 expected, requireTargetWidth: true, resizeOperation, attempt, token).ConfigureAwait(false);
-            if (resized.CurrentWidth != realisedWidth || resized.CurrentNeighbourWidth != neighbourWidth)
+            if (resized.CurrentWidth != realisedWidth || resized.CurrentNeighbourWidth != target.NeighbourWidth)
                 throw new InvalidOperationException("The ListView divider changed an unexpected column width.");
         }
         catch (Exception error) { failure = error; }
@@ -2920,8 +2910,9 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             state.WindowId != expected.WindowId || window.Id != expected.WindowId ||
             requireWindowRevision && window.Revision != expected.WindowRevision || window.Handle != WindowHandle ||
             admission.Identity != expected.Identity || admission.Attachment != expected.Attachment ||
-            admission.ColumnIndex != 0 || admission.ColumnCaption != "Name" ||
-            admission.StartWidth != 270 || admission.NeighbourWidth != 220 || admission.TargetWidth != target.TargetWidth ||
+            admission.ColumnIndex != target.ColumnIndex || admission.ColumnCaption != target.ColumnCaption ||
+            admission.StartWidth != target.StartWidth || admission.NeighbourWidth != target.NeighbourWidth ||
+            admission.TargetWidth != target.TargetWidth ||
             admission.HeaderBounds is not { Width: > 0, Height: > 0 } ||
             admission.HeaderClip is not { Width: > 0, Height: > 0 } ||
             admission.StartX is not { } startX || admission.StartY is not { } startY ||
@@ -2958,7 +2949,8 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 ControlState: { } capturedState, ControlState.ListViewResizeAction: { Status: "captured", Admitted: true } capture } ||
                 capturedState.Identity != expectedState.Identity || capturedState.Attachment != expectedState.Attachment ||
                 capture.Identity != expectedState.Identity || capture.Attachment != expectedState.Attachment ||
-                capture.ColumnIndex != 0 || capture.ColumnCaption != "Name" || capture.OperationIdentity is not { } activeOperation ||
+                capture.ColumnIndex != expectedTarget.ColumnIndex || capture.ColumnCaption != expectedTarget.ColumnCaption ||
+                capture.OperationIdentity is not { } activeOperation ||
                 operationIdentity is { } expectedOperation && activeOperation != expectedOperation ||
                 capture.CurrentNeighbourWidth != expectedTarget.NeighbourWidth ||
                 capture.CurrentWidth != (requireTargetWidth ? expectedTarget.TargetWidth : expectedTarget.StartWidth))

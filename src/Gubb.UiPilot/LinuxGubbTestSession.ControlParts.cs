@@ -653,18 +653,7 @@ internal sealed partial class LinuxGubbTestSession
         }
         finally
         {
-            if (input.IsPointerButtonDown)
-            {
-                try
-                {
-                    lock (InputGate)
-                        input.PointerUp((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-                }
-                catch (Exception cleanupError)
-                {
-                    failure = failure is null ? cleanupError : new AggregateException(failure, cleanupError);
-                }
-            }
+            failure = ReleasePointerIfHeld(attempt, failure);
         }
 
         if (failure is not null)

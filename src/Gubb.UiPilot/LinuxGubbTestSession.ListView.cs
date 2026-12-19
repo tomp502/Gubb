@@ -5,15 +5,9 @@ namespace Gubb.UiPilot;
 internal sealed partial class LinuxGubbTestSession
 {
     protected override async Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnCoreAsync(string id,
-        GubbTestControlState expected, long identity, long attachment, double targetWidth,
+        GubbTestControlState expected, TestingListViewResizeTarget target,
         ActionAttempt attempt, CancellationToken token)
     {
-        const double startWidth = 270;
-        const double neighbourWidth = 220;
-        const string caption = "Name";
-        var target = new TestingListViewResizeTarget(identity, attachment, 0, caption,
-            startWidth, neighbourWidth, targetWidth);
-
         TestingObservation initial = await ObserveListViewResizeAsync(id, target, attempt, token).ConfigureAwait(false);
         TestingListViewResizeAdmission initialAdmission = RequireListViewResizeAdmission(initial, expected, target);
         PointerMap map = await CalibrateAsync(attempt, token).ConfigureAwait(false);
@@ -116,18 +110,7 @@ internal sealed partial class LinuxGubbTestSession
         }
         finally
         {
-            if (input.IsPointerButtonDown)
-            {
-                try
-                {
-                    lock (InputGate)
-                        input.PointerUp((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-                }
-                catch (Exception cleanupError)
-                {
-                    failure = failure is null ? cleanupError : new AggregateException(failure, cleanupError);
-                }
-            }
+            failure = ReleasePointerIfHeld(attempt, failure);
         }
 
         if (failure is not null)
@@ -168,8 +151,9 @@ internal sealed partial class LinuxGubbTestSession
                 Wayland: { KeyboardEntered: true } } ||
             state.Identity != expected.Identity || state.Attachment != expected.Attachment ||
             state.WindowId != expected.WindowId || state.WindowRevision != observation.Window!.Revision ||
-            action.Identity != expected.Identity || action.Attachment != expected.Attachment || action.ColumnIndex != 0 ||
-            action.ColumnCaption != "Name" || action.StartWidth != 270 || action.NeighbourWidth != 220 ||
+            action.Identity != expected.Identity || action.Attachment != expected.Attachment || action.ColumnIndex != target.ColumnIndex ||
+            action.ColumnCaption != target.ColumnCaption || action.StartWidth != target.StartWidth ||
+            action.NeighbourWidth != target.NeighbourWidth ||
             action.TargetWidth != target.TargetWidth || action.HeaderBounds is not { Width: > 0, Height: > 0 } ||
             action.HeaderClip is not { Width: > 0, Height: > 0 } || action.StartX is not { } startX || !double.IsFinite(startX) ||
             action.StartY is not { } startY || !double.IsFinite(startY) || action.EndX is not { } endX || !double.IsFinite(endX) ||
@@ -205,7 +189,8 @@ internal sealed partial class LinuxGubbTestSession
                     Wayland: { KeyboardEntered: true } } || state.Identity != expected.Identity || state.Attachment != expected.Attachment ||
                 state.WindowId != expected.WindowId || action.Identity != expected.Identity || action.Attachment != expected.Attachment ||
                 action.OperationIdentity is not { } operation || operationIdentity is { } wanted && operation != wanted ||
-                action.ColumnIndex != 0 || action.ColumnCaption != "Name" || action.CurrentNeighbourWidth != expectedTarget.NeighbourWidth ||
+                action.ColumnIndex != expectedTarget.ColumnIndex || action.ColumnCaption != expectedTarget.ColumnCaption ||
+                action.CurrentNeighbourWidth != expectedTarget.NeighbourWidth ||
                 action.CurrentWidth != (requireTargetWidth ? expectedTarget.TargetWidth : expectedTarget.StartWidth))
                 throw new InvalidOperationException($"The exact ListView divider did not retain its native capture. {observation.ControlState?.ListViewResizeAction?.Detail ?? observation.Detail}");
             return action;

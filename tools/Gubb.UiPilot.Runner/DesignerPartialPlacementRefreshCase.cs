@@ -336,7 +336,7 @@ internal static class DesignerPartialPlacementRefreshCase
             receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
         {
             var error = new InvalidDataException(message);
-            error.Data["Gubb.UiPilot.Receipt"] = receipt;
+            GubbTest.AttachReceipt(error, receipt);
             throw error;
         }
     }

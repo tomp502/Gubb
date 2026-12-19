@@ -1,3 +1,5 @@
+using Gubb.UiPilot;
+
 internal static class DesignerCaseSupport
 {
     internal static string ExpectedHost => OperatingSystem.IsLinux() ? "Wayland" : "Win32";
@@ -43,7 +45,7 @@ internal static class DesignerCaseSupport
     private static InvalidDataException WaylandCompletionFailure(Gubb.UiPilot.GubbTestReceipt receipt)
     {
         var error = new InvalidDataException("The Linux Designer case did not retain its Wayland/Vulkan window through positive committed geometry and normal owned-process close.");
-        error.Data["Gubb.UiPilot.Receipt"] = receipt;
+        GubbTest.AttachReceipt(error, receipt);
         return error;
     }
 }

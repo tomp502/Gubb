@@ -83,7 +83,7 @@ internal static class ComboBoxPopupCase
                 AttemptedInputEvents: 2, InsertedInputEvents: 2 }))
         {
             var error = new InvalidDataException("The ComboBox popup case did not retain its stale refusal, successor dismissal and normal child close receipts.");
-            error.Data["Gubb.UiPilot.Receipt"] = receipt;
+            GubbTest.AttachReceipt(error, receipt);
             throw error;
         }
         return receipt;
