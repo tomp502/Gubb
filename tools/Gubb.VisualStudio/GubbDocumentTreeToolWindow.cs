@@ -58,6 +58,7 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
         _tree.Foreground = GubbDark.TextBrush;
         _tree.BorderThickness = new Thickness(0);
         _tree.SelectedItemChanged += OnTreeSelectionChanged;
+        _tree.PreviewKeyDown += OnTreePreviewKeyDown;
         _status.Margin = new Thickness(8);
         _status.TextWrapping = TextWrapping.Wrap;
 
@@ -193,6 +194,7 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
 
     private void Rebuild(long frameId, IReadOnlyList<CanvasSourceControl> controls, int? selectedNodeIndex)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         CaptureExpansion();
         _rebuilding = true;
         try
@@ -210,6 +212,9 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
             });
 
             foreach (CanvasSourceControl control in controls)
+                items[control.NodeIndex].ContextMenu = CreateStructureContextMenu(control);
+
+            foreach (CanvasSourceControl control in controls)
             {
                 TreeViewItem item = items[control.NodeIndex];
                 _itemsByNode.Add(control.NodeIndex, item);
@@ -224,6 +229,80 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
         {
             _rebuilding = false;
         }
+    }
+
+    private ContextMenu CreateStructureContextMenu(CanvasSourceControl control)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var menu = new ContextMenu();
+        MenuItem delete = CreateStructureMenuItem("Delete", "delete", control);
+        MenuItem duplicate = CreateStructureMenuItem("Duplicate", "duplicate", control);
+        menu.Items.Add(delete);
+        menu.Items.Add(duplicate);
+        menu.Opened += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            TreeViewItem? item = ItemsControl.ContainerFromElement(_tree, menu.PlacementTarget as DependencyObject) as TreeViewItem;
+            if (item is not null)
+                item.IsSelected = true;
+            bool canEdit = _surface is { IsActivated: true } && _frameId != 0 &&
+                _surface.CurrentFrameId == _frameId && _surface.CurrentSelectedNodeIndex == control.NodeIndex;
+            delete.IsEnabled = canEdit;
+            duplicate.IsEnabled = canEdit;
+            delete.ToolTip = duplicate.ToolTip = canEdit ? null : "Select a current source-mapped element first.";
+        };
+        return menu;
+    }
+
+    private MenuItem CreateStructureMenuItem(string title, string kind, CanvasSourceControl control)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var item = new MenuItem { Header = title };
+        item.Click += (_, _) =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            RequestStructureEdit(kind, control.NodeIndex);
+        };
+        return item;
+    }
+
+    private void OnTreePreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_surface is null || _frameId == 0 ||
+            _surface.CurrentFrameId != _frameId ||
+            _surface.CurrentSelectedNodeIndex is not int nodeIndex)
+            return;
+
+        if (args.Key == System.Windows.Input.Key.Delete &&
+            System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.None)
+        {
+            RequestStructureEdit("delete", nodeIndex);
+            args.Handled = true;
+            return;
+        }
+
+        if (args.Key == System.Windows.Input.Key.D &&
+            System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+        {
+            RequestStructureEdit("duplicate", nodeIndex);
+            args.Handled = true;
+        }
+    }
+
+    private void RequestStructureEdit(string kind, int nodeIndex)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_surface is null || _frameId == 0)
+            return;
+
+        long frameId = _frameId;
+        _surface.RequestStructureEditFromOutline(kind, frameId, nodeIndex, message =>
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (frameId == _frameId)
+                _status.Text = message;
+        });
     }
 
     private void CaptureExpansion()
