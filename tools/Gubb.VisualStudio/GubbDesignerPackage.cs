@@ -37,6 +37,9 @@ public sealed class GubbDesignerPackage : AsyncPackage
     private IVsRunningDocumentTable? _runningDocuments;
     private IVsRunningDocumentTable4? _runningDocuments4;
     private IComponentModel? _componentModel;
+    internal CSharpCodeBehindService? CodeBehind { get; private set; }
+    internal IComponentModel? ComponentModel => _componentModel;
+    internal IVsLinkedUndoTransactionManager? LinkedUndoManager { get; private set; }
     internal ITextDocumentFactoryService? DocumentFactory => _documents;
     internal IVsRunningDocumentTable? RunningDocumentTable => _runningDocuments;
 
@@ -55,8 +58,10 @@ public sealed class GubbDesignerPackage : AsyncPackage
             _componentModel.GetService<Microsoft.VisualStudio.Text.Operations.ITextUndoHistoryRegistry>();
         if (undoHistories is null)
             throw new InvalidOperationException("Visual Studio did not provide its text undo history registry.");
+        CodeBehind = new CSharpCodeBehindService(this, _editorAdapters, undoHistories);
         _runningDocuments = await GetServiceAsync(typeof(SVsRunningDocumentTable)) as IVsRunningDocumentTable;
         _runningDocuments4 = _runningDocuments as IVsRunningDocumentTable4;
+        LinkedUndoManager = await GetServiceAsync(typeof(SVsLinkedUndoTransactionManager)) as IVsLinkedUndoTransactionManager;
 
         RegisterEditorFactory(new GubbDesignerEditorFactory(this, _editorAdapters, undoHistories));
 
