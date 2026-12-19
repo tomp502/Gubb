@@ -117,7 +117,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { WaylandInput = evidence });
         }
         await ConfirmInputAsync(baseline, actualX, actualY, evidence, "pointer-button", attempt, token,
-            [(0x110u, true), (0x110u, false)]).ConfigureAwait(false);
+            [(0x110u, true), (0x110u, false)], allowBlockedAfterInput: true).ConfigureAwait(false);
     }
 
     private async Task<(TestingObservation Observation, double ActualX, double ActualY, TestingWaylandInputReceipt Motion)> ConfirmPointerTargetAsync(
@@ -440,7 +440,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         while (true)
         {
             TestingObservation observed = await ObserveAsync(new TestingRequest
-                { AfterInputSequence = cursor }, attempt, token).ConfigureAwait(false);
+                { AfterInputSequence = cursor }, attempt, token,
+                allowBlocked: allowBlockedAfterInput).ConfigureAwait(false);
             TestingWaylandInputReceipt[] batch;
             if (observed.Wayland?.Input is { Status: "ok" })
                 batch = ReadBatch(observed, cursor, kind == "pointer-button" ? before.Geometry : null,
@@ -499,7 +500,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 while (true)
                 {
                     TestingRequest request = new(expectedFocusedElementId) { AfterInputSequence = cursor };
-                    TestingObservation final = await ObserveAsync(request, attempt, token).ConfigureAwait(false);
+                    TestingObservation final = await ObserveAsync(request, attempt, token,
+                        allowBlocked: allowBlockedAfterInput).ConfigureAwait(false);
                     TestingWaylandInputReceipt[] finalBatch;
                     if (final.Wayland?.Input is { Status: "ok" }) finalBatch = ReadBatch(final, cursor);
                     else if (final.Wayland?.Input is { } finalInput)

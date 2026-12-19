@@ -100,7 +100,7 @@ if (OperatingSystem.IsLinux())
         "tabs-themes" or "text-editor-themes" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
         "retained-tab-command" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
         "data-grid-locks" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wheel" or
-        "calculator-theme" or "property-grid-form" or "collections-acceptance" or "combo-box-popup" or "calendar-date" or "context-menu-overflow"))
+        "calculator-theme" or "property-grid-form" or "collections-acceptance" or "combo-box-popup" or "calendar-date" or "context-menu-overflow" or "quote-tooltip"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
@@ -156,7 +156,11 @@ if (OperatingSystem.IsLinux())
             return UsageError($"'{childArguments[0]}' is not a supported Wayland catalogue startup mode.");
     }
     var options = new GubbTestOptions { Arguments = childArguments };
-    if (caseName is "sample-startup" or "catalogue-startup")
+    if (caseName == "combo-box-popup")
+        run = token => ComboBoxPopupCase.RunAsync(runnerArguments[2], token);
+    else if (caseName == "context-menu-overflow")
+        run = token => ContextMenuOverflowCase.RunAsync(runnerArguments[2], childArguments, token);
+    else if (caseName is "sample-startup" or "catalogue-startup")
         run = token => SampleStartupCase.RunWaylandAsync(runnerArguments[2], childArguments, token);
     else if (caseName == "data-grid-state")
         run = token => DataGridStateCase.RunAsync(runnerArguments[2], token);
@@ -234,6 +238,9 @@ else if (runnerArguments is [_, "--app", var executable])
 
     if (caseName == "combo-box-popup" && childArguments is not ["--combo-box"])
         return UsageError("The combo-box-popup case requires the opted-in --combo-box fixture.");
+
+    if (caseName == "quote-tooltip" && childArguments is not ["--quote-form", "--tooltip-test-proof"])
+        return UsageError("The Linux quote-tooltip case requires the opted-in --quote-form --tooltip-test-proof fixture.");
 
     if (caseName == "context-menu-overflow" && childArguments.Length != 0)
         return UsageError("The Linux context-menu-overflow case uses the native --context-menu-form fixture.");
@@ -705,9 +712,17 @@ else if (runnerArguments is [_, "--app", var executable])
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, ToolTipCase.RunAsync, options, token);
-            string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
-            if (receipt.Window is not { Host: "Win32" } window || window.Renderer != expectedRenderer)
-                throw new InvalidOperationException($"Expected Win32 renderer {expectedRenderer}; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}.");
+            if (OperatingSystem.IsLinux())
+            {
+                if (receipt.Window is not { Host: "Wayland", Handle: 0 })
+                    throw new InvalidOperationException($"Expected an authenticated Wayland tool-tip window; observed host={receipt.Window?.Host ?? "none"}, handle={receipt.Window?.Handle.ToString() ?? "none"}.");
+            }
+            else
+            {
+                string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
+                if (receipt.Window is not { Host: "Win32" } window || window.Renderer != expectedRenderer)
+                    throw new InvalidOperationException($"Expected Win32 renderer {expectedRenderer}; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}.");
+            }
             return receipt;
         };
     }
@@ -953,7 +968,7 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, gallery-themes, tabs-themes, text-editor-themes, shipping-billing-keyboard, retained-tab-command, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, button-semantics, button-space, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, gallery-themes, tabs-themes, text-editor-themes, shipping-billing-keyboard, retained-tab-command, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip)");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");

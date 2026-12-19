@@ -10,9 +10,7 @@ internal static class ContextMenuOverflowCase
         string? renderer = themed ? childArguments[5] : null;
         string[] arguments = themed
             ? childArguments
-            : OperatingSystem.IsLinux()
-                ? ["--context-menu-form"]
-                : ["--context-menu-form", "--short-initial"];
+            : ["--context-menu-form", "--short-initial"];
         var options = new GubbTestOptions { Arguments = arguments, AllowInitialCaptionClick = true };
         GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, cancellation) =>
         {
