@@ -337,8 +337,6 @@ public static class BlockLayout
                         else
                         {
                             if (clipScroll is Control) throw Error(clipScroll, "overflow", "Controls cannot be overflow clipping containers.");
-                            if (clipScroll.GetType() != typeof(UiElement) && clipScroll is not UiInstance)
-                                throw Error(clipScroll, "overflow", "Overflow clipping is supported only on ordinary UiElement and UiInstance containers.");
                             if (display is not (LayoutDisplay.Block or LayoutDisplay.Flex or LayoutDisplay.Grid))
                                 throw Error(clipScroll, "display", "Paired overflow:clip is supported on ordinary block, flex and grid elements.");
                         }
@@ -958,6 +956,21 @@ public static class BlockLayout
                 throw new InvalidOperationException("Content measurement returned invalid dimensions.");
             return result;
         }
+
+        private (double Min, double Max) ApplyCustomIntrinsicWidth(UiElement element,
+            Func<(double Min, double Max)> measureBase)
+        {
+            var input = new CustomControlMeasureInput(CustomContentMeasurementRequest.Width, 0,
+                element.CaptureExtensionStyles(),
+                () =>
+                {
+                    var measured = measureBase();
+                    return new CustomContentMeasurement(measured.Min, measured.Max, 0);
+                });
+            CustomContentMeasurement result = element.MeasureExtensionContent(input);
+            return (result.MinContentWidth, result.PreferredContentWidth);
+        }
+
         private (double Min, double Max) Intrinsic(UiElement element)
         {
             if (_intrinsic.TryGetValue(element, out var known)) return known;
@@ -1045,17 +1058,7 @@ public static class BlockLayout
 
             (double Min, double Max) result;
             if (element.HasCustomContentMeasurement)
-            {
-                var input = new CustomControlMeasureInput(CustomContentMeasurementRequest.Width, 0,
-                    element.CaptureExtensionStyles(),
-                    () =>
-                    {
-                        var stock = MeasureStockIntrinsic();
-                        return new CustomContentMeasurement(stock.Min, stock.Max, 0);
-                    });
-                CustomContentMeasurement measured = element.MeasureExtensionContent(input);
-                result = (measured.MinContentWidth, measured.PreferredContentWidth);
-            }
+                result = ApplyCustomIntrinsicWidth(element, MeasureStockIntrinsic);
             else result = MeasureStockIntrinsic();
             if (!double.IsFinite(result.Min) || !double.IsFinite(result.Max) || result.Min < 0 || result.Max < result.Min)
                 throw new InvalidOperationException("Intrinsic sizing produced invalid dimensions.");
@@ -3413,7 +3416,11 @@ public static class BlockLayout
                     itemCount++;
                 }
                 double gapTotal = Finite(gap * Math.Max(0, itemCount - 1));
-                result = (Math.Max(0, Finite(minimumTotal + gapTotal)), Math.Max(0, Finite(maximumTotal + gapTotal)));
+                var stockIntrinsic = (Math.Max(0, Finite(minimumTotal + gapTotal)),
+                    Math.Max(0, Finite(maximumTotal + gapTotal)));
+                result = candidate.HasCustomContentMeasurement
+                    ? ApplyCustomIntrinsicWidth(candidate, () => stockIntrinsic)
+                    : stockIntrinsic;
                 _intrinsic[candidate] = result;
                 return true;
             }

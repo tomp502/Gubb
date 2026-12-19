@@ -29,6 +29,8 @@ public sealed class IndicatorButton : CustomControl
     }
 
     public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets;
+    public static CompiledComponentRegistration ComponentRegistration { get; } = new(
+        "example.indicator-button", static () => new IndicatorButton(), DefaultStyleSheets);
 
     protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
         new(20, 20, 20);

@@ -610,21 +610,19 @@ public partial class Calendar : UiElement
         ReferenceEquals(element, _weekdays[2]) || ReferenceEquals(element, _weekdays[3]) || ReferenceEquals(element, _weekdays[4]) ||
         ReferenceEquals(element, _weekdays[5]) || ReferenceEquals(element, _weekdays[6]) ||
         element is Button button && OwnsPart(button);
-    internal bool HasCompiledInitialState(bool requireFresh) => !IsDisposed && _viewLevel == ViewLevel.Days &&
-        (!requireFresh || !OwnerThreadId.HasValue && Parent is null && Tag == "calendar" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
-        _selectedDate is null && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue &&
-        _candidate == _displayMonth && IsEnabled && !IsHovered && !IsFocused && !IsActive &&
+    internal bool HasCompiledInitialState(DateOnly compiledDisplayMonth, DateOnly? compiledSelectedDate, bool requireFresh) => !IsDisposed && _viewLevel == ViewLevel.Days &&
+        (!requireFresh || !OwnerThreadId.HasValue && Parent is null && InlineStyle.Declarations.Count == 0) &&
+        _selectedDate is null && MonthIntersects(_displayMonth, _minimumDate, _maximumDate) &&
+        _candidate == Clamp(_displayMonth) && MonthIntersects(compiledDisplayMonth, _minimumDate, _maximumDate) &&
+        (compiledSelectedDate is null || InRange(compiledSelectedDate.Value)) && IsEnabled && !IsHovered && !IsFocused && !IsActive &&
         _inputCoordinator is null &&
-        _pendingFocusIntent is null && _activeButtonSnapshot is null && DayActivated is null && IsCompositionValid &&
-        _previous.Caption == "Prev" && _next.Caption == "Next" && _monthLabel.Caption == _displayMonth.ToString("MMMM yyyy", CultureInfo.InvariantCulture) &&
-        !LocalStyle.TryGet(LayoutProperties.Display, out _) &&
-        !LocalStyle.TryGet(LayoutProperties.Direction, out _) && !LocalStyle.TryGet(LayoutProperties.Gap, out _) &&
-        !LocalStyle.TryGet(LayoutProperties.Height, out _) && !LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) &&
-        !LocalStyle.TryGet(LayoutProperties.MinHeight, out _) && !LocalStyle.TryGet(LayoutProperties.FlexShrink, out _) &&
+        _pendingFocusIntent is null && _activeButtonSnapshot is null && IsCompositionValid &&
+        _monthLabel.Caption == _displayMonth.ToString("MMMM yyyy", CultureInfo.InvariantCulture) &&
         CalendarPartsHaveStyleScaffold() && PartsHaveDefaultInputState();
 
     internal bool HasCompiledModelState(DateOnly displayMonth, DateOnly? selectedDate) => !IsDisposed && IsCompositionValid &&
-        _displayMonth == displayMonth && _selectedDate == selectedDate && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue;
+        _displayMonth == displayMonth && _selectedDate == selectedDate && MonthIntersects(displayMonth, _minimumDate, _maximumDate) &&
+        (selectedDate is null || InRange(selectedDate.Value)) && _candidate == Clamp(selectedDate ?? displayMonth);
 
     internal bool HasCompiledScaffold => !IsDisposed && IsCompositionValid;
 
@@ -660,7 +658,7 @@ public partial class Calendar : UiElement
         !row.LocalStyle.TryGet(LayoutProperties.FlexShrink, out _);
 
     private static bool HasCalendarCellStyle(UiElement cell) => cell.Classes.Contains("calendar-layout-cell", StringComparer.Ordinal) &&
-        !cell.LocalStyle.TryGet(LayoutProperties.FlexGrow, out _) && !cell.LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) &&
+        !cell.LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) &&
         !cell.LocalStyle.TryGet(LayoutProperties.MinWidth, out _);
     internal bool TryGetPartDate(Control control, out DateOnly date)
     {

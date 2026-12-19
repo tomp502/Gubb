@@ -326,7 +326,7 @@ public class ToolBar : UiElement
     private long _rememberedOwnerAttachment;
 
     internal bool HasDefaultInteractionStateForCompiledLoading() =>
-        IsEnabled && !IsHovered && !IsActive && !IsFocused && _enabledGeneration == 0 &&
+        IsEnabled && !IsHovered && !IsActive && !IsFocused &&
         _rememberedButton is null && _rememberedButtonAttachment == 0 && _rememberedOwnerAttachment == 0;
 
     internal void RememberFocus(Button button)

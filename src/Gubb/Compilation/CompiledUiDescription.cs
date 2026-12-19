@@ -159,14 +159,14 @@ internal static class CompiledControlConstructionData
     internal sealed record ScrollBar(ScrollViewport Viewport, ScrollBarOrientation Orientation);
 }
 
-/// <summary>Describes a component factory, parameter defaults and component-local style sheets.</summary>
+/// <summary>Describes a component factory, parameter defaults and shared form style sheets.</summary>
 public sealed class CompiledComponentRegistration
 {
     /// <summary>Gets the component key used by compiled component references.</summary>
     public string Key { get; }
     /// <summary>Gets the factory that creates a fresh component tree.</summary>
     public Func<UiElement> Factory { get; }
-    /// <summary>Gets the style sheets applied inside the component's style scope.</summary>
+    /// <summary>Gets style sheets added to the form before its author sheet when this component is registered.</summary>
     public IReadOnlyList<StyleSheet> DefaultStyleSheets { get; }
     internal IReadOnlyDictionary<string, string> ParameterDefaults { get; }
     internal Func<IReadOnlyDictionary<string, string>, UiElement>? ParameterizedFactory { get; }
@@ -174,7 +174,7 @@ public sealed class CompiledComponentRegistration
     /// <summary>Registers a component factory without string parameters.</summary>
     /// <param name="key">A dotted lowercase key such as <c>example.search-field</c>.</param>
     /// <param name="factory">Creates a new component root for each instance.</param>
-    /// <param name="defaultStyleSheets">Style sheets applied inside the component; defaults to none.</param>
+    /// <param name="defaultStyleSheets">Style sheets added to the form before its author sheet; defaults to none.</param>
     /// <exception cref="ArgumentException">The key is invalid or a style sheet is null.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="factory"/> is null.</exception>
     public CompiledComponentRegistration(string key, Func<UiElement> factory, IReadOnlyList<StyleSheet>? defaultStyleSheets = null)
@@ -191,7 +191,7 @@ public sealed class CompiledComponentRegistration
     /// <param name="key">A dotted lowercase component key.</param>
     /// <param name="parameterDefaults">The defaults for declared component parameters.</param>
     /// <param name="factory">Creates a fresh component root from the resolved parameter map.</param>
-    /// <param name="defaultStyleSheets">Style sheets applied inside the component; defaults to none.</param>
+    /// <param name="defaultStyleSheets">Style sheets added to the form before its author sheet; defaults to none.</param>
     /// <exception cref="ArgumentException">The key, parameter map or style sheets are invalid.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="parameterDefaults"/> or <paramref name="factory"/> is null.</exception>
     public CompiledComponentRegistration(string key, IReadOnlyDictionary<string, string> parameterDefaults,
@@ -1036,7 +1036,7 @@ public sealed class CompiledUiRegistry
             static v => v.Kind == CompiledValueKind.String && v.Value is string json && DropDownList.IsValidCompiledOptions(json));
         registry.RegisterEvent("select", "SelectionChanged",
             static (element, handler) => ((DropDownList)element).SelectionChanged += (sender, args) => handler(sender, args));
-        foreach (string kind in new[] { "textbox", "textarea", "button", "splitbutton", "checkbox", "radiobutton", "slider", "rating", "rangeslider", "select" })
+        foreach (string kind in new[] { "textbox", "textarea", "button", "splitbutton", "checkbox", "radiobutton", "slider", "rating", "rangeslider", "select", "component" })
             registry.RegisterAutofocusMarker(kind);
         registry.RegisterBuiltInComboBox();
         registry.RegisterProperty("combobox", "model", CompiledValueKind.String,

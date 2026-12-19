@@ -1409,7 +1409,7 @@ public static class HtmlUiCompiler
             {
                 if (autofocusAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(autofocusAttribute.Value, "autofocus"))
                     Fail(autofocusAttribute.Offset, "autofocus must be bare, empty, or exactly \"autofocus\".");
-                if (kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rating" or "rangeslider" or "select"))
+                if (kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rating" or "rangeslider" or "select" or "component"))
                     Fail(autofocusAttribute.Offset, $"autofocus is unsupported for control kind '{kind}'.");
                 allowed = allowed.Append("autofocus").ToArray();
                 if (++autofocusCount > 1) Fail(autofocusAttribute.Offset, "A form can have only one autofocus control.");
@@ -1597,14 +1597,21 @@ public static class HtmlUiCompiler
             int rangeMinimum = 0, rangeMaximum = 100;
             bool hasRangeMinimum = false, hasRangeMaximum = false;
             int ratingValue = 0, ratingMaximum = 5;
+            bool hasRatingValue = false, hasRatingMaximum = false;
             if (isRating)
             {
-                if (e.Attributes.TryGetValue("data-gubb-maximum", out var ratingMaximumAttribute) &&
-                    (!int.TryParse(ratingMaximumAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingMaximum) || ratingMaximum <= 0))
-                    Fail(ratingMaximumAttribute.Offset, "Rating maximum must be a positive integral Int32 value.");
-                if (e.Attributes.TryGetValue("data-gubb-value", out var ratingValueAttribute) &&
-                    !int.TryParse(ratingValueAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingValue))
-                    Fail(ratingValueAttribute.Offset, "Rating value must be an integral Int32 value.");
+                if (e.Attributes.TryGetValue("data-gubb-maximum", out var ratingMaximumAttribute))
+                {
+                    if (!int.TryParse(ratingMaximumAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingMaximum) || ratingMaximum <= 0)
+                        Fail(ratingMaximumAttribute.Offset, "Rating maximum must be a positive integral Int32 value.");
+                    hasRatingMaximum = true;
+                }
+                if (e.Attributes.TryGetValue("data-gubb-value", out var ratingValueAttribute))
+                {
+                    if (!int.TryParse(ratingValueAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ratingValue))
+                        Fail(ratingValueAttribute.Offset, "Rating value must be an integral Int32 value.");
+                    hasRatingValue = true;
+                }
             }
             if (rangeInput)
             {
@@ -1923,8 +1930,8 @@ public static class HtmlUiCompiler
             }
             if (isRating)
             {
-                properties.Add(new("maximum", CompiledValue.From((double)ratingMaximum)));
-                properties.Add(new("value", CompiledValue.From((double)ratingValue)));
+                if (hasRatingMaximum) properties.Add(new("maximum", CompiledValue.From((double)ratingMaximum)));
+                if (hasRatingValue) properties.Add(new("value", CompiledValue.From((double)ratingValue)));
                 if (ratingIsEnabled is bool enabled) properties.Add(new("is-enabled", CompiledValue.From(enabled)));
                 if (ratingIsTabStop is bool tabStop) properties.Add(new("is-tab-stop", CompiledValue.From(tabStop)));
             }

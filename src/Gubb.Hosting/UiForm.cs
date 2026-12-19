@@ -265,11 +265,12 @@ public abstract class UiForm
     private void OnWindowInitialised(UiWindow window)
     {
         RegisterAuthoredMenuBar(window);
-        Control? initialFocusTarget = _preparedUi?.InitialFocusTarget;
+        UiElement? initialFocusTarget = _preparedUi?.InitialFocusTarget;
         long initialAttachment = initialFocusTarget?.AttachmentVersion ?? 0;
         OnLoad(window);
         if (window.ClosedCleanlyDuringOpening) return;
-        if (initialFocusTarget is { IsDisposed: false, IsAttached: true } &&
+        if (initialFocusTarget is { IsDisposed: false } &&
+            initialFocusTarget.OwnerThreadId == Environment.CurrentManagedThreadId &&
             initialFocusTarget.AttachmentVersion == initialAttachment)
             window.ArmAuthoredAutofocus(initialFocusTarget, initialAttachment);
     }
@@ -284,7 +285,6 @@ public abstract class UiForm
         registry.ValidateControlFactoryType("filebrowser", typeof(UiFileBrowser));
         IReadOnlyList<CompiledComponentRegistration> suppliedComponents = GetCompiledComponents() ??
             throw new InvalidOperationException($"Form '{GetType().Name}' returned a null compiled component registration list.");
-        List<StyleSheet>? componentStyleSheets = null;
         foreach (CompiledComponentRegistration registration in suppliedComponents)
         {
             if (registration is null)
@@ -294,8 +294,10 @@ public abstract class UiForm
             {
                 throw new InvalidOperationException($"Form '{GetType().Name}' has a duplicate compiled component key '{registration.Key}'.", error);
             }
-            (componentStyleSheets ??= []).AddRange(registration.DefaultStyleSheets);
         }
+        StyleSheet[] componentStyleSheets = registry.Components.Values
+            .SelectMany(registration => registration.DefaultStyleSheets)
+            .ToArray();
         CompiledUiDescription description = CompiledUiCodec.Read(resource, registry);
         IReadOnlyDictionary<string, EventHandler> suppliedEventHandlers = GetEventHandlers() ??
             throw new InvalidOperationException($"Form '{GetType().Name}' returned a null event handler map.");
@@ -312,9 +314,7 @@ public abstract class UiForm
             throw new InvalidDataException($"Form '{GetType().Name}' could not prepare resource '{_resourceName}': {error.Message}", error);
         }
         root.AddChild(_preparedUi.Instance);
-        root.SetStyleSheets(componentStyleSheets is null
-            ? [_preparedUi.StyleSheet]
-            : componentStyleSheets.Append(_preparedUi.StyleSheet).ToArray());
+        root.SetStyleSheets(componentStyleSheets.Append(_preparedUi.StyleSheet).ToArray());
     }
 
     internal static UiElement CreateHostedFileBrowser(Func<UiElement>? selectedFactory)

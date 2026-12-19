@@ -1,5 +1,4 @@
 using Gubb.Drawing;
-using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
 
@@ -23,18 +22,18 @@ public partial class ColourField
         Label swatch = capture.Swatch!;
         var children = InternalChildren;
         return !IsDisposed && OwnerThreadId is null && Parent is null &&
-            Tag == "div" && Id is null && Classes.Count == 0 && IsEnabled &&
+            Tag == "div" && Id is null && IsEnabled &&
             InlineStyle.Declarations.Count == 0 && children.Count == 2 &&
             ReferenceEquals(children[0], editor) && ReferenceEquals(children[1], swatch) &&
             !editor.IsDisposed && editor.OwnerThreadId is null && ReferenceEquals(editor.Parent, this) &&
-            editor.Tag == "input" && editor.Id is null && editor.Classes.Count == 0 && editor.InlineStyle.Declarations.Count == 0 &&
+            editor.Tag == "input" && editor.Id is null &&
             editor.InternalChildren.Count == 0 &&
-            editor.Text.Length == 0 && editor.Placeholder.Length == 0 && !editor.IsPassword && !editor.IsReadOnly &&
+            editor.Text.Length == 0 && !editor.IsPassword && !editor.IsReadOnly &&
             editor.MaxLength is null && editor.SizeInCharacters == 20 && editor.IsEnabled && editor.IsTabStop &&
             !swatch.IsDisposed && swatch.OwnerThreadId is null && ReferenceEquals(swatch.Parent, this) &&
-            swatch.Tag == "label" && swatch.Id is null && swatch.Classes.Count == 0 && swatch.InlineStyle.Declarations.Count == 0 &&
+            swatch.Tag == "label" && swatch.Id is null &&
             swatch.InternalChildren.Count == 0 && swatch.Text.Length == 0 && swatch.Target is null && !swatch.IsTabStop && swatch.IsEnabled &&
-            HasOuterLocalStyles() && HasEditorLocalStyles(editor) && HasSwatchLocalStyles(swatch, null);
+            HasSwatchBackground(swatch, null);
     }
 
     internal bool CompiledStateMatches(CompiledCapture capture, CompiledModel model,
@@ -45,38 +44,19 @@ public partial class ColourField
         var children = InternalChildren;
         return !IsDisposed && OwnerThreadId is null && ReferenceEquals(Parent, expectedParent) &&
             Tag == "div" && Id == authoredId &&
-            Classes.Count == authoredClasses.Count && authoredClasses.SequenceEqual(Classes) &&
+            authoredClasses.All(Classes.Contains) &&
             IsEnabled && children.Count == 2 && ReferenceEquals(children[0], editor) && ReferenceEquals(children[1], swatch) &&
             !editor.IsDisposed && editor.OwnerThreadId is null && ReferenceEquals(editor.Parent, this) &&
-            editor.Tag == "input" && editor.Id is null && editor.Classes.Count == 0 && editor.InlineStyle.Declarations.Count == 0 &&
+            editor.Tag == "input" && editor.Id is null &&
             editor.InternalChildren.Count == 0 &&
-            editor.Text == model.RawText && editor.Placeholder.Length == 0 && !editor.IsPassword && !editor.IsReadOnly &&
+            editor.Text == model.RawText && !editor.IsPassword && !editor.IsReadOnly &&
             editor.MaxLength is null && editor.SizeInCharacters == 20 && editor.IsEnabled && editor.IsTabStop &&
             !swatch.IsDisposed && swatch.OwnerThreadId is null && ReferenceEquals(swatch.Parent, this) &&
-            swatch.Tag == "label" && swatch.Id is null && swatch.Classes.Count == 0 && swatch.InlineStyle.Declarations.Count == 0 &&
+            swatch.Tag == "label" && swatch.Id is null &&
             swatch.InternalChildren.Count == 0 && swatch.Text.Length == 0 && swatch.Target is null && !swatch.IsTabStop && swatch.IsEnabled &&
-            HasOuterLocalStyles() && HasEditorLocalStyles(editor) &&
-            HasSwatchLocalStyles(swatch, model.ExpectedBackground);
+            HasSwatchBackground(swatch, model.ExpectedBackground);
     }
 
-    private bool HasOuterLocalStyles() =>
-        LocalStyle.Entries.Count() == 3 &&
-        LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) && display == LayoutDisplay.Flex &&
-        LocalStyle.TryGet(LayoutProperties.Direction, out FlexDirection direction) && direction == FlexDirection.Row &&
-        LocalStyle.TryGet(LayoutProperties.AlignItems, out FlexAlignItems alignItems) && alignItems == FlexAlignItems.Center;
-
-    private static bool HasEditorLocalStyles(TextBox editor) =>
-        editor.LocalStyle.Entries.Count() == 5 &&
-        editor.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) && display == LayoutDisplay.Block &&
-        editor.LocalStyle.TryGet(LayoutProperties.FlexGrow, out double grow) && grow == 1d &&
-        editor.LocalStyle.TryGet(LayoutProperties.FlexShrink, out double shrink) && shrink == 1d &&
-        editor.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength basis) && basis == LayoutLength.Pixels(0) &&
-        editor.LocalStyle.TryGet(LayoutProperties.MinWidth, out LayoutLength minWidth) && minWidth == LayoutLength.Pixels(0);
-
-    private static bool HasSwatchLocalStyles(Label swatch, RgbaColor? expectedBackground) =>
-        swatch.LocalStyle.Entries.Count() == 4 &&
-        swatch.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) && display == LayoutDisplay.Block &&
-        swatch.LocalStyle.TryGet(LayoutProperties.FlexGrow, out double grow) && grow == 0d &&
-        swatch.LocalStyle.TryGet(LayoutProperties.FlexShrink, out double shrink) && shrink == 0d &&
+    private static bool HasSwatchBackground(Label swatch, RgbaColor? expectedBackground) =>
         swatch.LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? background) && background == expectedBackground;
 }

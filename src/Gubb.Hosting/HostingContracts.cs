@@ -2199,7 +2199,7 @@ public sealed partial class UiWindow : IDisposable
     private readonly UiRendering _rendering;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private ControlCoordinator? _coordinator;
-    private Control? _pendingAuthoredAutofocus;
+    private UiElement? _pendingAuthoredAutofocus;
     private long _pendingAuthoredAutofocusAttachment;
     private bool _authoredAutofocusSuppressed;
     private IUiNativeWindow? _native;
@@ -2438,10 +2438,10 @@ public sealed partial class UiWindow : IDisposable
         _authoredAutofocusSuppressed = true;
     }
 
-    internal void ArmAuthoredAutofocus(Control? target, long attachmentVersion)
+    internal void ArmAuthoredAutofocus(UiElement? target, long attachmentVersion)
     {
         Verify();
-        if (_authoredAutofocusSuppressed || target is null || target.IsDisposed || !target.IsAttached ||
+        if (_authoredAutofocusSuppressed || target is null || target.IsDisposed || target.OwnerThreadId != _ownerThread ||
             target.AttachmentVersion != attachmentVersion) return;
         _pendingAuthoredAutofocus = target;
         _pendingAuthoredAutofocusAttachment = attachmentVersion;
@@ -2459,7 +2459,7 @@ public sealed partial class UiWindow : IDisposable
 
     private void TryAuthoredAutofocus()
     {
-        Control? target = _pendingAuthoredAutofocus;
+        UiElement? target = _pendingAuthoredAutofocus;
         if (target is null) return;
         if (IsAuthoredAutofocusTerminallyBlocked())
         {
@@ -2467,10 +2467,10 @@ public sealed partial class UiWindow : IDisposable
             return;
         }
         if (_geometry is null || _coordinator is not { } coordinator ||
-            target.OwnerThreadId != _ownerThread || !target.IsAttached ||
+            target.OwnerThreadId != _ownerThread ||
             target.AttachmentVersion != _pendingAuthoredAutofocusAttachment)
         {
-            if (_state != UiWindowState.Open || _context.IsRetained || target.IsDisposed || !target.IsAttached ||
+            if (_state != UiWindowState.Open || _context.IsRetained || target.IsDisposed || target.OwnerThreadId != _ownerThread ||
                 target.AttachmentVersion != _pendingAuthoredAutofocusAttachment)
                 _pendingAuthoredAutofocus = null;
             return;

@@ -62,8 +62,6 @@ public partial class ComboBox : UiElement
     private readonly TextBox _editor;
     private readonly TextBox.EditOwnerParticipant _editorEditOwner;
     private readonly Button _arrow;
-    private readonly UiText _arrowTextNode;
-    private readonly long _initialEditorInputRevision;
     private int _selectedIndex = -1;
     private bool _isTabStop = true, _partsReleased, _suggestionsEnabled;
     private long _operationSerial, _valueRevision, _enabledSerial, _suggestionsSettingsRevision;
@@ -111,12 +109,10 @@ public partial class ComboBox : UiElement
         _arrow = new Button("▾") { IsTabStop = false, UseButtonArtworkSlot = true };
         _arrow.CollectionOwner = this;
         _arrow.SetFrameworkThemeFace(false);
-        _arrowTextNode = (UiText)_arrow.InternalChildren.Single();
         _arrow.AddClass("stepper-button");
         _arrow.AddClass(Button.ButtonArtworkRoleClassName);
         _editor.Text = text;
         AddChild(_editor); AddChild(_arrow);
-        _initialEditorInputRevision = _editor.InputRevision;
         _editorEditOwner = new TextBox.EditOwnerParticipant(_editor, ReserveEditorText, ReplayEditorHistory,
             IsCurrentEditorOwner);
         _editor.InstallEditOwner(_editorEditOwner);
@@ -365,35 +361,23 @@ public partial class ComboBox : UiElement
     internal bool HasPristineCompiledScaffold()
     {
         VerifyOwnerThread();
-        return !IsDisposed && !OwnerThreadId.HasValue && Parent is null && Tag == "combobox" && Id is null && Classes.Count == 0 &&
+        return !IsDisposed && !OwnerThreadId.HasValue && Parent is null && Tag == "combobox" && Id is null &&
             HasOriginalParts && HasDefaultCompiledState;
     }
 
-    internal bool HasDefaultCompiledState => !IsDisposed && !_editor.IsDisposed && _selectedIndex == -1 && _isTabStop && _operationSerial == 0 && _valueRevision == 0 &&
-        !_partsReleased && _cancelPicker is null &&
-        IsEnabled && _editor.InputRevision == _initialEditorInputRevision;
+    internal bool HasDefaultCompiledState => !IsDisposed && !_editor.IsDisposed && _selectedIndex == -1 && _isTabStop &&
+        !_partsReleased && _cancelPicker is null && IsEnabled;
 
     internal bool HasOriginalParts => !IsDisposed && !_editor.IsDisposed && !_arrow.IsDisposed &&
         _editor.Parent == this && _arrow.Parent == this && InternalChildren.Count == 2 &&
         ReferenceEquals(InternalChildren[0], _editor) && ReferenceEquals(InternalChildren[1], _arrow) &&
-        _editor.Tag == "input" && _editor.Id is null && _editor.Classes.Count == 1 && _editor.Classes.Contains("stepper-editor", StringComparer.Ordinal) && _editor.IsEnabled && _editor.IsTabStop &&
-        !_editor.IsReadOnly && !_editor.IsPassword && _editor.MaxLength is null && _editor.SizeInCharacters == 20 && _editor.Placeholder.Length == 0 &&
-        _editor.InternalChildren.Count == 0 && _arrow.Tag == "button" && _arrow.Id is null && _arrow.Classes.Count == 2 &&
+        _editor.Tag == "input" && _editor.Id is null && _editor.Classes.Contains("stepper-editor", StringComparer.Ordinal) && _editor.IsEnabled && _editor.IsTabStop &&
+        !_editor.IsReadOnly && !_editor.IsPassword && _editor.MaxLength is null && _editor.SizeInCharacters == 20 &&
+        _editor.InternalChildren.Count == 0 && _arrow.Tag == "button" && _arrow.Id is null &&
         _arrow.Classes.Contains("stepper-button", StringComparer.Ordinal) &&
         _arrow.Classes.Contains(Button.ButtonArtworkRoleClassName, StringComparer.Ordinal) &&
-        _arrow.UseButtonArtworkSlot && _arrow.Caption == "▾" && _arrow.IsEnabled && !_arrow.IsTabStop &&
-        !_arrow.IsPressed && _arrow.InternalChildren.Count == 1 &&
-        !_arrowTextNode.IsDisposed && ReferenceEquals(_arrow.InternalChildren[0], _arrowTextNode) && _arrowTextNode.Text == "▾" && ScaffoldStylesIntact();
-
-    private bool ScaffoldStylesIntact() =>
-        !LocalStyle.TryGet(LayoutProperties.Display, out _) && !LocalStyle.TryGet(LayoutProperties.Direction, out _) &&
-        !_editor.LocalStyle.TryGet(LayoutProperties.FlexGrow, out _) &&
-        !_editor.LocalStyle.TryGet(LayoutProperties.FlexShrink, out _) &&
-        !_editor.LocalStyle.TryGet(LayoutProperties.MinWidth, out _) &&
-        !_editor.LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) && !_editor.LocalStyle.TryGet(LayoutProperties.Width, out _) && !_editor.LocalStyle.TryGet(LayoutProperties.Height, out _) &&
-        !_arrow.LocalStyle.TryGet(LayoutProperties.Width, out _) && !_arrow.LocalStyle.TryGet(LayoutProperties.MinWidth, out _) &&
-        !_arrow.LocalStyle.TryGet(LayoutProperties.FlexGrow, out _) && !_arrow.LocalStyle.TryGet(LayoutProperties.FlexShrink, out _) &&
-        !_arrow.LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) && !_arrow.LocalStyle.TryGet(LayoutProperties.Height, out _);
+        _arrow.UseButtonArtworkSlot && _arrow.IsEnabled && !_arrow.IsTabStop && !_arrow.IsPressed &&
+        (_arrow.InternalChildren.Count == 0 || _arrow.InternalChildren.Count == 1 && _arrow.InternalChildren[0] is UiText { IsDisposed: false });
 
     internal static string CollapseHtmlWhitespaceForCompiled(string value)
     {

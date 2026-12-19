@@ -16,12 +16,12 @@ public sealed class PreparedUi : IDisposable
     public UiInstance Instance { get; }
     /// <summary>Gets the style sheet created from the description's rules.</summary>
     public StyleSheet StyleSheet { get; }
-    internal Control? InitialFocusTarget { get; }
+    internal UiElement? InitialFocusTarget { get; }
     internal IReadOnlyList<AuthoredMenuBinding> AuthoredMenus { get; }
     internal IReadOnlyList<UiElement>? DesignerNodeIndex { get; }
     private bool _disposed;
 
-    internal PreparedUi(UiInstance instance, StyleSheet styleSheet, Control? initialFocusTarget,
+    internal PreparedUi(UiInstance instance, StyleSheet styleSheet, UiElement? initialFocusTarget,
         List<AuthoredMenuBinding>? authoredMenus = null, IReadOnlyList<UiElement>? designerNodeIndex = null) =>
         (Instance, StyleSheet, InitialFocusTarget, AuthoredMenus, DesignerNodeIndex) = (instance, styleSheet, initialFocusTarget,
             authoredMenus is null ? Array.Empty<AuthoredMenuBinding>() : Array.AsReadOnly(authoredMenus.ToArray()),
@@ -149,7 +149,7 @@ public static class CompiledUiLoader
         var styleSources = IndexStyleSources(description.SourceMap);
         var authoredParents = loadingMetadata.AuthoredParents;
         List<AuthoredMenuBinding>? authoredMenus = null;
-        Control? initialFocusTarget = null;
+        UiElement? initialFocusTarget = null;
 
         UiNode?[] created = new UiNode[description.Nodes.Count];
         var colourFieldCaptures = CapturesFor<ColourField.CompiledCapture>("colourfield");
@@ -218,7 +218,6 @@ public static class CompiledUiLoader
             if (component.IsDisposed || component.OwnerThreadId.HasValue || component.Parent is not null || createdSet.Contains(component) ||
                 component.ParentLinkRevision != 0 || component.AttachmentVersion != 0)
                 throw new InvalidOperationException($"{reference} must return a fresh unattached root for each reference.");
-            bool hasInvalidPrivateScope = component.InternalChildren.Count != 0 && component.InternalChildren.Any(child => child is not UiInstance);
             var pending = new Stack<(UiNode Node, UiElement Parent)>();
             foreach (UiNode child in component.InternalChildren.Reverse()) pending.Push((child, component));
             var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance) { component };
@@ -234,15 +233,16 @@ public static class CompiledUiLoader
                 if (node is UiElement parent)
                     foreach (UiNode child in children.Reverse()) pending.Push((child, parent));
             }
-            if (hasInvalidPrivateScope && captured.Any(node => !ReferenceEquals(node, component) && node.ParentLinkRevision != 1))
-                throw new InvalidOperationException($"{reference} has an invalid private scope and a descendant that cannot be proven fresh; its tree was left untouched.");
+            UiElement? leakedName = UiNode.EnumerateScopeElements(component).Skip(1).FirstOrDefault(element => element.Id is not null);
+            if (leakedName is not null && captured.Any(node => !ReferenceEquals(node, component) && node.ParentLinkRevision != 1))
+                throw new InvalidOperationException($"{reference} exposes private ID '{leakedName.Id}' and has a descendant that cannot be proven fresh; its tree was left untouched.");
             foreach (UiNode node in captured)
             {
                 createdSet.Add(node);
             }
             created[nodeIndex] = component;
-            if (hasInvalidPrivateScope)
-                throw new InvalidOperationException($"{reference} must place its private controls inside direct UiInstance scopes.");
+            if (leakedName is not null)
+                throw new InvalidOperationException($"{reference} exposes private ID '{leakedName.Id}'. Private IDs must be placed inside a UiInstance.");
         }
         try
         {
@@ -289,8 +289,8 @@ public static class CompiledUiLoader
                 {
                     if (element is not Expander expander || !registry.Kinds[definition.Kind].Matches(element) || expander.IsDisposed ||
                         expander.OwnerThreadId.HasValue || expander.Parent is not null || expander.Tag is not null || expander.Id is not null ||
-                        expander.Classes.Count != 0 || expander.InlineStyle.Declarations.Count != 0 ||
-                        !expander.MatchesCompiledPresentation(string.Empty, expanded: true, requireDefaultDisplays: true) ||
+                        expander.InlineStyle.Declarations.Count != 0 ||
+                        !expander.MatchesCompiledPresentation(string.Empty, expanded: true) ||
                         expander.Content.InternalChildren.Count != 0)
                         throw new InvalidOperationException("The reserved 'expander' factory must create a fresh Expander with its original constructor scaffold and default state.");
                     if (definition.Tag == "details") expander.HeaderButton.Tag = "summary";
@@ -300,15 +300,7 @@ public static class CompiledUiLoader
                 if (i == description.RootNodeIndex) instance = (UiInstance)element;
                 if (definition.Kind != "component" && definition.Tag is not null) element.Tag = definition.Tag;
                 element.Id = definition.Id;
-                element.SetClasses(definition.Kind switch
-                {
-                    "checkbox" or "radiobutton" => definition.Classes.Append("gubb-choice"),
-                    "linklabel" => definition.Classes.Append("gubb-link"),
-                    "toolbar" => definition.Classes.Append(ToolBar.ThemeClassName),
-                    "filebrowser" => element.Classes.Concat(definition.Classes).Append("gubb-file-browser"),
-                    "component" => element.Classes.Concat(definition.Classes).Distinct(StringComparer.Ordinal),
-                    _ => definition.Classes
-                });
+                SetCompiledClasses(element, definition);
                 if (definition.Kind == "listview")
                 {
                     ListView view = (ListView)element;
@@ -379,14 +371,21 @@ public static class CompiledUiLoader
                     RequireCurrentFactoryOwnership(element);
                     if (initialFocusTarget is null && propertyDefinition.IsAutofocusMarker)
                     {
-                        initialFocusTarget = element as Control;
-                        if (initialFocusTarget is null)
-                            element.TryChooseFocusPart(null, (part, isCurrent) =>
-                            {
-                                if (!isCurrent()) return false;
-                                initialFocusTarget = part;
-                                return true;
-                            });
+                        if (definition.Kind == "component")
+                        {
+                            initialFocusTarget = element;
+                        }
+                        else
+                        {
+                            initialFocusTarget = element as Control;
+                            if (initialFocusTarget is null)
+                                element.TryChooseFocusPart(null, (part, isCurrent) =>
+                                {
+                                    if (!isCurrent()) return false;
+                                    initialFocusTarget = part;
+                                    return true;
+                                });
+                        }
                     }
                     if (registry.SupportsAuthoredMenus && property.Key == "authored-menu")
                     {
@@ -463,7 +462,7 @@ public static class CompiledUiLoader
                     throw new InvalidOperationException("The reserved 'scrollbar' kind must return a fresh actual ScrollBar.");
                 }
                 if (returned is not ScrollBar bar || !kind.Matches(returned) ||
-                    bar.InternalChildren.Count != 0 || bar.Tag is not null || bar.Id is not null || bar.Classes.Count != 1 ||
+                    bar.InternalChildren.Count != 0 || bar.Tag is not null || bar.Id is not null ||
                     !bar.Classes.Contains("gubb-scrollbar", StringComparer.Ordinal) || bar.InlineStyle.Declarations.Count != 0 || bar.LocalStyle.Entries.Any())
                 {
                     TryDisposeRejectedFactoryReturn(returned);
@@ -478,8 +477,7 @@ public static class CompiledUiLoader
                 createdSet.Add(bar);
                 if (definition.Tag is not null) bar.Tag = definition.Tag;
                 bar.Id = definition.Id;
-                var classes = definition.Classes.Contains("gubb-scrollbar", StringComparer.Ordinal) ? definition.Classes : definition.Classes.Append("gubb-scrollbar");
-                bar.SetClasses(classes);
+                SetCompiledClasses(bar, definition);
                 foreach (var property in definition.Properties) registry.Properties[(definition.Kind, property.Key)].Set(bar, property.Value);
                 for (int declarationIndex = 0; declarationIndex < definition.InlineStyle.Count; declarationIndex++)
                 {
@@ -552,8 +550,7 @@ public static class CompiledUiLoader
                 if (radio.IsDisposed || radio.OwnerThreadId.HasValue || !ReferenceEquals(radio.Parent, ExpectedParent(i)) ||
                     !ReferenceEquals(radio.Group, radioGroups[key]) || !radio.Group.IsLiveMember(radio) || radio.Group.SelectedButton is not null ||
                     radio.CompiledInitialChecked != expectedChecked || radio.Tag != "input" || radio.Id != definition.Id ||
-                    !definition.Classes.Append("gubb-choice").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
-                        .SequenceEqual(radio.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal) ||
+                    !HasCompiledClasses(radio, definition) ||
                     radio.IsEnabled != expectedEnabled || radio.IsTabStop != expectedTabStop || radio.InternalChildren.Count != 0 ||
                     radio.InlineStyle.Declarations.Count != expectedInline.Count ||
                     !radio.InlineStyle.Declarations.Zip(expectedInline).All(pair => ReferenceEquals(pair.First, pair.Second)))
@@ -579,7 +576,7 @@ public static class CompiledUiLoader
                     ? ScrollBarOrientation.Vertical : ScrollBarOrientation.Horizontal;
                 if (bar.IsDisposed || !ReferenceEquals(bar.Parent, ExpectedParent(i)) || !ReferenceEquals(bar.Viewport, viewport) ||
                     bar.Orientation != orientation || bar.Tag != definition.Tag || bar.Id != definition.Id ||
-                    !bar.Classes.Order(StringComparer.Ordinal).SequenceEqual(definition.Classes.Append("gubb-scrollbar").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), StringComparer.Ordinal))
+                    !HasCompiledClasses(bar, definition))
                     throw new InvalidDataException("The loaded ScrollBar, borrowed ScrollViewport reference, orientation, or authored parent changed during preparation.");
             }
             foreach (int i in NodesOfKind("numericupdown"))
@@ -601,9 +598,11 @@ public static class CompiledUiLoader
                 var list = (ListBox)created[i]!;
                 var definition = description.Nodes[i];
                 string model = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
-                bool isEnabled = definition.Properties.FirstOrDefault(property => property.Key == "is-enabled")?.Value.Value is not false;
-                bool isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop")?.Value.Value is not false;
-                if (!list.CompiledModelMatches(model, isEnabled, isTabStop))
+                bool? isEnabled = definition.Properties.FirstOrDefault(property => property.Key == "is-enabled") is { } enabledProperty
+                    ? (bool)enabledProperty.Value.Value! : null;
+                bool? isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop") is { } tabStopProperty
+                    ? (bool)tabStopProperty.Value.Value! : null;
+                if (!HasCompiledClasses(list, definition) || !list.CompiledModelMatches(model, isEnabled, isTabStop))
                     throw new InvalidDataException("The loaded ListBox model or generated visual scaffold changed during preparation.");
                 list.ReleaseCompiledSeedIdentity();
             }
@@ -612,8 +611,10 @@ public static class CompiledUiLoader
                 var definition = description.Nodes[i];
                 var view = (ListView)created[i]!;
                 ListViewCompiledModel model = ListViewCompiledModel.Parse((string)definition.Properties.Single(property => property.Key == "model").Value.Value!);
-                bool isEnabled = definition.Properties.FirstOrDefault(property => property.Key == "is-enabled")?.Value.Value is not false;
-                bool isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop")?.Value.Value is not false;
+                bool? isEnabled = definition.Properties.FirstOrDefault(property => property.Key == "is-enabled") is { } enabledProperty
+                    ? (bool)enabledProperty.Value.Value! : null;
+                bool? isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop") is { } tabStopProperty
+                    ? (bool)tabStopProperty.Value.Value! : null;
                 if (!view.CompiledStateMatches(listViewCaptures[i]!, model, definition.Id, definition.Classes, listViewInlineStyles[i]!,
                     ExpectedParentIndex(i), ExpectedParent(i), isEnabled, isTabStop))
                     throw new InvalidDataException("The loaded ListView tuple, interaction state, original private parts, or authored parent changed during preparation.");
@@ -650,7 +651,7 @@ public static class CompiledUiLoader
                 UiNode[] expectedChildren = definition.Content.Cast<CompiledContent.Node>().Select(child => created[child.Index]!).ToArray();
                 UiElement contentRoot = panel.Content;
                 if (!panel.HasCompiledScaffold(scrollPanelParts[i], height, requireFresh: false) || !ReferenceEquals(panel.Parent, expectedParent) || panel.Id != definition.Id ||
-                    !definition.Classes.Order(StringComparer.Ordinal).SequenceEqual(panel.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal) ||
+                    !HasCompiledClasses(panel, definition) ||
                     !panel.InlineStyle.Declarations.Zip(scrollPanelInlineStyles[i]!).All(pair => ReferenceEquals(pair.First, pair.Second)) ||
                     panel.InlineStyle.Declarations.Count != scrollPanelInlineStyles[i]!.Length || contentRoot.InternalChildren.Count != expectedChildren.Length ||
                     expectedChildren.Where((child, index) => !ReferenceEquals(contentRoot.InternalChildren[index], child) || !ReferenceEquals(child.Parent, contentRoot)).Any())
@@ -665,7 +666,7 @@ public static class CompiledUiLoader
                 if (expectedParent is null || picker.IsDisposed || !ReferenceEquals(picker.Parent, expectedParent) ||
                     !picker.HasCompiledInitialDateState(datePickerInitialDates[i]!.Value, requireFresh: false) ||
                     picker.Tag != definition.Tag || picker.Id != definition.Id ||
-                    !definition.Classes.Order(StringComparer.Ordinal).SequenceEqual(picker.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal) ||
+                    !HasCompiledClasses(picker, definition) ||
                     picker.InlineStyle.Declarations.Count != expectedInline.Count ||
                     !picker.InlineStyle.Declarations.Zip(expectedInline).All(pair => ReferenceEquals(pair.First, pair.Second)))
                     throw new InvalidDataException("The loaded DatePicker, its original button, authored initial date, or metadata changed during preparation.");
@@ -678,9 +679,9 @@ public static class CompiledUiLoader
                 UiElement? expectedParent = ExpectedParent(i);
                 IReadOnlyList<object> expectedInline = expectedInlineDeclarations[i] ?? throw new InvalidDataException("A compiled Calendar has no captured inline style declarations.");
                 if (expectedParent is null || calendar.IsDisposed || !ReferenceEquals(calendar.Parent, expectedParent) ||
-                    !calendar.HasCompiledModelState(model.DisplayMonth, model.SelectedDate) || !calendar.HasCompiledScaffold ||
+                    !calendar.HasCompiledModelState(model.DisplayMonth, model.SelectedDate) ||
                     calendar.Tag != definition.Tag || calendar.Id != definition.Id ||
-                    !definition.Classes.Order(StringComparer.Ordinal).SequenceEqual(calendar.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal) ||
+                    !HasCompiledClasses(calendar, definition) ||
                     calendar.InlineStyle.Declarations.Count != expectedInline.Count ||
                     !calendar.InlineStyle.Declarations.Zip(expectedInline).All(pair => ReferenceEquals(pair.First, pair.Second)))
                     throw new InvalidDataException("The loaded Calendar, its original parts, authored model, or metadata changed during preparation.");
@@ -851,7 +852,7 @@ public static class CompiledUiLoader
                 if (toggleButton is null || textNode is null ||
                     toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || !ReferenceEquals(toggleButton.Parent, expectedParent) ||
                     toggleButton.Tag != "button" || toggleButton.Id != definition.Id ||
-                    !toggleButton.Classes.Order(StringComparer.Ordinal).SequenceEqual(definition.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal) ||
+                    !HasCompiledClasses(toggleButton, definition) ||
                     !string.Equals(toggleButton.Caption, expectedCaption, StringComparison.Ordinal) || toggleButton.IsChecked != expectedChecked ||
                     !toggleButton.HasDefaultInteractionStateForCompiledLoading() ||
                     toggleButton.IsEnabled != expectedEnabled || toggleButton.IsTabStop != expectedTabStop || toggleButton.LocalStyle.Entries.Count() != 0 ||
@@ -1070,7 +1071,7 @@ public static class CompiledUiLoader
                 try
                 {
                     if (toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || toggleButton.Parent is not null ||
-                        toggleButton.Tag != "button" || toggleButton.Id is not null || toggleButton.Classes.Count != 0 ||
+                        toggleButton.Tag != "button" || toggleButton.Id is not null ||
                         toggleButton.InternalChildren.Count != 0 || toggleButton.InlineStyle.Declarations.Count != 0 ||
                         toggleButton.LocalStyle.Entries.Count() != 0 || toggleButton.Caption != string.Empty || toggleButton.IsChecked ||
                         !toggleButton.HasDefaultInteractionStateForCompiledLoading() || !toggleButton.IsEnabled || !toggleButton.IsTabStop)
@@ -1358,7 +1359,7 @@ public static class CompiledUiLoader
                 TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("Kind 'calendar' must return a fresh unattached Calendar.");
             }
-            if (!candidate.HasCompiledInitialState(requireFresh: true))
+            if (!candidate.HasCompiledInitialState(model.DisplayMonth, model.SelectedDate, requireFresh: true))
             {
                 TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("The reserved 'calendar' factory must return a fresh Calendar with its original unselected constructor state and private layout.");
@@ -1444,23 +1445,46 @@ public static class CompiledUiLoader
         return specialisedNodes;
     }
 
+    private static void SetCompiledClasses(UiElement element, CompiledNodeDefinition definition)
+    {
+        IEnumerable<string> classes = element.Classes.Concat(definition.Classes);
+        string? requiredClass = RequiredCompiledClass(definition.Kind);
+        if (requiredClass is not null) classes = classes.Append(requiredClass);
+        element.SetClasses(classes);
+    }
+
+    private static bool HasCompiledClasses(UiElement element, CompiledNodeDefinition definition)
+    {
+        if (definition.Classes.Any(@class => !element.Classes.Contains(@class, StringComparer.Ordinal))) return false;
+        string? requiredClass = RequiredCompiledClass(definition.Kind);
+        return requiredClass is null || element.Classes.Contains(requiredClass, StringComparer.Ordinal);
+    }
+
+    private static string? RequiredCompiledClass(string kind) => kind switch
+    {
+        "checkbox" or "radiobutton" => "gubb-choice",
+        "linklabel" => "gubb-link",
+        "toolbar" => ToolBar.ThemeClassName,
+        "filebrowser" => "gubb-file-browser",
+        "scrollbar" => "gubb-scrollbar",
+        _ => null
+    };
+
     private static void VerifyLoadedComboBox(ComboBox combo, CompiledNodeDefinition definition, UiElement expectedParent)
     {
         string modelJson = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
         if (!combo.HasOriginalParts || !combo.HasDefaultCompiledState || combo.OwnerThreadId.HasValue ||
             !ReferenceEquals(combo.Parent, expectedParent) || combo.Tag != "div" || combo.Id != definition.Id ||
-            !combo.Classes.Order(StringComparer.Ordinal).SequenceEqual(definition.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+            !HasCompiledClasses(combo, definition))
             throw new InvalidDataException("The loaded ComboBox or its private editor and arrow changed from the compiled descriptor and default state.");
         combo.VerifyCompiledSourceModel(modelJson);
     }
 
     private static bool HasFreshToolBarDefaults(ToolBar toolbar)
     {
-        var local = toolbar.LocalStyle.Entries.ToArray();
         return !toolbar.IsDisposed && toolbar.OwnerThreadId is null && toolbar.Parent is null &&
-            toolbar.Tag == "div" && toolbar.Id is null && toolbar.Classes.Count == 1 && toolbar.Classes.Contains(ToolBar.ThemeClassName) &&
+            toolbar.Tag == "div" && toolbar.Id is null && toolbar.Classes.Contains(ToolBar.ThemeClassName) &&
             toolbar.InternalChildren.Count == 0 && toolbar.InlineStyle.Declarations.Count == 0 &&
-            local.Length == 0 &&
             toolbar.HasDefaultInteractionStateForCompiledLoading() &&
             toolbar.AttachmentVersion == 0;
     }
@@ -1471,10 +1495,8 @@ public static class CompiledUiLoader
         var actualChildren = toolbar.InternalChildren;
         return !toolbar.IsDisposed && toolbar.OwnerThreadId is null && ReferenceEquals(toolbar.Parent, expectedParent) &&
             toolbar.Tag == "div" && toolbar.Id == definition.Id &&
-            toolbar.Classes.Count == definition.Classes.Count + (definition.Classes.Contains(ToolBar.ThemeClassName) ? 0 : 1) &&
-            toolbar.Classes.Contains(ToolBar.ThemeClassName) && definition.Classes.All(toolbar.Classes.Contains) &&
+            HasCompiledClasses(toolbar, definition) &&
             toolbar.HasDefaultInteractionStateForCompiledLoading() &&
-            !toolbar.LocalStyle.Entries.Any() &&
             toolbar.InlineStyle.Declarations.Count == expectedInline.Count &&
             toolbar.InlineStyle.Declarations.Zip(expectedInline).All(pair => ReferenceEquals(pair.First, pair.Second)) &&
             expectedInline.OfType<AuthoredCssDeclaration>()

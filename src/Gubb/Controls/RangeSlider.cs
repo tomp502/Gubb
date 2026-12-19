@@ -51,7 +51,6 @@ public class RangeSlider : Control
         Slider.ResolveFocusOutlineColour(this, outline, source);
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override UiElement? ResolveInputFocusTarget() => this;
-    internal override bool HandlesDocumentPageNavigation => true;
 
     private double EffectiveThumbSize => TryGetEffectiveStyle(StyleProperties.SliderThumbSize, out EffectiveStyle<double> value)
         ? value.Value : FrameworkStyleDefaults.SliderThumbSizeValue;
@@ -351,38 +350,48 @@ public class RangeSlider : Control
         return true;
     }
 
-    internal override bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
-        bool shift, bool control, bool alt, bool super)
-    {
-        return ApplyFocusedKeyCommand(root, key, shift, control, alt, super);
-    }
-
-    private bool ApplyFocusedKeyCommand(ControlCoordinator root, RangeControlKey key,
-        bool shift, bool control, bool alt, bool super)
+    /// <inheritdoc />
+    protected override bool OnNavigationKey(ControlNavigationKeyInput input)
     {
         VerifyOwnerThread();
-        root.VerifyOwnerThreadForOwner();
-        if (shift || control || alt || super || key is not (RangeControlKey.Left or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Down or RangeControlKey.PageUp or RangeControlKey.PageDown or RangeControlKey.Home or RangeControlKey.End) || !root.IsFocusedControlForOwner(this) || !root.IsCollectionNavigationEntryAvailableForOwner(this)) return false;
-        if (key == RangeControlKey.Up) { _activeEnd = End.Upper; NotifyChanged(UiChangeKind.Paint); return true; }
-        if (key == RangeControlKey.Down) { _activeEnd = End.Lower; NotifyChanged(UiChangeKind.Paint); return true; }
-        long amount = key switch
+        if (input.Shift || input.Control || input.Alt || input.Super) return false;
+        if (input.Key is not (ControlNavigationKey.Left or ControlNavigationKey.Right or ControlNavigationKey.Up or
+            ControlNavigationKey.Down or ControlNavigationKey.PageUp or ControlNavigationKey.PageDown or
+            ControlNavigationKey.Home or ControlNavigationKey.End)) return false;
+
+        if (input.Key == ControlNavigationKey.Up)
         {
-            RangeControlKey.Left => -(long)_smallChange, RangeControlKey.Right => _smallChange,
-            RangeControlKey.PageDown => -(long)_largeChange, RangeControlKey.PageUp => _largeChange, _ => 0
+            _activeEnd = End.Upper;
+            NotifyChanged(UiChangeKind.Paint);
+            return true;
+        }
+        if (input.Key == ControlNavigationKey.Down)
+        {
+            _activeEnd = End.Lower;
+            NotifyChanged(UiChangeKind.Paint);
+            return true;
+        }
+
+        long amount = input.Key switch
+        {
+            ControlNavigationKey.Left => -(long)_smallChange,
+            ControlNavigationKey.Right => _smallChange,
+            ControlNavigationKey.PageDown => -(long)_largeChange,
+            ControlNavigationKey.PageUp => _largeChange,
+            _ => 0
         };
         int current = _activeEnd == End.Lower ? _lowerValue : _upperValue;
         int minimum = _activeEnd == End.Lower ? _minimum : _lowerValue;
         int maximum = _activeEnd == End.Lower ? _upperValue : _maximum;
-        int next = key switch { RangeControlKey.Home => minimum, RangeControlKey.End => maximum, _ => (int)Math.Clamp((long)current + amount, minimum, maximum) };
+        int next = input.Key switch
+        {
+            ControlNavigationKey.Home => minimum,
+            ControlNavigationKey.End => maximum,
+            _ => (int)Math.Clamp((long)current + amount, minimum, maximum)
+        };
         SetActiveValue(_activeEnd, next);
         return true;
     }
-
-    internal override bool HandleDocumentPageNavigation(ControlCoordinator coordinator, EditorKey key,
-        bool shift, bool control, bool alt, bool super) => !shift && !control && !alt && !super &&
-        (key is EditorKey.PageUp or EditorKey.PageDown) && ApplyFocusedKeyCommand(coordinator,
-            key == EditorKey.PageDown ? RangeControlKey.PageDown : RangeControlKey.PageUp, false, false, false, false);
-
     private bool IsCurrent(PointerGesture gesture) => ReferenceEquals(_pointerGesture, gesture) && !IsDisposed && IsAttached &&
         AttachmentVersion == gesture.Attachment && _inputRevision == gesture.Revision && EffectiveThumbSize == gesture.ThumbSize;
 

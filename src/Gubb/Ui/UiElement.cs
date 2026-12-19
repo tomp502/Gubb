@@ -112,6 +112,7 @@ public class UiElement : UiNode
     private bool _backgroundColorCascadeImportant;
     private bool _committedBackgroundImportant;
     private bool _hovered, _active, _focused, _enabled = true;
+    private bool _disablesChildrenWhenDisabled;
     internal bool ExcludeFromPointerSelfHit { get; set; }
     private long _inputPressIdentity;
     private bool _inputPressActive, _inputPressCompletionConsumed, _inputPressPressed;
@@ -165,6 +166,7 @@ public class UiElement : UiNode
     internal bool IsScrollInputEnabled(ControlCoordinator coordinator)
     {
         if (this is ScrollViewport viewport && (viewport.IsDisposed || !viewport.IsEnabled)) return false;
+        if (!ControlEnabledState.AreParticipatingOwnersEnabled(this)) return false;
         for (UiNode? node = this; node is not null; node = node.Parent)
             if (node is UiElement owner && owner.TryGetScrollInputEnabled(this, coordinator, out bool enabled))
                 return enabled;
@@ -244,11 +246,24 @@ public class UiElement : UiNode
         ControlCoordinator coordinator, double x, double y) => false;
     internal virtual void EndOwnedButtonPress(Button button, long identity, object receipt) { }
     internal virtual bool TryChooseFocusPart(Control? current,
-        Func<Control, Func<bool>, bool> choose) => false;
+        Func<Control, Func<bool>, bool> choose)
+    {
+        Control? target = GetFocusTarget();
+        if (target is null || !IsFocusTargetDescendant(target)) return false;
+
+        bool IsCurrent()
+        {
+            if (!IsFocusTargetDescendant(target) || !IsInputEligible) return false;
+            if (!ReferenceEquals(GetFocusTarget(), target)) return false;
+            return IsFocusTargetDescendant(target);
+        }
+        return choose(target, IsCurrent);
+    }
     internal virtual long FocusModelRevision => 0;
     internal virtual long FocusLifecycleRevision => 0;
-    internal virtual bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => false;
-    internal virtual bool IsCompositeFocusOwnerEnabled() => false;
+    internal virtual bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) =>
+        modelRevision == FocusModelRevision && lifecycleRevision == FocusLifecycleRevision;
+    internal virtual bool IsCompositeFocusOwnerEnabled() => IsInputEligible;
     internal virtual bool TryCaptureFocusTarget(Control target, out Func<bool> ownerCurrent,
         out Func<Control, Control> prepareTarget)
     { ownerCurrent = static () => true; prepareTarget = static candidate => candidate; return false; }
@@ -296,8 +311,12 @@ public class UiElement : UiNode
         bool shift, bool control) => false;
     internal virtual void ObserveInputPointerTarget(Control? target, bool unmodified) { }
     internal virtual void ObserveInputPointerMove(double x, double y) { }
-    internal virtual void ObserveResolvedPointerPosition(double localX, double localY, double contentWidth, double contentHeight) { }
-    internal virtual void OnHoverChanged(bool hovered) { }
+    /// <summary>Receives the current content-local pointer position while this element is the visible hit target.</summary>
+    /// <param name="position">The pointer coordinates and current content size, in logical pixels.</param>
+    protected internal virtual void ObserveResolvedPointerPosition(CustomControlPointerPosition position) { }
+    /// <summary>Receives a change to whether the pointer is over this element.</summary>
+    /// <param name="hovered"><see langword="true"/> when the element is under the pointer.</param>
+    protected internal virtual void OnHoverChanged(bool hovered) { }
     internal virtual void InvalidatePendingInputActivation() { }
     internal virtual bool AllowsDescendantScrollBarKeyboardFocus => true;
     internal virtual bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
@@ -458,7 +477,7 @@ public class UiElement : UiNode
     }
     internal virtual void EndInputPressForCancellation(long identity) => EndInputPress(identity);
     internal virtual bool CompleteInputPress(ControlCoordinator root, long identity, bool activate,
-        Func<bool> continuationCurrent)
+        Func<bool> continuationCurrent, CustomControlPointerPosition? pointerPosition = null)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(root);
@@ -468,9 +487,11 @@ public class UiElement : UiNode
         ClearInputPressAppearance(root);
         if (!IsCurrentInputPressCompletion(identity)) return true;
         if (!activate || !continuationCurrent() || !IsCurrentInputPressCompletion(identity)) return true;
-        ActivateInputPress(identity);
+        ActivateInputPress(identity, pointerPosition);
         return true;
     }
+    internal virtual bool ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition) =>
+        ActivateInputPress(identity);
     internal virtual bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp) => false;
     internal virtual Control? ResolvePointerGestureTarget() => null;
     internal virtual long PointerInteractionRevision => 0;
@@ -680,7 +701,7 @@ public class UiElement : UiNode
     public bool IsFocused { get { VerifyOwnerThread(); return _focused; } }
     internal virtual bool IsPressedForContentDrawing => IsActive;
     /// <summary>Gets or sets whether this element accepts enabled-state input and styling.</summary>
-    /// <remarks>Changing this value notifies the owning tree. A control may also be disabled by an ancestor.</remarks>
+    /// <remarks>Changing this value notifies the owning tree. A composite can opt in to disabling its children with this state.</remarks>
     public bool IsEnabled
     {
         get { VerifyOwnerThread(); return _enabled; }
@@ -696,6 +717,14 @@ public class UiElement : UiNode
             NotifyChanged(UiChangeKind.State);
         }
     }
+    /// <summary>Sets whether this composite's children follow its enabled state.</summary>
+    /// <remarks>Set this in the derived element's constructor. The setting affects child styling and input eligibility, not each child's local <see cref="IsEnabled"/> value.</remarks>
+    protected bool DisablesChildrenWhenDisabled
+    {
+        get => _disablesChildrenWhenDisabled;
+        init => _disablesChildrenWhenDisabled = value;
+    }
+    internal bool HasDisabledChildrenPolicy => _disablesChildrenWhenDisabled;
     internal virtual bool? EnabledSelectorState => null;
     internal virtual bool CheckedSelectorState => false;
     internal virtual bool IndeterminateSelectorState => false;
@@ -734,7 +763,7 @@ public class UiElement : UiNode
     internal virtual RgbColor? CaptureFocusOutlineFarEdge() => null;
     internal virtual bool HasGeneratedTabChromeArtwork => false;
     internal virtual bool IsEnabledForSelector => ControlEnabledState.IsEnabledByDefault(this);
-    internal virtual bool IsInputEligible => IsEnabled;
+    internal virtual bool IsInputEligible => IsEnabled && ControlEnabledState.AreParticipatingOwnersEnabled(this);
     internal long DisableRevision => _disableRevision;
     internal long DragEligibilityRevision => _dragEligibilityRevision;
     /// <summary>Gets or sets the number of consecutive fixed table columns occupied by a cell, column or column group.</summary>
@@ -1569,6 +1598,23 @@ public class UiElement : UiNode
     }
     internal virtual void OnAttached() { }
     internal virtual void OnDetaching() { }
+    /// <summary>Chooses the focusable control used when this composite receives a focus request.</summary>
+    /// <returns>A live descendant control, or <see langword="null"/> when the composite has no focus target.</returns>
+    /// <remarks>Override this for composites such as a search field whose editor is the useful focus target.</remarks>
+    protected virtual Control? GetFocusTarget() => null;
+
+    private bool IsFocusTargetDescendant(Control target)
+    {
+        if (IsDisposed || target.IsDisposed || !target.IsAttached) return false;
+        int? ownerThread = OwnerThreadId;
+        if (ownerThread is null || target.OwnerThreadId != ownerThread)
+            return false;
+
+        for (UiNode? current = target.Parent; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, this)) return true;
+        return false;
+    }
+
     /// <summary>Runs after this element receives its tree owner during attachment.</summary>
     /// <remarks>Override to initialise state that requires attachment. The owner thread is assigned before this hook, but child attachment runs after it; do not assume resolved styles or completed layout.</remarks>
     protected virtual void OnTreeAttached() { }

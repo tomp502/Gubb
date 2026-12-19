@@ -52,13 +52,18 @@ internal sealed record PreparedLabelDrawing(PreparedTextLayout Layout, RgbColor 
 
 internal static class LabelDrawingGeometry
 {
-    internal static LogicalBounds FitIcon(CapturedIcon icon, double x, double y, double size)
+    internal static LogicalBounds FitIcon(CapturedIcon icon, LogicalBounds bounds)
     {
         double aspectRatio = icon.AspectRatio;
-        double imageWidth = aspectRatio >= 1 ? size : size * aspectRatio;
-        double imageHeight = aspectRatio >= 1 ? size / aspectRatio : size;
-        return new LogicalBounds(x + (size - imageWidth) / 2, y + (size - imageHeight) / 2, imageWidth, imageHeight);
+        double slotAspectRatio = bounds.Width / bounds.Height;
+        double imageWidth = aspectRatio >= slotAspectRatio ? bounds.Width : bounds.Height * aspectRatio;
+        double imageHeight = aspectRatio >= slotAspectRatio ? bounds.Width / aspectRatio : bounds.Height;
+        return new LogicalBounds(bounds.X + (bounds.Width - imageWidth) / 2,
+            bounds.Y + (bounds.Height - imageHeight) / 2, imageWidth, imageHeight);
     }
+
+    internal static LogicalBounds FitIcon(CapturedIcon icon, double x, double y, double size) =>
+        FitIcon(icon, new LogicalBounds(x, y, size, size));
 
     internal static void DrawIcon(IControlDrawingContext context, CapturedIcon? icon, double x, double y, double size)
     {

@@ -1357,12 +1357,19 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool SemanticInvocationIsActive => _semanticInvocation;
 
     internal bool RouteClosedPopupKey(PopupKey key, bool repeat, bool shift, bool control, bool alt, bool super,
-        out bool activationRequested)
+        out bool activationRequested, bool offerFocusedNavigation = false)
     {
         VerifyOwnerThread();
         activationRequested = false;
         if (_disposed || !_keyboardFocused || _focusedControl is not Control focused ||
             !IsCurrentKeyboardTarget(focused)) return false;
+        if (offerFocusedNavigation && key == PopupKey.Down && alt)
+        {
+            var input = new ControlNavigationKeyInput(ControlNavigationKey.Down, shift, control, alt, super, repeat);
+            if (focused.OfferNavigationKey(this, input)) return true;
+            if (!_keyboardFocused || _inputOwner != InputOwner.None || _activeControl is not null ||
+                !ReferenceEquals(_focusedControl, focused) || !IsCurrentKeyboardTarget(focused)) return false;
+        }
         UiElement? owner = FindPopupKeyboardOwner(focused);
         return owner is not null && owner.HandleClosedPopupKey(focused, this, key, repeat,
             shift, control, alt, super, out activationRequested);
@@ -2290,9 +2297,23 @@ internal sealed class ControlCoordinator : IDisposable
         }
         if (key is EditorKey.PageUp or EditorKey.PageDown)
         {
+            Control? pageTarget = _focusedControl;
+            if (pageTarget is not null)
+            {
+                var input = new ControlNavigationKeyInput(key == EditorKey.PageDown
+                    ? ControlNavigationKey.PageDown : ControlNavigationKey.PageUp,
+                    shift, control, alt, super, isRepeat);
+                if (pageTarget.OfferNavigationKey(this, input)) return true;
+                if (!_keyboardFocused || _inputOwner != InputOwner.None || _activeControl is not null ||
+                    !ReferenceEquals(_focusedControl, pageTarget) || !IsCurrentKeyboardTarget(pageTarget)) return false;
+            }
             if (alt || super) return false;
-            if (_focusedControl is Control pageTarget && pageTarget.HandlesDocumentPageNavigation)
-                return pageTarget.HandleDocumentPageNavigation(this, key, shift, control, alt, super);
+            if (pageTarget?.HandlesDocumentPageNavigation == true)
+            {
+                if (pageTarget.HandleDocumentPageNavigation(this, key, shift, control, alt, super)) return true;
+                if (!_keyboardFocused || _inputOwner != InputOwner.None || _activeControl is not null ||
+                    !ReferenceEquals(_focusedControl, pageTarget) || !IsCurrentKeyboardTarget(pageTarget)) return false;
+            }
             return PageNavigationKey(key == EditorKey.PageDown, shift, control, alt, super);
         }
         return false;
@@ -2341,6 +2362,8 @@ internal sealed class ControlCoordinator : IDisposable
         long focusAttachment = focused.AttachmentVersion;
         long focusRevision = _keyboardFocusRevision;
         bool OriginalFocusCurrent() => IsFocusedKeyOfferCurrent(focused, focusAttachment, focusRevision);
+        bool NavigationOfferCurrent() => OriginalFocusCurrent() && _keyboardFocused &&
+            _inputOwner == InputOwner.None && _activeControl is null && IsCurrentKeyboardTarget(focused);
         UiElement? inputOwner = focused.ResolveFocusedInputOwner();
         if (inputOwner is not null)
         {
@@ -2348,11 +2371,32 @@ internal sealed class ControlCoordinator : IDisposable
             if (!OriginalFocusCurrent()) return false;
         }
         if (focused.HandleFocusedKey(this, focused, key, repeat, shift, control, alt, super, shortcut)) return true;
-        if (key == EditorKey.SelectAll && !OriginalFocusCurrent()) return false;
+        if (!OriginalFocusCurrent()) return false;
+        if (TryGetNavigationKey(key, out ControlNavigationKey navigationKey))
+        {
+            if (focused.OfferNavigationKey(this, new(navigationKey, shift, control, alt, super, repeat))) return true;
+            if (!NavigationOfferCurrent()) return false;
+        }
         if (ownerOnly || !HasTextFocus || key == EditorKey.SelectAll && !allowTextSelectAllFallback) return false;
         return HandleFocusedTextCommandFallback(focused, key, shift, control, nativeSubmitIntent,
             allowTextSelectAllFallback, OriginalFocusCurrent, out submitted, out textCommandHandled,
             out defaultActionEligible);
+    }
+
+    private static bool TryGetNavigationKey(EditorKey key, out ControlNavigationKey navigationKey)
+    {
+        navigationKey = key switch
+        {
+            EditorKey.Left => ControlNavigationKey.Left,
+            EditorKey.Right => ControlNavigationKey.Right,
+            EditorKey.Up => ControlNavigationKey.Up,
+            EditorKey.Down => ControlNavigationKey.Down,
+            EditorKey.Home => ControlNavigationKey.Home,
+            EditorKey.End => ControlNavigationKey.End,
+            _ => default
+        };
+        return key is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or
+            EditorKey.Home or EditorKey.End;
     }
 
     internal bool IsFocusedKeyOfferCurrent(Control? expectedFocus, long expectedAttachment,
@@ -3710,6 +3754,7 @@ internal sealed class ControlCoordinator : IDisposable
             _activeControl is null && _interactionGeneration == interactionBefore && _inputRevision == pressInputRevision &&
             _keyboardFocusRevision == expectedFocusRevision;
         if (hitElement is { } ownedCandidate && ownedCandidate is not Button &&
+            ownedCandidate.ResolvePointerGestureTarget() is null &&
             ReferenceEquals(ownedInputPressTargetBeforeHover, ownedCandidate) &&
             ReferenceEquals(ownedCandidate.ResolvePressTarget(), ownedCandidate))
         {
@@ -3758,9 +3803,18 @@ internal sealed class ControlCoordinator : IDisposable
                 pointerTarget.IsPointerGestureBeginCurrent(ownerRevision);
             Action publishPointerPath = () => SetActivePath(pointerTarget);
             Func<LogicalBounds> resolvePointerBounds = () => GetContentBounds(pointerTarget);
-            bool pointerInteractionStarted = pointerTarget.BeginPointerInteraction(identity, _interactionGeneration,
-                rootStamp, x, y, bounds, rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
-                ownerClickInfo, shift, clip, wordClickSecondClick);
+            bool pointerInteractionStarted;
+            try
+            {
+                pointerInteractionStarted = pointerTarget.BeginPointerInteraction(identity, _interactionGeneration,
+                    rootStamp, x, y, bounds, rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
+                    ownerClickInfo, shift, clip, wordClickSecondClick);
+            }
+            catch (Exception beginError)
+            {
+                CancelPointerGestureCaptureAfterFailure(pointerTarget, identity, beginError);
+                throw;
+            }
             if (!pointerInteractionStarted)
             {
                 CancelPointerGestureCaptureIfOwned(pointerTarget, identity);
@@ -4044,11 +4098,21 @@ internal sealed class ControlCoordinator : IDisposable
             bool GestureCurrent(InputPressRootStamp rootStamp) => IsCurrentPointerGestureCapture(pointerGestureCaptureBeforeMove!, pointerGestureAttachment,
                 rootStamp, interactionBeforeEnsure, disableStampBeforeEnsure) &&
                 IsCurrent(gestureOwner, pointerGestureAttachment);
-            if (!pointerGestureCaptureAdvanced || gestureOwner.IsDisposed ||
-                !gestureOwner.MovePointerInteraction(pointerGestureIdentity,
+            bool moved = false;
+            try
+            {
+                moved = pointerGestureCaptureAdvanced && !gestureOwner.IsDisposed &&
+                    gestureOwner.MovePointerInteraction(pointerGestureIdentity,
                     () => new(_inputRevision, _keyboardFocusRevision), x, y, bounds,
                     () => gestureOwner.PreparePointerGeometry(bounds, _prepareTextBox, _prepareEditor, () => !_disposed),
-                    PreparationCurrent, GestureCurrent, GlobalLayoutStable, _changed))
+                    PreparationCurrent, GestureCurrent, GlobalLayoutStable, _changed);
+            }
+            catch (Exception moveError)
+            {
+                CancelPointerGestureCaptureAfterFailure(gestureOwner, pointerGestureIdentity, moveError);
+                throw;
+            }
+            if (!moved)
             {
                 CancelPointerGestureCaptureIfOwned(gestureOwner, pointerGestureIdentity);
                 return;
@@ -4329,8 +4393,6 @@ internal sealed class ControlCoordinator : IDisposable
                 interactionGenerationBeforeCleanup, releaseInputRevision,
                 new(inputRevisionBeforeCleanup, focusRevisionBeforeCleanup), x, y, releasedPointerGestureBounds,
                 PointerGestureReleaseAdmission);
-        if (releasedPointerGestureOwner is { IsDisposed: false } && !preparedPointerGestureRelease)
-            releasedPointerGestureOwner.CancelPointerGesture(releasedPointerGestureIdentity);
         _activeButton = null;
         if (pointerGestureCaptureBeforeRelease is { } releasedPointerGestureCapture &&
             IsActivePointerGestureCapture(releasedPointerGestureCapture))
@@ -4340,6 +4402,19 @@ internal sealed class ControlCoordinator : IDisposable
         _activeControl = null;
         SetInputOwner(InputOwner.None);
         SetActivePath(null);
+        if (releasedPointerGestureOwner is { IsDisposed: false } && !preparedPointerGestureRelease)
+        {
+            Exception? releaseFailure = null;
+            try { _releaseContentPointerCapture?.Invoke(); }
+            catch (Exception error) { releaseFailure = error; }
+            try { releasedPointerGestureOwner.CancelPointerGesture(releasedPointerGestureIdentity); }
+            catch (Exception error)
+            {
+                releaseFailure = releaseFailure is null ? error : new AggregateException(releaseFailure, error);
+            }
+            if (releaseFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(releaseFailure).Throw();
+        }
         bool PointerGestureReleaseCurrent(Control owner) => !_disposed && disableStampBeforeEnsure?.IsCurrent == true &&
             _inputOwner == InputOwner.None && _activeControl is null &&
             _interactionGeneration == expectedGenerationAfterReset && _inputRevision == inputRevisionBeforeCleanup &&
@@ -4866,6 +4941,19 @@ internal sealed class ControlCoordinator : IDisposable
         if (!_disposed && _inputOwner == InputOwner.Mouse && ReferenceEquals(_activeControl, owner) &&
             IsActivePointerGestureCapture(owner, identity))
             CancelInput(reconciliation: true);
+    }
+
+    private void CancelPointerGestureCaptureAfterFailure(Control owner, long identity, Exception primaryError)
+    {
+        try
+        {
+            CancelPointerGestureCaptureIfOwned(owner, identity);
+        }
+        catch (Exception cancellationError)
+        {
+            throw new AggregateException("The pointer operation and its cancellation both failed.",
+                primaryError, cancellationError);
+        }
     }
 
     internal bool IsRadioArrowCurrent(RadioButton button) => !_disposed && _inputOwner == InputOwner.None &&
@@ -6287,9 +6375,31 @@ internal sealed class ControlCoordinator : IDisposable
             if (cancelDrag) _dragDrop?.Cancel(DragCompletionReason.CaptureLost);
             return;
         }
-        if (_activePointerGestureCapture is { } pointerGestureCapture && !pointerGestureCapture.Owner.IsDisposed)
-            pointerGestureCapture.Owner.CancelPointerGesture(pointerGestureCapture.Identity);
-        _activePointerGestureCapture = null;
+        if (_activePointerGestureCapture is { } pointerGestureCapture)
+        {
+            _activePointerGestureCapture = null;
+            _inputRevision++;
+            _activeControl = null;
+            _activeAttachmentVersion = 0;
+            SetInputOwner(InputOwner.None);
+            SetActivePath(null);
+            Exception? cancellationFailure = null;
+            try { _releaseContentPointerCapture?.Invoke(); }
+            catch (Exception error) { cancellationFailure = error; }
+            if (!pointerGestureCapture.Owner.IsDisposed)
+            {
+                try { pointerGestureCapture.Owner.CancelPointerGesture(pointerGestureCapture.Identity); }
+                catch (Exception error)
+                {
+                    cancellationFailure = cancellationFailure is null
+                        ? error : new AggregateException(cancellationFailure, error);
+                }
+            }
+            if (cancellationFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancellationFailure).Throw();
+            if (cancelDrag) _dragDrop?.Cancel(DragCompletionReason.CaptureLost);
+            return;
+        }
         if (_activePhysicalPointerOwner is { } ownedPointerOwner &&
             _activePhysicalPointerToken is { } ownedPointerToken &&
             ownedPointerOwner.OwnsPointerOperationToken(ownedPointerToken))
@@ -6569,8 +6679,18 @@ internal sealed class ControlCoordinator : IDisposable
         bool activateForDispatch = activate && ActivationCurrent();
         bool previousPointerClick = _completingPointerClick;
         _completingPointerClick = owner == InputOwner.Mouse && activateForDispatch;
-        try { target.CompleteInputPress(this, identity, activateForDispatch, ActivationCurrent); }
+        CustomControlPointerPosition? pointerPosition = owner == InputOwner.Mouse && activateForDispatch &&
+            target is Control pointerTarget && x is double pointerX && y is double pointerY
+                ? ToCustomPointerPosition(pointerTarget, pointerX, pointerY)
+                : null;
+        try { target.CompleteInputPress(this, identity, activateForDispatch, ActivationCurrent, pointerPosition); }
         finally { _completingPointerClick = previousPointerClick; }
+    }
+
+    private CustomControlPointerPosition ToCustomPointerPosition(Control target, double x, double y)
+    {
+        LogicalBounds bounds = GetContentBounds(target);
+        return new CustomControlPointerPosition(x - bounds.X, y - bounds.Y, bounds.Width, bounds.Height);
     }
     internal void CancelInputAndClearHover()
     {
@@ -8684,7 +8804,7 @@ internal sealed class ControlCoordinator : IDisposable
     private HashSet<UiElement> GetHoveredElementsAt(double x, double y, out UiElement? target,
         out BlockLayoutResult? targetLayout, BlockLayoutResult? candidateLayout = null)
     {
-        bool inside = double.IsFinite(x) && double.IsFinite(y) && _viewport.Contains(x, y);
+        bool inside = double.IsFinite(x) && double.IsFinite(y) && (!_hasHostViewport || _viewport.Contains(x, y));
         target = null;
         targetLayout = null;
         if (inside && candidateLayout is not null)
@@ -8774,9 +8894,14 @@ internal sealed class ControlCoordinator : IDisposable
         if (!continuationCurrent()) return false;
         HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
             out BlockLayoutResult? targetLayout);
-        if (targetLayout is not null && target is not null && targetLayout.TryGetDisplayBounds(target, out LayoutBox targetBox))
-            target.ObserveResolvedPointerPosition(x - targetBox.ContentBox.X, y - targetBox.ContentBox.Y,
-                targetBox.ContentBox.Width, targetBox.ContentBox.Height);
+        if (target is not null)
+        {
+            LogicalBounds? contentBounds = targetLayout is not null && targetLayout.TryGetDisplayBounds(target,
+                out LayoutBox targetBox) ? targetBox.ContentBox :
+                target is Control targetControl ? GetContentBounds(targetControl) : null;
+            if (contentBounds is { } bounds)
+                target.ObserveResolvedPointerPosition(new(x - bounds.X, y - bounds.Y, bounds.Width, bounds.Height));
+        }
         if (!continuationCurrent()) return false;
         UiElement[] elements = _elements;
         foreach (UiElement element in elements)
@@ -9739,7 +9864,7 @@ internal sealed class ControlCoordinator : IDisposable
     private static bool IsListViewEnabled(ListView view) => !view.IsDisposed && view.IsEnabled && !HasDisabledControlAncestor(view);
     private bool IsEnabled(Control control)
     {
-        if (control.IsDisposed) return false;
+        if (control.IsDisposed || !ControlEnabledState.AreParticipatingOwnersEnabled(control)) return false;
         if (control is IControlPointerGestureTarget { RequiresEnabledControl: true } && !control.IsEnabled) return false;
         UiNode? directParent = control.Parent;
         if (directParent is UiElement directOwner && directOwner.TryGetOwnedPartInputEnabled(control, this,
@@ -9759,8 +9884,12 @@ internal sealed class ControlCoordinator : IDisposable
         var dependencies = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
         void Add(UiElement? element) { if (element is not null) dependencies.Add(element); }
         control.CollectDisableDependencies(control, DisableRevisionDependencyContext.Direct, Add);
+        ControlEnabledState.CollectDisabledOwnerDependencies(control, Add);
         if (labelTarget is not null)
+        {
             labelTarget.CollectDisableDependencies(labelTarget, DisableRevisionDependencyContext.LabelTarget, Add);
+            ControlEnabledState.CollectDisabledOwnerDependencies(labelTarget, Add);
+        }
         return new DisableRevisionStamp(dependencies.Select(element => (element, element.DisableRevision, element.AttachmentVersion)).ToArray());
     }
 
@@ -9770,6 +9899,7 @@ internal sealed class ControlCoordinator : IDisposable
         void Add(UiElement? dependency) { if (dependency is not null) dependencies.Add(dependency); }
         Add(element);
         element.CollectDisableDependencies(element, DisableRevisionDependencyContext.Direct, Add);
+        ControlEnabledState.CollectDisabledOwnerDependencies(element, Add);
         return new DisableRevisionStamp(dependencies.Select(dependency =>
             (dependency, dependency.DisableRevision, dependency.AttachmentVersion)).ToArray());
     }
@@ -9785,6 +9915,9 @@ internal sealed class ControlCoordinator : IDisposable
                 contributed = true;
                 break;
             }
+        int ownerCount = dependencies.Count;
+        ControlEnabledState.CollectDisabledOwnerDependencies(control, owner => dependencies.Add(owner));
+        contributed |= dependencies.Count != ownerCount;
         return contributed
             ? new DisableRevisionStamp(dependencies.Select(element => (element, element.DisableRevision, element.AttachmentVersion)).ToArray())
             : null;

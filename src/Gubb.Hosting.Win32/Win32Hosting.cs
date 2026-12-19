@@ -2026,7 +2026,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     NativeMethods.GetKeyState(NativeMethods.VkRWin) >= 0 &&
                     _window.OrdinaryWindow is { IsModalInputBlocked: false } systemKeyWindow &&
                     systemKeyWindow.RoutePopupKey(PopupKey.Down,
-                        (unchecked((long)lParam) & (1L << 30)) != 0, UiKeyModifiers.Alt)) return 0;
+                        (unchecked((long)lParam) & (1L << 30)) != 0, UiKeyModifiers.Alt,
+                        offerFocusedNavigation: true)) return 0;
                 if (_created && !FrameGestureActive && wParam is NativeMethods.VkLeft or NativeMethods.VkRight)
                 {
                     bool repeat = (unchecked((long)lParam) & (1L << 30)) != 0;

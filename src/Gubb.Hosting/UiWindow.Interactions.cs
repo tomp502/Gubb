@@ -34,6 +34,35 @@ public sealed record UiSubmenu(string Label, bool Enabled, IReadOnlyList<UiMenuI
 /// <param name="Items">A provider called when this header's menu opens.</param>
 public sealed record UiMenuBarEntry(Button Header, Func<IReadOnlyList<UiMenuItem>> Items);
 
+/// <summary>Owns a standard menu registration anchored to a control inside a composite.</summary>
+public sealed class UiAnchoredMenuRegistration : IDisposable
+{
+    private UiWindow? _window;
+    private UiWindow.ContentMenuRegistration? _registration;
+
+    internal UiAnchoredMenuRegistration(UiWindow window, UiWindow.ContentMenuRegistration registration) =>
+        (_window, _registration) = (window, registration);
+
+    /// <summary>Requests the registered menu from its primary control's current keyboard focus.</summary>
+    /// <returns><see langword="true"/> when the standard Gubb menu opened.</returns>
+    public bool TryOpenFromKeyboard()
+    {
+        UiWindow? window = _window;
+        UiWindow.ContentMenuRegistration? registration = _registration;
+        return window is not null && registration is not null &&
+            window.TryOpenAnchoredMenuFromKeyboard(registration);
+    }
+
+    internal void Invalidate()
+    {
+        _window = null;
+        _registration = null;
+    }
+
+    /// <summary>Removes this registration and its input-focus relationship.</summary>
+    public void Dispose() => _registration?.Dispose();
+}
+
 public sealed partial class UiWindow
 {
     private readonly Dictionary<UiElement, ContentMenuRegistration> _contentMenuRegistrations = new(ReferenceEqualityComparer.Instance);
@@ -69,6 +98,7 @@ public sealed partial class UiWindow
             ReferenceEquals(window._activeContentMenuOpening, this) && ReferenceEquals(window._menuSession, Session) &&
             ReferenceEquals(Session.Target, Target) && Session.TargetRegistrationId == Registration.RegistrationId &&
             Registration.IsCurrent(window) && !Target.IsDisposed && window.BelongsToContent(Target) &&
+            Registration.IsCurrentSource(Source, Keyboard) &&
             ContentMenuRegistration.IsCurrentPath(Path) && ReferenceEquals(Path[^1].Node, Target) && !Source.IsDisposed;
 
         internal bool IsCurrent(UiWindow window)
@@ -297,41 +327,115 @@ public sealed partial class UiWindow
     {
         ArgumentNullException.ThrowIfNull(button);
         ArgumentNullException.ThrowIfNull(items);
-        ContentMenuRegistration? registration = null;
+        UiAnchoredMenuRegistration? anchored = null;
         EventHandler<SplitButtonMenuRequestedEventArgs> onRequested = (_, args) =>
         {
-            if (registration is null || !registration.IsCurrent(this)) return;
-            if (args.Invocation == SplitButtonMenuInvocation.Keyboard)
-            {
-                TryOpenContextMenu(keyboard: true, 0, 0, (Control)args.Anchor,
-                    rememberRightRelease: false, selectedRegistration: registration!, selectedSource: (Control)args.Source);
-                return;
-            }
-            ControlCoordinator? coordinator = _coordinator;
-            if (coordinator?.ObservedPointer is { } pointer)
-            {
-                if (_pendingPointerMenuRegistration is { } prior && !ReferenceEquals(prior, registration))
-                    prior.TakePendingPointerOpen();
-                registration.SetPendingPointerOpen(args.Source, args.Anchor, pointer.X, pointer.Y);
-                _pendingPointerMenuRegistration = registration;
-            }
+            if (args.Invocation == SplitButtonMenuInvocation.Keyboard) anchored?.TryOpenFromKeyboard();
         };
-        registration = RegisterContextMenuCore(button, items,
-            () => { if (!button.IsDisposed) button.MenuRequested -= onRequested; }, splitButtonOnly: true);
+        anchored = RegisterAnchoredMenuCore(button, button.PrimaryButton, button.ArrowButton, items,
+            () => { if (!button.IsDisposed) button.MenuRequested -= onRequested; });
         try
         {
             button.MenuRequested += onRequested;
-            return registration;
+            return anchored;
         }
         catch
         {
-            registration.Dispose();
+            anchored.Dispose();
             throw;
         }
     }
 
+    /// <summary>Registers a standard Gubb menu opened from a trigger inside a composite control.</summary>
+    /// <param name="owner">The live composite that owns the menu registration.</param>
+    /// <param name="primary">The button that receives focus and remains the keyboard source.</param>
+    /// <param name="trigger">The distinct button used to open and anchor the menu.</param>
+    /// <param name="items">A provider called for each opening.</param>
+    /// <returns>A registration that can request keyboard opening and removes its handlers when disposed.</returns>
+    public UiAnchoredMenuRegistration RegisterAnchoredMenu(UiElement owner, Button primary, Button trigger,
+        Func<IReadOnlyList<UiMenuItem>> items)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(primary);
+        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(items);
+        return RegisterAnchoredMenuCore(owner, primary, trigger, items, null);
+    }
+
+    private UiAnchoredMenuRegistration RegisterAnchoredMenuCore(UiElement owner, Button primary, Button trigger,
+        Func<IReadOnlyList<UiMenuItem>> items, Action? additionalCleanup)
+    {
+        VerifyOpen();
+        bool distinctParts = !ReferenceEquals(primary, trigger) &&
+            !ReferenceEquals(owner, primary) && !ReferenceEquals(owner, trigger);
+        bool liveOnOwnerThread = !owner.IsDisposed && !primary.IsDisposed && !trigger.IsDisposed &&
+            owner.OwnerThreadId == _ownerThread && primary.OwnerThreadId == _ownerThread &&
+            trigger.OwnerThreadId == _ownerThread;
+        bool inWindowContent = BelongsToContent(owner) && BelongsToContent(primary) && BelongsToContent(trigger);
+        bool ownedByComposite = IsDescendantOf(primary, owner) && IsDescendantOf(trigger, owner);
+        if (!distinctParts || !liveOnOwnerThread || !inWindowContent || !ownedByComposite)
+            throw new ArgumentException("The menu owner, primary and trigger must be distinct live elements in this window's content tree, with both buttons below the owner.");
+        if (trigger.ClickDispatching is not null || trigger.ClickDispatched is not null)
+            throw new InvalidOperationException("The menu trigger already has a click-dispatch owner.");
+        if (!trigger.TryRegisterInputFocusTarget(owner, primary))
+            throw new InvalidOperationException("The menu trigger already has a different focus target.");
+
+        ContentMenuRegistration? registration = null;
+        UiAnchoredMenuRegistration? publicRegistration = null;
+        Action<Button, long, bool> onClickDispatched = (button, dispatchIdentity, completed) =>
+        {
+            if (!completed || !ReferenceEquals(button, trigger) || registration is null) return;
+            ControlCoordinator? coordinator = _coordinator;
+            if (!registration.IsCurrent(this) || coordinator is null || !coordinator.IsCompletingPointerClick) return;
+            if (coordinator.ObservedPointer is not { } pointer) return;
+            if (!coordinator.TryGetActualElementHitPlacement(pointer.X, pointer.Y,
+                    out UiElement? hit, out _, out _, out _)) return;
+            if (!ReferenceEquals(hit, trigger)) return;
+
+            if (_pendingPointerMenuRegistration is { } prior && !ReferenceEquals(prior, registration))
+                prior.TakePendingPointerOpen();
+            registration.SetPendingPointerOpen(trigger, trigger, pointer.X, pointer.Y);
+            _pendingPointerMenuRegistration = registration;
+        };
+
+        try
+        {
+            registration = RegisterContextMenuCore(owner, items,
+                () =>
+                {
+                    if (!trigger.IsDisposed)
+                    {
+                        if (trigger.ClickDispatched == onClickDispatched) trigger.ClickDispatched = null;
+                        trigger.ClearRegisteredInputFocusTarget(owner, primary);
+                    }
+                    additionalCleanup?.Invoke();
+                    publicRegistration?.Invalidate();
+                }, explicitOpenOnly: true, primary: primary, trigger: trigger);
+            publicRegistration = new(this, registration);
+            trigger.ClickDispatched = onClickDispatched;
+            return publicRegistration;
+        }
+        catch
+        {
+            if (registration is not null) registration.Dispose();
+            else trigger.ClearRegisteredInputFocusTarget(owner, primary);
+            throw;
+        }
+    }
+
+    internal bool TryOpenAnchoredMenuFromKeyboard(ContentMenuRegistration registration)
+    {
+        VerifyInteractionThread();
+        if (!registration.IsCurrent(this) || registration.Primary is not { } primary ||
+            registration.Trigger is not { } trigger) return false;
+        using var operation = EnterOperation();
+        return TryOpenContextMenu(keyboard: true, 0, 0, trigger, rememberRightRelease: false,
+            selectedRegistration: registration, selectedSource: primary);
+    }
+
     private ContentMenuRegistration RegisterContextMenuCore(UiElement target,
-        Func<IReadOnlyList<UiMenuItem>> actions, Action? onInvalidated, bool splitButtonOnly = false)
+        Func<IReadOnlyList<UiMenuItem>> actions, Action? onInvalidated, bool explicitOpenOnly = false,
+        Button? primary = null, Button? trigger = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(actions);
@@ -341,9 +445,17 @@ public sealed partial class UiWindow
         if (_contentMenuRegistrations.ContainsKey(target))
             throw new InvalidOperationException("This UI element already has a context menu.");
         long registrationId = checked(++_contentMenuRegistrationId);
-        var registration = new ContentMenuRegistration(this, target, actions, registrationId, onInvalidated, splitButtonOnly);
+        var registration = new ContentMenuRegistration(this, target, actions, registrationId, onInvalidated,
+            explicitOpenOnly, primary, trigger);
         _contentMenuRegistrations.Add(target, registration);
         return registration;
+    }
+
+    private static bool IsDescendantOf(UiElement child, UiElement ancestor)
+    {
+        for (UiNode? current = child.Parent; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, ancestor)) return true;
+        return false;
     }
 
     /// <summary>Registers an ordinary application button as this window's menu-bar header.</summary>
@@ -374,6 +486,7 @@ public sealed partial class UiWindow
             Button candidate = entry.Header;
             if (!seenHeaders.Add(candidate)) throw new ArgumentException("Menu-bar headers must be unique by reference.", nameof(entries));
             if (candidate.IsDisposed || candidate.OwnerThreadId != _ownerThread || !BelongsToContent(candidate) ||
+                candidate.ClickDispatching is not null || candidate.ClickDispatched is not null ||
                 _coordinator?.IsMenuBarHeaderCandidate(candidate) != true)
                 throw new ArgumentException("Every menu-bar header must be a live ordinary Button in this window's content tree.", nameof(entries));
         }
@@ -639,7 +752,8 @@ public sealed partial class UiWindow
         }
         else if (!registration.IsCurrent(this) || !registration.TryCapturePath(source, out path)) return false;
         UiElement target = registration.Target;
-        if (!ContentMenuRegistration.IsCurrentPath(path) || !BelongsToContent(target)) return false;
+        if (!ContentMenuRegistration.IsCurrentPath(path) || !BelongsToContent(target) ||
+            !registration.IsCurrentSource(source, keyboard)) return false;
 
         long registrationId = registration.RegistrationId;
         if (_menuSession is { } priorSession)
@@ -2192,7 +2306,7 @@ public sealed partial class UiWindow
 
     internal sealed class ContentMenuRegistration(UiWindow owner, UiElement target,
         Func<IReadOnlyList<UiMenuItem>?> actions, long registrationId, Action? onInvalidated = null,
-        bool splitButtonOnly = false) : IDisposable
+        bool explicitOpenOnly = false, Button? primary = null, Button? trigger = null) : IDisposable
     {
         internal sealed record PendingPointerOpen(UiElement Source, UiElement Anchor, double PointerX, double PointerY);
         internal readonly record struct PathStamp(UiNode Node, UiElement? Parent,
@@ -2204,11 +2318,32 @@ public sealed partial class UiWindow
         internal UiElement Target { get; } = target;
         internal Func<IReadOnlyList<UiMenuItem>?> Actions { get; } = actions;
         internal long RegistrationId { get; } = registrationId;
-        internal bool SplitButtonOnly { get; } = splitButtonOnly;
+        internal bool ExplicitOpenOnly { get; } = explicitOpenOnly;
+        internal Button? Primary { get; } = primary;
+        internal Button? Trigger { get; } = trigger;
         internal bool IsOwnedBy(UiWindow window) => ReferenceEquals(_owner, window);
-        internal bool IsCurrent(UiWindow window) => IsOwnedBy(window) && !Target.IsDisposed &&
+        internal bool IsCurrent(UiWindow window) => IsOwnedBy(window) && !Target.IsDisposed && IsCurrentParts() &&
             window._contentMenuRegistrations.TryGetValue(Target, out ContentMenuRegistration? current) &&
             ReferenceEquals(current, this);
+
+        internal bool IsCurrentSource(UiElement source, bool keyboard) => Primary is null ||
+            ReferenceEquals(source, keyboard ? Primary : Trigger);
+
+        private bool IsCurrentParts()
+        {
+            if (Primary is null || Trigger is null) return true;
+            return !Primary.IsDisposed && !Trigger.IsDisposed && Primary.IsAttached && Trigger.IsAttached &&
+                Target.IsInputEligible && Primary.IsInputEligible && Trigger.IsInputEligible &&
+                IsDescendantOf(Primary, Target) && IsDescendantOf(Trigger, Target) &&
+                ReferenceEquals(Trigger.ResolveInputFocusTarget(), Primary);
+        }
+
+        private static bool IsDescendantOf(UiElement element, UiElement ancestor)
+        {
+            for (UiNode? current = element.Parent; current is not null; current = current.Parent)
+                if (ReferenceEquals(current, ancestor)) return true;
+            return false;
+        }
 
         internal static bool TrySelect(UiWindow window, UiElement source,
             out ContentMenuRegistration? registration, out PathStamp[] path)
@@ -2220,7 +2355,7 @@ public sealed partial class UiWindow
                 captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
                 if (node is not UiElement element || !window._contentMenuRegistrations.TryGetValue(element, out registration))
                     continue;
-                if (registration.SplitButtonOnly)
+                if (registration.ExplicitOpenOnly)
                 {
                     registration = null;
                     continue;

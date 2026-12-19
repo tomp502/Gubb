@@ -14,7 +14,6 @@ public class Rating : CustomControl
     private int _value;
     private int _maximum = 5;
     private int? _previewValue;
-    private long? _pointerReleaseIdentity;
 
     internal override string TestingControlKind => "Rating";
 
@@ -92,8 +91,7 @@ public class Rating : CustomControl
         {
             CapturedIcon? image = index < (_previewValue ?? _value) ? filled : empty;
             if (image is not { } icon) continue;
-            LogicalBounds bounds = LabelDrawingGeometry.FitIcon(icon, index * step, y, sizeToDraw);
-            drawing.DrawCapturedImage(icon, bounds);
+            drawing.DrawCapturedImage(icon, new LogicalBounds(index * step, y, sizeToDraw, sizeToDraw));
         }
 
         CapturedIcon? Capture(StyleProperty<CssArtworkImage?> property) =>
@@ -110,12 +108,12 @@ public class Rating : CustomControl
         return (slot, gap);
     }
 
-    internal void UpdateHoverPosition(double localX, double localY, double contentWidth, double contentHeight)
+    internal void UpdateHoverPosition(CustomControlPointerPosition position)
     {
         VerifyOwnerThread();
-        SetPreview(IsInputEligible && localX >= 0 && localX < contentWidth &&
-            localY >= 0 && localY < contentHeight
-            ? StarAt(localX, contentWidth)
+        SetPreview(IsInputEligible && position.X >= 0 && position.X < position.ContentWidth &&
+            position.Y >= 0 && position.Y < position.ContentHeight
+            ? StarAt(position.X, position.ContentWidth)
             : null);
     }
 
@@ -125,10 +123,12 @@ public class Rating : CustomControl
         _previewValue = null;
     }
 
-    internal override void ObserveResolvedPointerPosition(double localX, double localY,
-        double contentWidth, double contentHeight) => UpdateHoverPosition(localX, localY, contentWidth, contentHeight);
+    /// <inheritdoc />
+    protected internal override void ObserveResolvedPointerPosition(CustomControlPointerPosition position) =>
+        UpdateHoverPosition(position);
 
-    internal override void OnHoverChanged(bool hovered)
+    /// <inheritdoc />
+    protected internal override void OnHoverChanged(bool hovered)
     {
         if (!hovered) ClearHoverPreview();
     }
@@ -139,61 +139,34 @@ public class Rating : CustomControl
         base.OnEnabledChanged(previous, current);
     }
 
-    internal override bool TryCompleteOwnedInputPress(ControlCoordinator root, long identity, double? x, double? y)
+    /// <inheritdoc />
+    protected override void OnPointerActivated(CustomControlPointerPosition position)
     {
-        if (x is not null && y is not null) _pointerReleaseIdentity = identity;
-        return false;
+        UpdateHoverPosition(position);
+        if (_previewValue is { } selected) SetValue(selected);
+        if (!IsDisposed) base.OnPointerActivated(position);
     }
 
-    internal override bool CompleteInputPress(ControlCoordinator root, long identity, bool activate,
-        Func<bool> continuationCurrent)
-    {
-        try { return base.CompleteInputPress(root, identity, activate, continuationCurrent); }
-        finally
-        {
-            if (_pointerReleaseIdentity == identity) _pointerReleaseIdentity = null;
-        }
-    }
-
-    internal override bool ActivateInputPress(long identity)
-    {
-        bool pointerRelease = _pointerReleaseIdentity == identity;
-        if (pointerRelease) _pointerReleaseIdentity = null;
-        if (pointerRelease && _previewValue is { } selected)
-        {
-            SetValue(selected);
-            if (IsDisposed) return true;
-        }
-        return base.ActivateInputPress(identity);
-    }
-
-    internal override bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
-        bool shift, bool control, bool alt, bool super)
+    /// <inheritdoc />
+    protected override bool OnNavigationKey(ControlNavigationKeyInput input)
     {
         VerifyOwnerThread();
-        root.VerifyOwnerThreadForOwner();
-        root.ThrowIfDisposedForOwner();
-        if (shift || control || alt || super || !ReferenceEquals(root.FocusedControlForOwner, this) ||
-            !root.IsCollectionNavigationEntryAvailableForOwner(this)) return false;
-        long attachment = AttachmentVersion;
-        int currentValue = _value;
-        ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
-        root.EnsureCurrentForOwner();
-        if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || IsDisposed || !IsAttached ||
-            AttachmentVersion != attachment || _value != currentValue) return true;
-        int next = key switch
+        if (input.Shift || input.Control || input.Alt || input.Super) return false;
+
+        int next = input.Key switch
         {
-            RangeControlKey.Left or RangeControlKey.Down => Math.Max(0, _value - 1),
-            RangeControlKey.Right or RangeControlKey.Up => (int)Math.Min(_maximum, (long)_value + 1),
-            RangeControlKey.Home => 0,
-            RangeControlKey.End => _maximum,
+            ControlNavigationKey.Left or ControlNavigationKey.Down => Math.Max(0, _value - 1),
+            ControlNavigationKey.Right or ControlNavigationKey.Up => (int)Math.Min(_maximum, (long)_value + 1),
+            ControlNavigationKey.Home => 0,
+            ControlNavigationKey.End => _maximum,
             _ => _value
         };
-        if (key is not (RangeControlKey.Left or RangeControlKey.Down or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Home or RangeControlKey.End)) return false;
+        if (input.Key is not (ControlNavigationKey.Left or ControlNavigationKey.Right or ControlNavigationKey.Up or
+            ControlNavigationKey.Down or ControlNavigationKey.Home or ControlNavigationKey.End)) return false;
+
         SetValue(next);
         return true;
     }
-
     internal long ValuePublicationRevision { get; private set; }
 
     private int? StarAt(double x, double contentWidth)
@@ -246,7 +219,6 @@ public class Rating : CustomControl
 
     internal override void ReleaseOwnedResources()
     {
-        _pointerReleaseIdentity = null;
         _valueChanged = null;
         base.ReleaseOwnedResources();
     }

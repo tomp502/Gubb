@@ -1,0 +1,143 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Gubb.VisualStudio</RootNamespace>
+    <AssemblyName>Gubb.VisualStudio</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <DeployExtension>false</DeployExtension>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <VSIXSourceItem>$(MSBuildProjectFullPath)</VSIXSourceItem>
+    <VSSDKBuildToolsMinimumVersion>17.14</VSSDKBuildToolsMinimumVersion>
+    <TemplateOutputDirectory>$(MSBuildProjectDirectory)\obj\$(Configuration)\net48\</TemplateOutputDirectory>
+    <CreatePkgDefAssemblyToProcess>$(MSBuildProjectDirectory)\bin\$(Configuration)\net48\$(AssemblyName).dll</CreatePkgDefAssemblyToProcess>
+    <TargetVsixContainer>$(MSBuildProjectDirectory)\bin\$(Configuration)\Gubb.VisualStudio.vsix</TargetVsixContainer>
+    <UseCodebase>true</UseCodebase>
+    <GubbVisualStudioRoot Condition="'$(GubbVisualStudioRoot)' == '' and '$(VSInstallDir)' != ''">$(VSInstallDir)</GubbVisualStudioRoot>
+    <GubbVisualStudioRoot Condition="'$(GubbVisualStudioRoot)' == ''">$(ProgramW6432)\Microsoft Visual Studio\18\Community</GubbVisualStudioRoot>
+    <GubbRoslynHostDirectory>$(GubbVisualStudioRoot)\Common7\IDE\CommonExtensions\Microsoft\VBCSharp\LanguageServices</GubbRoslynHostDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="Microsoft.CodeAnalysis">
+      <HintPath>$(GubbRoslynHostDirectory)\Microsoft.CodeAnalysis.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp">
+      <HintPath>$(GubbRoslynHostDirectory)\Microsoft.CodeAnalysis.CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.Workspaces">
+      <HintPath>$(GubbRoslynHostDirectory)\Microsoft.CodeAnalysis.Workspaces.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp.Workspaces">
+      <HintPath>$(GubbRoslynHostDirectory)\Microsoft.CodeAnalysis.CSharp.Workspaces.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.VisualStudio.LanguageServices">
+      <HintPath>$(GubbRoslynHostDirectory)\Microsoft.VisualStudio.LanguageServices.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Microsoft.VisualStudio.Interop, Version=18.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+      <HintPath>$(GubbVisualStudioRoot)\Common7\IDE\PublicAssemblies\Microsoft.VisualStudio.Interop.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Collections.Immutable, Version=10.0.0.10, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+      <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\System.Collections.Immutable.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Reflection.Metadata, Version=10.0.0.10, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+      <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\System.Reflection.Metadata.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.IO.Pipelines, Version=10.0.0.10, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51">
+      <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\System.IO.Pipelines.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Text.Json, Version=10.0.0.10, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51">
+      <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\System.Text.Json.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="Microsoft.Bcl.AsyncInterfaces, Version=10.0.0.10, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51">
+      <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\Microsoft.Bcl.AsyncInterfaces.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Threading.Tasks.Extensions, Version=4.2.4.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51">
+      <HintPath>$(GubbRoslynHostDirectory)\InteractiveHost\Desktop\System.Threading.Tasks.Extensions.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Composition.AttributedModel, Version=10.0.0.10, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+      <HintPath>$(GubbVisualStudioRoot)\Common7\IDE\CommonExtensions\Microsoft\Asal\TokenService\System.Composition.AttributedModel.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Composition.Hosting, Version=10.0.0.10, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+      <HintPath>$(GubbVisualStudioRoot)\Common7\IDE\CommonExtensions\Microsoft\Asal\TokenService\System.Composition.Hosting.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Composition.Runtime, Version=10.0.0.10, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+      <HintPath>$(GubbVisualStudioRoot)\Common7\IDE\CommonExtensions\Microsoft\Asal\TokenService\System.Composition.Runtime.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+    <Reference Include="System.Composition.TypedParts, Version=10.0.0.10, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+      <HintPath>$(GubbVisualStudioRoot)\Common7\IDE\CommonExtensions\Microsoft\Asal\TokenService\System.Composition.TypedParts.dll</HintPath>
+      <Private>false</Private>
+      <SpecificVersion>true</SpecificVersion>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Gubb.Designer\VisualStudioCanvasProtocol.cs" Link="VisualStudioCanvasProtocol.cs" />
+    <Compile Include="..\Gubb.Designer\DesignerToolboxCatalogue.cs" Link="DesignerToolboxCatalogue.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.14.40265" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VisualStudio.Shell.Design" Version="17.14.40264" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2120" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <VSCTCompile Include="Menus.vsct">
+      <ResourceName>Menus.ctmenu</ResourceName>
+    </VSCTCompile>
+  </ItemGroup>
+
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="Exists('$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets')" />
+
+  <Target Name="PublishCanvasWorker" BeforeTargets="GetVsixSourceItems">
+    <PropertyGroup>
+      <CanvasWorkerPublishDirectory>$(MSBuildProjectDirectory)\obj\$(Configuration)\CanvasWorker\</CanvasWorkerPublishDirectory>
+    </PropertyGroup>
+    <RemoveDir Directories="$(CanvasWorkerPublishDirectory)" />
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\Gubb.Designer\Gubb.Designer.csproj&quot; -c $(Configuration) -r win-x64 --self-contained false -o &quot;$(CanvasWorkerPublishDirectory)&quot;" />
+    <ItemGroup>
+      <Content Include="$(CanvasWorkerPublishDirectory)**\*">
+        <IncludeInVSIX>true</IncludeInVSIX>
+        <VSIXSubPath>CanvasWorker\%(RecursiveDir)</VSIXSubPath>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BuildVSIX" DependsOnTargets="Build;PublishCanvasWorker;GeneratePkgDef;CreateVsixContainer" />
+</Project>
