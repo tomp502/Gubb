@@ -261,45 +261,95 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task<GubbTestDialog> WaitForDialogAsync(GubbTestDialogRole role, string exactTitle, CancellationToken token)
     {
+        ValidateDialogRequest(role, exactTitle);
+
+        return StartValueActionAsync(new GubbTestStep("wait for dialog", clean(exactTitle)),
+            (attempt, deadline) => WaitForDialogCoreAsync(role, exactTitle, attempt, deadline), token);
+    }
+
+    internal Task<GubbTestDialog> ClickAndWaitForDialogAsync(string openerId, GubbTestDialogRole role,
+        string exactTitle, CancellationToken token)
+    {
+        ValidateDialogRequest(role, exactTitle);
+        return StartValueActionAsync(new GubbTestStep("open owned dialog", clean(openerId)),
+            (attempt, deadline) => ClickAndWaitForDialogCoreAsync(openerId, role, exactTitle, attempt, deadline), token);
+    }
+
+    internal Task<GubbTestDialog> ActivateMenuRowAndWaitForDialogAsync(string headerId, string exactLabel,
+        GubbTestDialogRole role, string exactTitle, CancellationToken token)
+    {
+        ValidateDialogRequest(role, exactTitle);
+        return StartValueActionAsync(new GubbTestStep("open owned dialog from menu",
+            clean($"{headerId} / {exactLabel}")),
+            (attempt, deadline) => ActivateMenuRowAndWaitForDialogCoreAsync(headerId, exactLabel, role,
+                exactTitle, attempt, deadline), token);
+    }
+
+    private void ValidateDialogRequest(GubbTestDialogRole role, string exactTitle)
+    {
         if (!Enum.IsDefined(role)) throw new ArgumentOutOfRangeException(nameof(role));
         ArgumentException.ThrowIfNullOrWhiteSpace(exactTitle);
         if (exactTitle.Length > 512 || exactTitle.IndexOf('\0') >= 0)
             throw new ArgumentOutOfRangeException(nameof(exactTitle), "Dialog titles are limited to 512 characters and cannot contain null characters.");
         if (!SupportsOwnedDialogs) throw new NotSupportedException("Scoped owned-dialog input is not supported by this platform.");
-
-        return StartValueActionAsync(new GubbTestStep("wait for dialog", clean(exactTitle)), async (attempt, deadline) =>
-        {
-            Update(attempt, step => step with { Phase = "wait for exact owned dialog" });
-            while (true)
-            {
-                TestingObservation observation = await ExchangeAsync(new TestingRequest
-                {
-                    DialogProtocol = "gubb-dialog-v1",
-                    DialogRole = role.ToString(),
-                    DialogTitle = exactTitle
-                }, deadline).ConfigureAwait(false);
-                if (observation.DialogProtocol != "gubb-dialog-v1")
-                    throw new NotSupportedException("The application host does not support dialog protocol 'gubb-dialog-v1'.");
-                Update(attempt, step => step with { Status = clean(observation.Status) });
-                if (observation.Status == "not-ready")
-                {
-                    await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
-                    continue;
-                }
-                if (observation.Status == "unsupported")
-                    throw new NotSupportedException(clean(observation.Detail ?? "The active dialog route is unsupported."));
-                if (observation.Status != "ok" || observation.Window is not { } window ||
-                    observation.DialogToken is not { Length: 32 } tokenId || observation.DialogRole != role.ToString() ||
-                    !string.Equals(window.Title, exactTitle, StringComparison.Ordinal))
-                    throw new InvalidOperationException($"Dialog selection returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
-                VerifyDialogSelection(tokenId, observation);
-                if (_dialogBinding is { } outgoing && outgoing.Token != tokenId)
-                    OnDialogSuperseded(outgoing.Token);
-                _dialogBinding = new ClientDialogBinding(tokenId, role, exactTitle, window.Id, checked((nint)window.Handle));
-                return new GubbTestDialog(this, tokenId, role, exactTitle);
-            }
-        }, token);
     }
+
+    protected async Task<GubbTestDialog> WaitForDialogCoreAsync(GubbTestDialogRole role, string exactTitle,
+        ActionAttempt attempt, CancellationToken deadline, bool reportDialogOpen = false)
+    {
+        Update(attempt, step => step with { Phase = "wait for exact owned dialog" });
+        while (true)
+        {
+            TestingRequest request = new()
+            {
+                DialogProtocol = "gubb-dialog-v1",
+                DialogRole = role.ToString(),
+                DialogTitle = exactTitle,
+                WaylandKeyboardProtocol = OperatingSystem.IsLinux()
+                    ? TestingProtocol.WaylandKeyboardProtocolName
+                    : null
+            };
+            TestingObservation observation = await ExchangeAsync(request, deadline).ConfigureAwait(false);
+            Update(attempt, step => step with { Status = clean(observation.Status) });
+            if (observation.DialogProtocol != "gubb-dialog-v1")
+                throw new NotSupportedException("The application host does not support dialog protocol 'gubb-dialog-v1'.");
+            if (observation.Status == "not-ready")
+            {
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                continue;
+            }
+            if (observation.Status == "unsupported")
+                throw new NotSupportedException(clean(observation.Detail ?? "The active dialog route is unsupported."));
+            if (observation.Status != "ok" || observation.Window is not { } window ||
+                observation.DialogToken is not { Length: 32 } tokenId || observation.DialogRole != role.ToString() ||
+                !string.Equals(window.Title, exactTitle, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Dialog selection returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
+            if (window.Host == "Wayland" &&
+                (window.KeyboardFocused != true || observation.Wayland is not { KeyboardEntered: true, Keyboard: not null }))
+                throw new InvalidOperationException("The selected Wayland dialog is not the exact keyboard-focused child.");
+
+            VerifyDialogSelection(tokenId, observation);
+            if (_dialogBinding is { } outgoing && outgoing.Token != tokenId)
+                OnDialogSuperseded(outgoing.Token);
+            _dialogBinding = new ClientDialogBinding(tokenId, role, exactTitle, window.Id, checked((nint)window.Handle));
+            if (reportDialogOpen)
+                Update(attempt, step => step with
+                {
+                    Status = "dialog-opened",
+                    ObservedText = $"Owned dialog: {role}; title={clean(exactTitle)}"
+                });
+            return new GubbTestDialog(this, tokenId, role, exactTitle);
+        }
+    }
+
+    protected virtual Task<GubbTestDialog> ClickAndWaitForDialogCoreAsync(string openerId,
+        GubbTestDialogRole role, string exactTitle, ActionAttempt attempt, CancellationToken deadline) =>
+        throw new NotSupportedException("Opening an owned dialog in one guarded action is not supported by this host.");
+
+    protected virtual Task<GubbTestDialog> ActivateMenuRowAndWaitForDialogCoreAsync(string headerId,
+        string exactLabel, GubbTestDialogRole role, string exactTitle, ActionAttempt attempt,
+        CancellationToken deadline) =>
+        throw new NotSupportedException("Opening an owned dialog from a menu in one guarded action is not supported by this host.");
 
     internal Task WaitForDialogRetirementAsync(string dialogToken, GubbTestDialogRole dialogRole, CancellationToken token) =>
         StartActionAsync(new GubbTestStep("wait for dialog retirement", null), async (attempt, deadline) =>

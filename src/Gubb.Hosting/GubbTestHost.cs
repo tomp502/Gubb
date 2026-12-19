@@ -1261,7 +1261,10 @@ public static partial class GubbTestHost
                 return DialogReply("wrong-target", "The active owner-modal child has a different dialog role.");
             string childWindowId = _dialogBinding is { } prior && prior.OwnerRevision == revision &&
                 prior.Role == role.ToString() && prior.Title == request.DialogTitle ? prior.WindowId : Guid.NewGuid().ToString("N");
-            TestingObservation observation = child.ObserveForTesting(childWindowId, new TestingRequest(), token);
+            TestingObservation observation = child.ObserveForTesting(childWindowId, new TestingRequest
+            {
+                WaylandKeyboardProtocol = request.WaylandKeyboardProtocol
+            }, token);
             if (observation.Status == "closed") return DialogReply("not-ready");
             if (observation.Status != "ok")
                 return observation with { DialogProtocol = "gubb-dialog-v1" };

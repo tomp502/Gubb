@@ -629,6 +629,14 @@ public sealed class GubbTestWindow
         if (_dialogToken is not null) throw new InvalidOperationException("Dialogs cannot be selected from a scoped dialog.");
         return _session.WaitForDialogAsync(role, exactTitle, cancellationToken);
     }
+
+    internal Task<GubbTestDialog> ClickAndWaitForDialogAsync(string openerId, GubbTestDialogRole role,
+        string exactTitle, CancellationToken cancellationToken) =>
+        _session.ClickAndWaitForDialogAsync(openerId, role, exactTitle, cancellationToken);
+
+    internal Task<GubbTestDialog> ActivateMenuRowAndWaitForDialogAsync(string headerId, string exactLabel,
+        GubbTestDialogRole role, string exactTitle, CancellationToken cancellationToken) =>
+        _session.ActivateMenuRowAndWaitForDialogAsync(headerId, exactLabel, role, exactTitle, cancellationToken);
 }
 
 internal sealed class GubbTestPromptAction

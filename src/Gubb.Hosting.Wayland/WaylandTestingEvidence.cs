@@ -160,7 +160,10 @@ internal sealed class WaylandTestingEvidence(WaylandNativeWindow window, uint su
             .ToArray();
         return new TestingWaylandKeyboardState(keymap.HasShiftModifier, keymap.HasControlModifier,
             keymap.HasAltModifier, keymap.HasSuperModifier, keymap.HasLevelThreeModifier,
-            keymap.CapsLockLocked, keymap.NumLockLocked, keymap.ScrollLockLocked, keys);
+            keymap.CapsLockLocked, keymap.NumLockLocked, keymap.ScrollLockLocked, keys)
+        {
+            SafeAltF4 = keymap.SafeAltF4
+        };
     }
 
     private TestingWaylandInputBatch ReadAfter(long after)
