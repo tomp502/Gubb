@@ -37,6 +37,13 @@ public sealed class GubbPropertiesToolWindow : ToolWindowPane
 
 internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 {
+    private sealed record SharedValueDraft(string Property, string Path, string Selector,
+        int RuleIndex, int DeclarationIndex, string Value);
+
+    private sealed record PropertiesDraft(System.Collections.Generic.Dictionary<string, string> Values,
+        string? EventName, string? HandlerKey, string? MethodName,
+        System.Collections.Generic.List<SharedValueDraft> SharedValues);
+
     private readonly TextBlock _selection = new();
     private readonly TextBlock _size = new();
     private readonly TextBlock _status = new();
@@ -71,6 +78,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
     private bool _hasValues;
     private bool _requestInFlight;
     private long _readVersion;
+    private PropertiesDraft? _pendingRefreshDraft;
     private bool _canEditIdentitySize;
     private bool _canEditText;
     private bool _canEditColour;
@@ -252,6 +260,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
             _requestInFlight = false;
             _readVersion++;
             ClearFieldValues();
+            _pendingRefreshDraft = null;
         }
 
         if (surface is null || !surface.IsActivated)
@@ -268,14 +277,30 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
         long frameId = surface.CurrentSelectionFrameId;
         int? nodeIndex = surface.CurrentSelectedNodeIndex;
+        PropertiesDraft? preservedDraft = null;
         if (_frameId != frameId || _nodeIndex != nodeIndex)
         {
             bool draftWasDiscarded = HasDraftChanges();
+            bool sameSelection = nodeIndex is not null && nodeIndex == _nodeIndex &&
+                surface.CurrentSelectionWasPreservedAcrossRefresh;
+            if (sameSelection)
+            {
+                if (_hasValues && draftWasDiscarded)
+                    _pendingRefreshDraft = CaptureDraft();
+                preservedDraft = _pendingRefreshDraft;
+            }
+            else
+            {
+                _pendingRefreshDraft = null;
+            }
+
             _hasValues = false;
             _requestInFlight = false;
             _readVersion++;
             SetFieldsEnabled(false);
-            SetReason(draftWasDiscarded ? "Selection changed. The unapplied draft was discarded." : string.Empty);
+            SetReason(draftWasDiscarded && !sameSelection
+                ? "Selection changed. The unapplied draft was discarded."
+                : string.Empty);
             _frameId = frameId;
             _nodeIndex = nodeIndex;
         }
@@ -320,7 +345,113 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
             }
 
             ShowProperties(result);
+            if (preservedDraft is not null)
+            {
+                RestoreDraft(preservedDraft);
+                if (ReferenceEquals(_pendingRefreshDraft, preservedDraft))
+                    _pendingRefreshDraft = null;
+            }
         });
+    }
+
+    private PropertiesDraft CaptureDraft()
+    {
+        var values = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
+        CaptureValue("id", _id, _loadedId);
+        CaptureValue("classes", _classes, _loadedClasses);
+        CaptureValue("width", _width, _loadedWidth);
+        CaptureValue("height", _height, _loadedHeight);
+        CaptureValue("text", _text, _loadedText);
+        CaptureValue("colour", _colour, _loadedColour);
+
+        string? eventName = (_eventSelector.SelectedItem as CanvasAuthoredEvent)?.EventName;
+        string? handlerKey = HasCodeDraftChanges() ? _handlerKey.Text : null;
+        string? methodName = HasCodeDraftChanges() ? _methodName.Text : null;
+        var sharedValues = new System.Collections.Generic.List<SharedValueDraft>();
+        foreach (var item in _sharedValueFields)
+        {
+            if (string.Equals(item.Value.Text, _loadedSharedValues[item.Key], StringComparison.Ordinal))
+                continue;
+
+            CanvasPropertyOrigin? origin = _currentProperties?.Origins.FirstOrDefault(candidate =>
+                string.Equals(candidate.Property, item.Key, StringComparison.OrdinalIgnoreCase));
+            if (origin is not null)
+                sharedValues.Add(new SharedValueDraft(item.Key, origin.Path, origin.Selector,
+                    origin.RuleIndex, origin.DeclarationIndex, item.Value.Text));
+        }
+
+        return new PropertiesDraft(values, eventName, handlerKey, methodName, sharedValues);
+
+        void CaptureValue(string name, TextBox field, string loadedValue)
+        {
+            if (!string.Equals(field.Text, loadedValue, StringComparison.Ordinal))
+                values.Add(name, field.Text);
+        }
+    }
+
+    private void RestoreDraft(PropertiesDraft draft)
+    {
+        bool draftWasDropped = false;
+        CanvasControlProperties properties = _currentProperties!;
+        foreach (var item in draft.Values)
+        {
+            bool supported = item.Key switch
+            {
+                "id" or "classes" or "width" or "height" => properties.CanEditIdentitySize,
+                "text" => properties.Text is not null,
+                "colour" => properties.CanEditColour,
+                _ => false
+            };
+            if (supported)
+                Field(item.Key).Text = item.Value;
+            else
+                draftWasDropped = true;
+        }
+
+        bool eventStillExists = draft.EventName is not null && properties.Events.Any(item =>
+            string.Equals(item.EventName, draft.EventName, StringComparison.Ordinal));
+        if (draft.HandlerKey is not null || draft.MethodName is not null)
+        {
+            if (eventStillExists)
+            {
+                _eventSelector.SelectedItem = properties.Events.First(item =>
+                    string.Equals(item.EventName, draft.EventName, StringComparison.Ordinal));
+                if (draft.HandlerKey is not null) _handlerKey.Text = draft.HandlerKey;
+                if (draft.MethodName is not null) _methodName.Text = draft.MethodName;
+            }
+            else
+            {
+                draftWasDropped = true;
+            }
+        }
+
+        foreach (SharedValueDraft sharedDraft in draft.SharedValues)
+        {
+            CanvasPropertyOrigin? origin = properties.Origins.FirstOrDefault(candidate =>
+                string.Equals(candidate.Property, sharedDraft.Property, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(candidate.Path, sharedDraft.Path, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(candidate.Selector, sharedDraft.Selector, StringComparison.Ordinal) &&
+                candidate.RuleIndex == sharedDraft.RuleIndex &&
+                candidate.DeclarationIndex == sharedDraft.DeclarationIndex && candidate.Editable);
+            if (origin is not null && _sharedValueFields.TryGetValue(sharedDraft.Property, out TextBox? field))
+                field.Text = sharedDraft.Value;
+            else
+                draftWasDropped = true;
+        }
+
+        if (draftWasDropped)
+            SetReason("A draft was discarded because its source or editable CSS declaration changed.");
+
+        TextBox Field(string name) => name switch
+        {
+            "id" => _id,
+            "classes" => _classes,
+            "width" => _width,
+            "height" => _height,
+            "text" => _text,
+            "colour" => _colour,
+            _ => throw new ArgumentOutOfRangeException(nameof(name))
+        };
     }
 
     private GubbDesignerDocumentPane? GetActivePane()
@@ -716,6 +847,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
             if (success && IsCurrentTarget(surface, frameId, nodeIndex))
             {
                 RecordAppliedValues(edit);
+                SetAvailableApplyButtonsEnabled();
             }
             else
             {

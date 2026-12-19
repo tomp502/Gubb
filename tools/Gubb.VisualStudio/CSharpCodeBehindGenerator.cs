@@ -392,6 +392,18 @@ internal static class CSharpCodeBehindGenerator
             failure = "The generated Gubb Designer region has no body.";
             return false;
         }
+
+        int markerLineStart = source.LastIndexOf('\n', markerStart) + 1;
+        int endMarkerLineEnd = source.IndexOf('\n', endMarker);
+        if (endMarkerLineEnd < 0) endMarkerLineEnd = source.Length;
+        string markerLine = source.Substring(markerLineStart, markerLineEnd - markerLineStart);
+        string endMarkerLine = source.Substring(endMarkerLineStart + 1, endMarkerLineEnd - endMarkerLineStart - 1);
+        if (!string.Equals(markerLine.Trim(), source.Substring(markerStart, checksumEnd + 2 - markerStart).Trim(), StringComparison.Ordinal) ||
+            !string.Equals(endMarkerLine.Trim(), RegionEnd, StringComparison.Ordinal))
+        {
+            failure = "The generated Gubb Designer region markers must each occupy their own line.";
+            return false;
+        }
         int bodyStart = markerLineEnd + 1;
         int bodyEnd = endMarkerLineStart + 1;
         body = source.Substring(bodyStart, bodyEnd - bodyStart);
@@ -402,8 +414,8 @@ internal static class CSharpCodeBehindGenerator
             return false;
         }
 
-        start = source.LastIndexOf('\n', markerStart) + 1;
-        int afterEndMarker = endMarker + RegionEnd.Length;
+        start = markerLineStart;
+        int afterEndMarker = endMarkerLineEnd;
         if (afterEndMarker < source.Length && source[afterEndMarker] == '\r') afterEndMarker++;
         if (afterEndMarker < source.Length && source[afterEndMarker] == '\n') afterEndMarker++;
         length = afterEndMarker - start;

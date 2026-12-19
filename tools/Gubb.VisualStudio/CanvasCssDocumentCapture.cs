@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Gubb.Designer.CanvasProtocol;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio;
@@ -35,7 +36,7 @@ internal sealed class CanvasCssDocumentCapture
         _projectRoot = Path.GetFullPath(projectRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
     }
 
-    public List<CanvasCssDraft> Capture(out string stamp)
+    public List<CanvasCssDraft> Capture(out string stamp, IReadOnlyCollection<string>? includedPaths = null)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         var drafts = new List<CanvasCssDraft>();
@@ -49,6 +50,11 @@ internal sealed class CanvasCssDocumentCapture
             try { path = _runningDocuments4.GetDocumentMoniker(cookie); }
             catch (System.Runtime.InteropServices.COMException) { continue; }
             if (string.IsNullOrWhiteSpace(path) || !path.EndsWith(".css", StringComparison.OrdinalIgnoreCase) || !IsUnderProjectRoot(path))
+                continue;
+            string moniker;
+            try { moniker = Path.GetFullPath(path); }
+            catch (Exception) { continue; }
+            if (includedPaths is not null && !includedPaths.Any(candidate => string.Equals(candidate, moniker, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
             object? documentData;
@@ -81,8 +87,10 @@ internal sealed class CanvasCssDocumentCapture
                     throw new InvalidOperationException($"The open CSS document '{path}' has unsaved edits, but Visual Studio did not expose its text document metadata.");
                 hasUtf8Bom = HasUtf8Bom(path);
             }
-            drafts.Add(new CanvasCssDraft { Path = Path.GetFullPath(documentPath), Text = snapshot.GetText(), HasUtf8Bom = hasUtf8Bom });
-            observed.Add(new KeyValuePair<string, ITextSnapshot>(Path.GetFullPath(documentPath), snapshot));
+            string fullPath = Path.GetFullPath(documentPath);
+            if (includedPaths is not null && !includedPaths.Any(candidate => string.Equals(candidate, fullPath, StringComparison.OrdinalIgnoreCase))) continue;
+            drafts.Add(new CanvasCssDraft { Path = fullPath, Text = snapshot.GetText(), HasUtf8Bom = hasUtf8Bom });
+            observed.Add(new KeyValuePair<string, ITextSnapshot>(fullPath, snapshot));
         }
         observed.Sort((left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Key, right.Key));
         bool changed = observed.Count != _lastSnapshots.Count;
