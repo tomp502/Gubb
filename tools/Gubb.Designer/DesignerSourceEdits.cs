@@ -595,6 +595,62 @@ internal static partial class DesignerSourceEdits
         }
     }
 
+    internal static IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> ReadSourceSpans(
+        string source, CompiledUiDescription description, string formPath)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        if (description.SourceMap is null) return new Dictionary<int, (int, int)>();
+
+        ParsedDocument document;
+        try
+        {
+            document = Parse(source);
+        }
+        catch (InvalidDataException)
+        {
+            return new Dictionary<int, (int, int)>();
+        }
+        string expectedPath = Path.GetFullPath(formPath);
+        var spans = new Dictionary<int, (int, int)>();
+        foreach (IGrouping<int, CompiledSourceLocation> nodeLocations in description.SourceMap.Locations
+                     .Where(location => location.Kind == CompiledSourceRecordKind.Node)
+                     .GroupBy(location => location.OwnerIndex))
+        {
+            if ((uint)nodeLocations.Key >= (uint)description.Nodes.Count) continue;
+            CompiledSourceLocation[] locations = nodeLocations.ToArray();
+            if (locations.Length != 1 || !SameSourcePath(locations[0].File, expectedPath)) continue;
+
+            CompiledSourceLocation location = locations[0];
+            if (!document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
+                !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
+
+            CompiledNodeDefinition node = description.Nodes[nodeLocations.Key];
+            if (!string.Equals(element.Name, node.Tag, StringComparison.Ordinal)) continue;
+            bool hasId = element.Attributes.TryGetValue("id", out HtmlUiCompiler.Attribute? id);
+            bool idMatches = node.Id is null ? !hasId : hasId && id!.Value == node.Id;
+            if (!idMatches) continue;
+            if (element.EndOffset <= element.Offset || element.EndOffset > source.Length) continue;
+
+            spans.Add(nodeLocations.Key, (element.Offset, element.EndOffset));
+        }
+        return spans;
+    }
+
+    private static bool SameSourcePath(string sourcePath, string expectedPath)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath)) return false;
+        try
+        {
+            StringComparison comparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return string.Equals(Path.GetFullPath(sourcePath), expectedPath, comparison);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     internal static bool IsHtmlEnvelope(string source) => OwnedHtmlFragmentParser.HasEnvelopePrefix(source);
 
     internal static string ReplaceEnvelopeRoot(string source, string replacement)

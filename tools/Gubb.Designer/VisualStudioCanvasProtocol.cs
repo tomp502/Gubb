@@ -11,7 +11,7 @@ namespace Gubb.Designer.CanvasProtocol;
 internal sealed class CanvasRequest
 {
     [DataMember(Order = 1)] public long RequestId { get; set; }
-    // Expected values are "render", "snippet", "probe" and "drop".
+    // Expected values are "render", "snippet", "probe", "drop" and "select".
     [DataMember(Order = 2)] public string Operation { get; set; } = string.Empty;
     [DataMember(Order = 3)] public string FormPath { get; set; } = string.Empty;
     [DataMember(Order = 4)] public string ProjectRoot { get; set; } = string.Empty;
@@ -52,6 +52,20 @@ internal sealed class CanvasResponse
     [DataMember(Order = 9)] public int? InsertionOffset { get; set; }
     [DataMember(Order = 10)] public string InsertionMarkup { get; set; } = string.Empty;
     [DataMember(Order = 11)] public CanvasDropHint? DropHint { get; set; }
+    [DataMember(Order = 12)] public List<CanvasSourceControl> SourceControls { get; set; } = new();
+    [DataMember(Order = 13)] public int? SelectedNodeIndex { get; set; }
+}
+
+[DataContract]
+internal sealed class CanvasSourceControl
+{
+    [DataMember(Order = 1)] public int NodeIndex { get; set; }
+    [DataMember(Order = 2)] public int StartOffset { get; set; }
+    [DataMember(Order = 3)] public int EndOffset { get; set; }
+    [DataMember(Order = 4)] public double X { get; set; }
+    [DataMember(Order = 5)] public double Y { get; set; }
+    [DataMember(Order = 6)] public double Width { get; set; }
+    [DataMember(Order = 7)] public double Height { get; set; }
 }
 
 [DataContract]

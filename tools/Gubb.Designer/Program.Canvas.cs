@@ -117,8 +117,27 @@ internal static partial class Program
             if (string.Equals(request.Operation, "render", StringComparison.Ordinal)) return Render(request);
             if (string.Equals(request.Operation, "probe", StringComparison.Ordinal)) return Probe(request);
             if (string.Equals(request.Operation, "drop", StringComparison.Ordinal)) return Drop(request);
+            if (string.Equals(request.Operation, "select", StringComparison.Ordinal)) return Select(request);
             if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
-            return Failure(request, "Operation must be 'render', 'snippet', 'probe' or 'drop'.");
+            return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop' or 'select'.");
+        }
+
+        private CanvasResponse Select(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before selecting a control.");
+            if (!double.IsFinite(request.DropX) || !double.IsFinite(request.DropY))
+                return Failure(request, "Selection coordinates must be finite.");
+
+            int? selectedIndex = current.TrySelect(request.DropX, request.DropY);
+            return new CanvasResponse
+            {
+                RequestId = request.RequestId,
+                Success = true,
+                FrameId = current.FrameId,
+                SelectedNodeIndex = selectedIndex
+            };
         }
 
         private CanvasResponse Probe(CanvasRequest request)
@@ -180,6 +199,7 @@ internal static partial class Program
 
                 candidate = CreateState(request, compiled);
                 byte[] pixels = candidate.Render();
+                List<CanvasSourceControl> sourceControls = candidate.BuildSourceControls();
                 var response = new CanvasResponse
                 {
                     RequestId = request.RequestId,
@@ -188,9 +208,11 @@ internal static partial class Program
                     PixelWidth = candidate.PixelWidth,
                     PixelHeight = candidate.PixelHeight,
                     PixelsBase64 = Convert.ToBase64String(pixels),
-                    CssPaths = compiled.Inputs.Select(input => input.Path).ToList()
+                    CssPaths = compiled.Inputs.Select(input => input.Path).ToList(),
+                    SourceControls = sourceControls
                 };
                 CanvasRenderState? previous = _current;
+                candidate.SetSourceControls(sourceControls);
                 _current = candidate;
                 candidate = null;
                 _dropAllowed = true;
@@ -482,6 +504,7 @@ internal static partial class Program
         internal double Height => _height;
         internal IReadOnlySet<int> PartialNodes { get; }
         internal bool HasPartials { get; }
+        private HashSet<int> _sourceControlIndices = new();
 
         internal CanvasRenderState(CanvasRequest request, VisualStudioCanvasWorker.CompileResult compiled,
             ApplicationDocument document, GdiDesignerCanvas canvas)
@@ -511,6 +534,58 @@ internal static partial class Program
 
         internal UiElement ElementAt(int index) => _document.ElementAt(index);
         internal ApplicationDocument DocumentForDrop => _document;
+
+        internal List<CanvasSourceControl> BuildSourceControls()
+        {
+            IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> spans =
+                DesignerSourceEdits.ReadSourceSpans(_html, Description, _formPath);
+            var controls = new List<CanvasSourceControl>();
+            var viewport = new LogicalBounds(0, 0, _width, _height);
+            foreach ((int index, (int startOffset, int endOffset)) in spans)
+            {
+                if (PartialNodes.Contains(index) || !Placements.TryGetValue(ElementAt(index), out var placement)) continue;
+                LogicalBounds visible = Intersect(Intersect(placement.Bounds, placement.Clip), viewport);
+                if (visible.Width <= 0 || visible.Height <= 0 ||
+                    !double.IsFinite(visible.X) || !double.IsFinite(visible.Y) ||
+                    !double.IsFinite(visible.Width) || !double.IsFinite(visible.Height)) continue;
+                controls.Add(new CanvasSourceControl
+                {
+                    NodeIndex = index,
+                    StartOffset = startOffset,
+                    EndOffset = endOffset,
+                    X = visible.X,
+                    Y = visible.Y,
+                    Width = visible.Width,
+                    Height = visible.Height
+                });
+            }
+            return controls;
+
+            static LogicalBounds Intersect(LogicalBounds left, LogicalBounds right)
+            {
+                double x = Math.Max(left.X, right.X);
+                double y = Math.Max(left.Y, right.Y);
+                double rightEdge = Math.Max(x, Math.Min(left.Right, right.Right));
+                double bottomEdge = Math.Max(y, Math.Min(left.Bottom, right.Bottom));
+                return new LogicalBounds(x, y, rightEdge - x, bottomEdge - y);
+            }
+        }
+
+        internal void SetSourceControls(List<CanvasSourceControl> sourceControls)
+        {
+            _sourceControlIndices = sourceControls.Select(control => control.NodeIndex).ToHashSet();
+        }
+
+        internal int? TrySelect(double x, double y)
+        {
+            if (!_canvas.TryHitTest(x, y, _width, _height, out UiElement? target) || target is null) return null;
+            for (UiNode? current = target; current is not null; current = current.Parent)
+            {
+                if (current is not UiElement element || !_document.TryGetIndex(element, out int index)) continue;
+                return _sourceControlIndices.Contains(index) ? index : null;
+            }
+            return null;
+        }
 
         internal byte[] Render()
         {
