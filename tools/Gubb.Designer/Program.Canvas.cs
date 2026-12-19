@@ -120,9 +120,212 @@ internal static partial class Program
             if (string.Equals(request.Operation, "select", StringComparison.Ordinal)) return Select(request);
             if (string.Equals(request.Operation, "properties", StringComparison.Ordinal)) return Properties(request);
             if (string.Equals(request.Operation, "set-property", StringComparison.Ordinal)) return SetProperty(request);
+            if (string.Equals(request.Operation, "code-behind", StringComparison.Ordinal)) return CodeBehind(request);
+            if (string.Equals(request.Operation, "set-event", StringComparison.Ordinal)) return SetEvent(request);
             if (string.Equals(request.Operation, "set-css-property", StringComparison.Ordinal)) return SetCssProperty(request);
             if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
-            return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop', 'select', 'properties', 'set-property' or 'set-css-property'.");
+            return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop', 'select', 'properties', 'set-property', 'set-css-property', 'code-behind' or 'set-event'.");
+        }
+
+        private CanvasResponse CodeBehind(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before reading the code model.");
+            try
+            {
+                ValidateSourceRequest(request);
+                if (!current.Matches(request))
+                    throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before reading the code model.");
+                var discovered = new List<RelativeCssInput>();
+                CompileResult fresh = Compile(request, discovered);
+                if (!SameCss(current.Inputs, fresh.Inputs) || !SameDescription(current.Description, fresh.Description))
+                    throw new InvalidOperationException("The HTML or resolved CSS changed after this canvas frame. Render it again before reading the code model.");
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = current.FrameId,
+                    CodeModel = CreateCodeModel(current)
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, current.Inputs.Select(input => input.Path));
+            }
+        }
+
+        private CanvasResponse SetEvent(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before editing an event.");
+            try
+            {
+                ValidateSourceRequest(request);
+                if (request.EventEdit is not { } edit || request.NodeIndex is not int index)
+                    throw new InvalidOperationException("A source node and event edit are required.");
+                if (!current.Matches(request))
+                    throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before editing an event.");
+                if ((uint)index >= (uint)current.Description.Nodes.Count)
+                    throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
+                if (current.PartialNodes.Contains(index))
+                    throw new InvalidOperationException("Event edits are unavailable for nodes supplied by an HTML partial.");
+                IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> sourceSpans =
+                    DesignerSourceEdits.ReadSourceSpans(request.Html, current.Description, request.FormPath);
+                if (!sourceSpans.ContainsKey(index))
+                    throw new InvalidOperationException("The selected node has no source span in the form file.");
+                DesignerSourceEdits.RejectAuthoredMenuEdit(current.Description, index);
+                var discovered = new List<RelativeCssInput>();
+                CompileResult fresh = Compile(request, discovered);
+                if (!SameCss(current.Inputs, fresh.Inputs) || !SameDescription(current.Description, fresh.Description))
+                    throw new InvalidOperationException("The HTML or resolved CSS changed after this canvas frame. Render it again before editing an event.");
+
+                string updated = DesignerSourceEdits.SetEventHandler(request.Html, current.Description, index,
+                    edit.EventName, edit.HandlerKey);
+                Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(fresh.Inputs);
+                CompileResult candidate = CompileCandidate(request, updated, cssDrafts);
+                if (!SameCss(fresh.Inputs, candidate.Inputs))
+                    throw new InvalidOperationException("The event edit changed the form's resolved CSS inputs.");
+                if (!SameEventEdit(current.Description, candidate.Description, index, edit.EventName, edit.HandlerKey))
+                    throw new InvalidOperationException("The event edit changed compiled content outside the selected node's requested event.");
+                CanvasSourceReplacement replacement = CreateReplacement(request.Html, updated);
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = current.FrameId,
+                    SelectedNodeIndex = index,
+                    Replacement = replacement,
+                    CodeModel = CreateCodeModel(current, candidate.Description)
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, current.Inputs.Select(input => input.Path));
+            }
+        }
+
+        private static CanvasCodeModel CreateCodeModel(CanvasRenderState current, CompiledUiDescription? description = null)
+        {
+            CompiledUiDescription model = description ?? current.Description;
+            UiElement formRoot = current.ElementAt(model.RootNodeIndex);
+            UiInstance formScope = FindScope(formRoot);
+            var formScopeElements = new HashSet<UiElement>(UiNode.EnumerateScopeElements(formScope),
+                ReferenceEqualityComparer.Instance);
+            var namedCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int nodeIndex = 0; nodeIndex < model.Nodes.Count; nodeIndex++)
+            {
+                UiElement element = current.ElementAt(nodeIndex);
+                if (formScopeElements.Contains(element) && element.Id is { } id)
+                    namedCounts[id] = namedCounts.GetValueOrDefault(id) + 1;
+            }
+
+            var result = new CanvasCodeModel();
+            var handlerKeys = new SortedSet<string>(StringComparer.Ordinal);
+            CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
+            for (int nodeIndex = 0; nodeIndex < model.Nodes.Count; nodeIndex++)
+            {
+                CompiledNodeDefinition definition = model.Nodes[nodeIndex];
+                UiElement element = current.ElementAt(nodeIndex);
+                string id = element.Id ?? string.Empty;
+                bool inFormScope = formScopeElements.Contains(element);
+                bool isAddressable = inFormScope && id.Length > 0 && namedCounts.GetValueOrDefault(id) == 1;
+                string reason = string.Empty;
+                if (id.Length == 0)
+                    reason = "The node has no id.";
+                else if (!inFormScope)
+                    reason = "The node is not returned by UiInstance.Find in the form scope.";
+                else if (namedCounts.GetValueOrDefault(id) != 1)
+                    reason = "The id is duplicated in the form UiInstance scope.";
+
+                string elementTypeName = string.Empty;
+                if (!registry.Kinds.TryGetValue(definition.Kind, out CompiledUiRegistry.KindDefinition? kind))
+                {
+                    isAddressable = false;
+                    reason = "The element kind is not registered by the default Gubb registry.";
+                }
+                else if (definition.Kind is "component" or "filebrowser")
+                {
+                    isAddressable = false;
+                    reason = "The Designer preview placeholder does not identify the application's public element type.";
+                }
+                else
+                {
+                    Type? registeredType = kind.DerivedType ?? kind.ElementType;
+                    if (registeredType is null || !registeredType.IsInstanceOfType(element))
+                    {
+                        isAddressable = false;
+                        reason = "The registered element type is unavailable or does not match this compiled node.";
+                    }
+                    else
+                    {
+                        elementTypeName = registeredType.FullName ?? registeredType.Name;
+                    }
+                }
+                List<string> nodeHandlers = definition.Events.Select(binding => binding.HandlerKey)
+                    .Distinct(StringComparer.Ordinal).OrderBy(key => key, StringComparer.Ordinal).ToList();
+                foreach (CompiledEventBinding binding in definition.Events) handlerKeys.Add(binding.HandlerKey);
+                result.Nodes.Add(new CanvasCodeNode
+                {
+                    NodeIndex = nodeIndex,
+                    Id = id,
+                    ElementType = elementTypeName,
+                    IsAddressable = isAddressable,
+                    UnsupportedReason = reason,
+                    HandlerKeys = nodeHandlers
+                });
+            }
+            result.HandlerKeys.AddRange(handlerKeys);
+            return result;
+        }
+
+        private static bool SameEventEdit(CompiledUiDescription original, CompiledUiDescription candidate,
+            int index, string eventName, string handlerKey)
+        {
+            if (original.RootNodeIndex != candidate.RootNodeIndex) return false;
+            if (original.Nodes.Count != candidate.Nodes.Count) return false;
+            if ((uint)index >= (uint)candidate.Nodes.Count) return false;
+            for (int nodeIndex = 0; nodeIndex < original.Nodes.Count; nodeIndex++)
+            {
+                CompiledNodeDefinition before = original.Nodes[nodeIndex];
+                CompiledNodeDefinition after = candidate.Nodes[nodeIndex];
+                if (nodeIndex != index)
+                {
+                    if (!SameNode(before, after)) return false;
+                    continue;
+                }
+                if (before.Kind != after.Kind) return false;
+                if (before.Id != after.Id || before.Tag != after.Tag) return false;
+                if (before.IsInstanceBoundary != after.IsInstanceBoundary) return false;
+                if (!before.Classes.SequenceEqual(after.Classes, StringComparer.Ordinal)) return false;
+                if (!before.Properties.SequenceEqual(after.Properties)) return false;
+                if (!before.InlineStyle.SequenceEqual(after.InlineStyle)) return false;
+                if (!before.Content.SequenceEqual(after.Content)) return false;
+
+                CompiledEventBinding[] expectedEvents = before.Events
+                    .Where(binding => binding.EventKey != eventName)
+                    .Append(new CompiledEventBinding(eventName, handlerKey))
+                    .OrderBy(binding => binding.EventKey, StringComparer.Ordinal)
+                    .ThenBy(binding => binding.HandlerKey, StringComparer.Ordinal).ToArray();
+                CompiledEventBinding[] actualEvents = after.Events
+                    .OrderBy(binding => binding.EventKey, StringComparer.Ordinal)
+                    .ThenBy(binding => binding.HandlerKey, StringComparer.Ordinal).ToArray();
+                if (!expectedEvents.SequenceEqual(actualEvents)) return false;
+            }
+            return true;
+        }
+
+        private static bool SameNode(CompiledNodeDefinition left, CompiledNodeDefinition right)
+        {
+            if (left.Kind != right.Kind) return false;
+            if (left.Id != right.Id || left.Tag != right.Tag) return false;
+            if (left.IsInstanceBoundary != right.IsInstanceBoundary) return false;
+            if (!left.Classes.SequenceEqual(right.Classes, StringComparer.Ordinal)) return false;
+            if (!left.Properties.SequenceEqual(right.Properties)) return false;
+            if (!left.InlineStyle.SequenceEqual(right.InlineStyle)) return false;
+            if (!left.Content.SequenceEqual(right.Content)) return false;
+            return left.Events.SequenceEqual(right.Events);
         }
 
         private CanvasResponse Select(CanvasRequest request)
@@ -1075,6 +1278,7 @@ internal static partial class Program
             }
             CompiledStyleValue? colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
             string colourText = colour?.Value.Value is RgbColor rgb ? FormatColour(rgb) : string.Empty;
+            List<CanvasAuthoredEvent> events = ReadAuthoredEvents(node);
             properties = new CanvasControlProperties
             {
                 NodeIndex = index,
@@ -1091,6 +1295,7 @@ internal static partial class Program
                 CanEditColour = !HasPartials && (colour?.Value.Value is RgbColor || colour is null),
                 HasMeasuredPlacement = hasPlacement,
                 Origins = BuildPropertyOrigins(index),
+                Events = events,
                 EditRestriction = HasPartials
                     ? "Property edits are disabled while the form uses HTML partials."
                     : text is not null || !textSupported ? string.Empty : "Text is not representable by the current source editor."
@@ -1198,6 +1403,34 @@ internal static partial class Program
                 LayoutLengthKind.None => "none",
                 _ => string.Empty
             };
+        }
+
+        private static List<CanvasAuthoredEvent> ReadAuthoredEvents(CompiledNodeDefinition node)
+        {
+            var events = new List<CanvasAuthoredEvent>();
+            IReadOnlyList<string> supportedEvents = DesignerSourceEdits.GetVisualStudioAuthoredEvents(node.Kind);
+            foreach (string supportedEvent in supportedEvents)
+            {
+                string handlerKey = node.Events.FirstOrDefault(binding => binding.EventKey == supportedEvent)?.HandlerKey ?? string.Empty;
+                events.Add(new CanvasAuthoredEvent
+                {
+                    EventName = supportedEvent,
+                    HandlerKey = handlerKey,
+                    IsSupported = true
+                });
+            }
+            foreach (CompiledEventBinding binding in node.Events)
+            {
+                if (supportedEvents.Contains(binding.EventKey, StringComparer.Ordinal)) continue;
+                events.Add(new CanvasAuthoredEvent
+                {
+                    EventName = binding.EventKey,
+                    HandlerKey = binding.HandlerKey,
+                    IsSupported = false,
+                    UnsupportedReason = $"Event '{binding.EventKey}' is not supported by the Visual Studio event editor for kind '{node.Kind}'."
+                });
+            }
+            return events;
         }
 
         internal List<CanvasSourceControl> BuildSourceControls()
