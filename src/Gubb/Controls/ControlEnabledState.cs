@@ -13,11 +13,27 @@ internal static class ControlEnabledState
 
     internal static bool IsEnabledByDefault(UiElement element)
     {
-        if (!element.IsEnabled) return false;
+        if (!element.IsEnabled || !AreParticipatingOwnersEnabled(element)) return false;
 
         for (UiNode? node = element.Parent; node is not null; node = node.Parent)
-            if (node is UiElement owner && owner.TryGetOwnedPartSelectorEnabled(element, out bool enabled) && !enabled)
-                return false;
+        {
+            if (node is not UiElement owner) continue;
+            if (owner.TryGetOwnedPartSelectorEnabled(element, out bool enabled) && !enabled) return false;
+        }
         return true;
+    }
+
+    internal static bool AreParticipatingOwnersEnabled(UiElement element)
+    {
+        for (UiNode? node = element.Parent; node is not null; node = node.Parent)
+            if (node is UiElement owner && owner.HasDisabledChildrenPolicy &&
+                (owner.IsDisposed || !owner.IsEnabled)) return false;
+        return true;
+    }
+
+    internal static void CollectDisabledOwnerDependencies(UiElement element, Action<UiElement> add)
+    {
+        for (UiNode? node = element.Parent; node is not null; node = node.Parent)
+            if (node is UiElement owner && owner.HasDisabledChildrenPolicy) add(owner);
     }
 }

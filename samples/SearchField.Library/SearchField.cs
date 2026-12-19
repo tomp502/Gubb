@@ -17,6 +17,7 @@ public sealed class SearchField : UiElement
 
     public SearchField()
     {
+        DisablesChildrenWhenDisabled = true;
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
         PreparedUi prepared = CompiledUiLoader.Prepare(Asset.Tree, registry: registry);
         try

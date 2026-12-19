@@ -19,6 +19,7 @@ public class SplitButton : UiElement
     /// <summary>Creates a split button with an empty primary caption.</summary>
     public SplitButton()
     {
+        DisablesChildrenWhenDisabled = true;
         Tag = "button";
         AddClass("gubb-split-button");
         _primary = new Button(string.Empty);
@@ -188,12 +189,6 @@ public class SplitButton : UiElement
             return false;
         _menuRequested?.Invoke(this, new(SplitButtonMenuInvocation.Keyboard, _primary, _arrow));
         return true;
-    }
-
-    internal override void OnEnabledChanged(bool previous, bool current)
-    {
-        _primary.IsEnabled = current;
-        _arrow.IsEnabled = current;
     }
 
     internal override void ValidateAdmittedLayout()

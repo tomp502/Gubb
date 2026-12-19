@@ -112,6 +112,7 @@ public class UiElement : UiNode
     private bool _backgroundColorCascadeImportant;
     private bool _committedBackgroundImportant;
     private bool _hovered, _active, _focused, _enabled = true;
+    private bool _disablesChildrenWhenDisabled;
     internal bool ExcludeFromPointerSelfHit { get; set; }
     private long _inputPressIdentity;
     private bool _inputPressActive, _inputPressCompletionConsumed, _inputPressPressed;
@@ -165,6 +166,7 @@ public class UiElement : UiNode
     internal bool IsScrollInputEnabled(ControlCoordinator coordinator)
     {
         if (this is ScrollViewport viewport && (viewport.IsDisposed || !viewport.IsEnabled)) return false;
+        if (!ControlEnabledState.AreParticipatingOwnersEnabled(this)) return false;
         for (UiNode? node = this; node is not null; node = node.Parent)
             if (node is UiElement owner && owner.TryGetScrollInputEnabled(this, coordinator, out bool enabled))
                 return enabled;
@@ -680,7 +682,7 @@ public class UiElement : UiNode
     public bool IsFocused { get { VerifyOwnerThread(); return _focused; } }
     internal virtual bool IsPressedForContentDrawing => IsActive;
     /// <summary>Gets or sets whether this element accepts enabled-state input and styling.</summary>
-    /// <remarks>Changing this value notifies the owning tree. A control may also be disabled by an ancestor.</remarks>
+    /// <remarks>Changing this value notifies the owning tree. A composite can opt in to disabling its children with this state.</remarks>
     public bool IsEnabled
     {
         get { VerifyOwnerThread(); return _enabled; }
@@ -696,6 +698,14 @@ public class UiElement : UiNode
             NotifyChanged(UiChangeKind.State);
         }
     }
+    /// <summary>Sets whether this composite's children follow its enabled state.</summary>
+    /// <remarks>Set this in the derived element's constructor. The setting affects child styling and input eligibility, not each child's local <see cref="IsEnabled"/> value.</remarks>
+    protected bool DisablesChildrenWhenDisabled
+    {
+        get => _disablesChildrenWhenDisabled;
+        init => _disablesChildrenWhenDisabled = value;
+    }
+    internal bool HasDisabledChildrenPolicy => _disablesChildrenWhenDisabled;
     internal virtual bool? EnabledSelectorState => null;
     internal virtual bool CheckedSelectorState => false;
     internal virtual bool IndeterminateSelectorState => false;
@@ -734,7 +744,7 @@ public class UiElement : UiNode
     internal virtual RgbColor? CaptureFocusOutlineFarEdge() => null;
     internal virtual bool HasGeneratedTabChromeArtwork => false;
     internal virtual bool IsEnabledForSelector => ControlEnabledState.IsEnabledByDefault(this);
-    internal virtual bool IsInputEligible => IsEnabled;
+    internal virtual bool IsInputEligible => IsEnabled && ControlEnabledState.AreParticipatingOwnersEnabled(this);
     internal long DisableRevision => _disableRevision;
     internal long DragEligibilityRevision => _dragEligibilityRevision;
     /// <summary>Gets or sets the number of consecutive fixed table columns occupied by a cell, column or column group.</summary>

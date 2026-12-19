@@ -224,6 +224,7 @@ public sealed class RadioButtonGroup : IDisposable
     }
 
     internal bool IsEligible(RadioButton button) => IsLiveMember(button) && button.IsEnabled &&
+        ControlEnabledState.AreParticipatingOwnersEnabled(button) &&
         !button.HasDetachingNodeInSubtree() && IsLogicallyVisible(button);
 
     internal RadioButton[] EnumerateButtons()
@@ -381,7 +382,7 @@ public class RadioButton : Control
 
     internal bool IsPressed => IsInputPressPressed;
     internal bool IsRetiring { get { VerifyOwnerThread(); return _isRetiring; } }
-    internal override bool IsEnabledForSelector => Group.IsLiveMember(this) && IsEnabled;
+    internal override bool IsEnabledForSelector => Group.IsLiveMember(this) && ControlEnabledState.IsEnabledByDefault(this);
     internal bool TryGetGroupRevision(out long revision) => Group.TryGetRevision(out revision);
     internal override bool IsInputEligible => Group.IsEligible(this);
 

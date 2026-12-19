@@ -38,6 +38,7 @@ public abstract class UiNode : IDisposable
     private long _childStructureRevision;
     private bool _isDisposed;
     private bool _detaching;
+    private bool _attachingOwnerCallback;
     private bool _disposeDrainInProgress;
     private bool _deferChangeNotifications;
 
@@ -104,7 +105,7 @@ public abstract class UiNode : IDisposable
         if (_ownerThreadId.HasValue) ClearImportedStylesWhenHidden(parent, child);
         long parentLinkRevision = child._parentLinkRevision;
         long attachmentVersion = child._attachmentVersion;
-        if (_ownerThreadId is int threadId)
+        if (_ownerThreadId is int threadId && !_attachingOwnerCallback)
         {
             try { child.AttachTreeCore(threadId, _classifiedChanged!); }
             catch (Exception attachError)
@@ -459,7 +460,13 @@ public abstract class UiNode : IDisposable
         var ownerAttached = false;
         try
         {
-            if (this is UiElement element) { ownerAttached = true; element.OnOwnerAttached(); }
+            if (this is UiElement element)
+            {
+                ownerAttached = true;
+                _attachingOwnerCallback = true;
+                try { element.OnOwnerAttached(); }
+                finally { _attachingOwnerCallback = false; }
+            }
             foreach (UiNode child in _children)
             {
                 child.AttachTreeCore(ownerThreadId, classifiedChanged);

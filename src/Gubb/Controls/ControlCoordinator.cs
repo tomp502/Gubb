@@ -9739,7 +9739,7 @@ internal sealed class ControlCoordinator : IDisposable
     private static bool IsListViewEnabled(ListView view) => !view.IsDisposed && view.IsEnabled && !HasDisabledControlAncestor(view);
     private bool IsEnabled(Control control)
     {
-        if (control.IsDisposed) return false;
+        if (control.IsDisposed || !ControlEnabledState.AreParticipatingOwnersEnabled(control)) return false;
         if (control is IControlPointerGestureTarget { RequiresEnabledControl: true } && !control.IsEnabled) return false;
         UiNode? directParent = control.Parent;
         if (directParent is UiElement directOwner && directOwner.TryGetOwnedPartInputEnabled(control, this,
@@ -9759,8 +9759,12 @@ internal sealed class ControlCoordinator : IDisposable
         var dependencies = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
         void Add(UiElement? element) { if (element is not null) dependencies.Add(element); }
         control.CollectDisableDependencies(control, DisableRevisionDependencyContext.Direct, Add);
+        ControlEnabledState.CollectDisabledOwnerDependencies(control, Add);
         if (labelTarget is not null)
+        {
             labelTarget.CollectDisableDependencies(labelTarget, DisableRevisionDependencyContext.LabelTarget, Add);
+            ControlEnabledState.CollectDisabledOwnerDependencies(labelTarget, Add);
+        }
         return new DisableRevisionStamp(dependencies.Select(element => (element, element.DisableRevision, element.AttachmentVersion)).ToArray());
     }
 
@@ -9770,6 +9774,7 @@ internal sealed class ControlCoordinator : IDisposable
         void Add(UiElement? dependency) { if (dependency is not null) dependencies.Add(dependency); }
         Add(element);
         element.CollectDisableDependencies(element, DisableRevisionDependencyContext.Direct, Add);
+        ControlEnabledState.CollectDisabledOwnerDependencies(element, Add);
         return new DisableRevisionStamp(dependencies.Select(dependency =>
             (dependency, dependency.DisableRevision, dependency.AttachmentVersion)).ToArray());
     }
@@ -9785,6 +9790,9 @@ internal sealed class ControlCoordinator : IDisposable
                 contributed = true;
                 break;
             }
+        int ownerCount = dependencies.Count;
+        ControlEnabledState.CollectDisabledOwnerDependencies(control, owner => dependencies.Add(owner));
+        contributed |= dependencies.Count != ownerCount;
         return contributed
             ? new DisableRevisionStamp(dependencies.Select(element => (element, element.DisableRevision, element.AttachmentVersion)).ToArray())
             : null;
