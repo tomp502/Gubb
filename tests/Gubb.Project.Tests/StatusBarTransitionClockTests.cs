@@ -926,6 +926,96 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void UiPilot_anchored_popup_scope_pins_same_id_controls_and_rejects_a_reopened_root()
+    {
+        var native = new FakeClipboardNativeWindow();
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true, nativeWindow: native);
+        var ordinary = new Button("Window control") { Id = "shared-id" };
+        ordinary.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        ordinary.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        ordinary.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var anchor = CreatePopupAnchor(fixture);
+        fixture.Root.AddChild(ordinary);
+        fixture.Window.Paint();
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+
+        TextBox OpenPopup()
+        {
+            var editor = new TextBox { Id = "shared-id", Text = "popup value" };
+            editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+            editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+            Assert.That(fixture.Window.TryOpenPopup(anchor, 180, 72, _ => editor), Is.True);
+            return editor;
+        }
+
+        TextBox firstEditor = OpenPopup();
+        TestingObservation discovery = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest { AnchoredPopupRootIdentity = 0 }, CancellationToken.None);
+        Assert.That(discovery.Status, Is.EqualTo("ok"));
+        Assert.That(discovery.Element, Is.Null,
+            "Zero discovers only the current popup root and does not select an element.");
+        long firstRootIdentity = discovery.AnchoredPopupRootIdentity!.Value;
+
+        TestingObservation ordinaryObservation = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("shared-id"), CancellationToken.None);
+        Assert.That(ordinaryObservation.Status, Is.EqualTo("ok"));
+        Assert.That(ordinaryObservation.Element?.Kind, Is.EqualTo("Button"),
+            "Without a popup identity, the same ID still resolves against the ordinary window tree.");
+        Assert.That(ordinaryObservation.Window?.InputBlocked, Is.True);
+        Assert.That(ordinaryObservation.Element?.HitX, Is.Null,
+            "The ordinary window route cannot admit input through the open popup.");
+
+        TestingObservation popupText = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("shared-id")
+            {
+                AnchoredPopupRootIdentity = firstRootIdentity,
+                TextStateProtocol = TestingProtocol.TextStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(popupText.Status, Is.EqualTo("ok"));
+        Assert.That(popupText.Element?.Kind, Is.EqualTo("TextBox"));
+        Assert.That(popupText.TextState?.Text, Is.EqualTo("popup value"));
+
+        IPopupSession firstSession = CurrentPopup(fixture.Window);
+        Assert.That(firstSession.Controls!.TryGetDisplayBounds(firstEditor, out LogicalBounds editorBounds), Is.True);
+        double hitX = editorBounds.X + editorBounds.Width / 2;
+        double hitY = editorBounds.Y + editorBounds.Height / 2;
+        TestingObservation popupHit = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("shared-id", hitX, hitY)
+            {
+                AnchoredPopupRootIdentity = firstRootIdentity
+            }, CancellationToken.None);
+        Assert.That(popupHit.Status, Is.EqualTo("ok"));
+        Assert.That(popupHit.Element?.Kind, Is.EqualTo("TextBox"));
+        Assert.That((popupHit.Element?.HitX, popupHit.Element?.HitY), Is.EqualTo((hitX, hitY)));
+        Assert.That(popupHit.Window?.InputBlocked, Is.False);
+
+        Assert.That(fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        TextBox secondEditor = OpenPopup();
+        TestingObservation oldIdentity = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("shared-id")
+            {
+                AnchoredPopupRootIdentity = firstRootIdentity,
+                TextStateProtocol = TestingProtocol.TextStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(oldIdentity.Status, Is.EqualTo("stale"));
+        Assert.That(oldIdentity.Element, Is.Null,
+            "A stale pin cannot fall through to the ordinary tree or the newly opened popup.");
+        Assert.That(oldIdentity.AnchoredPopupRootIdentity, Is.Not.EqualTo(firstRootIdentity));
+
+        long secondRootIdentity = oldIdentity.AnchoredPopupRootIdentity!.Value;
+        TestingObservation newIdentity = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("shared-id")
+            {
+                AnchoredPopupRootIdentity = secondRootIdentity,
+                TextStateProtocol = TestingProtocol.TextStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(newIdentity.Status, Is.EqualTo("ok"));
+        Assert.That(newIdentity.TextState?.Text, Is.EqualTo(secondEditor.Text));
+    }
+
+    [Test]
     public void Timing_read_handle_keeps_wrapped_samples_and_previous_reads_are_immutable()
     {
         const long start = 1;

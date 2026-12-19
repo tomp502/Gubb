@@ -79,6 +79,89 @@ public sealed class FocusRequestAndRevealCoverageTests
     }
 
     [Test]
+    public void Disabled_split_button_blocks_owned_parts_without_changing_their_local_enabled_state()
+    {
+        var root = new UiRoot();
+        var split = new SplitButton { Text = "Save" };
+        split.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        split.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        split.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(split);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        coordinator.SetKeyboardFocus(true);
+
+        int clicks = 0;
+        split.Click += (_, _) => clicks++;
+        split.MenuRequested += (_, _) => { };
+        Button primary = split.PrimaryButton;
+        Button arrow = split.ArrowButton;
+        Assert.That(primary.IsEnabled, Is.True);
+        Assert.That(arrow.IsEnabled, Is.True);
+        Assert.That(ControlEnabledState.IsEnabled(primary), Is.True);
+        Assert.That(ControlEnabledState.IsEnabled(arrow), Is.True);
+        Assert.That(root.TryGetDisplayBounds(primary, out LayoutBox primaryBounds), Is.True);
+
+        split.IsEnabled = false;
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        Assert.That(primary.IsEnabled, Is.True,
+            "Disabling the composite does not rewrite the owned Button's local enabled value.");
+        Assert.That(arrow.IsEnabled, Is.True,
+            "Disabling the composite does not rewrite the owned arrow's local enabled value.");
+        Assert.That(ControlEnabledState.IsEnabled(primary), Is.False);
+        Assert.That(ControlEnabledState.IsEnabled(arrow), Is.False);
+        Assert.That(coordinator.TryRequestFocus(split, static () => true), Is.False);
+        Control? focusBeforeDisabledPress = coordinator.CurrentFocusedControl;
+
+        double clickX = primaryBounds.BorderBox.X + primaryBounds.BorderBox.Width / 2;
+        double clickY = primaryBounds.BorderBox.Y + primaryBounds.BorderBox.Height / 2;
+        Assert.That(coordinator.PointerPressed(clickX, clickY), Is.True,
+            "The coordinator consumes the press even though the disabled primary cannot start an action.");
+        coordinator.PointerReleased(clickX, clickY);
+        Assert.That(coordinator.CurrentFocusedControl, Is.SameAs(focusBeforeDisabledPress));
+        Assert.That(primary.IsPressed, Is.False);
+        Assert.That(clicks, Is.Zero);
+
+        split.IsEnabled = true;
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        Assert.That(ControlEnabledState.IsEnabled(primary), Is.True);
+        Assert.That(ControlEnabledState.IsEnabled(arrow), Is.True);
+        Assert.That(coordinator.TryRequestFocus(split, static () => true), Is.True);
+        Assert.That(coordinator.PointerPressed(clickX, clickY), Is.True);
+        coordinator.PointerReleased(clickX, clickY);
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(primary.IsEnabled, Is.True);
+        Assert.That(arrow.IsEnabled, Is.True);
+    }
+
+    [Test]
+    public void Independent_text_box_remains_focusable_inside_a_disabled_scroll_viewport()
+    {
+        var root = new UiRoot();
+        var viewport = new ScrollViewport { IsEnabled = false };
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        UiElement content = Block();
+        var editor = BlockEditor();
+        content.AddChild(editor);
+        content.AddChild(Block(height: 100));
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 100));
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(viewport.IsEnabled, Is.False);
+        Assert.That(ControlEnabledState.IsEnabled(editor), Is.True,
+            "ScrollViewport does not opt into disabling its independent children.");
+        Assert.That(coordinator.TryRequestFocus(editor, static () => true), Is.True);
+        coordinator.InputText("kept editable");
+        Assert.That(editor.Text, Is.EqualTo("kept editable"));
+        Assert.That(viewport.IsEnabled, Is.False);
+    }
+
+    [Test]
     public void Ordinary_focus_request_accepts_reconciliation_that_retires_hidden_textbox_focus()
     {
         var root = new UiRoot();

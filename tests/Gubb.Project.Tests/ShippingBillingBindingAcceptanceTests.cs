@@ -10,6 +10,7 @@ using Gubb.Hosting;
 using Gubb.Hosting.Wayland;
 using Gubb.Html;
 using Gubb.Layout;
+using Gubb.ProjectWorkbench;
 using Gubb.Shortcuts;
 using Gubb.Styling;
 using Gubb.Themes;
@@ -2444,6 +2445,94 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Workbench_folder_scan_cancellation_keeps_the_sample_open_and_allows_a_retry()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-workbench-folder-cancel-");
+        Directory.CreateDirectory(Path.Combine(directory.FullName, "listing"));
+
+        try
+        {
+            RunWorkbench(directory, owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiInstance instance = FormInstance(owner);
+                TextEditor editor = instance.Find<TextEditor>("editor")!;
+                Label fixture = instance.Find<Label>("fixture")!;
+                Label status = instance.Find<Label>("status")!;
+                Button openFolder = instance.Find<Button>("open-folder")!;
+                Button cancelScan = instance.Find<Button>("cancel-scan")!;
+                string originalText = editor.Text;
+                string originalFixture = fixture.Text;
+                string sampleFile = Path.Combine(directory.FullName, "SampleProject", "notes.txt");
+                string originalSampleFile = File.ReadAllText(sampleFile);
+
+                StartWorkbenchFolderScan(owner, directory.FullName);
+                Assert.That(cancelScan.IsEnabled, Is.True,
+                    "The real scan request is active before the queued scan result is drained.");
+                Assert.That(owner.TryInvoke(cancelScan), Is.True);
+                Assert.That(status.Text, Is.EqualTo("Cancelling folder listing…"));
+
+                DrainPickerUntil(owner,
+                    () => status.Text == "Folder listing cancelled." && openFolder.IsEnabled);
+
+                Assert.That(editor.Text, Is.EqualTo(originalText));
+                Assert.That(editor.IsReadOnly, Is.False);
+                Assert.That(fixture.Text, Is.EqualTo(originalFixture));
+                Assert.That(File.ReadAllText(sampleFile), Is.EqualTo(originalSampleFile));
+
+                Assert.That(owner.TryInvoke(openFolder), Is.True, "Open Folder can be retried after cancellation.");
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+                DrainPickerUntil(owner,
+                    () => status.Text == "Folder selection cancelled." && openFolder.IsEnabled);
+
+                Assert.That(editor.Text, Is.EqualTo(originalText));
+                Assert.That(fixture.Text, Is.EqualTo(originalFixture));
+                Assert.That(File.ReadAllText(sampleFile), Is.EqualTo(originalSampleFile));
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Workbench_folder_scan_close_retires_a_queued_result_without_changing_the_document()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-workbench-folder-close-");
+        Directory.CreateDirectory(Path.Combine(directory.FullName, "listing"));
+
+        try
+        {
+            RunWorkbench(directory, owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiInstance instance = FormInstance(owner);
+                TextEditor editor = instance.Find<TextEditor>("editor")!;
+                Label fixture = instance.Find<Label>("fixture")!;
+                string originalText = editor.Text;
+                string originalFixture = fixture.Text;
+                string sampleFile = Path.Combine(directory.FullName, "SampleProject", "notes.txt");
+                string originalSampleFile = File.ReadAllText(sampleFile);
+
+                StartWorkbenchFolderScan(owner, directory.FullName);
+                TestNativeWindow native = owner.GetOpenNativeWindow<TestNativeWindow>();
+                Assert.That(SpinWait.SpinUntil(() => native.Posts.HasPending, TimeSpan.FromSeconds(5)), Is.True,
+                    "The completed folder scan did not queue its owner-window result.");
+
+                Close(owner);
+                Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+                Assert.That(native.Posts.HasPending, Is.False,
+                    "Closing the window removes the queued completion before native resources are destroyed.");
+                Assert.That(editor.Text, Is.EqualTo(originalText));
+                Assert.That(fixture.Text, Is.EqualTo(originalFixture));
+                Assert.That(File.ReadAllText(sampleFile), Is.EqualTo(originalSampleFile));
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     public void PickFilesAsync_rejects_save_mode_before_reservation_and_cancels_without_paths()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-multiple-picker-cancel-");
@@ -4606,6 +4695,59 @@ public sealed class ShippingBillingBindingAcceptanceTests
         }
     }
 
+    private static void RunWorkbench(DirectoryInfo fixtureRoot, Action<UiWindow> exercise)
+    {
+        SampleProject project = SampleProject.OpenOrCreate(fixtureRoot.FullName);
+        using var view = new ProjectWorkbenchView(project, null,
+            new WorkbenchPreferences(250d, "notes.txt"), fixtureRoot.FullName);
+        var native = new TestNativeContext((window, _) => exercise(window),
+            independentLoopFailure: null, captureNativeFailures: false, nativeShowObserved: null,
+            clipboardNative: false, fileDropNative: false);
+        using var context = new UiContext(native, new UiRendering(new TestRenderFactory()),
+            new UiContextOptions(UiExitMode.Explicit));
+        UiWindow window = context.OpenWindow(UiContent.Automatic(view.Root),
+            new UiWindowOptions("Project Workbench test", 1000, 680, Frame: UiFrameMode.GubbDrawn)
+            {
+                MinimumContentWidth = 520,
+                MinimumContentHeight = 320
+            });
+        view.AttachWindow(window);
+        EventHandler<System.ComponentModel.CancelEventArgs> closeRequested =
+            (_, args) => view.OnCloseRequested(args);
+        window.CloseRequested += closeRequested;
+        try
+        {
+            context.Run();
+        }
+        finally
+        {
+            window.CloseRequested -= closeRequested;
+        }
+    }
+
+    private static void StartWorkbenchFolderScan(UiWindow owner, string fixtureRoot)
+    {
+        UiInstance instance = FormInstance(owner);
+        Button openFolder = instance.Find<Button>("open-folder")!;
+        Assert.That(owner.TryInvoke(openFolder), Is.True);
+
+        (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+        UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+        DrainPickerUntil(child, () => browser.CurrentDirectory == fixtureRoot && !browser.NavigationPending);
+        Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Select folder")), Is.True);
+        DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
+
+        Label status = instance.Find<Label>("status")!;
+        DrainPickerUntil(owner,
+            () => status.Text.StartsWith("Listing ", StringComparison.Ordinal) && !openFolder.IsEnabled);
+
+        Button cancelScan = instance.Find<Button>("cancel-scan")!;
+        Assert.That(cancelScan.IsEnabled, Is.True);
+        Assert.That(owner.Content.Root.TryGetLayoutBounds(cancelScan, out LayoutBox cancelBounds), Is.True);
+        Assert.That(cancelBounds.BorderBox.Width, Is.GreaterThan(0));
+        Assert.That(cancelBounds.BorderBox.Height, Is.GreaterThan(0));
+    }
+
     [Test]
     public void Message_box_uses_its_authored_styles_without_inheriting_parent_or_prior_sheets()
     {
@@ -4791,6 +4933,98 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 "The dialog minimum keeps the final action row inside the message window.");
             Assert.That(child.TryInvoke(buttons[0]), Is.True);
             Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+        });
+    }
+
+    [TestCase(8d, false)]
+    [TestCase(24d, true)]
+    public void Message_box_action_gap_controls_wrapping_at_the_same_maximum_width(double columnGap,
+        bool expectWrappedRow)
+    {
+        static T ReadAuthorStyle<T>(UiElement element, StyleProperty<T> property)
+        {
+            Assert.That(element.TryGetEffectiveStyle(property, out EffectiveStyle<T> value), Is.True);
+            Assert.That(value.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            return value.Value;
+        }
+
+        const double actionWidth = 88d;
+        const double actionHeight = 52d;
+        const double rowGap = 11d;
+        const double maximumActionWidth = 188d;
+        var styles = new StyleSheet([
+            new StyleRule(".gubb-message-dialog-actions",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MaxWidth,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(maximumActionWidth))),
+                new StyleDeclaration<double>(LayoutProperties.ColumnGap, StyleValue<double>.From(columnGap)),
+                new StyleDeclaration<double>(LayoutProperties.RowGap, StyleValue<double>.From(rowGap))),
+            new StyleRule(".gubb-message-dialog-action",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(actionHeight))))
+        ]);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            var options = new UiMessageBoxOptions("Action spacing", "Choose one action.",
+                UiMessageBoxKind.Question,
+                [new UiPromptAction("continue", "Continue"), new UiPromptAction("cancel", "Cancel")],
+                "continue", "continue", [styles]);
+            Assert.That(owner.TryShowMessageBox(options, _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow child, out _, out _), Is.True);
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement shell = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-shell"));
+            UiElement actions = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-actions"));
+            ScrollPanel message = UiNode.EnumerateAllElements(child.Content.Root).OfType<ScrollPanel>().Single();
+            Button[] buttons = actions.Children.OfType<Button>().ToArray();
+            Assert.That(buttons.Select(button => button.Caption), Is.EqualTo(new[] { "Continue", "Cancel" }));
+            Assert.That(ReadAuthorStyle(actions, LayoutProperties.MaxWidth),
+                Is.EqualTo(LayoutLength.Pixels(maximumActionWidth)));
+            Assert.That(ReadAuthorStyle(actions, LayoutProperties.ColumnGap), Is.EqualTo(columnGap));
+            foreach (Button button in buttons)
+                Assert.That(ReadAuthorStyle(button, LayoutProperties.Height), Is.EqualTo(LayoutLength.Pixels(actionHeight)));
+
+            Assert.That(child.Content.Root.TryGetLayoutBounds(shell, out LayoutBox shellBounds), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actions, out LayoutBox actionBounds), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[0], out LayoutBox first), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[1], out LayoutBox second), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(message, out LayoutBox messageBounds), Is.True);
+            Assert.That(first.MarginBox.Width, Is.EqualTo(actionWidth).Within(0.01));
+            Assert.That(second.MarginBox.Width, Is.EqualTo(actionWidth).Within(0.01));
+            Assert.That(first.BorderBox.Height, Is.EqualTo(actionHeight).Within(0.01));
+            Assert.That(second.BorderBox.Height, Is.EqualTo(actionHeight).Within(0.01));
+            Assert.That(actionBounds.ContentBox.Width, Is.LessThanOrEqualTo(maximumActionWidth));
+            Assert.That(messageBounds.ContentBox.Width, Is.GreaterThan(0));
+            Assert.That(messageBounds.ContentBox.Height, Is.GreaterThan(0),
+                "The message retains a usable viewport beside the action row.");
+            Assert.That(actionBounds.BorderBox.Y, Is.GreaterThanOrEqualTo(messageBounds.BorderBox.Bottom),
+                "The action row stays below the message viewport.");
+
+            if (expectWrappedRow)
+            {
+                Assert.That(second.MarginBox.Y - first.MarginBox.Bottom, Is.EqualTo(rowGap).Within(0.01));
+                Assert.That(actionBounds.ContentBox.Width, Is.LessThan(first.MarginBox.Width + second.MarginBox.Width + columnGap));
+                Assert.That(second.MarginBox.X + second.MarginBox.Width / 2,
+                    Is.EqualTo(actionBounds.ContentBox.X + actionBounds.ContentBox.Width / 2).Within(0.01));
+            }
+            else
+            {
+                Assert.That(second.MarginBox.Y, Is.EqualTo(first.MarginBox.Y).Within(0.01));
+                Assert.That(second.MarginBox.X - first.MarginBox.Right, Is.EqualTo(columnGap).Within(0.01));
+                Assert.That(actionBounds.ContentBox.Width,
+                    Is.GreaterThanOrEqualTo(first.MarginBox.Width + second.MarginBox.Width + columnGap));
+            }
+
+            foreach (LayoutBox button in new[] { first, second })
+            {
+                Assert.That(button.BorderBox.X, Is.GreaterThanOrEqualTo(shellBounds.BorderBox.X));
+                Assert.That(button.BorderBox.Right, Is.LessThanOrEqualTo(shellBounds.BorderBox.Right));
+                Assert.That(button.BorderBox.Y, Is.GreaterThanOrEqualTo(shellBounds.BorderBox.Y));
+                Assert.That(button.BorderBox.Bottom, Is.LessThanOrEqualTo(shellBounds.BorderBox.Bottom));
+            }
+            child.RequestClose();
         });
     }
 

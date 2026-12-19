@@ -13,6 +13,33 @@ internal sealed class ManagedGubbTestSessionCoverageTests
 {
     private static readonly CancellationToken NoCancellation = CancellationToken.None;
 
+    [Test]
+    public void AttachReceipt_keeps_first_completed_arrow_action_when_same_exception_is_reused()
+    {
+        var error = new InvalidOperationException("The later assertion failed.");
+        var step = new GubbTestStep("SplitButtonArrow", "save")
+        {
+            Phase = "arrow",
+            AttemptedInputEvents = 2,
+            InsertedInputEvents = 2
+        };
+        var completedReceipt = new GubbTestReceipt("failed", "script", error.Message,
+            "gallery.exe", "D:/gallery", 42, 0, null, [step], false, false, [], "", "");
+        var replacementReceipt = completedReceipt with
+        {
+            Steps = [new GubbTestStep("SplitButtonArrow", "save") { Phase = "assertion" }]
+        };
+
+        GubbTest.AttachReceipt(error, completedReceipt);
+        GubbTest.AttachReceipt(error, replacementReceipt);
+
+        GubbTestReceipt? attached = GubbTest.GetReceipt(error);
+        Assert.That(attached, Is.SameAs(completedReceipt));
+        Assert.That(attached!.Steps.Single().Phase, Is.EqualTo("arrow"));
+        Assert.That(attached.Steps.Single().AttemptedInputEvents, Is.EqualTo(2));
+        Assert.That(attached.Steps.Single().InsertedInputEvents, Is.EqualTo(2));
+    }
+
     [TestCase("Calendar", false)]
     [TestCase("DatePicker", false)]
     [TestCase("DatePicker", true)]
