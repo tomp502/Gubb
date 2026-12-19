@@ -72,6 +72,8 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     private readonly Dictionary<uint, OutputState> outputs = [];
     private readonly WaylandKeymap keymap = new();
     private readonly WaylandPostWake wake = new();
+    private WaylandSystemAppearance? systemAppearance;
+    private bool systemAppearanceAttempted;
     private nint display, registry, compositor, subcompositor, wm, decorationManager, seat, pointer, pointerListener, keyboard, keyboardListener, shm;
     private uint compositorName, wmName, seatName, seatVersion;
     private WaylandNativeWindow? pointerTarget, keyboardTarget;
@@ -119,9 +121,18 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     {
         lock (wakeGate) return !disposed && wake.TrySignal();
     }
-    public UiSystemAppearance ReadSystemAppearance() => UiSystemAppearance.Unavailable;
+    public UiSystemAppearance ReadSystemAppearance()
+    {
+        if (!systemAppearanceAttempted)
+        {
+            systemAppearanceAttempted = true;
+            systemAppearance = WaylandSystemAppearance.TryCreate();
+        }
+        return systemAppearance?.Read() ?? UiSystemAppearance.Unavailable;
+    }
     public bool TryGetSystemAppearanceChange(out UiSystemAppearance appearance)
     {
+        if (systemAppearance is { } source && source.TryTakeChange(out appearance)) return true;
         appearance = UiSystemAppearance.Unavailable;
         return false;
     }
@@ -217,6 +228,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
             while (true)
             {
                 Dispatch();
+                ProcessSystemAppearanceSignals();
                 if (context.ExitRequestPending) context.ProcessExitRequest();
                 if (context.ShouldExitNow) return;
                 context.ProcessSystemAppearanceChange();
@@ -235,7 +247,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 }
                 if (clipboardCallbacks.Count != 0) continue;
                 bool postedWorkPending = context.ExitRequestPending || live.Any(w => w.HasPostedWork);
-                IReadOnlyList<WaylandTransferPollEntry> transfers = GetClipboardPollEntries();
+                IReadOnlyList<WaylandTransferPollEntry> transfers = GetPollEntries();
                 if (postedWorkPending && transfers.Count == 0) continue;
                 int timeout = postedWorkPending ? 0 : GetPollTimeout(live);
                 int[] wakes = [wake.Descriptor];
@@ -261,12 +273,41 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         // Preserve separate deadline reads before evaluating window timeouts.
         int timeout = ClipboardTimeout(Environment.TickCount64);
         timeout = EarlierTimeout(timeout, TextRepeatTimeout(Environment.TickCount64));
+        if (systemAppearance is { } appearance)
+            timeout = EarlierTimeout(timeout, appearance.TimeoutMilliseconds);
         foreach (WaylandNativeWindow window in live)
             timeout = EarlierTimeout(timeout, window.Timeout);
         return timeout;
 
         static int EarlierTimeout(int current, int candidate) =>
             candidate >= 0 && (current < 0 || candidate < current) ? candidate : current;
+    }
+
+    private void ProcessSystemAppearanceSignals()
+    {
+        if (systemAppearance is not { } appearance) return;
+        try { appearance.ProcessPending(); }
+        catch
+        {
+            appearance.Dispose();
+            systemAppearance = null;
+        }
+    }
+
+    private IReadOnlyList<WaylandTransferPollEntry> GetPollEntries()
+    {
+        IReadOnlyList<WaylandTransferPollEntry> clipboard = GetClipboardPollEntries();
+        if (systemAppearance is not { } appearance) return clipboard;
+        var entries = new List<WaylandTransferPollEntry>(clipboard.Count + 1);
+        entries.AddRange(clipboard);
+        try { entries.Add(new(appearance, appearance.Descriptor, appearance.Events)); }
+        catch
+        {
+            appearance.Dispose();
+            systemAppearance = null;
+            return clipboard;
+        }
+        return entries;
     }
 
     internal nint Display => display;
@@ -685,6 +726,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         Exception? failure = null;
         void Try(Action action) { try { action(); } catch (Exception e) { failure = Combine(failure, e); } }
         Try(RetireClipboardSeat);
+        Try(() => systemAppearance?.Dispose()); systemAppearance = null;
         Try(FlushClipboardCallbacks);
         Try(() => cursor?.Dispose()); cursor = null;
         ReleasePointer(); ReleaseKeyboard(); Destroy(ref seat, false); seatVersion = 0; Destroy(ref shm, false);
