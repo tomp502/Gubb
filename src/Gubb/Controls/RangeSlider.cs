@@ -217,12 +217,11 @@ public class RangeSlider : Control
         return lowerDistance == upperDistance ? _activeEnd : lowerDistance < upperDistance ? End.Lower : End.Upper;
     }
 
-    internal override bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp) =>
-        CheckCurrentGesture(identity, rootStamp);
-    private bool CheckCurrentGesture(long identity, InputPressRootStamp rootStamp)
+    internal override bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp)
     {
         VerifyOwnerThread();
-        return _pointerGesture is { } g && g.Identity == identity && g.Stamp == rootStamp && IsCurrent(g);
+        return _pointerGesture is { } gesture && gesture.Identity == identity &&
+            gesture.Stamp == rootStamp && IsCurrent(gesture);
     }
     internal override Control? ResolvePointerGestureTarget() => this;
     internal override long PointerInteractionRevision => _inputRevision;
@@ -231,18 +230,10 @@ public class RangeSlider : Control
     internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
-        Func<LogicalBounds> resolveCurrentBounds,
-        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
-        bool wordClickSecondClick = false)
-    {
-        VerifyOwnerThread();
-        if (!rootAdmission()) return false;
-        publishActivePath();
-        if (!rootAdmission()) return false;
-        LogicalBounds currentBounds = resolveCurrentBounds();
-        return BeginPointerGesture(identity, rootStamp, x, y, currentBounds, gestureCurrent,
-            clickInfo, extendSelection, clip) && gestureCurrent();
-    }
+        Func<LogicalBounds> resolveCurrentBounds, PointerClickInfo? clickInfo = null,
+        bool extendSelection = false, LogicalBounds? clip = null, bool wordClickSecondClick = false) =>
+        BeginPointerInteractionAfterActivePath(identity, rootStamp, x, y, rootAdmission, gestureCurrent,
+            publishActivePath, resolveCurrentBounds, clickInfo, extendSelection, clip);
 
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
         double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
@@ -282,13 +273,13 @@ public class RangeSlider : Control
 
     internal override bool PreparePointerInteractionRelease(long identity, long interactionGeneration,
         long sourceInputRevision, InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
-        Func<bool> rootAdmission) => double.IsFinite(x) && double.IsFinite(y) && identity == interactionGeneration &&
-        rootStamp.InputRevision == unchecked(sourceInputRevision + 1) && rootAdmission() &&
-        PreparePointerGestureRelease(identity, rootStamp, x, y, bounds);
+        Func<bool> rootAdmission) =>
+        PreparePointerInteractionReleaseAfterAdmission(identity, interactionGeneration, sourceInputRevision,
+            rootStamp, x, y, bounds, rootAdmission);
 
     internal override bool CompletePointerInteractionRelease(long identity, double x, double y,
         long pressInteractionGeneration, LogicalBounds? currentWordBounds, Func<bool> completionCurrent) =>
-        CompletePointerGesture(identity, () => identity == pressInteractionGeneration && completionCurrent());
+        CompletePointerInteractionReleaseForGeneration(identity, pressInteractionGeneration, completionCurrent);
 
     internal override bool CompletePointerGesture(long identity, Func<bool> continuationCurrent)
     {

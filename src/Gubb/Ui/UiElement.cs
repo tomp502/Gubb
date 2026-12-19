@@ -562,6 +562,37 @@ public class UiElement : UiNode
         long pressInteractionGeneration,
         LogicalBounds? currentWordBounds, Func<bool> completionCurrent) => CompletePointerGesture(identity, completionCurrent);
     internal virtual bool RefreshAfterPointerInteractionRelease => false;
+    internal bool BeginPointerInteractionAfterActivePath(long identity, InputPressRootStamp rootStamp,
+        double x, double y, Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
+        Func<LogicalBounds> resolveCurrentBounds, PointerClickInfo? clickInfo = null,
+        bool extendSelection = false, LogicalBounds? clip = null)
+    {
+        VerifyOwnerThread();
+        if (!rootAdmission()) return false;
+
+        publishActivePath();
+        if (!rootAdmission()) return false;
+
+        LogicalBounds currentBounds = resolveCurrentBounds();
+        return BeginPointerGesture(identity, rootStamp, x, y, currentBounds,
+            gestureCurrent, clickInfo, extendSelection, clip) && gestureCurrent();
+    }
+
+    internal bool PreparePointerInteractionReleaseAfterAdmission(long identity, long interactionGeneration,
+        long sourceInputRevision, InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
+        Func<bool> rootAdmission)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
+        if (identity != interactionGeneration) return false;
+        if (rootStamp.InputRevision != unchecked(sourceInputRevision + 1)) return false;
+        if (!rootAdmission()) return false;
+
+        return PreparePointerGestureRelease(identity, rootStamp, x, y, bounds);
+    }
+
+    internal bool CompletePointerInteractionReleaseForGeneration(long identity, long pressInteractionGeneration,
+        Func<bool> completionCurrent) =>
+        CompletePointerGesture(identity, () => identity == pressInteractionGeneration && completionCurrent());
     internal virtual bool BeginPointerInteraction(long identity, long interactionGeneration,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,

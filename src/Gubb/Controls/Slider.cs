@@ -236,18 +236,10 @@ public class Slider : Control
     internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
-        Func<LogicalBounds> resolveCurrentBounds,
-        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
-        bool wordClickSecondClick = false)
-    {
-        VerifyOwnerThread();
-        if (!rootAdmission()) return false;
-        publishActivePath();
-        if (!rootAdmission()) return false;
-        LogicalBounds currentBounds = resolveCurrentBounds();
-        return BeginPointerGesture(identity, rootStamp, x, y, currentBounds,
-            gestureCurrent, clickInfo, extendSelection, clip) && gestureCurrent();
-    }
+        Func<LogicalBounds> resolveCurrentBounds, PointerClickInfo? clickInfo = null,
+        bool extendSelection = false, LogicalBounds? clip = null, bool wordClickSecondClick = false) =>
+        BeginPointerInteractionAfterActivePath(identity, rootStamp, x, y, rootAdmission, gestureCurrent,
+            publishActivePath, resolveCurrentBounds, clickInfo, extendSelection, clip);
 
     internal override bool MovePointerInteraction(long identity, Func<InputPressRootStamp> captureRootStamp,
         double x, double y, LogicalBounds bounds, Action prepareGeometry, Func<bool> preparationCurrent,
@@ -265,13 +257,13 @@ public class Slider : Control
 
     internal override bool PreparePointerInteractionRelease(long identity, long interactionGeneration,
         long sourceInputRevision, InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
-        Func<bool> rootAdmission) => double.IsFinite(x) && double.IsFinite(y) &&
-        identity == interactionGeneration && rootStamp.InputRevision == unchecked(sourceInputRevision + 1) &&
-        rootAdmission() && PreparePointerGestureRelease(identity, rootStamp, x, y, bounds);
+        Func<bool> rootAdmission) =>
+        PreparePointerInteractionReleaseAfterAdmission(identity, interactionGeneration, sourceInputRevision,
+            rootStamp, x, y, bounds, rootAdmission);
 
     internal override bool CompletePointerInteractionRelease(long identity, double x, double y,
         long pressInteractionGeneration, LogicalBounds? currentWordBounds, Func<bool> completionCurrent) =>
-        CompletePointerGesture(identity, () => identity == pressInteractionGeneration && completionCurrent());
+        CompletePointerInteractionReleaseForGeneration(identity, pressInteractionGeneration, completionCurrent);
 
     internal override bool BeginPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
         LogicalBounds bounds, Func<bool> continuationCurrent, PointerClickInfo? clickInfo = null,
