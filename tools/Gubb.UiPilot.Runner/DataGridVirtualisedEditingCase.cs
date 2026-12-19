@@ -9,16 +9,21 @@ internal static class DataGridVirtualisedEditingCase
     private const double LargeGridColumnExtent = 210 + 210 + 600;
 
     internal static async Task<GubbTestReceipt> RunAsync(string executable, Action<GubbTestReceipt> writeReceipt,
-        CancellationToken token)
+        CancellationToken token, bool wayland = false)
     {
-        var options = new GubbTestOptions { Arguments = ["--data-grid-form", "--large"], AllowInitialCaptionClick = true };
-        GubbTestReceipt walkthrough = await GubbTest.RunAsync(executable, ExerciseAsync, options, token);
+        var options = new GubbTestOptions
+        {
+            Arguments = ["--data-grid-form", "--large"],
+            AllowInitialCaptionClick = !wayland
+        };
+        GubbTestReceipt walkthrough = await GubbTest.RunAsync(executable,
+            (app, cancellation) => ExerciseAsync(app, cancellation, wayland), options, token);
         writeReceipt(walkthrough);
         GubbTestReceipt refusal = await RequireOffscreenClickRefusalAsync(executable, options, token);
         return refusal;
     }
 
-    private static async Task ExerciseAsync(GubbTestApp app, CancellationToken token)
+    private static async Task ExerciseAsync(GubbTestApp app, CancellationToken token, bool wayland)
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestDataGrid grid = window.DataGrid(GridId);
@@ -42,8 +47,9 @@ internal static class DataGridVirtualisedEditingCase
         GubbTestDataGridState beforeHorizontalWheel = await grid.ReadStateAsync(
             [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
         double rangeBefore = HorizontalRange(beforeHorizontalWheel);
-        Require(rangeBefore - beforeHorizontalWheel.HorizontalOffset >= 48,
-            $"A full horizontal detent +1 cannot fit from the current position; available range={rangeBefore:R}. " +
+        double availableHorizontal = rangeBefore - beforeHorizontalWheel.HorizontalOffset;
+        Require(wayland ? availableHorizontal > 0 : availableHorizontal >= 48,
+            $"The horizontal wheel cannot move right from the current position; available range={availableHorizontal:R}. " +
             $"Actual X={beforeHorizontalWheel.HorizontalOffset:R}, Y={beforeHorizontalWheel.VerticalOffset:R}; detents=+1. " +
             DescribeHorizontal(beforeHorizontalWheel));
 
@@ -51,17 +57,23 @@ internal static class DataGridVirtualisedEditingCase
         await grid.WheelAsync(positiveAnchor, GubbTestDataGridWheelAxis.Horizontal, 1, token);
         GubbTestDataGridState horizontalMoved = await grid.ReadStateAsync(
             [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
-        RequireHorizontalStep(beforeHorizontalWheel, horizontalMoved, 48, 1, "positive detent");
+        if (wayland)
+            RequireWaylandHorizontalStep(beforeHorizontalWheel, horizontalMoved, true, "positive detent");
+        else
+            RequireHorizontalStep(beforeHorizontalWheel, horizontalMoved, 48, 1, "positive detent");
 
-        Require(horizontalMoved.HorizontalOffset >= 48,
-            $"The negative return detent lacks full horizontal headroom; available range={HorizontalRange(horizontalMoved):R}. " +
+        Require(wayland ? horizontalMoved.HorizontalOffset > beforeHorizontalWheel.HorizontalOffset : horizontalMoved.HorizontalOffset >= 48,
+            $"The negative return detent cannot return within the horizontal range; available range={HorizontalRange(horizontalMoved):R}. " +
             $"Actual X={horizontalMoved.HorizontalOffset:R}, Y={horizontalMoved.VerticalOffset:R}; detents=-1. " +
             DescribeHorizontal(horizontalMoved));
         GubbTestDataGridCellLocator negativeAnchor = await FindVisibleAnchorAsync(grid, horizontalMoved, token);
         await grid.WheelAsync(negativeAnchor, GubbTestDataGridWheelAxis.Horizontal, -1, token);
         GubbTestDataGridState horizontalReturned = await grid.ReadStateAsync(
             [new GubbTestDataGridCellAddress(draftCell.Row, draftCell.Column)], token);
-        RequireHorizontalStep(horizontalMoved, horizontalReturned, -48, -1, "negative return detent");
+        if (wayland)
+            RequireWaylandHorizontalStep(horizontalMoved, horizontalReturned, false, "negative return detent");
+        else
+            RequireHorizontalStep(horizontalMoved, horizontalReturned, -48, -1, "negative return detent");
         Require(horizontalReturned.HorizontalOffset == beforeHorizontalWheel.HorizontalOffset &&
             horizontalReturned.VerticalOffset == beforeHorizontalWheel.VerticalOffset,
             $"The horizontal detent round trip did not restore its starting coordinates; signed detents=+1 then -1. " +
@@ -217,6 +229,17 @@ internal static class DataGridVirtualisedEditingCase
             throw new InvalidOperationException(
                 $"The {phase} ({detents:+#;-#;0} detent) moved by X={delta:R}, Y={after.VerticalOffset - before.VerticalOffset:R}; " +
                 $"expected X={expectedDelta:R}, Y=0. before={DescribeHorizontal(before)}; after={DescribeHorizontal(after)}.");
+    }
+
+    private static void RequireWaylandHorizontalStep(GubbTestDataGridState before, GubbTestDataGridState after,
+        bool positive, string phase)
+    {
+        double delta = after.HorizontalOffset - before.HorizontalOffset;
+        if ((positive ? delta <= 0 : delta >= 0) || after.VerticalOffset != before.VerticalOffset)
+            throw new InvalidOperationException(
+                $"The Wayland {phase} moved by X={delta:R}, Y={after.VerticalOffset - before.VerticalOffset:R}; " +
+                $"expected a {(positive ? "positive" : "negative")} horizontal change and no vertical movement. " +
+                $"before={DescribeHorizontal(before)}; after={DescribeHorizontal(after)}.");
     }
 
     private static string DescribeHorizontal(GubbTestDataGridState? state) => state is null

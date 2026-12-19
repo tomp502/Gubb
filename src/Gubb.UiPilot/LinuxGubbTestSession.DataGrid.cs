@@ -7,6 +7,98 @@ internal sealed partial class LinuxGubbTestSession
 {
     private static readonly TimeSpan DataGridDoubleClickInterval = TimeSpan.FromMilliseconds(500);
 
+    protected override async Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell,
+        string text, ActionAttempt attempt, CancellationToken token)
+    {
+        LatinKeyAdmission initial = await ReadLatinKeyAdmissionAsync(id, cell, attempt, token).ConfigureAwait(false);
+        if (initial.Keyboard.CapsLock)
+            throw new NotSupportedException("Latin key input requires Caps Lock to be off.");
+        KeyStroke[] strokes = ResolveText(text, initial.Keyboard);
+        if (strokes.Length == 0) return;
+        if (strokes.Any(stroke => stroke.Shift))
+            _ = ResolveModifierCode(initial.Keyboard, 0xFFE1);
+
+        LatinKeyAdmission current = await ReadLatinKeyAdmissionAsync(id, cell, attempt, token).ConfigureAwait(false);
+        if (!SameLatinKeyAdmission(initial, current) || current.Keyboard.CapsLock ||
+            !ResolveText(text, current.Keyboard).SequenceEqual(strokes))
+            throw new InvalidOperationException("The DataGrid draft, keyboard mapping or focus changed during key admission.");
+
+        var confirmedEvents = new List<GubbTestWaylandEvent>();
+        for (int index = 0; index < strokes.Length; index++)
+        {
+            LatinKeyAdmission admission = index == 0
+                ? current
+                : await ReadLatinKeyAdmissionAsync(id, cell, attempt, token).ConfigureAwait(false);
+            if (admission.Keyboard.CapsLock)
+                throw new NotSupportedException("Latin key input requires Caps Lock to remain off.");
+
+            KeyStroke stroke = ResolveText(text[index].ToString(), admission.Keyboard)[0];
+            if (stroke != strokes[index])
+                throw new InvalidOperationException("The active Wayland keymap changed during DataGrid text input; no further character was sent.");
+            await SendKeyStrokeAsync(admission.Wayland, stroke, null, confirmedEvents,
+                "local Linux DataGrid Latin key", attempt, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<LatinKeyAdmission> ReadLatinKeyAdmissionAsync(string id,
+        GubbTestDataGridCellLocator target, ActionAttempt attempt, CancellationToken token)
+    {
+        while (true)
+        {
+            Update(attempt, step => step with { Phase = "observe focused Wayland DataGrid draft" });
+            TestingObservation observation = await ObserveAsync(new TestingRequest(id)
+            {
+                DataGridProtocol = TestingProtocol.DataGridProtocolName,
+                DataGridCells = [new TestingDataGridCellRequest(target.Row, target.Column)],
+                WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+            }, attempt, token, recordText: false).ConfigureAwait(false);
+            if (observation.DataGridProtocol != TestingProtocol.DataGridProtocolName)
+                throw new NotSupportedException("The application host does not support the DataGrid testing protocol.");
+            if (observation.Status == "ok" && observation.Wayland?.Keyboard is null)
+                throw new NotSupportedException("The application host does not expose the active Wayland keymap for guarded DataGrid input.");
+            if (observation.Status == "not-ready")
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+            if (observation.Status != "ok" || observation.Window is not
+                { Host: "Wayland", Handle: 0, InputBlocked: false, KeyboardFocused: true } window ||
+                observation.Wayland is not { KeyboardEntered: true, Keyboard: { } keyboard } wayland ||
+                observation.Element is not { Kind: "DataGrid", Enabled: true, Visible: true } element ||
+                element.Id != id || observation.DataGrid is not { } rawState)
+                throw new InvalidOperationException("Latin key input requires an unblocked, focused Wayland DataGrid observation with its active keymap.");
+            if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
+                throw new InvalidOperationException("The Wayland keyboard has a held modifier; no DataGrid key was sent.");
+
+            GubbTestDataGridState state = ToPublicDataGridState(id, window.Id, rawState);
+            if (window.Id != target.WindowId || state.SessionIdentity != target.SessionIdentity ||
+                state.GridIdentity != target.GridIdentity || state.GridAttachment != target.GridAttachment ||
+                state.RowGeneration != target.RowGeneration)
+                throw new InvalidOperationException("The DataGrid cell or editor identity changed before Latin key input.");
+
+            GubbTestDataGridCell? targetCell = state.Cells.SingleOrDefault(candidate =>
+                candidate.Row == target.Row && candidate.Column == target.Column && candidate.RowIdentity == target.RowIdentity);
+            if (!state.Enabled || !state.Visible || state.DraftCell != target || state.DraftText is null ||
+                !state.DraftEditorFocused || state.DraftParked || targetCell is not
+                    { Enabled: true, Visible: true, Focused: true, ReadOnly: false, RowEnabled: true, ColumnEnabled: true } ||
+                targetCell.Geometry is not { Width: > 0, Height: > 0, ClipWidth: > 0, ClipHeight: > 0 })
+                throw new InvalidOperationException("Latin key input requires the exact visible, enabled, focused editable DataGrid draft.");
+
+            return new LatinKeyAdmission(window, state, targetCell, wayland, keyboard);
+        }
+    }
+
+    private static bool SameLatinKeyAdmission(LatinKeyAdmission first, LatinKeyAdmission second) =>
+        SameDataGridWindow(first.Window, second.Window) &&
+        first.State.SessionIdentity == second.State.SessionIdentity && first.State.WindowId == second.State.WindowId &&
+        first.State.GridIdentity == second.State.GridIdentity && first.State.GridAttachment == second.State.GridAttachment &&
+        first.State.RowGeneration == second.State.RowGeneration && first.State.DraftCell == second.State.DraftCell &&
+        first.State.DraftText == second.State.DraftText && first.State.DraftEditorFocused == second.State.DraftEditorFocused &&
+        first.State.DraftParked == second.State.DraftParked && first.Cell == second.Cell;
+
+    private readonly record struct LatinKeyAdmission(TestingWindow Window, GubbTestDataGridState State,
+        GubbTestDataGridCell Cell, TestingWaylandObservation Wayland, TestingWaylandKeyboardState Keyboard);
+
     private async Task ClickDataGridCellAsync(string id, GubbTestDataGridCellLocator cell,
         ActionAttempt attempt, CancellationToken token)
     {
