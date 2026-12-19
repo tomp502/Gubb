@@ -22,6 +22,12 @@ internal interface IUiNativeFileIconSession : IDisposable
     void RequestFileIcon(string? extension, Action<DecodedRasterImage?> completed);
 }
 
+internal interface IUiNativeFolderPicker
+{
+    ValueTask<UiFilePickerResult> PickFolderAsync(UiWindow owner, UiFilePickerOptions options,
+        CancellationToken cancellationToken);
+}
+
 internal interface IUiNativeFileDrop
 {
     void SetFileDropHandler(Func<double, double, bool>? canAccept, Action<IReadOnlyList<string>, double, double>? handler);

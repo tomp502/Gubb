@@ -561,7 +561,8 @@ internal sealed class Win32NativeContext : IUiNativeContext
 }
 
 internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, IUiNativeFileIconSource,
-    IUiTestingKeyboardFactsWindow, IUiTestingWin32HeaderPointerRouteTraceWindow, IUiNativeFileDrop, IDisposable
+    IUiTestingKeyboardFactsWindow, IUiTestingWin32HeaderPointerRouteTraceWindow, IUiNativeFileDrop,
+    IUiNativeFolderPicker, IDisposable
 {
     private const uint WmHostWake = Win32PostWake.Message;
     private const uint WmRetryPaint = 0x8000 + 77;
@@ -1301,6 +1302,44 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 throw Win32NativeContext.LastError("SetTimer failed while scheduling a hosted continuous frame.");
         }
         else NativeMethods.KillTimer(_hwnd, ContinuousTimer);
+    }
+
+    public ValueTask<UiFilePickerResult> PickFolderAsync(UiWindow owner, UiFilePickerOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
+        if (cancellationToken.CanBeCanceled)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Unsupported,
+                "The Win32 folder picker cannot be cancelled with a token while it is open."));
+
+        UiWindow.NativeOwnerModalOperation? operation;
+        try { operation = owner.TryBeginNativeOwnerModalOperation(null); }
+        catch (Exception error)
+        {
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message));
+        }
+        if (operation is null)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Busy));
+
+        using (operation)
+        {
+            try
+            {
+                string? path = Win32FolderPicker.PickFolder(owner, options.StartingDirectory);
+                if (path is null) return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
+
+                FilePickerCheckResult check = FilePickerSelection.CheckDirectory(path);
+                UiFilePickerResult result = check.Status == UiFilePickerStatus.Selected
+                    ? UiFilePickerResult.Selected(check.Path!, UiFilePickerMode.OpenFolder)
+                    : UiFilePickerResult.Create(check.Status, check.Error);
+                return ValueTask.FromResult(result);
+            }
+            catch (Exception error)
+            {
+                return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message));
+            }
+        }
     }
 
     public void Destroy()

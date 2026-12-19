@@ -13,6 +13,15 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class NativeCleanupLifetimeTests
 {
+    [TestCase(0u, "NoPreference")]
+    [TestCase(1u, "Dark")]
+    [TestCase(2u, "Light")]
+    [TestCase(3u, "NoPreference")]
+    public void WaylandPortalColourSchemeMapsToSystemAppearance(uint value, string expected)
+    {
+        Assert.That(Gubb.Hosting.Wayland.WaylandSystemAppearance.Map(value).ToString(), Is.EqualTo(expected));
+    }
+
     [Test]
     public void WaylandFrameCallbackPublishesOnlyAfterListenerRegistration()
     {

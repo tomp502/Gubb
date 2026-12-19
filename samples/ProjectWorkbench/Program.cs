@@ -21,19 +21,30 @@ namespace Gubb.ProjectWorkbench;
 internal static class Program
 {
     private const string TestFixtureRootOption = "--test-fixture-root";
+    private const string NativeFolderPickerOption = "--native-folder-picker";
 
     [STAThread]
     private static int Main(string[] args)
     {
         string? testFixtureRoot = null;
-        if (args.Length != 0)
+        bool nativeFolderPicker = false;
+        for (int index = 0; index < args.Length; index++)
         {
-            if (args.Length != 2 || args[0] != TestFixtureRootOption || !Path.IsPathFullyQualified(args[1]))
+            if (args[index] == NativeFolderPickerOption)
             {
-                Console.Error.WriteLine($"Usage: Gubb.ProjectWorkbench.exe [{TestFixtureRootOption} <absolute-directory>]");
-                return 2;
+                nativeFolderPicker = true;
+                continue;
             }
-            testFixtureRoot = Path.GetFullPath(args[1]);
+
+            if (args[index] == TestFixtureRootOption && testFixtureRoot is null &&
+                index + 1 < args.Length && Path.IsPathFullyQualified(args[index + 1]))
+            {
+                testFixtureRoot = Path.GetFullPath(args[++index]);
+                continue;
+            }
+
+            Console.Error.WriteLine($"Usage: Gubb.ProjectWorkbench.exe [{TestFixtureRootOption} <absolute-directory>] [{NativeFolderPickerOption}]");
+            return 2;
         }
 
         ProjectWorkbenchView? view = null;
@@ -61,7 +72,7 @@ internal static class Program
                     fixtureFailure = $"Could not provision sample fixture: {error.Message} Resolve local data directory access, then restart Project Workbench.";
                 }
             }
-            view = new ProjectWorkbenchView(project, fixtureFailure, preferences, testFixtureRoot);
+            view = new ProjectWorkbenchView(project, fixtureFailure, preferences, testFixtureRoot, nativeFolderPicker);
 #if WINDOWS
             context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
 #else
@@ -115,6 +126,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private readonly PreparedUi _prepared;
     private readonly SampleProject? _sampleProject;
     private readonly string? _testFixtureRoot;
+    private readonly bool _nativeFolderPicker;
     private readonly SplitContainer _split;
     private readonly TreeView _tree;
     private readonly TextEditor _editor;
@@ -157,10 +169,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private string _lastSampleFile;
 
     internal ProjectWorkbenchView(SampleProject? project, string? fixtureFailure, WorkbenchPreferences preferences,
-        string? testFixtureRoot = null)
+        string? testFixtureRoot = null, bool nativeFolderPicker = false)
     {
         _sampleProject = project;
         _testFixtureRoot = testFixtureRoot;
+        _nativeFolderPicker = nativeFolderPicker;
         _lastSampleFile = preferences.SampleFile;
         using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.ProjectWorkbench.workbench.gubb")
             ?? throw new InvalidOperationException("The embedded compiled Project Workbench UI resource is missing.");
@@ -322,7 +335,9 @@ internal sealed class ProjectWorkbenchView : IDisposable
         try
         {
             result = await window.PickFileAsync(new UiFilePickerOptions(
-                UiFilePickerMode.OpenFolder, startingDirectory: _testFixtureRoot)).ConfigureAwait(false);
+                UiFilePickerMode.OpenFolder,
+                provider: _nativeFolderPicker ? UiFilePickerProvider.Native : UiFilePickerProvider.Gubb,
+                startingDirectory: _testFixtureRoot)).ConfigureAwait(false);
         }
         catch (Exception error)
         {

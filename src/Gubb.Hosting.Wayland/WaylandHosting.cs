@@ -74,8 +74,12 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     private readonly Dictionary<uint, OutputState> outputs = [];
     private readonly WaylandKeymap keymap = new();
     private readonly WaylandPostWake wake = new();
+    private WaylandSystemAppearance? systemAppearance;
+    private bool systemAppearanceAttempted;
     private nint display, registry, compositor, subcompositor, wm, decorationManager, seat, pointer, pointerListener, keyboard, keyboardListener, shm;
     private uint compositorName, wmName, seatName, seatVersion;
+    private uint toplevelExporterName, toplevelExporterVersion;
+    private nint toplevelExporter;
     private WaylandNativeWindow? pointerTarget, keyboardTarget;
     private WaylandTextRepeat? textRepeat;
     private WaylandComposeTarget? composeTarget;
@@ -121,13 +125,28 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     {
         lock (wakeGate) return !disposed && wake.TrySignal();
     }
-    public UiSystemAppearance ReadSystemAppearance() => UiSystemAppearance.Unavailable;
+    public UiSystemAppearance ReadSystemAppearance()
+    {
+        if (!systemAppearanceAttempted)
+        {
+            systemAppearanceAttempted = true;
+            systemAppearance = WaylandSystemAppearance.TryCreate();
+        }
+        return systemAppearance?.Read() ?? UiSystemAppearance.Unavailable;
+    }
     public bool TryGetSystemAppearanceChange(out UiSystemAppearance appearance)
     {
+        if (systemAppearance is { } source && source.TryTakeChange(out appearance)) return true;
         appearance = UiSystemAppearance.Unavailable;
         return false;
     }
-    public void RetainUntilProcessExit() => retained = true;
+    public void RetainUntilProcessExit()
+    {
+        retained = true;
+        try { systemAppearance?.Dispose(); }
+        catch { }
+        systemAppearance = null;
+    }
 
     public void Open(IUiNativeWindowClient window)
     {
@@ -219,6 +238,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
             while (true)
             {
                 Dispatch();
+                ProcessSystemAppearanceSignals();
                 if (context.ExitRequestPending) context.ProcessExitRequest();
                 if (context.ShouldExitNow) return;
                 context.ProcessSystemAppearanceChange();
@@ -237,7 +257,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 }
                 if (clipboardCallbacks.Count != 0) continue;
                 bool postedWorkPending = context.ExitRequestPending || live.Any(w => w.HasPostedWork);
-                IReadOnlyList<WaylandTransferPollEntry> transfers = GetClipboardPollEntries();
+                IReadOnlyList<WaylandTransferPollEntry> transfers = GetPollEntries();
                 if (postedWorkPending && transfers.Count == 0) continue;
                 int timeout = postedWorkPending ? 0 : GetPollTimeout(live);
                 int[] wakes = [wake.Descriptor];
@@ -263,12 +283,41 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         // Preserve separate deadline reads before evaluating window timeouts.
         int timeout = ClipboardTimeout(Environment.TickCount64);
         timeout = EarlierTimeout(timeout, TextRepeatTimeout(Environment.TickCount64));
+        if (systemAppearance is { } appearance)
+            timeout = EarlierTimeout(timeout, appearance.TimeoutMilliseconds);
         foreach (WaylandNativeWindow window in live)
             timeout = EarlierTimeout(timeout, window.Timeout);
         return timeout;
 
         static int EarlierTimeout(int current, int candidate) =>
             candidate >= 0 && (current < 0 || candidate < current) ? candidate : current;
+    }
+
+    private void ProcessSystemAppearanceSignals()
+    {
+        if (systemAppearance is not { } appearance) return;
+        try { appearance.ProcessPending(); }
+        catch
+        {
+            appearance.Dispose();
+            systemAppearance = null;
+        }
+    }
+
+    private IReadOnlyList<WaylandTransferPollEntry> GetPollEntries()
+    {
+        IReadOnlyList<WaylandTransferPollEntry> clipboard = GetClipboardPollEntries();
+        if (systemAppearance is not { } appearance) return clipboard;
+        var entries = new List<WaylandTransferPollEntry>(clipboard.Count + 1);
+        entries.AddRange(clipboard);
+        try { entries.Add(new(appearance, appearance.Descriptor, appearance.Events)); }
+        catch
+        {
+            appearance.Dispose();
+            systemAppearance = null;
+            return clipboard;
+        }
+        return entries;
     }
 
     internal nint Display => display;
@@ -485,6 +534,10 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 Listen(wm, new SerialEvent((_, _, serial) => Safe(() => Request(wm, 3, args: [Arg.U(serial)])))); break;
             case "zxdg_decoration_manager_v1" when decorationManager == 0:
                 decorationManager = Bind(WaylandProtocol.DecorationManager, 1); break;
+            case "zxdg_exporter_v2" when toplevelExporterName == 0:
+                toplevelExporterName = name;
+                toplevelExporterVersion = version;
+                break;
             case "wl_seat" when seat == 0:
                 seatVersion = Math.Min(version, 4);
                 seat = Bind(WaylandProtocol.Seat, seatVersion); seatName = name;
@@ -624,6 +677,11 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     private void GlobalRemoved(nint data, nint proxy, uint name) => Safe(() =>
     {
         if (name == compositorName || name == wmName) throw new InvalidOperationException("The compositor removed a required Wayland global.");
+        if (name == toplevelExporterName)
+        {
+            toplevelExporterName = 0;
+            toplevelExporterVersion = 0;
+        }
         if (name == seatName)
         {
             textRepeat = null; repeatRate = repeatDelay = 0;
@@ -686,13 +744,14 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         Exception? failure = null;
         void Try(Action action) { try { action(); } catch (Exception e) { failure = Combine(failure, e); } }
         Try(RetireClipboardSeat);
+        Try(() => systemAppearance?.Dispose()); systemAppearance = null;
         Try(FlushClipboardCallbacks);
         Try(() => cursor?.Dispose()); cursor = null;
         ReleasePointer(); ReleaseKeyboard(); Destroy(ref seat, false); seatVersion = 0; Destroy(ref shm, false);
         Try(() => Destroy(ref clipboardManager, false)); clipboardManagerName = 0;
         Try(keymap.Dispose);
         foreach (OutputState output in outputs.Values.ToArray()) RetireOutput(output);
-        outputs.Clear(); Destroy(ref decorationManager); Destroy(ref wm); Destroy(ref subcompositor); Destroy(ref compositor, false); Destroy(ref registry, false);
+        outputs.Clear(); Destroy(ref toplevelExporter); Destroy(ref decorationManager); Destroy(ref wm); Destroy(ref subcompositor); Destroy(ref compositor, false); Destroy(ref registry, false);
         if (display != 0) { wl_display_flush(display); wl_display_disconnect(display); display = 0; }
         listeners.Dispose();
         Try(wake.Dispose);
@@ -798,7 +857,8 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void KeyboardRepeatInfo(nint d,nint p,int rate,int delay);
 }
 
-internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiNativeClipboard, IDisposable
+internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiNativeClipboard,
+    IUiNativeFolderPicker, IDisposable
 {
     private const uint DecorationModeClientSide = 1;
     private const uint DecorationModeServerSide = 2;
@@ -903,6 +963,16 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         : waitMs;
     internal long ConfigureGeneration => configureGeneration;
     internal bool HasPostedWork => posts.HasPending;
+    public ValueTask<UiFilePickerResult> PickFolderAsync(UiWindow owner, UiFilePickerOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
+
+        var operation = new WaylandNativeFolderPickerOperation(context, this, owner, options, cancellationToken);
+        operation.Start();
+        return new ValueTask<UiFilePickerResult>(operation.Task);
+    }
     internal int Timeout => context.IsRetained || destroyed ? -1 : nativeChild?.HasPendingTransition == true ? 250 : configured
         ? submitted ? -1 : dirty ? Math.Clamp((int)(Math.Max(retryPaintAt, continuousDemand ? nextContinuousFrameAt : retryPaintAt) - Environment.TickCount64), 0, 16) : -1
         : Math.Clamp((int)(configureDeadline - Environment.TickCount64), 0, 16);
