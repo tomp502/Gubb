@@ -2330,7 +2330,7 @@ public sealed partial class UiWindow
                 ReferenceEquals(Trigger.ResolveInputFocusTarget(), Primary);
         }
 
-internal static bool TrySelect(UiWindow window, UiElement source,
+        internal static bool TrySelect(UiWindow window, UiElement source,
             out ContentMenuRegistration? registration, out PathStamp[] path)
         {
             registration = null;

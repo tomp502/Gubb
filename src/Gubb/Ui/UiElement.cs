@@ -562,10 +562,12 @@ public class UiElement : UiNode
         long pressInteractionGeneration,
         LogicalBounds? currentWordBounds, Func<bool> completionCurrent) => CompletePointerGesture(identity, completionCurrent);
     internal virtual bool RefreshAfterPointerInteractionRelease => false;
-    internal bool BeginPointerInteractionAfterActivePath(long identity, InputPressRootStamp rootStamp,
-        double x, double y, Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
-        Func<LogicalBounds> resolveCurrentBounds, PointerClickInfo? clickInfo = null,
-        bool extendSelection = false, LogicalBounds? clip = null)
+    internal virtual bool BeginPointerInteraction(long identity, long interactionGeneration,
+        InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
+        Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
+        Func<LogicalBounds> resolveCurrentBounds,
+        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
+        bool wordClickSecondClick = false)
     {
         VerifyOwnerThread();
         if (!rootAdmission()) return false;
@@ -576,34 +578,6 @@ public class UiElement : UiNode
         LogicalBounds currentBounds = resolveCurrentBounds();
         return BeginPointerGesture(identity, rootStamp, x, y, currentBounds,
             gestureCurrent, clickInfo, extendSelection, clip) && gestureCurrent();
-    }
-
-    internal bool PreparePointerInteractionReleaseAfterAdmission(long identity, long interactionGeneration,
-        long sourceInputRevision, InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
-        Func<bool> rootAdmission)
-    {
-        if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
-        if (identity != interactionGeneration) return false;
-        if (rootStamp.InputRevision != unchecked(sourceInputRevision + 1)) return false;
-        if (!rootAdmission()) return false;
-
-        return PreparePointerGestureRelease(identity, rootStamp, x, y, bounds);
-    }
-
-    internal bool CompletePointerInteractionReleaseForGeneration(long identity, long pressInteractionGeneration,
-        Func<bool> completionCurrent) =>
-        CompletePointerGesture(identity, () => identity == pressInteractionGeneration && completionCurrent());
-    internal virtual bool BeginPointerInteraction(long identity, long interactionGeneration,
-        InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
-        Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
-        Func<LogicalBounds> resolveCurrentBounds,
-        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
-        bool wordClickSecondClick = false)
-    {
-        if (!rootAdmission() || !BeginPointerGesture(identity, rootStamp, x, y, bounds,
-            gestureCurrent, clickInfo, extendSelection, clip)) return false;
-        publishActivePath();
-        return gestureCurrent();
     }
     internal virtual bool MovePointerInteraction(long identity, Func<InputPressRootStamp> captureRootStamp,
         double x, double y, LogicalBounds bounds, Action prepareGeometry, Func<bool> preparationCurrent,
@@ -624,13 +598,6 @@ public class UiElement : UiNode
     }
     internal virtual void PreparePointerGeometry(LogicalBounds bounds, TextBoxGeometryPreparer? prepareTextBox,
         TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent) { }
-    internal virtual bool PreparePointerInteractionGeometry(Func<LogicalBounds> resolveBounds,
-        TextBoxGeometryPreparer? prepareTextBox, TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent,
-        out LogicalBounds bounds)
-    {
-        bounds = default;
-        return false;
-    }
     internal virtual bool BeginPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
         LogicalBounds bounds, Func<bool> continuationCurrent, PointerClickInfo? clickInfo = null,
         bool extendSelection = false, LogicalBounds? clip = null) => false;
