@@ -323,54 +323,94 @@ internal sealed class ProjectWorkbenchView : IDisposable
             return;
         }
 
+        var request = new FolderLoadRequest(++_folderRequestId);
+        _folderLoad = request;
         _openBusy = true;
         _openFolder.IsEnabled = false;
         RefreshProjectActions();
-        _ = SelectFolderAsync(window, window.Posts);
+        _ = SelectFolderAsync(request, window);
     }
 
-    private async Task SelectFolderAsync(UiWindow window, UiPostHandle ownerPosts)
+    private async Task SelectFolderAsync(FolderLoadRequest request, UiWindow window)
     {
         UiFilePickerResult result;
         try
         {
+#if WINDOWS
+            CancellationToken pickerCancellation = _nativeFolderPicker ? CancellationToken.None : request.Token;
+#else
+            CancellationToken pickerCancellation = request.Token;
+#endif
             result = await window.PickFileAsync(new UiFilePickerOptions(
                 UiFilePickerMode.OpenFolder,
                 provider: _nativeFolderPicker ? UiFilePickerProvider.Native : UiFilePickerProvider.Gubb,
-                startingDirectory: _testFixtureRoot)).ConfigureAwait(false);
+                startingDirectory: _testFixtureRoot), pickerCancellation).ConfigureAwait(false);
         }
         catch (Exception error)
         {
-            ownerPosts.TryPost(() => CompleteFolderSelection(window, null, error));
+            bool delivered = await TryDeliverFolderActionAsync(request,
+                () => CompleteFolderSelection(request, window, null, error)).ConfigureAwait(false);
+            if (!delivered) request.Dispose();
             return;
         }
 
-        ownerPosts.TryPost(() => CompleteFolderSelection(window, result, null));
+        bool selectionDelivered = await TryDeliverFolderActionAsync(request,
+            () => CompleteFolderSelection(request, window, result, null)).ConfigureAwait(false);
+        if (!selectionDelivered) request.Dispose();
     }
 
-    private void CompleteFolderSelection(UiWindow window, UiFilePickerResult? result, Exception? failure)
+    private async Task<bool> TryDeliverFolderActionAsync(FolderLoadRequest request, Action deliver)
     {
+        while (!request.IsRetired)
+        {
+            try
+            {
+                UiPostHandle? posts = _posts;
+                if (posts is null) return false;
+                if (posts.TryPost(deliver)) return true;
+            }
+            catch (Exception)
+            {
+                // Retry failed wakes until the operation is retired or its window closes.
+            }
+
+            try { await Task.Delay(TimeSpan.FromMilliseconds(50), request.DeliveryToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return false; }
+        }
+
+        return false;
+    }
+
+    private void CompleteFolderSelection(FolderLoadRequest request, UiWindow window,
+        UiFilePickerResult? result, Exception? failure)
+    {
+        if (!ReferenceEquals(_folderLoad, request))
+        {
+            request.Dispose();
+            return;
+        }
+
         if (!ReferenceEquals(_window, window) || !IsLiveWindow())
         {
-            FinishFolderOpen();
+            FinishFolderSelection(request);
             return;
         }
         if (IsDirty)
         {
-            FinishFolderOpen();
+            FinishFolderSelection(request);
             SetStatus("Cannot open that folder: the current document changed while the picker was open. Save or revert first.");
             return;
         }
         if (failure is not null)
         {
-            FinishFolderOpen();
+            FinishFolderSelection(request);
             SetStatus($"Folder picker failed: {failure.Message}");
             return;
         }
 
         if (result is not { Status: UiFilePickerStatus.Selected, Path: { } folderPath })
         {
-            FinishFolderOpen();
+            FinishFolderSelection(request);
             SetStatus(result?.Status switch
             {
                 UiFilePickerStatus.Cancelled => "Folder selection cancelled.",
@@ -381,12 +421,19 @@ internal sealed class ProjectWorkbenchView : IDisposable
             return;
         }
 
-        var request = new FolderLoadRequest(++_folderRequestId);
-        _folderLoad = request;
         _cancelScan.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _cancelScan.IsEnabled = true;
         SetStatus($"Listing {folderPath}…");
+        request.StartScan();
         _ = LoadFolderAsync(request, folderPath);
+    }
+
+    private void FinishFolderSelection(FolderLoadRequest request)
+    {
+        if (ReferenceEquals(_folderLoad, request)) _folderLoad = null;
+        request.Retire();
+        request.Dispose();
+        FinishFolderOpen();
     }
 
     private async Task LoadFolderAsync(FolderLoadRequest request, string folderPath)
@@ -411,21 +458,8 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
         try
         {
-            while (!request.IsRetired)
-            {
-                try
-                {
-                    UiPostHandle? posts = _posts;
-                    if (posts is null) break;
-                    if (posts.TryPost(() => CompleteFolderLoad(request, snapshot, failure, cancelled))) return;
-                }
-                catch (Exception)
-                {
-                    // The host may stop accepting UI posts during close; retirement ends retries.
-                }
-                try { await Task.Delay(TimeSpan.FromMilliseconds(50), request.DeliveryToken).ConfigureAwait(false); }
-                catch (OperationCanceledException) { break; }
-            }
+            await TryDeliverFolderActionAsync(request,
+                () => CompleteFolderLoad(request, snapshot, failure, cancelled)).ConfigureAwait(false);
         }
         finally { request.Dispose(); }
     }
@@ -583,7 +617,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
         ++_folderRequestId;
         FolderLoadRequest? request = _folderLoad;
         _folderLoad = null;
-        request?.Retire();
+        if (request is not null)
+        {
+            request.Retire();
+            if (!request.IsScanning) request.Dispose();
+        }
         _openBusy = false;
     }
 
@@ -1193,6 +1231,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         private bool _disposed;
         private bool _retired;
         private bool _cancelled;
+        private bool _scanning;
         internal FolderLoadRequest(long id)
         {
             Id = id;
@@ -1204,6 +1243,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
         internal CancellationToken DeliveryToken => _deliveryToken;
         internal bool IsRetired { get { lock (_gate) return _retired; } }
         internal bool IsCancellationRequested { get { lock (_gate) return _cancelled; } }
+        internal bool IsScanning { get { lock (_gate) return _scanning; } }
+        internal void StartScan()
+        {
+            lock (_gate) _scanning = true;
+        }
         internal void Cancel()
         {
             lock (_gate)
