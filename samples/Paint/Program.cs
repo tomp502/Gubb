@@ -4,7 +4,11 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
+#if WINDOWS
 using Gubb.Hosting.Win32;
+#else
+using Gubb.Hosting.Wayland;
+#endif
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
@@ -30,8 +34,12 @@ internal static class Program
         try
         {
             app = new PaintApplication(useGdi);
+#if WINDOWS
             context = Win32Hosting.CreateContext(useGdi ? Win32Hosting.CreateGdiRendering() : VulkanHosting.CreateRendering(),
                 new UiContextOptions());
+#else
+            context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#endif
             UiWindow window = context.OpenWindow(UiContent.Automatic(app.Root), new UiWindowOptions(useGdi ? "Gubb Paint (GDI)" : "Gubb Paint (Vulkan)", 584, 660,
                 Frame: frame)
             {
@@ -124,6 +132,13 @@ internal static class Program
             }
         }
 
+#if !WINDOWS
+        if (renderer == "gdi")
+        {
+            error = "The GDI renderer is available only on Windows.";
+            return false;
+        }
+#endif
         useGdi = renderer == "gdi";
         frame = selectedFrame ?? (useGdi ? UiFrameMode.Native : UiFrameMode.GubbDrawn);
         return true;

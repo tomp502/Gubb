@@ -5,7 +5,11 @@ using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
+#if WINDOWS
 using Gubb.Hosting.Win32;
+#else
+using Gubb.Hosting.Wayland;
+#endif
 using Gubb.Themes;
 using Gubb.Ui;
 
@@ -165,7 +169,11 @@ internal sealed class TimingMonitorController(UiTimingReadHandle readHandle)
             {
                 var view = new TimingMonitorView(owner._sourceThread);
                 root = view.Root;
+#if WINDOWS
                 context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#else
+                context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#endif
                 lock (owner._gate)
                 {
                     _context = context;

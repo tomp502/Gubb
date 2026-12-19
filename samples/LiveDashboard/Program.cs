@@ -3,7 +3,11 @@ using System.Globalization;
 using System.Reflection;
 using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
+#if WINDOWS
 using Gubb.Hosting.Win32;
+#else
+using Gubb.Hosting.Wayland;
+#endif
 using Gubb.Ui;
 
 namespace Gubb.LiveDashboard;
@@ -25,7 +29,16 @@ internal static class Program
             Console.Error.WriteLine("Usage: Gubb.LiveDashboard [--renderer gdi|vulkan]");
             return 2;
         }
-        string rendererName = useGdi ? "Win32 GDI" : "Vulkan automatic (device name unavailable)";
+#if WINDOWS
+        string rendererName = useGdi ? "Win32 GDI" : "Win32 Vulkan";
+#else
+        if (useGdi)
+        {
+            Console.Error.WriteLine("The GDI renderer is available only on Windows.");
+            return 2;
+        }
+        string rendererName = "Wayland Vulkan";
+#endif
         DashboardView? view = null;
         PriceFlashes? flashes = null;
         QuietPriceFeed? quiet = null;
@@ -52,8 +65,12 @@ internal static class Program
         {
             view = new DashboardView(showTimingMonitorControls);
             view.SetRows(PriceSimulation.CreateRows(24));
+#if WINDOWS
             context = Win32Hosting.CreateContext(useGdi ? Win32Hosting.CreateGdiRendering() : VulkanHosting.CreateRendering(),
                 new UiContextOptions());
+#else
+            context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#endif
             UiWindow window = context.OpenWindow(UiContent.Automatic(view.Root),
                 new UiWindowOptions($"Live dashboard · {ShortBuildId()}", 960, 600, Frame: UiFrameMode.GubbDrawn)
                 { ShowTimingDiagnostics = showTimingDiagnostics });
