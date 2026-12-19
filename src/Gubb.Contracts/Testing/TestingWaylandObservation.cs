@@ -2,8 +2,14 @@ namespace Gubb.UiPilot.Protocol;
 
 internal sealed record TestingWaylandObservation(string Marker, string RequestedTitle, long TitleRevision,
     uint SurfaceId, TestingWaylandGeometry Geometry, bool PointerEntered, bool KeyboardEntered,
-    long InputSequence, TestingWaylandInputBatch? Input)
+    long InputSequence, TestingWaylandInputBatch? Input, TestingWaylandKeyboardState? Keyboard = null)
 { }
+
+internal sealed record TestingWaylandKeyboardState(bool Shift, bool Control, bool Alt, bool Super,
+    bool LevelThree, bool CapsLock, bool NumLock, bool ScrollLock, TestingWaylandKeyMapping[] Keys);
+
+internal readonly record struct TestingWaylandKeyMapping(uint Code, uint Keysym, string Text,
+    uint ShiftedKeysym, string ShiftedText);
 
 // Content describes the actual native area; Viewport locates the app clip inside it. Values are surface-local logical units.
 internal readonly record struct TestingWaylandGeometry(long ConfigureGeneration, int SurfaceWidth, int SurfaceHeight,

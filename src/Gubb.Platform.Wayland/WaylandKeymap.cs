@@ -65,6 +65,49 @@ internal sealed class WaylandKeymap : IDisposable
     internal bool IsSpace(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0x20;
     internal bool IsRepeatable(uint evdevKey) => keymap != 0 && xkb_keymap_key_repeats(keymap, checked(evdevKey + 8)) != 0;
     internal uint KeysymForKey(uint evdevKey) => state == 0 ? 0 : xkb_state_key_get_one_sym(state, checked(evdevKey + 8));
+    internal (uint Code, uint Keysym, string Text, uint ShiftedKeysym, string ShiftedText)[] TestingMappings()
+    {
+        if (keymap == 0 || state == 0) return [];
+
+        nint baseState = xkb_state_new(keymap);
+        if (baseState == 0) throw new InvalidOperationException("xkb_state_new failed while observing the active testing keymap.");
+        nint shiftedState = xkb_state_new(keymap);
+        if (shiftedState == 0)
+        {
+            xkb_state_unref(baseState);
+            throw new InvalidOperationException("xkb_state_new failed while observing shifted testing keys.");
+        }
+
+        try
+        {
+            uint lockedModifiers = xkb_state_serialize_mods(state, 1u << 2);
+            uint layout = xkb_state_serialize_layout(state, 1u << 3);
+            uint shiftIndex = xkb_keymap_mod_get_index(keymap, "Shift");
+            uint shiftMask = shiftIndex < 32 ? 1u << checked((int)shiftIndex) : 0;
+            xkb_state_update_mask(baseState, 0, 0, lockedModifiers, 0, 0, layout);
+            xkb_state_update_mask(shiftedState, shiftMask, 0, lockedModifiers, 0, 0, layout);
+
+            var mappings = new (uint Code, uint Keysym, string Text, uint ShiftedKeysym, string ShiftedText)[127];
+            for (uint code = 1; code <= mappings.Length; code++)
+                mappings[code - 1] = (code, KeysymForKey(code), TextForKey(code),
+                    xkb_state_key_get_one_sym(shiftedState, checked(code + 8)), TextForStateKey(shiftedState, code));
+            return mappings;
+        }
+        finally
+        {
+            xkb_state_unref(shiftedState);
+            xkb_state_unref(baseState);
+        }
+    }
+
+    private static unsafe string TextForStateKey(nint keyState, uint evdevKey)
+    {
+        const int capacity = 16;
+        byte* buffer = stackalloc byte[capacity];
+        buffer[0] = 0;
+        int length = xkb_state_key_get_utf8(keyState, checked(evdevKey + 8), (nint)buffer, capacity);
+        return length > 0 && length < capacity ? Marshal.PtrToStringUTF8((nint)buffer) ?? string.Empty : string.Empty;
+    }
     internal bool IsF6(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0xFFC3;
     internal bool IsF10(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0xFFC7;
     internal bool IsMenuKey(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0xFF67;
@@ -157,6 +200,9 @@ internal sealed class WaylandKeymap : IDisposable
     internal bool HasLevelThreeModifier => state != 0 &&
         (xkb_state_mod_name_is_active(state, "LevelThree", 1u << 3) > 0 ||
          xkb_state_mod_name_is_active(state, "Mod5", 1u << 3) > 0);
+    internal bool CapsLockLocked => state != 0 && xkb_state_mod_name_is_active(state, "Lock", 1u << 2) > 0;
+    internal bool NumLockLocked => state != 0 && xkb_state_mod_name_is_active(state, "NumLock", 1u << 2) > 0;
+    internal bool ScrollLockLocked => state != 0 && xkb_state_mod_name_is_active(state, "ScrollLock", 1u << 2) > 0;
     internal void Modifiers(uint depressed, uint latched, uint locked, uint group)
     {
         if (state == 0) return;

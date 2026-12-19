@@ -102,13 +102,55 @@ internal sealed class LinuxUInputDevice : IDisposable
 
     internal void Press(uint code, Action<int, int> recordInsertion)
     {
+        Press([code], recordInsertion);
+    }
+
+    internal void Press(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
+    {
         if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
-        _heldKeys.Add(code);
-        WriteInputEvent(EvKey, checked((int)code), 1, recordInsertion);
-        WriteInputEvent(EvSyn, 0, 0, null);
-        WriteInputEvent(EvKey, checked((int)code), 0, recordInsertion);
-        WriteInputEvent(EvSyn, 0, 0, null);
-        _heldKeys.Remove(code);
+        if (codes.Count == 0) throw new ArgumentException("At least one Linux virtual key is required.", nameof(codes));
+
+        var distinctCodes = new HashSet<uint>();
+        foreach (uint code in codes)
+        {
+            _ = checked((int)code);
+            if (!distinctCodes.Add(code)) throw new InvalidOperationException("A Linux virtual key appears more than once in one press.");
+        }
+        foreach (uint code in codes) _heldKeys.Add(code);
+
+        try
+        {
+            foreach (uint code in codes)
+                WriteInputEvent(EvKey, checked((int)code), 1, recordInsertion);
+            WriteEvent(EvSyn, 0, 0);
+
+            for (int index = codes.Count - 1; index >= 0; index--)
+            {
+                uint code = codes[index];
+                WriteInputEvent(EvKey, checked((int)code), 0, recordInsertion);
+                _heldKeys.Remove(code);
+            }
+            WriteEvent(EvSyn, 0, 0);
+        }
+        finally
+        {
+            ReleaseHeldKeySequence(codes, recordInsertion);
+        }
+    }
+
+    private void ReleaseHeldKeySequence(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
+    {
+        bool releasedAny = false;
+        for (int index = codes.Count - 1; index >= 0; index--)
+        {
+            uint code = codes[index];
+            if (!_heldKeys.Contains(code)) continue;
+
+            WriteInputEvent(EvKey, checked((int)code), 0, recordInsertion);
+            _heldKeys.Remove(code);
+            releasedAny = true;
+        }
+        if (releasedAny) WriteEvent(EvSyn, 0, 0);
     }
 
     internal void PressCloseShortcut(Action<int, int>? recordInsertion = null)
