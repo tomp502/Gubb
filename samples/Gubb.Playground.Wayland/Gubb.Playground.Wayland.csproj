@@ -13,6 +13,7 @@
     <Compile Include="../Shared/RichTextViewFormSample.cs" Link="RichTextViewFormSample.cs" />
     <Compile Include="../Shared/RichTextEditorFormSample.cs" Link="RichTextEditorFormSample.cs" />
     <Compile Include="../Shared/TreeViewFormSample.cs" Link="TreeViewFormSample.cs" />
+    <Compile Include="../Shared/CollectionsAcceptanceFormSample.cs" Link="CollectionsAcceptanceFormSample.cs" />
     <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
     <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
     <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" />
