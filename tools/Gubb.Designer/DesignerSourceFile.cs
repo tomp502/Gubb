@@ -31,6 +31,7 @@ internal static class DesignerSourceFile
         internal Snapshot Replace()
         {
             string temporaryPath = _temporaryPath ?? throw new InvalidOperationException("The staged file has already been replaced or disposed.");
+            PreserveExistingUnixAccess(temporaryPath, Snapshot.FullPath);
             File.Move(temporaryPath, Snapshot.FullPath, overwrite: true);
             _temporaryPath = null;
             return Snapshot;
@@ -105,7 +106,7 @@ internal static class DesignerSourceFile
         string directory = Path.GetDirectoryName(snapshot.FullPath)
             ?? throw new InvalidOperationException("The HTML destination has no parent directory.");
         string temporaryPath = Path.Combine(directory, $".{Path.GetFileName(snapshot.FullPath)}.{Guid.NewGuid():N}.tmp");
-        var file = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        FileStream file = CreateStagingFile(temporaryPath);
         try
         {
             using (file)
@@ -124,6 +125,34 @@ internal static class DesignerSourceFile
             }
             throw;
         }
+    }
+
+    private static FileStream CreateStagingFile(string temporaryPath)
+    {
+        if (!OperatingSystem.IsLinux())
+            return new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+
+        const UnixFileMode ownerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            UnixCreateMode = ownerReadWrite
+        };
+        return new FileStream(temporaryPath, options);
+    }
+
+    private static void PreserveExistingUnixAccess(string temporaryPath, string destinationPath)
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists(destinationPath)) return;
+
+        const UnixFileMode accessPermissions =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        UnixFileMode mode = File.GetUnixFileMode(destinationPath) & accessPermissions;
+        File.SetUnixFileMode(temporaryPath, mode);
     }
 
     private static Snapshot CreateSnapshot(string fullPath, ReadOnlySpan<byte> bytes, string? source, EncodingKind encoding) =>

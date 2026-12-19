@@ -484,11 +484,11 @@ public sealed class GubbTestWindow
     public Task<GubbTestMenuSnapshot?> ReadMenuAsync(CancellationToken cancellationToken = default) =>
         _session.ReadMenuAsync(_dialogToken, cancellationToken);
 
-    /// <summary>Reads committed client geometry and verifies it against the exact Win32 window.</summary>
+    /// <summary>Reads committed client geometry and verifies it against the selected native window.</summary>
     /// <param name="cancellationToken">Cancels the bounded observation.</param>
     /// <returns>Current logical client size, physical pixel size, scale and geometry revision.</returns>
-    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process.</remarks>
-    /// <exception cref="NotSupportedException">The selected test host does not expose Win32 window geometry.</exception>
+    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Win32 geometry is checked against the current HWND and process; Wayland geometry is checked against the authenticated surface and application window.</remarks>
+    /// <exception cref="NotSupportedException">The selected test host does not expose native window geometry.</exception>
     public Task<GubbTestWindowGeometry> ReadGeometryAsync(CancellationToken cancellationToken = default)
     {
         if (_dialogToken is not null) throw new NotSupportedException("Window geometry is available for the ordinary main window only.");
@@ -1699,7 +1699,7 @@ public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, str
 
 /// <summary>Current committed client geometry paired with the exact native window identity.</summary>
 /// <param name="Id">Window identity reported by the authenticated host.</param>
-/// <param name="Handle">The exact Win32 HWND verified with <paramref name="ProcessId"/>.</param>
+/// <param name="Handle">The exact Win32 HWND, or zero for a Wayland surface, verified with <paramref name="ProcessId"/>.</param>
 /// <param name="ProcessId">Process that owns the window.</param>
 /// <param name="Host">Current host name.</param>
 /// <param name="Renderer">Current renderer name.</param>

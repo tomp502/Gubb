@@ -448,7 +448,6 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     {
         if (composeTarget is { } target && ReferenceEquals(target.Window, window)) ResetCompose();
         NativeWindowDropClosed(window);
-        if (ReferenceEquals(testingWindow, window)) testingWindow = null;
         windows.Remove(window);
     }
     internal WaylandNativeWindow? FindWindow(UiWindow window) => windows.FirstOrDefault(candidate => ReferenceEquals(candidate.Client.OrdinaryWindow, window) && !candidate.IsDestroyed);

@@ -341,6 +341,12 @@ internal sealed class UiFilePickerBrowser : IDisposable
         if (!initialPathIsValid) return;
         if (!string.IsNullOrEmpty(_suggestedFileName)) SetFileName(_suggestedFileName, fromSelection: false);
         Control initialFocus = _mode == UiFilePickerMode.OpenFolder ? _browser.Location : _fileName;
+        if (_mode == UiFilePickerMode.OpenFolder)
+        {
+            child.ArmAuthoredAutofocus(initialFocus, initialFocus.AttachmentVersion);
+            return;
+        }
+
         if (child.TryFocus(initialFocus) && _mode == UiFilePickerMode.SaveAs && !_initialSuggestionSelectionDone)
         {
             _initialSuggestionSelectionDone = true;

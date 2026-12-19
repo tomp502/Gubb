@@ -151,7 +151,28 @@ internal static partial class Program
     private static bool TryParseRunSnapshotId(string value, out Guid id) =>
         Guid.TryParseExact(value, "N", out id) && string.Equals(value, id.ToString("N"), StringComparison.Ordinal);
 
-    private static string RunPresentationSnapshotPath(Guid id) => Path.Combine(Path.GetTempPath(), "Gubb.Designer", $"{id:N}.run.json");
+    private static string RunPresentationDirectoryPath(Guid id) => Path.Combine(Path.GetTempPath(), $"Gubb.Designer-{id:N}");
+    private static string RunPresentationSnapshotPath(Guid id) => Path.Combine(RunPresentationDirectoryPath(id), "snapshot.run.json");
+
+    private static void CreateRunPresentationDirectory(Guid id)
+    {
+        string directory = RunPresentationDirectoryPath(id);
+        if (OperatingSystem.IsLinux())
+        {
+            const UnixFileMode privateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Directory.CreateDirectory(directory, privateDirectory);
+            return;
+        }
+
+        Directory.CreateDirectory(directory);
+    }
+
+    private static void DeleteRunPresentationSnapshot(string path)
+    {
+        File.Delete(path);
+        string? directory = Path.GetDirectoryName(path);
+        if (directory is not null && Directory.Exists(directory)) Directory.Delete(directory);
+    }
 
     private static int RunPrivateCompiled(Guid snapshotId)
     {
@@ -173,7 +194,7 @@ internal static partial class Program
         }
         finally
         {
-            try { File.Delete(presentationPath); }
+            try { DeleteRunPresentationSnapshot(presentationPath); }
             catch (Exception error)
             {
                 try { Console.Error.WriteLine($"Run snapshot cleanup failed: {error}"); }
@@ -5337,7 +5358,8 @@ internal static partial class Program
                 Guid runId = Guid.NewGuid();
                 string snapshotId = runId.ToString("N");
                 snapshotPath = RunPresentationSnapshotPath(runId);
-                Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath)!);
+                CreateRunPresentationDirectory(runId);
+                ownsSnapshot = true;
                 var snapshot = new PrivateRunSnapshot(1, EncodeCompiledDescription(_description), _appliedFrameSettings.Title,
                     _appliedFrameSettings.ThemeName, _appliedFrameSettings.Mode,
                     Math.Max(1, _frameClientRequest.Width), Math.Max(1, _frameClientRequest.Height),
@@ -5348,7 +5370,6 @@ internal static partial class Program
                     throw new InvalidDataException("The private Designer Run snapshot exceeds its 50 MiB limit.");
                 using (var output = new FileStream(snapshotPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    ownsSnapshot = true;
                     output.Write(snapshotBytes);
                 }
                 string process = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the current executable.");
@@ -5383,7 +5404,7 @@ internal static partial class Program
                 string message = error.Message;
                 if (ownsSnapshot && snapshotPath is not null)
                 {
-                    try { File.Delete(snapshotPath); }
+                    try { DeleteRunPresentationSnapshot(snapshotPath); }
                     catch (Exception cleanupError) { message += $" Snapshot cleanup failed: {cleanupError.Message}"; }
                 }
                 SetStatus(message);
@@ -5427,7 +5448,7 @@ internal static partial class Program
             {
                 if (exited)
                 {
-                    try { File.Delete(snapshotPath); }
+                    try { DeleteRunPresentationSnapshot(snapshotPath); }
                     catch (Exception error) { status += $" Run snapshot cleanup failed: {error.Message}"; }
                 }
                 child.Dispose();
