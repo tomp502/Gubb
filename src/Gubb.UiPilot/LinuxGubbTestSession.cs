@@ -56,11 +56,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         bool binaryPayloadPending = false;
         try
         {
-            await TestingProtocol.WriteAsync(pipe, new TestingRequest
+            TestingObservation observation = await ObservePipeAsync(new TestingRequest
             {
                 SurfaceScreenshotProtocol = TestingProtocol.SurfaceScreenshotProtocolName
             }, token).ConfigureAwait(false);
-            TestingObservation observation = await TestingProtocol.ReadAsync<TestingObservation>(pipe, token).ConfigureAwait(false);
             binaryPayloadPending = observation.Status == "ok";
             if (observation.Status != "ok" || observation.Window is not { Host: "Wayland", Handle: 0 } window ||
                 observation.Wayland is not { } wayland || observation.SurfaceScreenshot is not { } metadata)
@@ -498,6 +497,23 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
     }
 
+    private async Task<TestingWaylandObservation> MoveAwayIfAlreadyAtAsync(int x, int y,
+        TestingWaylandObservation expected, ActionAttempt attempt, CancellationToken token,
+        string? dialogToken = null)
+    {
+        if (_lastPointer != (x, y)) return expected;
+
+        int awayX = x <= 65279 ? x + 256 : x - 256;
+        var away = await MoveAndObserveAsync(awayX, y, expected, expected.InputSequence,
+            requireEntry: false, token, dialogToken, attempt).ConfigureAwait(false);
+        if (away.Observation is not
+            { Status: "ok", Window: { } window, Wayland: { } wayland } ||
+            window.Id != _windowId || wayland.SurfaceId != expected.SurfaceId)
+            throw new InvalidOperationException("The authenticated Wayland window changed while moving away from a repeated pointer point.");
+
+        return wayland;
+    }
+
     private bool TryGetUsableCurrentMotion(TestingObservation observation, TestingWaylandObservation expected,
         long after, string windowId, bool requireEntry, out TestingWaylandInputReceipt motion)
     {
@@ -684,7 +700,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     }
 
     private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token,
-        string? dialogToken = null, string? dialogPart = null, string? dialogLabel = null, string? dialogPartIdentity = null)
+        string? dialogToken = null, string? dialogPart = null, string? dialogLabel = null, string? dialogPartIdentity = null,
+        string? textTargetKind = null, TestingControlState? expectedControlState = null,
+        TestingTextEditorInputFocusState? expectedEditorFocus = null)
     {
         while (true)
         {
@@ -693,7 +711,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
                 DialogPart = dialogPart,
                 DialogLabel = dialogLabel,
-                DialogPartIdentity = dialogPartIdentity
+                DialogPartIdentity = dialogPartIdentity,
+                ControlStateProtocol = textTargetKind == "TextBox" ? TestingProtocol.ControlStateProtocolName : null,
+                TextEditorScrollProtocol = textTargetKind == "TextEditor"
+                    ? TestingProtocol.TextEditorScrollDriverProtocolName : null
             };
             TestingObservation observation = await ObserveAsync(request, attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
             if (observation.Status == "ok" && observation.Wayland?.Keyboard is null)
@@ -705,8 +726,38 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             {
                 if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
                     throw new InvalidOperationException("The Wayland keyboard has a held modifier; no key was sent.");
-                if (id is not null && observation.Element is not { Enabled: true, Visible: true, Focused: true })
-                    throw new InvalidOperationException($"The exact text target '{CleanNullable(id)}' is not the focused enabled control.");
+                if (id is not null)
+                {
+                    if (observation.Element is not { Enabled: true, Visible: true, Focused: true } element)
+                        throw new InvalidOperationException($"The exact text target '{CleanNullable(id)}' is not the focused enabled control.");
+                    if (element.Kind is not ("TextBox" or "TextEditor"))
+                        throw new InvalidOperationException("Typing is supported only for a focused TextBox or TextEditor.");
+                    if (textTargetKind is not null && element.Kind != textTargetKind)
+                        throw new InvalidOperationException("The text target changed kind during input; no further character was sent.");
+
+                    if (textTargetKind == "TextBox")
+                    {
+                        if (observation.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
+                            observation.ControlState is not { } state || state.WindowId != observation.Window?.Id ||
+                            !state.Enabled || !state.Visible || !state.Focused || state.TextReadOnly != false ||
+                            state.Identity <= 0 || state.Attachment <= 0)
+                            throw new InvalidOperationException("The exact TextBox is not writable and focused with its current Wayland identity.");
+                        if (expectedControlState is { } expected &&
+                            (state.Identity != expected.Identity || state.Attachment != expected.Attachment))
+                            throw new InvalidOperationException("The TextBox was replaced during input; no further character was sent.");
+                    }
+                    else if (textTargetKind == "TextEditor")
+                    {
+                        if (observation.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollDriverProtocolName ||
+                            observation.TextEditorInputFocus is not
+                                { ElementIdentity: > 0, ElementAttachment: > 0, Focused: true, IsReadOnly: false } editorFocus)
+                            throw new InvalidOperationException("The exact TextEditor is no longer the writable focused Wayland editor.");
+                        if (expectedEditorFocus is { } expected &&
+                            (editorFocus.ElementIdentity != expected.ElementIdentity ||
+                             editorFocus.ElementAttachment != expected.ElementAttachment))
+                            throw new InvalidOperationException("The TextEditor was replaced during input; no further character was sent.");
+                    }
+                }
                 return observation;
             }
             if (observation.Status is not ("ok" or "not-ready"))
@@ -878,6 +929,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         if (x is not null && evidence.TargetMotion is null)
             throw new InvalidOperationException("The click has no authenticated pointer-motion receipt to bind its button pair.");
         long cursor = before.InputSequence;
+        long receiptAfterSequence = cumulativeEvents is { Count: > 0 }
+            ? cumulativeEvents[0].Sequence - 1
+            : evidence.AfterSequence;
+        GubbTestWaylandInput receiptEvidence = evidence with { AfterSequence = receiptAfterSequence };
         var events = new List<GubbTestWaylandEvent>(2);
         while (true)
         {
@@ -927,7 +982,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 events.Add(receivedEvent);
                 cumulativeEvents?.Add(receivedEvent);
                 GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
-                Update(attempt, step => step with { WaylandInput = evidence with { Events = retainedEvents } });
+                Update(attempt, step => step with { WaylandInput = receiptEvidence with { Events = retainedEvents } });
             }
             if (observed.Status == "not-ready")
             {
@@ -947,7 +1002,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 if (!completeInput && !closingEscapeDown)
                     throw new InvalidOperationException("The Wayland dialog retired before its required input receipt was confirmed.");
                 GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
-                Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = retainedEvents } });
+                Update(attempt, step => step with { WaylandInput = receiptEvidence with { Status = "confirmed", Events = retainedEvents } });
                 return;
             }
             if (pointerLeft || keyboardFocusChanged)
@@ -960,12 +1015,14 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException("The authenticated Wayland keyboard focus was lost during input delivery confirmation.");
             bool blocked = window.InputBlocked;
             bool pointerPairInProgress = kind == "pointer-button" && events.Count > 0 && events.Count <= expectedEvents.Count;
+            bool waitingForAdmittedPointerPair = kind == "pointer-button" && allowBlockedAfterInput &&
+                events.Count < expectedEvents.Count;
             bool allowedKeyboardPairStarted = kind == "keyboard-key" && allowBlockedAfterInput && events.Count > 0;
             bool waitingForAdmittedPopupKey = kind == "keyboard-key" && allowBlockedAfterInput &&
                 allowBlockedAtAdmission && events.Count == 0;
             bool waitingForAdmittedPromptClick = kind == "pointer-button" && allowBlockedAfterInput &&
                 allowBlockedAtAdmission && events.Count == 0;
-            if (blocked && !pointerPairInProgress && !allowedKeyboardPairStarted &&
+            if (blocked && !pointerPairInProgress && !waitingForAdmittedPointerPair && !allowedKeyboardPairStarted &&
                 !waitingForAdmittedPopupKey && !waitingForAdmittedPromptClick)
                 throw new InvalidOperationException("An input blocker appeared outside the confirmed pointer-button or explicitly allowed typed-key sequence.");
             if (events.Count == expectedEvents.Count && (!blocked || allowBlockedAfterInput))
@@ -995,7 +1052,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                         if (finalBatch.Any(receipt => receipt.Kind is not ("pointer-leave" or "keyboard-leave")))
                             throw new InvalidOperationException("Unexpected Wayland input followed the dialog action before verified retirement.");
                         GubbTestWaylandEvent[] finalRetainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
-                        Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = finalRetainedEvents } });
+                        Update(attempt, step => step with { WaylandInput = receiptEvidence with { Status = "confirmed", Events = finalRetainedEvents } });
                         return;
                     }
                     if (finalBatch.Any(receipt => receipt.Kind == "pointer-leave"))
@@ -1018,7 +1075,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                         targetFocusChanged)
                         throw new InvalidOperationException("The delivered Wayland input left its authenticated surface, focus, or input state.");
                     GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
-                    Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = retainedEvents } });
+                    Update(attempt, step => step with { WaylandInput = receiptEvidence with { Status = "confirmed", Events = retainedEvents } });
                     return;
                 }
             }
@@ -1120,17 +1177,35 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
         TestingObservation initial = await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel)
             .ConfigureAwait(false);
+        if (initial.Element?.Kind is not ("TextBox" or "TextEditor"))
+            throw new InvalidOperationException("Typing is supported only for a focused TextBox or TextEditor.");
+
+        string? targetKind = dialogPart is null ? initial.Element.Kind : null;
         string? partIdentity = dialogPart is null || initial.Element is not { } initialPart
             ? null
             : CheckPartIdentity(dialogPart, null, initialPart);
-        KeyStroke[] strokes = ResolveText(text, initial.Wayland!.Keyboard!);
+        TestingObservation firstInput = initial;
+        if (targetKind is not null)
+        {
+            firstInput = await ObserveKeyboardReadyAsync(id, attempt, token, textTargetKind: targetKind)
+                .ConfigureAwait(false);
+        }
+
+        TestingControlState? expectedControlState = targetKind == "TextBox"
+            ? firstInput.ControlState ?? throw new InvalidDataException("The host omitted the typed TextBox identity.")
+            : null;
+        TestingTextEditorInputFocusState? expectedEditorFocus = targetKind == "TextEditor"
+            ? firstInput.TextEditorInputFocus ?? throw new InvalidDataException("The host omitted the typed TextEditor focus identity.")
+            : null;
+        KeyStroke[] strokes = ResolveText(text, firstInput.Wayland!.Keyboard!);
         var confirmedEvents = new List<GubbTestWaylandEvent>();
         for (int index = 0; index < strokes.Length; index++)
         {
             TestingObservation before = index == 0
-                ? initial
+                ? firstInput
                 : await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
-                    partIdentity).ConfigureAwait(false);
+                    partIdentity, targetKind, expectedControlState, expectedEditorFocus).ConfigureAwait(false);
+
             TestingWaylandObservation wayland = before.Wayland!;
             KeyStroke current = ResolveText(text[index].ToString(), wayland.Keyboard!)[0];
             if (current != strokes[index])

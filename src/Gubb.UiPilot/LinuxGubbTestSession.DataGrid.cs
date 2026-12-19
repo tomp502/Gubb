@@ -215,6 +215,7 @@ internal sealed partial class LinuxGubbTestSession
             throw new InvalidOperationException("The requested DataGrid cell has no current Wayland hit admission.");
 
         (int x, int y) = map.ToInput(hitX, hitY, wayland.Geometry);
+        wayland = await MoveAwayIfAlreadyAtAsync(x, y, wayland, attempt, token).ConfigureAwait(false);
         var (moved, motion) = await MoveAndObserveAsync(x, y, wayland, wayland.InputSequence,
             requireEntry: true, token).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } currentWindow, Wayland: { } currentWayland,
