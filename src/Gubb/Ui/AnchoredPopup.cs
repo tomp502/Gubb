@@ -672,18 +672,11 @@ internal sealed class AnchoredPopupSession : IPopupSession
         _suspendedFocusRevision = _geometryRevision = 0;
         _opening = _cancelRequested = false;
         request?.Dispose();
-        if (_disposed) FinalizeDisposed();
-    }
-
-    private void FinalizeDisposed()
-    {
-        _consumedReleases.Clear();
-        _request?.Dispose();
-        _request = null;
-        _operation = null;
-        _pendingCommit = null;
-        ReleaseReferences();
-        _busy = false;
+        if (_disposed)
+        {
+            _consumedReleases.Clear();
+            _busy = false;
+        }
     }
 
     private void ReleaseReferences()

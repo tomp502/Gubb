@@ -85,7 +85,7 @@ public sealed partial class UiWindow
     {
         ControlCoordinator coordinator = _coordinator!;
         UiGeometrySnapshot geometry = _geometry!;
-        return new(coordinator, geometry.Public.ContentBounds, true, _interactionGeometryRevision,
+        return new(coordinator, geometry.Public.ContentBounds, _interactionGeometryRevision,
             () => { PopupHostFacts facts = ReadPopupHostFacts(); return facts with { MainCoordinatorCurrent = ReferenceEquals(_coordinator, coordinator) && facts.MainCoordinatorCurrent }; },
             () => { if (_state == UiWindowState.Open && ReferenceEquals(_coordinator, coordinator) && _geometry is { } current) UpdateCoordinator(current.Public.ContentBounds); },
             () => EndOwnedMenuNativeOwnership(session), () => _native?.Invalidate(),
@@ -118,15 +118,9 @@ public sealed partial class UiWindow
         }
     }
 
-    private bool CommitPendingPopupSession(IPopupSession session, long captureGeneration)
-    {
-        if (!ReferenceEquals(_popupSession, session) || _nativePointerCaptureGeneration != captureGeneration ||
-            _state != UiWindowState.Open || _coordinator is null || _geometry is null) return false;
-        bool committed = false;
-        try { committed = session.CommitPending(CreatePopupOperationContext(session)); }
-        finally { CompletePopupCommit(session, captureGeneration); }
-        return committed;
-    }
+    private bool CommitPendingPopupSession(IPopupSession session, long captureGeneration) =>
+        CommitPopupSession(session, captureGeneration,
+            () => session.CommitPending(CreatePopupOperationContext(session)));
 
     private void CompletePopupCommit(IPopupSession session, long captureGeneration)
     {
@@ -363,7 +357,8 @@ public sealed partial class UiWindow
         if (IsAccessibilityInputBlocked(owner) || session is null ||
             !session.TryGetAccessibilityCommit(owner, index, expectedRowAttachment, expectedPopupGeneration,
                 expectedSessionVersion, out int displayedRowIndex)) return false;
-        return CommitDropDownSession(session, displayedRowIndex, expectedSessionVersion, _nativePointerCaptureGeneration);
+        return CommitPopupSession(session, _nativePointerCaptureGeneration,
+            () => session.Commit(CreatePopupOperationContext(session), displayedRowIndex, expectedSessionVersion));
     }
 
     internal void CompletePopupActivation(bool pointerReleaseCompleted = false)
@@ -667,18 +662,12 @@ public sealed partial class UiWindow
         CancelPopupInput(restoreFocus);
     }
 
-    private bool CommitDropDownSession(DropDownListSession session, int index, long version, long captureGeneration)
-        => CommitDropDownSession(session, () => session.Commit(CreatePopupOperationContext(session), index, version), captureGeneration);
-
-    private bool CommitDropDownSession(DropDownListSession session, Func<bool> commit, long captureGeneration)
+    private bool CommitPopupSession(IPopupSession session, long captureGeneration, Func<bool> commit)
     {
         if (!ReferenceEquals(_popupSession, session) || _nativePointerCaptureGeneration != captureGeneration ||
-            _state != UiWindowState.Open || _coordinator is null || _geometry is null)
-            return false;
-        bool committed = false;
-        try { committed = commit(); }
+            _state != UiWindowState.Open || _coordinator is null || _geometry is null) return false;
+        try { return commit(); }
         finally { CompletePopupCommit(session, captureGeneration); }
-        return committed;
     }
 
     private PopupHostFacts ReadPopupHostFacts()

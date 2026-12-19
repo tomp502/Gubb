@@ -14,7 +14,7 @@ internal enum PopupOpenResult { Opened, Busy, Unavailable, InvalidOwner, NoItems
 internal readonly record struct PopupHostFacts(bool HostAlive, bool AcceptingInput, bool KeyboardFocused,
     bool NativeGestureActive, bool NativeInputBlocked, bool MainCoordinatorCurrent, long GeometryRevision);
 internal sealed record PopupOperationContext(ControlCoordinator MainCoordinator, LogicalBounds ContentBounds,
-    bool GeometryKnown, long GeometryRevision, Func<PopupHostFacts> ReadHostFacts, Action UpdateMainLayout,
+    long GeometryRevision, Func<PopupHostFacts> ReadHostFacts, Action UpdateMainLayout,
     Action EndNativeOwnership, Action RequestRepaint, Action BeforeSelectionCommit);
 
 internal interface IPopupSession : IDisposable
