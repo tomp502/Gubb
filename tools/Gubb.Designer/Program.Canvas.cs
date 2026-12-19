@@ -8,6 +8,7 @@ using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
+using System.Globalization;
 
 namespace Gubb.Designer;
 
@@ -166,12 +167,18 @@ internal static partial class Program
                     throw new InvalidOperationException("A source node and structure edit are required.");
                 if (!current.Matches(request))
                     throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before editing structure.");
-                if (!current.TryGetControlProperties(index, out _))
+                if ((uint)index >= (uint)current.Description.Nodes.Count)
                     throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
                 if (current.HasPartials || current.PartialNodes.Contains(index))
                     throw new InvalidOperationException("Structure edits on HTML partials are not supported.");
-                if (DesignerSourceEdits.IsAuthoredMenuNode(current.Description, index))
+                if (edit.Kind is "move" or "resize" && !current.TryGetControlProperties(index, out _))
+                    throw new InvalidOperationException("The selected source node has no visible canvas bounds.");
+                if (edit.Kind is "move" or "resize" && DesignerSourceEdits.IsAuthoredMenuNode(current.Description, index))
                     throw new InvalidOperationException("Authored menu controls cannot be edited in the canvas.");
+                if (edit.Kind is "delete" or "duplicate" && DesignerSourceEdits.IsAuthoredMenuNode(current.Description, index))
+                    throw new InvalidOperationException("Authored menu controls cannot be edited in the canvas.");
+                if (current.Description.Nodes[index].Kind is "tabview" or "splitcontainer")
+                    throw new InvalidOperationException("TabView and SplitContainer structure must be edited in HTML source.");
 
                 var discovered = new List<RelativeCssInput>();
                 CompileResult fresh = Compile(request, discovered);
@@ -179,13 +186,25 @@ internal static partial class Program
                     throw new InvalidOperationException("The HTML or resolved CSS changed after this canvas frame. Render it again before editing structure.");
 
                 string updated;
-                int? selectionIndex = index;
+                int? selectionSourceOffset = null;
+                Dictionary<string, string> duplicateIds = new(StringComparer.Ordinal);
+                Dictionary<string, string> duplicateGroups = new(StringComparer.Ordinal);
+                int? movedNodeOffset = null;
+                int? movedParentOffset = null;
+                int? moveParentIndex = null;
+                int? moveAfterIndex = null;
+                int? moveBeforeIndex = null;
                 switch (edit.Kind)
                 {
                     case "delete":
                         if (index == current.Description.RootNodeIndex)
                             throw new InvalidOperationException("The authored root cannot be deleted.");
-                        selectionIndex = FindParent(current.Description, index);
+                        int parentIndex = FindParent(current.Description, index);
+                        IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> parentSpans =
+                            DesignerSourceEdits.ReadSourceSpans(request.Html, current.Description, request.FormPath);
+                        if (!parentSpans.TryGetValue(parentIndex, out var selectedParentSpan))
+                            throw new InvalidOperationException("The surviving parent has no unambiguous source range.");
+                        selectionSourceOffset = selectedParentSpan.StartOffset;
                         updated = DesignerSourceEdits.RemoveSubtree(request.Html, current.Description, index);
                         break;
                     case "move":
@@ -194,6 +213,8 @@ internal static partial class Program
                         if (!CanvasDropResolver.TryResolve(current, request.DropX, request.DropY, out int parent,
                                 out int? after, out int? before, out _))
                             throw new InvalidOperationException("Move to an unambiguous ordinary div using block or non-wrapping flex layout.");
+                        if (after == index || before == index)
+                            return new CanvasResponse { RequestId = request.RequestId, Success = true, FrameId = current.FrameId };
                         if (index == parent || IsDescendant(current.Description, index, parent))
                             throw new InvalidOperationException("A control cannot be moved into itself or one of its descendants.");
                         int insertion = DesignerSourceEdits.ResolveInsertionOffset(request.Html, current.Description, parent, after, before);
@@ -202,15 +223,59 @@ internal static partial class Program
                         if (!spans.TryGetValue(index, out var span) || span.EndOffset <= span.StartOffset)
                             throw new InvalidOperationException("The selected subtree has no unambiguous source range.");
                         string markup = request.Html.Substring(span.StartOffset, span.EndOffset - span.StartOffset);
+                        if (!spans.TryGetValue(parent, out var parentSpan))
+                            throw new InvalidOperationException("The destination parent has no unambiguous source range.");
                         string without = DesignerSourceEdits.RemoveSubtree(request.Html, current.Description, index);
                         int adjustedOffset = insertion > span.StartOffset ? insertion - markup.Length : insertion;
                         updated = InsertAtSourceOffset(without, adjustedOffset, markup);
+                        selectionSourceOffset = adjustedOffset;
+                        movedNodeOffset = adjustedOffset;
+                        movedParentOffset = parentSpan.StartOffset > span.StartOffset
+                            ? parentSpan.StartOffset - markup.Length
+                            : parentSpan.StartOffset;
+                        moveParentIndex = parent;
+                        moveAfterIndex = after;
+                        moveBeforeIndex = before;
                         break;
                     case "resize":
                         updated = ApplyResize(request, current, index, edit);
                         break;
                     case "duplicate":
-                        throw new InvalidOperationException("Duplicating controls with authored IDs or references is not yet supported by this worker.");
+                        if (index == current.Description.RootNodeIndex)
+                            throw new InvalidOperationException("The authored root cannot be duplicated as a subtree.");
+                        int sourceParent = FindParent(current.Description, index);
+                        if (sourceParent < 0)
+                            throw new InvalidOperationException("The selected subtree has no authored parent.");
+                        int duplicateOffset = DesignerSourceEdits.ResolveInsertionOffset(request.Html,
+                            current.Description, sourceParent, index);
+                        IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> duplicateSpans =
+                            DesignerSourceEdits.ReadSourceSpans(request.Html, current.Description, request.FormPath);
+                        if (!duplicateSpans.TryGetValue(index, out var duplicateSpan) || duplicateSpan.EndOffset <= duplicateSpan.StartOffset)
+                            throw new InvalidOperationException("The selected subtree has no unambiguous source range.");
+                        int[] subtreeIndices = Enumerable.Range(0, current.Description.Nodes.Count)
+                            .Where(nodeIndex => nodeIndex == index || IsDescendant(current.Description, index, nodeIndex)).ToArray();
+                        List<string> reservedIds = new();
+                        foreach (int subtreeIndex in subtreeIndices)
+                        {
+                            string? oldId = current.Description.Nodes[subtreeIndex].Id;
+                            if (string.IsNullOrEmpty(oldId)) continue;
+                            string newId = NextId(current.Description, reservedIds.ToArray());
+                            duplicateIds.Add(oldId, newId);
+                            reservedIds.Add(newId);
+                        }
+                        foreach (string groupKey in subtreeIndices.SelectMany(subtreeIndex => current.Description.Nodes[subtreeIndex].Properties)
+                                     .Where(property => property.Key == "group-key" && property.Value.Value is string)
+                                     .Select(property => (string)property.Value.Value!).Distinct(StringComparer.Ordinal))
+                        {
+                            string groupId = NextRadioCopyGroupKey(current.Description,
+                                duplicateGroups.Values.ToArray(), duplicateGroups.Count);
+                            duplicateGroups.Add(groupKey, groupId);
+                        }
+                        string clonedMarkup = DesignerSourceEdits.CloneSubtreeMarkup(request.Html,
+                            current.Description, index, duplicateIds, duplicateGroups);
+                        updated = InsertAtSourceOffset(request.Html, duplicateOffset, clonedMarkup);
+                        selectionSourceOffset = duplicateOffset;
+                        break;
                     default:
                         throw new InvalidOperationException("Structure edit kind must be delete, duplicate, move or resize.");
                 }
@@ -230,14 +295,43 @@ internal static partial class Program
                 }
                 else if (edit.Kind == "delete")
                 {
-                    if (candidate.Description.Nodes.Count >= current.Description.Nodes.Count ||
-                        current.Description.Nodes[index].Id is string deletedId && deletedId.Length != 0 &&
-                        candidate.Description.Nodes.Any(node => node.Id == deletedId))
+                    HashSet<int> deletedNodes = Enumerable.Range(0, current.Description.Nodes.Count)
+                        .Where(nodeIndex => nodeIndex == index || IsDescendant(current.Description, index, nodeIndex)).ToHashSet();
+                    if (candidate.Description.Nodes.Count != current.Description.Nodes.Count - deletedNodes.Count ||
+                        !ExpectedDeleteMatches(current.Description, candidate.Description, index))
                         throw new InvalidOperationException("The compiler did not remove the selected subtree.");
                 }
-                int selectionOffset = selectionIndex is int selected
-                    ? SourceOffsetForNode(candidate.Description, selected, updated, request.FormPath)
-                    : 0;
+                else if (edit.Kind == "move")
+                {
+                    IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> movedSpans =
+                        DesignerSourceEdits.ReadSourceSpans(updated, candidate.Description, request.FormPath);
+                    int movedIndex = movedNodeOffset is int movedOffset
+                        ? movedSpans.Where(pair => pair.Value.StartOffset == movedOffset).Select(pair => pair.Key).SingleOrDefault(-1)
+                        : -1;
+                    int parentIndex = movedParentOffset is int parentOffset
+                        ? movedSpans.Where(pair => pair.Value.StartOffset == parentOffset).Select(pair => pair.Key).SingleOrDefault(-1)
+                        : -1;
+                    if (candidate.Description.Nodes.Count != current.Description.Nodes.Count ||
+                        moveParentIndex is not int destination ||
+                        !ExpectedMoveMatches(current.Description, candidate.Description, index, destination,
+                            moveAfterIndex, moveBeforeIndex) ||
+                        movedIndex < 0 || parentIndex < 0 || FindParent(candidate.Description, movedIndex) != parentIndex)
+                        throw new InvalidOperationException("The compiler changed control identity or properties while moving the subtree.");
+                }
+                else if (edit.Kind == "duplicate")
+                {
+                    int duplicatedNodeCount = Enumerable.Range(0, current.Description.Nodes.Count)
+                        .Count(nodeIndex => nodeIndex == index || IsDescendant(current.Description, index, nodeIndex));
+                    if (candidate.Description.Nodes.Count != current.Description.Nodes.Count + duplicatedNodeCount ||
+                        duplicateIds.Values.Any(id => candidate.Description.Nodes.Count(node => node.Id == id) != 1) ||
+                        !ExpectedDuplicateMatches(current.Description, candidate.Description, index,
+                            duplicateIds, duplicateGroups))
+                        throw new InvalidOperationException("The compiler did not produce the complete duplicated subtree.");
+                }
+                if (updated == request.Html)
+                    return new CanvasResponse { RequestId = request.RequestId, Success = true, FrameId = current.FrameId };
+                int selectionOffset = selectionSourceOffset ??
+                    SourceOffsetForNode(candidate.Description, index, updated, request.FormPath);
                 return new CanvasResponse
                 {
                     RequestId = request.RequestId,
@@ -270,15 +364,131 @@ internal static partial class Program
             {
                 double currentWidth = borderBox ? box.BorderBox.Width : box.ContentBox.Width;
                 double width = Math.Max(1, currentWidth + edit.ChangeWidth);
-                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "width", $"{width:0.###}px");
+                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "width",
+                    width.ToString("0.###", CultureInfo.InvariantCulture) + "px");
             }
             if (edit.ChangeHeight != 0)
             {
                 double currentHeight = borderBox ? box.BorderBox.Height : box.ContentBox.Height;
                 double height = Math.Max(1, currentHeight + edit.ChangeHeight);
-                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "height", $"{height:0.###}px");
+                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "height",
+                    height.ToString("0.###", CultureInfo.InvariantCulture) + "px");
             }
             return updated;
+        }
+
+        private static string NextRadioCopyGroupKey(CompiledUiDescription model,
+            IReadOnlyCollection<string> reserved, int suffix)
+        {
+            var existing = model.Nodes.Where(node => node.Kind == "radiobutton")
+                .SelectMany(node => node.Properties)
+                .Where(property => property.Key == "group-key" && property.Value.Value is string)
+                .Select(property => (string)property.Value.Value!).ToHashSet(StringComparer.Ordinal);
+            for (int number = suffix + 1; ; number++)
+            {
+                string candidate = $"designer-radio-copy{number}";
+                if (!existing.Contains(candidate) && !reserved.Contains(candidate, StringComparer.Ordinal)) return candidate;
+            }
+        }
+
+        private static bool ExpectedDeleteMatches(CompiledUiDescription original,
+            CompiledUiDescription candidate, int removedIndex)
+        {
+            int parent = FindParent(original, removedIndex);
+            if (parent < 0) return false;
+            CompiledNodeDefinition[] expectedNodes = original.Nodes.ToArray();
+            List<CompiledContent> content = expectedNodes[parent].Content
+                .Where(item => item is not CompiledContent.Node child || child.Index != removedIndex).ToList();
+            expectedNodes[parent] = Copy(expectedNodes[parent], content: MergeAdjacentText(content));
+            CompiledUiDescription expected = Reindex(new CompiledUiDescription(expectedNodes,
+                original.Rules, original.RootNodeIndex), out _);
+            return DesignerSourceEdits.SameCompiledNodes(expected, candidate);
+        }
+
+        private static bool ExpectedMoveMatches(CompiledUiDescription original, CompiledUiDescription candidate,
+            int movedIndex, int destinationParent, int? afterIndex, int? beforeIndex)
+        {
+            int sourceParent = FindParent(original, movedIndex);
+            if (sourceParent < 0) return false;
+            CompiledNodeDefinition[] expectedNodes = original.Nodes.ToArray();
+            List<CompiledContent> sourceContent = expectedNodes[sourceParent].Content
+                .Where(item => item is not CompiledContent.Node child || child.Index != movedIndex).ToList();
+            expectedNodes[sourceParent] = Copy(expectedNodes[sourceParent], content: MergeAdjacentText(sourceContent));
+            List<CompiledContent> destinationContent = expectedNodes[destinationParent].Content.ToList();
+            int insertionIndex = ResolveContentInsertion(destinationContent, afterIndex, beforeIndex);
+            destinationContent.Insert(insertionIndex, CompiledContent.Child(movedIndex));
+            expectedNodes[destinationParent] = Copy(expectedNodes[destinationParent],
+                content: sourceParent == destinationParent ? MergeAdjacentText(destinationContent) : destinationContent);
+            CompiledUiDescription expected = Reindex(new CompiledUiDescription(expectedNodes,
+                original.Rules, original.RootNodeIndex), out _);
+            return DesignerSourceEdits.SameCompiledNodes(expected, candidate);
+        }
+
+        private static bool ExpectedDuplicateMatches(CompiledUiDescription original, CompiledUiDescription candidate,
+            int duplicatedIndex, IReadOnlyDictionary<string, string> idMap,
+            IReadOnlyDictionary<string, string> groupMap)
+        {
+            int[] subtree = Enumerable.Range(0, original.Nodes.Count)
+                .Where(index => index == duplicatedIndex || IsDescendant(original, duplicatedIndex, index)).ToArray();
+            Dictionary<int, int> copiedIndices = subtree.Select((index, offset) => (index, copied: original.Nodes.Count + offset))
+                .ToDictionary(item => item.index, item => item.copied);
+            CompiledNodeDefinition[] expectedNodes = original.Nodes.Concat(Enumerable.Repeat<CompiledNodeDefinition>(null!, subtree.Length)).ToArray();
+            foreach (int originalIndex in subtree)
+            {
+                CompiledNodeDefinition node = original.Nodes[originalIndex];
+                string? id = node.Id is string oldId ? idMap.GetValueOrDefault(oldId) : null;
+                CompiledPropertyValue[] properties = node.Properties.Select(property =>
+                {
+                    if (property.Key == "label-for" && property.Value.Value is string target && idMap.TryGetValue(target, out string? clonedTarget))
+                        return new CompiledPropertyValue(property.Key, CompiledValue.From(clonedTarget));
+                    if (property.Key == "group-key" && property.Value.Value is string group && groupMap.TryGetValue(group, out string? clonedGroup))
+                        return new CompiledPropertyValue(property.Key, CompiledValue.From(clonedGroup));
+                    return property;
+                }).ToArray();
+                CompiledContent[] content = node.Content.Select(item => item is CompiledContent.Node child
+                    ? CompiledContent.Child(copiedIndices[child.Index])
+                    : item).ToArray();
+                expectedNodes[copiedIndices[originalIndex]] = new CompiledNodeDefinition(node.Kind, id, node.Tag,
+                    node.Classes, properties, node.InlineStyle, content, node.Events, node.IsInstanceBoundary);
+            }
+            int parent = FindParent(original, duplicatedIndex);
+            List<CompiledContent> parentContent = expectedNodes[parent].Content.ToList();
+            int insertAt = ResolveContentInsertion(parentContent, duplicatedIndex, null);
+            parentContent.Insert(insertAt, CompiledContent.Child(copiedIndices[duplicatedIndex]));
+            expectedNodes[parent] = Copy(expectedNodes[parent], content: parentContent);
+            CompiledUiDescription expected = Reindex(new CompiledUiDescription(expectedNodes,
+                original.Rules, original.RootNodeIndex), out _);
+            return DesignerSourceEdits.SameCompiledNodes(expected, candidate);
+        }
+
+        private static int ResolveContentInsertion(IReadOnlyList<CompiledContent> content,
+            int? afterIndex, int? beforeIndex)
+        {
+            if (afterIndex is int after)
+            {
+                int childPosition = content.ToList().FindIndex(item => item is CompiledContent.Node child && child.Index == after);
+                if (childPosition < 0) throw new InvalidOperationException("The move anchor is not a direct child of its destination.");
+                return childPosition + 1;
+            }
+            if (beforeIndex is int before)
+            {
+                int childPosition = content.ToList().FindIndex(item => item is CompiledContent.Node child && child.Index == before);
+                if (childPosition < 0) throw new InvalidOperationException("The move anchor is not a direct child of its destination.");
+                return childPosition;
+            }
+            return content.Count;
+        }
+
+        private static IReadOnlyList<CompiledContent> MergeAdjacentText(IReadOnlyList<CompiledContent> content)
+        {
+            var merged = new List<CompiledContent>(content.Count);
+            foreach (CompiledContent item in content)
+            {
+                if (item is CompiledContent.Text text && merged.LastOrDefault() is CompiledContent.Text previous)
+                    merged[^1] = CompiledContent.TextRun(previous.Value + text.Value);
+                else merged.Add(item);
+            }
+            return merged;
         }
 
         private static bool IsDescendant(CompiledUiDescription model, int ancestor, int node)
@@ -297,20 +507,9 @@ internal static partial class Program
 
         private static int SourceOffsetForNode(CompiledUiDescription model, int index, string source, string path)
         {
-            if (model.SourceMap is null) return 0;
-            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-            CompiledSourceLocation[] locations = model.SourceMap.Locations.Where(location =>
-                location.Kind == CompiledSourceRecordKind.Node && location.OwnerIndex == index &&
-                comparer.Equals(Path.GetFullPath(location.File), Path.GetFullPath(path))).ToArray();
-            if (locations.Length != 1) return 0;
-            int line = 1, column = 1;
-            for (int offset = 0; offset < source.Length; offset++)
-            {
-                if (line == locations[0].Line && column == locations[0].Column) return offset;
-                if (source[offset] == '\n') { line++; column = 1; }
-                else column++;
-            }
-            return source.Length;
+            IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> spans =
+                DesignerSourceEdits.ReadSourceSpans(source, model, path);
+            return spans.TryGetValue(index, out var span) ? span.StartOffset : 0;
         }
 
         private CanvasResponse Select(CanvasRequest request)
