@@ -77,6 +77,7 @@ internal sealed class CanvasControlProperties
     [DataMember(Order = 11)] public bool CanEditIdentitySize { get; set; }
     [DataMember(Order = 12)] public bool CanEditColour { get; set; }
     [DataMember(Order = 13)] public string EditRestriction { get; set; } = string.Empty;
+    [DataMember(Order = 15)] public bool HasMeasuredPlacement { get; set; }
 }
 
 [DataContract]
@@ -110,6 +111,10 @@ internal sealed class CanvasSourceControl
     [DataMember(Order = 5)] public double Y { get; set; }
     [DataMember(Order = 6)] public double Width { get; set; }
     [DataMember(Order = 7)] public double Height { get; set; }
+    [DataMember(Order = 8)] public int? ParentNodeIndex { get; set; }
+    [DataMember(Order = 9)] public string Caption { get; set; } = string.Empty;
+    [DataMember(Order = 10)] public string ExpansionKey { get; set; } = string.Empty;
+    [DataMember(Order = 11)] public bool HasPlacement { get; set; }
 }
 
 [DataContract]
