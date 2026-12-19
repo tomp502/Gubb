@@ -7,6 +7,37 @@ namespace Gubb.Controls;
 
 internal enum TextCommandRoute { FocusedFallback, Direct }
 
+/// <summary>Identifies a key used to move or choose within a focused control.</summary>
+public enum ControlNavigationKey
+{
+    /// <summary>The left arrow.</summary>
+    Left,
+    /// <summary>The right arrow.</summary>
+    Right,
+    /// <summary>The up arrow.</summary>
+    Up,
+    /// <summary>The down arrow.</summary>
+    Down,
+    /// <summary>The Page Up key.</summary>
+    PageUp,
+    /// <summary>The Page Down key.</summary>
+    PageDown,
+    /// <summary>The Home key.</summary>
+    Home,
+    /// <summary>The End key.</summary>
+    End
+}
+
+/// <summary>Captures the logical navigation key and modifier state delivered to a focused control.</summary>
+/// <param name="Key">The navigation key selected by the host.</param>
+/// <param name="Shift">Whether Shift was held.</param>
+/// <param name="Control">Whether Control was held.</param>
+/// <param name="Alt">Whether Alt was held.</param>
+/// <param name="Super">Whether the platform's Super key was held.</param>
+/// <param name="IsRepeat">Whether the host marked this key press as a repeat.</param>
+public readonly record struct ControlNavigationKeyInput(ControlNavigationKey Key, bool Shift, bool Control,
+    bool Alt, bool Super, bool IsRepeat);
+
 /// <summary>Base for focusable or drawn controls.</summary>
 /// <remarks>Control input and drawing are handled by the owning UI tree; subclasses provide their content and behaviour.</remarks>
 public abstract class Control : UiElement
@@ -72,6 +103,26 @@ public abstract class Control : UiElement
     internal virtual bool HandlesDocumentPageNavigation => false;
     internal virtual bool HandleDocumentPageNavigation(ControlCoordinator coordinator, EditorKey key,
         bool shift, bool control, bool alt, bool super) => false;
+
+    internal bool OfferNavigationKey(ControlCoordinator coordinator, ControlNavigationKeyInput input)
+    {
+        VerifyOwnerThread();
+        coordinator.VerifyOwnerThreadForOwner();
+        if (!coordinator.IsCollectionNavigationEntryAvailableForOwner(this) ||
+            !coordinator.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion)) return false;
+        long attachmentVersion = AttachmentVersion;
+        long focusRevision = coordinator.KeyboardFocusRevisionForOwner;
+        coordinator.EnsureCurrentForOwner();
+        if (IsDisposed || !IsAttached || AttachmentVersion != attachmentVersion ||
+            !coordinator.IsCurrentKeyboardTargetForOwner(this, attachmentVersion) ||
+            coordinator.KeyboardFocusRevisionForOwner != focusRevision) return false;
+        return OnNavigationKey(input);
+    }
+
+    /// <summary>Handles a navigation key while this control owns keyboard focus.</summary>
+    /// <param name="input">The key, its actual modifiers and whether the host marked it as a repeat.</param>
+    /// <returns><see langword="true"/> to consume the key, or <see langword="false"/> to leave the usual Gubb operation available.</returns>
+    protected virtual bool OnNavigationKey(ControlNavigationKeyInput input) => false;
 
     internal override void CollectDisableDependencies(UiElement dependent,
         DisableRevisionDependencyContext context, Action<UiElement> add)

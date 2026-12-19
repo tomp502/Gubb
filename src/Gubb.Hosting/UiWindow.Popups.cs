@@ -432,7 +432,8 @@ public sealed partial class UiWindow
             _retiredPopupCaptureGeneration[session] = _nativePointerCaptureGeneration;
     }
 
-    internal bool RoutePopupKey(PopupKey key, bool repeat, UiKeyModifiers modifiers)
+    internal bool RoutePopupKey(PopupKey key, bool repeat, UiKeyModifiers modifiers,
+        bool offerFocusedNavigation = false)
     {
         if ((key is PopupKey.Space or PopupKey.Enter) && _popupKeyReleaseDebt.Contains(key)) return true;
         IPopupSession? session = _popupSession;
@@ -454,7 +455,7 @@ public sealed partial class UiWindow
         bool handled = _coordinator.RouteClosedPopupKey(key, repeat,
             (modifiers & UiKeyModifiers.Shift) != 0, (modifiers & UiKeyModifiers.Control) != 0,
             (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0,
-            out bool activationRequested);
+            out bool activationRequested, offerFocusedNavigation);
         if (!handled) return false;
         if (activationRequested)
         {

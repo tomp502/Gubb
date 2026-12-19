@@ -12,6 +12,13 @@ namespace Gubb.Controls;
 /// <param name="Height">The content height at the width used for measurement, in logical units.</param>
 public readonly record struct CustomContentMeasurement(double MinContentWidth, double PreferredContentWidth, double Height);
 
+/// <summary>Content-local pointer coordinates and the current custom-control content size.</summary>
+/// <param name="X">The horizontal pointer position in logical pixels. During a captured drag it may be outside the control.</param>
+/// <param name="Y">The vertical pointer position in logical pixels. During a captured drag it may be outside the control.</param>
+/// <param name="ContentWidth">The current content width in logical pixels.</param>
+/// <param name="ContentHeight">The current content height in logical pixels.</param>
+public readonly record struct CustomControlPointerPosition(double X, double Y, double ContentWidth, double ContentHeight);
+
 /// <summary>Identifies which intrinsic measurement the layout engine is requesting.</summary>
 public enum CustomContentMeasurementRequest
 {
@@ -209,13 +216,34 @@ public sealed class CustomDrawingBuilder
         CustomControlStyleSnapshot? styles = null) =>
         (_ownerThreadId, _prepareTextBox, _styles) = (ownerThreadId, prepareTextBox, styles);
 
+    /// <summary>Records an image fitted inside a content-local rectangle.</summary>
+    /// <param name="image">The immutable SVG or PNG artwork to capture.</param>
+    /// <param name="bounds">The destination rectangle in logical pixels relative to the control's content origin.</param>
+    /// <param name="tintWithCurrentColor">Whether to replace the source pixels' colours with the captured text colour while retaining their alpha.</param>
+    /// <remarks>The image keeps its proportions and is centred within the rectangle. PNG colour is preserved by default; SVG <c>currentColor</c> uses the captured text colour. The image is captured into the drawing when this method is called, so later replay does not call application code.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended, is used from another thread or has no captured style values.</exception>
+    public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor = false)
+    {
+        VerifyOpen();
+        ArgumentNullException.ThrowIfNull(image);
+        if (bounds.Width == 0 || bounds.Height == 0) return;
+        CustomControlStyleSnapshot styles = _styles ??
+            throw new InvalidOperationException("Captured image drawing requires the active control style values.");
+        DrawCapturedImage(image.Capture(styles.Color, tintWithCurrentColor), bounds);
+    }
+
     /// <summary>Records an opaque rectangle.</summary>
     /// <param name="bounds">The rectangle in content-local logical coordinates.</param>
     /// <param name="colour">The rectangle's RGB colour.</param>
     public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Add(new CustomFillRectangle(bounds, new RgbaColor(colour.R, colour.G, colour.B, 255)));
 
-    internal void DrawCapturedImage(CapturedIcon image, LogicalBounds bounds) =>
-        Add(new CustomDrawImage(image, bounds));
+    internal void DrawCapturedImage(CapturedIcon image, LogicalBounds bounds)
+    {
+        VerifyOpen();
+        if (bounds.Width == 0 || bounds.Height == 0) return;
+        Add(new CustomDrawImage(image, LabelDrawingGeometry.FitIcon(image, bounds)));
+    }
 
     /// <summary>Requests another window drawing after the current successful paint.</summary>
     /// <remarks>Call this on each drawing capture while an animation should continue. Only custom drawings in the window's ordinary content request frames; separately captured popup and status bar drawings, previews and drag representations remain passive. Requests are combined with Gubb's existing window redraw cadence and expire when no current visible, enabled custom drawing requests another frame.</remarks>
@@ -412,9 +440,18 @@ public abstract class CustomControl : Control
 
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     private EventHandler? _activated;
+    private readonly bool _handlesPointerDrag;
+    private long? _pointerDragIdentity;
+    private long _pointerDragFocusRevision;
+    private long? _pendingPointerDragReleaseIdentity;
+    private CustomControlPointerPosition _pendingPointerDragReleasePosition;
 
-    /// <summary>Initialises a custom drawn leaf control.</summary>
-    protected CustomControl() { }
+    /// <summary>Initialises a custom drawn leaf control without captured pointer dragging.</summary>
+    protected CustomControl() : this(false) { }
+
+    /// <summary>Initialises a custom drawn leaf control that may optionally handle captured pointer drags.</summary>
+    /// <param name="handlesPointerDrag">Set to <see langword="true"/> when this control handles captured pointer drags.</param>
+    protected CustomControl(bool handlesPointerDrag) => _handlesPointerDrag = handlesPointerDrag;
 
     internal bool AcceptsKeyboardActivation(bool shift, bool control, bool alt) => !shift && !control && !alt;
     internal bool SuppressKeyboardActivationRepeat(bool repeat) => repeat;
@@ -463,6 +500,180 @@ public abstract class CustomControl : Control
         DispatchActivated();
         return true;
     }
+
+    internal override bool ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition)
+    {
+        if (pointerPosition is { } position)
+        {
+            OnPointerActivated(position);
+            return true;
+        }
+        return ActivateInputPress(identity);
+    }
+
+    /// <summary>Handles an accepted pointer release over this control.</summary>
+    /// <param name="position">The content-local position from that release and the current content size.</param>
+    /// <remarks>The default calls <see cref="OnActivated"/>. Keyboard activation remains parameterless. Override this method when the release position determines the committed value.</remarks>
+    protected virtual void OnPointerActivated(CustomControlPointerPosition position) => OnActivated();
+
+    /// <summary>Receives pointer movement over the control, in content-local logical pixels.</summary>
+    /// <param name="position">The current pointer position and content size.</param>
+    protected internal override void ObserveResolvedPointerPosition(CustomControlPointerPosition position) { }
+
+    /// <summary>Receives changes to whether the pointer is over the control.</summary>
+    /// <param name="hovered"><see langword="true"/> when the control is hovered.</param>
+    protected internal override void OnHoverChanged(bool hovered) { }
+
+    /// <summary>Begins an opted-in captured drag.</summary>
+    /// <param name="position">The initial press position and content size.</param>
+    /// <returns><see langword="true"/> to accept the drag; returning <see langword="false"/> consumes this press without starting a drag.</returns>
+    protected virtual bool OnPointerDragStarted(CustomControlPointerPosition position) => false;
+
+    /// <summary>Receives a move during an accepted captured drag.</summary>
+    /// <param name="position">The current position and content size; the pointer can be outside the control.</param>
+    protected virtual void OnPointerDragMoved(CustomControlPointerPosition position) { }
+
+    /// <summary>Receives the final position after an accepted captured drag is released.</summary>
+    /// <param name="position">The accepted release position and current content size.</param>
+    protected virtual void OnPointerDragReleased(CustomControlPointerPosition position) { }
+
+    /// <summary>Receives cancellation of an accepted captured drag.</summary>
+    /// <remarks>A cancelled drag does not receive a release callback or an ordinary activation. Values already published by the control remain its responsibility.</remarks>
+    protected virtual void OnPointerDragCancelled() { }
+
+    internal override Control? ResolvePointerGestureTarget() => _handlesPointerDrag ? this : null;
+    internal override long GetPointerGestureIdentity(long pressIdentity, long interactionGeneration) => interactionGeneration;
+
+    internal override bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp)
+    {
+        VerifyOwnerThread();
+        return _pointerDragIdentity == identity && _pointerDragFocusRevision == rootStamp.FocusRevision &&
+            !IsDisposed && IsAttached;
+    }
+
+    internal override bool TryAdvancePointerGestureRevisions(long identity, InputPressRootStamp previousRootStamp,
+        InputPressRootStamp currentRootStamp)
+    {
+        VerifyOwnerThread();
+        if (_pointerDragIdentity != identity || IsDisposed || !IsAttached ||
+            currentRootStamp.FocusRevision != previousRootStamp.FocusRevision ||
+            currentRootStamp.InputRevision != unchecked(previousRootStamp.InputRevision + 1)) return false;
+        return true;
+    }
+
+    internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
+        InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
+        Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
+        Func<LogicalBounds> resolveCurrentBounds, PointerClickInfo? clickInfo = null,
+        bool extendSelection = false, LogicalBounds? clip = null, bool wordClickSecondClick = false)
+    {
+        VerifyOwnerThread();
+        if (!_handlesPointerDrag || !rootAdmission()) return false;
+        publishActivePath();
+        if (!rootAdmission()) return false;
+
+        bounds = resolveCurrentBounds();
+        if (!rootAdmission()) return false;
+        _pointerDragIdentity = identity;
+        _pointerDragFocusRevision = rootStamp.FocusRevision;
+        bool accepted;
+        try
+        {
+            accepted = OnPointerDragStarted(ToPointerPosition(x, y, bounds));
+        }
+        catch
+        {
+            if (_pointerDragIdentity == identity) _pointerDragIdentity = null;
+            throw;
+        }
+
+        if (!accepted)
+        {
+            if (_pointerDragIdentity == identity) _pointerDragIdentity = null;
+            return false;
+        }
+        return _pointerDragIdentity == identity && gestureCurrent();
+    }
+
+    internal override bool PreparePointerInteractionGeometry(Func<LogicalBounds> resolveBounds,
+        TextBoxGeometryPreparer? prepareTextBox, TextEditorGeometryPreparer? prepareEditor,
+        Func<bool> rootCurrent, out LogicalBounds bounds)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(resolveBounds);
+        ArgumentNullException.ThrowIfNull(rootCurrent);
+        bounds = resolveBounds();
+        return rootCurrent() && !IsDisposed && IsAttached;
+    }
+
+    internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
+        double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
+    {
+        VerifyOwnerThread();
+        if (_pointerDragIdentity != identity || !IsPointerGestureCurrent(identity, currentRootStamp)) return false;
+        if (!continuationCurrent()) return false;
+        try
+        {
+            OnPointerDragMoved(ToPointerPosition(x, y, bounds));
+        }
+        catch (Exception moveError)
+        {
+            try { CancelPointerGesture(identity); }
+            catch (Exception cancellationError)
+            {
+                throw new AggregateException("The pointer drag and its cancellation callback both failed.",
+                    moveError, cancellationError);
+            }
+            throw;
+        }
+        return IsPointerGestureCurrent(identity, currentRootStamp) && continuationCurrent();
+    }
+
+    internal override bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
+        double x, double y, LogicalBounds bounds)
+    {
+        VerifyOwnerThread();
+        if (!IsPointerGestureCurrent(identity, currentRootStamp) || !double.IsFinite(x) || !double.IsFinite(y)) return false;
+        _pointerDragIdentity = null;
+        _pointerDragFocusRevision = 0;
+        _pendingPointerDragReleaseIdentity = identity;
+        _pendingPointerDragReleasePosition = ToPointerPosition(x, y, bounds);
+        return true;
+    }
+
+    internal override bool CompletePointerGesture(long identity, Func<bool> continuationCurrent)
+    {
+        VerifyOwnerThread();
+        if (_pendingPointerDragReleaseIdentity != identity) return false;
+        CustomControlPointerPosition position = _pendingPointerDragReleasePosition;
+        _pendingPointerDragReleaseIdentity = null;
+        if (IsDisposed || !IsAttached || !continuationCurrent())
+        {
+            OnPointerDragCancelled();
+            return false;
+        }
+        OnPointerDragReleased(position);
+        return true;
+    }
+
+    internal override void CancelPointerGesture(long identity)
+    {
+        VerifyOwnerThread();
+        if (_pointerDragIdentity == identity)
+        {
+            _pointerDragIdentity = null;
+            OnPointerDragCancelled();
+            return;
+        }
+        if (_pendingPointerDragReleaseIdentity == identity)
+        {
+            _pendingPointerDragReleaseIdentity = null;
+            OnPointerDragCancelled();
+        }
+    }
+
+    private static CustomControlPointerPosition ToPointerPosition(double x, double y, LogicalBounds bounds) =>
+        new(x - bounds.X, y - bounds.Y, bounds.Width, bounds.Height);
 
     /// <summary>Invalidates the captured drawing after subclass-owned visual state changes.</summary>
     public new void InvalidatePaint() => base.InvalidatePaint();
@@ -520,6 +731,9 @@ public abstract class CustomControl : Control
     internal override void ReleaseOwnedResources()
     {
         _activated = null;
+        _pointerDragIdentity = null;
+        _pointerDragFocusRevision = 0;
+        _pendingPointerDragReleaseIdentity = null;
         ResetInputPressStateForDisposal();
         base.ReleaseOwnedResources();
     }
