@@ -4,6 +4,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
@@ -39,6 +41,7 @@ public sealed class GubbDocumentTreeToolWindow : ToolWindowPane
 internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
 {
     private readonly TreeView _tree = new();
+    private readonly Style _treeItemStyle = CreateTreeItemStyle();
     private readonly TextBlock _status = new();
     private readonly HashSet<string> _expandedKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<int, TreeViewItem> _itemsByNode = new();
@@ -48,6 +51,8 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
     private DesignerSurface? _surface;
     private long _frameId;
     private bool _rebuilding;
+    private bool _treeInputPending;
+    private bool _contextMenuSelectionPending;
 
     public GubbDocumentTreeControl()
     {
@@ -57,8 +62,14 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
         _tree.Background = GubbDark.SurfaceBrush;
         _tree.Foreground = GubbDark.TextBrush;
         _tree.BorderThickness = new Thickness(0);
+        _tree.Resources[SystemColors.HighlightBrushKey] = GubbDark.FocusBrush;
+        _tree.Resources[SystemColors.HighlightTextBrushKey] = GubbDark.SurfaceBrush;
+        _tree.Resources[SystemColors.InactiveSelectionHighlightBrushKey] = GubbDark.ButtonFaceBrush;
+        _tree.Resources[SystemColors.InactiveSelectionHighlightTextBrushKey] = GubbDark.TextBrush;
+        _tree.ItemContainerStyle = _treeItemStyle;
         _tree.SelectedItemChanged += OnTreeSelectionChanged;
         _tree.PreviewKeyDown += OnTreePreviewKeyDown;
+        _tree.PreviewMouseLeftButtonDown += OnTreePreviewMouseLeftButtonDown;
         _status.Margin = new Thickness(8);
         _status.TextWrapping = TextWrapping.Wrap;
 
@@ -181,11 +192,22 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
     private void OnTreeSelectionChanged(object sender, RoutedPropertyChangedEventArgs<object> args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (_rebuilding || args.NewValue is not TreeViewItem { Tag: CanvasSourceControl control } ||
-            control.NodeIndex < 0 || _surface is null || _frameId == 0)
+        if (_rebuilding || !_treeInputPending || (!_tree.IsKeyboardFocusWithin && !_contextMenuSelectionPending))
             return;
+        _treeInputPending = false;
+
+        if (args.NewValue is not TreeViewItem { Tag: CanvasSourceControl control })
+            return;
+
+        if (control.NodeIndex < 0 || _surface is null || _frameId == 0)
+            return;
+
         if (!ReferenceEquals(_surface, GetActivePane()?.Surface))
             return;
+
+        if (_surface.CurrentFrameId == _frameId && _surface.CurrentSelectedNodeIndex == control.NodeIndex)
+            return;
+
         if (!_surface.SelectSourceNodeFromOutline(_frameId, control.NodeIndex))
             _status.Text = "The form changed. Wait for its outline to refresh, then select the element again.";
         else
@@ -196,6 +218,7 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         CaptureExpansion();
+        _treeInputPending = false;
         _rebuilding = true;
         try
         {
@@ -207,8 +230,7 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
                 Header = control.Caption,
                 Tag = control,
                 IsExpanded = _expandedKeys.Contains(control.ExpansionKey),
-                Foreground = GubbDark.TextBrush,
-                Background = GubbDark.SurfaceBrush
+                Style = _treeItemStyle
             });
 
             foreach (CanvasSourceControl control in controls)
@@ -244,7 +266,18 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
             ThreadHelper.ThrowIfNotOnUIThread();
             TreeViewItem? item = ItemsControl.ContainerFromElement(_tree, menu.PlacementTarget as DependencyObject) as TreeViewItem;
             if (item is not null)
-                item.IsSelected = true;
+            {
+                _treeInputPending = true;
+                _contextMenuSelectionPending = true;
+                try
+                {
+                    item.IsSelected = true;
+                }
+                finally
+                {
+                    _contextMenuSelectionPending = false;
+                }
+            }
             bool canEdit = _surface is { IsActivated: true } && _frameId != 0 &&
                 _surface.CurrentFrameId == _frameId && _surface.CurrentSelectedNodeIndex == control.NodeIndex;
             delete.IsEnabled = canEdit;
@@ -269,6 +302,9 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
     private void OnTreePreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        if (args.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+            _treeInputPending = true;
+
         if (_surface is null || _frameId == 0 ||
             _surface.CurrentFrameId != _frameId ||
             _surface.CurrentSelectedNodeIndex is not int nodeIndex)
@@ -288,6 +324,37 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
             RequestStructureEdit("duplicate", nodeIndex);
             args.Handled = true;
         }
+    }
+
+    private void OnTreePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (ItemsControl.ContainerFromElement(_tree, args.OriginalSource as DependencyObject) is TreeViewItem)
+            _treeInputPending = true;
+    }
+
+    private static Style CreateTreeItemStyle()
+    {
+        var style = new Style(typeof(TreeViewItem));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, GubbDark.TextBrush));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, GubbDark.SurfaceBrush));
+
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Control.BackgroundProperty, GubbDark.ButtonBrush));
+        style.Triggers.Add(hover);
+
+        var selected = new Trigger { Property = TreeViewItem.IsSelectedProperty, Value = true };
+        selected.Setters.Add(new Setter(Control.BackgroundProperty, GubbDark.FocusBrush));
+        selected.Setters.Add(new Setter(Control.ForegroundProperty, GubbDark.SurfaceBrush));
+        style.Triggers.Add(selected);
+
+        var inactiveSelection = new MultiTrigger();
+        inactiveSelection.Conditions.Add(new Condition(TreeViewItem.IsSelectedProperty, true));
+        inactiveSelection.Conditions.Add(new Condition(Selector.IsSelectionActiveProperty, false));
+        inactiveSelection.Setters.Add(new Setter(Control.BackgroundProperty, GubbDark.ButtonFaceBrush));
+        inactiveSelection.Setters.Add(new Setter(Control.ForegroundProperty, GubbDark.TextBrush));
+        style.Triggers.Add(inactiveSelection);
+        return style;
     }
 
     private void RequestStructureEdit(string kind, int nodeIndex)
@@ -346,8 +413,10 @@ internal sealed class GubbDocumentTreeControl : UserControl, IVsSelectionEvents
                 parent.IsExpanded = true;
                 ancestor = ItemsControl.ItemsControlFromItemContainer(parent);
             }
+            bool alreadySelected = ReferenceEquals(_tree.SelectedItem, target);
             target.IsSelected = true;
-            target.BringIntoView();
+            if (!alreadySelected)
+                target.BringIntoView();
         }
         finally
         {

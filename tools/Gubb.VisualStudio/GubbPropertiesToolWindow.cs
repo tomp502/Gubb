@@ -788,6 +788,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
     private string _loadedMethodName = string.Empty;
     private void SetFieldsEnabled(bool enabled)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         _id.IsEnabled = enabled;
         _classes.IsEnabled = enabled;
         _width.IsEnabled = enabled;
@@ -805,6 +806,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
     private void ClearFieldValues()
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         _id.Text = string.Empty;
         _classes.Text = string.Empty;
         _width.Text = string.Empty;

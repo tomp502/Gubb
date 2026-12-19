@@ -113,7 +113,7 @@ internal sealed class GubbDesignerEditorFactory : IVsEditorFactory
             throw;
         }
         caption = string.Empty;
-        commandUi = GubbDesignerPackage.CommandSetGuid;
+        commandUi = VSConstants.GUID_TextEditorFactory;
         createDocumentWindow = 0;
         return VSConstants.S_OK;
     }
@@ -258,6 +258,17 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         _sourceTabs.Clear();
         _docDataService.Dispose();
         base.OnClose();
+    }
+
+    protected override bool PreProcessMessage(ref System.Windows.Forms.Message message)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_selectedSource?.Source is SourceDocument source &&
+            source.Element.IsVisible && source.Element.IsKeyboardFocusWithin &&
+            source.TryTranslateAccelerator(message))
+            return true;
+
+        return base.PreProcessMessage(ref message);
     }
 
     public void Configure(string projectRoot, IVsRunningDocumentTable? runningDocuments, IVsRunningDocumentTable4? runningDocuments4,
@@ -577,6 +588,19 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         public IOleCommandTarget CommandTarget => _commandTarget;
         public bool? IsDirty => _document?.IsDirty;
         public Button? TabButton { get; set; }
+
+        public bool TryTranslateAccelerator(System.Windows.Forms.Message message)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var nativeMessage = new Microsoft.VisualStudio.OLE.Interop.MSG
+            {
+                hwnd = message.HWnd,
+                message = unchecked((uint)message.Msg),
+                wParam = message.WParam,
+                lParam = message.LParam
+            };
+            return _uiPane.TranslateUIElementAccelerator(new[] { nativeMessage }) == VSConstants.S_OK;
+        }
 
         public ITextBuffer? GetTextBuffer(IVsEditorAdaptersFactoryService adapters)
         {

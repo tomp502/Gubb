@@ -190,7 +190,6 @@ internal sealed class CSharpCodeBehindService
         string projectPath = Path.GetFullPath(project.FilePath!);
         string? configuration = null;
         string? platform = null;
-        string? targetFramework = GetTargetFramework(project);
         try
         {
             IVsSolution solution = (IVsSolution?)Package.GetGlobalService(typeof(SVsSolution)) ??
@@ -220,16 +219,15 @@ internal sealed class CSharpCodeBehindService
 
         if (!File.Exists(projectPath))
             throw new InvalidOperationException("The selected C# project file is not available on disk.");
-        return new ProjectContext(project, projectPath, configuration, platform, targetFramework, Path.GetFullPath(htmlFormPath));
+        return new ProjectContext(project, projectPath, configuration, platform);
     }
 
     private static async Task<string> ReadFormMetadataAsync(ProjectContext context, string selectedHtmlPath)
     {
         var start = new ProcessStartInfo("dotnet", QuoteArgument("msbuild") + " " + QuoteArgument(context.ProjectPath) +
-            " -getItem:GubbForm,GubbStarterForm -nologo" +
+            " -getProperty:TargetFramework,TargetFrameworks -getItem:GubbForm,GubbStarterForm -nologo" +
             " -property:Configuration=" + QuoteProperty(context.Configuration) +
-            " -property:Platform=" + QuoteProperty(context.Platform) +
-            (string.IsNullOrWhiteSpace(context.TargetFramework) ? string.Empty : " -property:TargetFramework=" + QuoteProperty(context.TargetFramework!)))
+            " -property:Platform=" + QuoteProperty(context.Platform))
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -252,6 +250,20 @@ internal sealed class CSharpCodeBehindService
                 new System.Runtime.Serialization.Json.DataContractJsonSerializerSettings { UseSimpleDictionaryFormat = true }).ReadObject(stream);
         if (result?.Items is null)
             throw new InvalidOperationException("MSBuild returned no evaluated Gubb form items.");
+
+        string targetFramework = string.Empty;
+        string targetFrameworks = string.Empty;
+        if (result.Properties is not null)
+        {
+            if (result.Properties.TryGetValue("TargetFramework", out string? activeFramework))
+                targetFramework = activeFramework ?? string.Empty;
+            if (result.Properties.TryGetValue("TargetFrameworks", out string? declaredFrameworks))
+                targetFrameworks = declaredFrameworks ?? string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(targetFramework) && !string.IsNullOrWhiteSpace(targetFrameworks))
+            throw new InvalidOperationException("MSBuild did not resolve one target framework for the active project configuration.");
+
         var matches = new List<string>();
         foreach (string itemType in new[] { "GubbForm", "GubbStarterForm" })
         {
@@ -389,7 +401,7 @@ internal sealed class CSharpCodeBehindService
         {
             if (linked is null)
                 throw new InvalidOperationException("Visual Studio did not provide linked undo transactions for the paired form edit.");
-            ErrorHandler.ThrowOnFailure(linked.OpenLinkedUndo(0, "Edit Gubb form and C# code"));
+            ErrorHandler.ThrowOnFailure(linked.OpenLinkedUndo((uint)LinkedTransactionFlags.mdtStrict, "Edit Gubb form and C# code"));
         }
         ITextUndoTransaction? sourceUndo = null;
         ITextUndoTransaction? htmlUndo = null;
@@ -533,15 +545,6 @@ internal sealed class CSharpCodeBehindService
         return null;
     }
 
-    private static string? GetTargetFramework(RoslynProject project)
-    {
-        if (project.ParseOptions is not CSharpParseOptions)
-            return null;
-        string? output = project.OutputFilePath;
-        string? framework = output is null ? null : Path.GetFileName(Path.GetDirectoryName(output));
-        return framework?.StartsWith("net", StringComparison.OrdinalIgnoreCase) == true ? framework : null;
-    }
-
     private static bool SameComObject(object? left, object right)
     {
         if (left is null)
@@ -588,7 +591,7 @@ internal sealed class CSharpCodeBehindService
         ? generation.Message
         : generation.Message + Environment.NewLine + string.Join(Environment.NewLine, generation.Diagnostics);
 
-    private sealed record ProjectContext(RoslynProject Project, string ProjectPath, string Configuration, string Platform, string? TargetFramework, string HtmlPath);
+    private sealed record ProjectContext(RoslynProject Project, string ProjectPath, string Configuration, string Platform);
     private sealed record FormSource(string MetadataName, SyntaxTree Tree, string Text, string Path);
     private sealed record OpenedSource(ITextBuffer Buffer, IVsTextView? View, IVsWindowFrame Frame);
     private sealed record TextSpan(int Start, int Length, string Text);
@@ -596,6 +599,7 @@ internal sealed class CSharpCodeBehindService
     [System.Runtime.Serialization.DataContract]
     private sealed class FormItemsResult
     {
+        [System.Runtime.Serialization.DataMember(Name = "Properties")] public Dictionary<string, string>? Properties { get; set; }
         [System.Runtime.Serialization.DataMember(Name = "Items")] public Dictionary<string, List<FormItem>>? Items { get; set; }
     }
 

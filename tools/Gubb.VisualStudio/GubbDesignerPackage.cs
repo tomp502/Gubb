@@ -16,7 +16,7 @@ using Task = System.Threading.Tasks.Task;
 namespace Gubb.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.11")]
+[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.13")]
 [ProvideEditorFactory(typeof(GubbDesignerEditorFactory), 101)]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]
@@ -37,7 +37,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
     private IVsRunningDocumentTable? _runningDocuments;
     private IVsRunningDocumentTable4? _runningDocuments4;
     private IComponentModel? _componentModel;
-    internal CSharpCodeBehindService? CodeBehind { get; private set; }
+    internal CSharpCodeBehindService CodeBehind { get; private set; } = null!;
     internal IComponentModel? ComponentModel => _componentModel;
     internal IVsLinkedUndoTransactionManager? LinkedUndoManager { get; private set; }
     internal ITextDocumentFactoryService? DocumentFactory => _documents;
