@@ -428,6 +428,9 @@ internal sealed record TestingControlState(long Identity, long Attachment, long 
     string WindowId, bool Enabled, bool Visible, bool Focused, bool PointerCandidateEligible,
     TestingBounds? Bounds, TestingBounds? ClipBounds)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? TextReadOnly { get; init; }
+
     public TestingControlValue? Value { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

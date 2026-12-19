@@ -24,6 +24,8 @@ internal sealed partial class LinuxGubbTestSession
             throw new InvalidOperationException("The registered menu header changed during pointer calibration.");
 
         (int inputX, int inputY) = map.ToInput(freshHitX, freshHitY, freshWayland.Geometry);
+        freshWayland = await MoveAwayIfAlreadyAtAsync(inputX, inputY, freshWayland, attempt, token)
+            .ConfigureAwait(false);
         (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
             freshWayland, freshWayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } movedWindow,
@@ -356,6 +358,8 @@ internal sealed partial class LinuxGubbTestSession
             throw new InvalidOperationException("The menu row or placement changed during pointer calibration.");
 
         (int inputX, int inputY) = map.ToInput(hitX, hitY, wayland.Geometry);
+        wayland = await MoveAwayIfAlreadyAtAsync(inputX, inputY, wayland, attempt, token)
+            .ConfigureAwait(false);
         (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
             wayland, wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } movedWindow,
