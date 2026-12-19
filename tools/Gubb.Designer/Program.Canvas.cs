@@ -1803,7 +1803,6 @@ internal static partial class Program
                 _ => string.Empty
             };
         }
-
         private static List<CanvasAuthoredEvent> ReadAuthoredEvents(CompiledNodeDefinition node)
         {
             var events = new List<CanvasAuthoredEvent>();
