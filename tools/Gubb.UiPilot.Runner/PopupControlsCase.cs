@@ -1,0 +1,249 @@
+using System.Diagnostics;
+using Gubb.UiPilot;
+
+internal static class PopupControlsCase
+{
+    private sealed record InstanceResult(string Readback, double TextEditorVerticalMovement,
+        double TextEditorHorizontalMovement);
+
+    private const string Replacement = "replacement text";
+    private const string EditorReplacement = "replacement editor line";
+
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        InstanceResult ordinaryResult = await ExerciseAsync(window.ById, key => window.PressAsync(key, token),
+            chord => window.PressChordAsync(chord, token), window.ById("popup-controls-readback"), 1, token);
+
+        await window.ById("popup-controls-open").ClickAsync(token);
+        GubbTestAnchoredPopupScope popup = await window.OpenAnchoredPopupAsync(token);
+        InstanceResult popupResult = await ExerciseAsync(popup.ById, key => popup.PressAsync(key, token), chord => popup.PressChordAsync(chord, token),
+            window.ById("popup-controls-readback"), 2, token);
+        if (ordinaryResult.Readback[(ordinaryResult.Readback.IndexOf(':') + 1)..] !=
+                popupResult.Readback[(popupResult.Readback.IndexOf(':') + 1)..] ||
+            Math.Abs(ordinaryResult.TextEditorVerticalMovement - popupResult.TextEditorVerticalMovement) > 0.1 ||
+            Math.Abs(ordinaryResult.TextEditorHorizontalMovement - popupResult.TextEditorHorizontalMovement) > 0.1)
+            throw new InvalidOperationException($"The same input journey produced different ordinary and anchored-popup values or TextEditor wheel movement: '{ordinaryResult}' versus '{popupResult}'.");
+
+        await window.ById("popup-controls-open").ExpectFocusedAsync(token);
+        GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(token);
+        if (geometry.ProcessId == 0 || geometry.Host == "Win32" && geometry.Handle == 0 ||
+            geometry.Host == "Wayland" && geometry.Handle != 0)
+            throw new InvalidOperationException("The owning window was not available after the anchored popup committed.");
+
+        await window.ById("popup-controls-open").ClickAsync(token);
+        GubbTestAnchoredPopupScope secondPopup = await window.OpenAnchoredPopupAsync(token);
+        await secondPopup.PressAsync(GubbTestKey.Escape, token);
+        await window.ById("popup-controls-open").ExpectFocusedAsync(token);
+
+        GubbTestElement ordinarySlider = window.ById("popup-controls-slider");
+        int beforeFreshInput = (await ordinarySlider.ReadSliderStateAsync(token)).Value;
+        await ordinarySlider.ClickAsync(token);
+        await window.PressAsync(GubbTestKey.Right, token);
+        int afterFreshInput = (await ordinarySlider.ReadSliderStateAsync(token)).Value;
+        if (beforeFreshInput == afterFreshInput)
+            throw new InvalidOperationException("A normal Slider did not accept fresh input after popup Escape retirement.");
+    }
+
+    private static async Task<InstanceResult> ExerciseAsync(Func<string, GubbTestElement> byId,
+        Func<GubbTestKey, Task> press, Func<GubbTestChord, Task> chord,
+        GubbTestElement readback, int applyNumber, CancellationToken token)
+    {
+        GubbTestElement field = byId("popup-controls-text-box");
+        const string startingText = "0123456789abcdefghijklmnopqrst";
+        GubbTestTextState initialField = await field.ReadTextStateAsync(token);
+        RequireText(initialField, startingText, "initial TextBox");
+
+        await field.ClickAsync(token);
+        GubbTestTextState clickedField = await field.ReadTextStateAsync(token);
+        if (clickedField.CaretIndex is not { } fieldCaret || fieldCaret is <= 0 || fieldCaret >= startingText.Length)
+            throw new InvalidOperationException($"The centre click did not place an interior TextBox caret: {clickedField}.");
+        await chord(GubbTestChord.ShiftHome);
+        GubbTestTextState selectedField = await field.ReadTextStateAsync(token);
+        if (selectedField.SelectionStart != 0 || selectedField.SelectionLength != fieldCaret)
+            throw new InvalidOperationException($"Shift+Home did not select exactly from the measured caret to the start: {selectedField}.");
+        string fieldSelection = SelectedText(selectedField, "TextBox click and Shift+Home");
+        if (fieldSelection.Length == 0)
+            throw new InvalidOperationException("The measured TextBox click did not leave an interior range for Shift+Home.");
+        await chord(GubbTestChord.ControlC);
+        await chord(GubbTestChord.ControlA);
+        await field.TypeTextAsync(Replacement, token);
+        await WaitForTypedTextAsync(field, Replacement, "TextBox typing", token);
+        await press(GubbTestKey.Enter);
+        RequireText(await field.ReadTextStateAsync(token), Replacement, "TextBox submit");
+        await chord(GubbTestChord.ControlA);
+        await chord(GubbTestChord.ControlV);
+        RequireText(await field.ReadTextStateAsync(token), fieldSelection, "TextBox clipboard paste");
+
+        GubbTestElement slider = byId("popup-controls-slider");
+        await slider.ClickAsync(token);
+        await press(GubbTestKey.Home);
+        GubbTestSliderState sliderMinimum = await slider.ReadSliderStateAsync(token);
+        if (sliderMinimum.Value != sliderMinimum.Minimum)
+            throw new InvalidOperationException("Slider Home did not select its minimum.");
+        await press(GubbTestKey.Right);
+        GubbTestSliderState sliderStep = await slider.ReadSliderStateAsync(token);
+        if (sliderStep.Value != Math.Min(sliderMinimum.Maximum, sliderMinimum.Value + 2) || !sliderStep.Focused)
+            throw new InvalidOperationException("Slider Right did not move its focused value by the configured two-unit step.");
+        await press(GubbTestKey.End);
+        GubbTestSliderState sliderMaximum = await slider.ReadSliderStateAsync(token);
+        if (sliderMaximum.Value != sliderMaximum.Maximum)
+            throw new InvalidOperationException("Slider End did not select its maximum.");
+
+        GubbTestElement range = byId("popup-controls-range");
+        await range.ClickAsync(token);
+        GubbTestRangeSliderState rangeStart = await range.ReadRangeSliderStateAsync(token);
+        await press(GubbTestKey.Up);
+        await press(GubbTestKey.Right);
+        GubbTestRangeSliderState upperMoved = await range.ReadRangeSliderStateAsync(token);
+        if (upperMoved.LowerValue != rangeStart.LowerValue ||
+            upperMoved.UpperValue != Math.Min(rangeStart.Maximum, rangeStart.UpperValue + 2))
+            throw new InvalidOperationException("RangeSlider Up and Right did not move only the upper end by its configured two-unit step.");
+        await press(GubbTestKey.Down);
+        await press(GubbTestKey.Left);
+        GubbTestRangeSliderState lowerMoved = await range.ReadRangeSliderStateAsync(token);
+        if (lowerMoved.LowerValue != Math.Max(upperMoved.Minimum, upperMoved.LowerValue - 2) ||
+            lowerMoved.UpperValue != upperMoved.UpperValue)
+            throw new InvalidOperationException("RangeSlider Down and Left did not move only the lower end by its configured two-unit step.");
+
+        GubbTestElement editor = byId("popup-controls-editor");
+        GubbTestTextState initialEditor = await editor.ReadTextStateAsync(token);
+        if (initialEditor.Kind != "TextEditor" || initialEditor.Text is null)
+            throw new InvalidOperationException("The TextEditor did not expose its initial text state.");
+
+        GubbTestTextEditorScrollState editorStart = await editor.ReadTextEditorScrollAsync(token);
+        if (editorStart.WordWrap || !editorStart.VerticalBarVisible || !editorStart.HorizontalBarVisible ||
+            editorStart.VerticalUpperBound <= 0 || editorStart.HorizontalUpperBound <= 0)
+            throw new InvalidOperationException($"The popup TextEditor did not have both expected scroll ranges: {editorStart}.");
+        double textVerticalInput = await editor.WheelAsync(GubbTestWheelAxis.Vertical, -1, token);
+        GubbTestTextEditorScrollState editorVertical = await editor.ReadTextEditorScrollAsync(token);
+        double textVerticalMovement = editorVertical.VerticalOffset - editorStart.VerticalOffset;
+        if (textVerticalInput == 0 || textVerticalMovement <= 0 ||
+            OperatingSystem.IsLinux() && Math.Abs(textVerticalMovement - Math.Abs(textVerticalInput)) > 0.1 ||
+            editorVertical.HorizontalOffset != editorStart.HorizontalOffset)
+            throw new InvalidOperationException($"One vertical TextEditor wheel did not move only the vertical offset: {editorStart} -> {editorVertical}.");
+        double textHorizontalInput = await editor.WheelAsync(GubbTestWheelAxis.Horizontal, 1, token);
+        GubbTestTextEditorScrollState editorHorizontal = await editor.ReadTextEditorScrollAsync(token);
+        double textHorizontalMovement = editorHorizontal.HorizontalOffset - editorVertical.HorizontalOffset;
+        double expectedTextHorizontalMovement = OperatingSystem.IsLinux() ? Math.Abs(textHorizontalInput) : 24;
+        if (textHorizontalInput == 0 || textHorizontalMovement <= 0 ||
+            Math.Abs(textHorizontalMovement - expectedTextHorizontalMovement) > 0.1 ||
+            editorHorizontal.VerticalOffset != editorVertical.VerticalOffset)
+            throw new InvalidOperationException($"One horizontal TextEditor wheel did not move only the horizontal offset: {editorVertical} -> {editorHorizontal}.");
+
+        await editor.ClickAsync(token);
+        await chord(GubbTestChord.ShiftHome);
+        GubbTestTextState selectedEditor = await editor.ReadTextStateAsync(token);
+        string editorSelection = SelectedText(selectedEditor, "TextEditor click and Shift+Home");
+        if (editorSelection.Length == 0)
+            throw new InvalidOperationException("The measured TextEditor click did not leave a range for Shift+Home.");
+        await chord(GubbTestChord.ControlC);
+        await chord(GubbTestChord.ControlA);
+        await editor.TypeTextAsync(EditorReplacement, token);
+        await WaitForTypedTextAsync(editor, EditorReplacement, "TextEditor typing", token);
+        await chord(GubbTestChord.ControlA);
+        await chord(GubbTestChord.ControlV);
+        RequireText(await editor.ReadTextStateAsync(token), editorSelection, "TextEditor clipboard paste");
+
+        double panelVerticalInput = await byId("popup-controls-scroll-row-2")
+            .WheelAsync(GubbTestWheelAxis.Vertical, -1, token);
+        double panelHorizontalInput = await byId("popup-controls-scroll-row-3")
+            .WheelAsync(GubbTestWheelAxis.Horizontal, 1, token);
+        if (panelVerticalInput == 0 || panelHorizontalInput == 0)
+            throw new InvalidOperationException("The ScrollPanel did not receive both requested wheel axes.");
+
+        GubbTestElement apply = byId("popup-controls-apply");
+        bool focused = false;
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            if ((await apply.ReadStateAsync(token)).Focused == true)
+            {
+                focused = true;
+                break;
+            }
+            await press(GubbTestKey.Tab);
+        }
+        if (!focused) throw new InvalidOperationException("Tab did not reach the Apply button within twelve controls.");
+        await press(GubbTestKey.Enter);
+
+        GubbTestTextState report = await readback.ReadTextStateAsync(token);
+        if (report.Text is not { } result || !result.Contains("Applied", StringComparison.Ordinal) ||
+            !result.StartsWith($"Applied {applyNumber}:", StringComparison.Ordinal) ||
+            !result.Contains("events=", StringComparison.Ordinal) ||
+            !result.Contains("wheel=", StringComparison.Ordinal) ||
+            !result.Contains("scroll=", StringComparison.Ordinal) ||
+            !result.Contains("focus=popup-controls-apply", StringComparison.Ordinal))
+            throw new InvalidOperationException($"The owner did not publish actual values, event counts, wheel input, scroll offsets and pre-retirement focus: {report}.");
+
+        string[] counts = Field(result, "events").Split('/');
+        if (counts.Length != 5 || counts[0] != "1" || counts[1] == "0" || counts[2] == "0" ||
+            counts[3] == "0" || counts[4] != "2")
+            throw new InvalidOperationException($"Expected one TextBox submit and two ScrollPanel wheel observations, observed {Field(result, "events")}.");
+
+        string[] wheel = Field(result, "wheel").Split(',');
+        if (wheel.Length != 2 || !double.TryParse(wheel[0], System.Globalization.CultureInfo.InvariantCulture, out double horizontalWheel) ||
+            !double.TryParse(wheel[1], System.Globalization.CultureInfo.InvariantCulture, out double verticalWheel) ||
+            horizontalWheel == 0 || verticalWheel == 0)
+            throw new InvalidOperationException($"Expected the ScrollPanel to receive both wheel axes, observed {Field(result, "wheel")}.");
+
+        string scrollField = Field(result, "scroll");
+        string[] offsets = scrollField.Split(',');
+        if (offsets.Length != 2 || !double.TryParse(offsets[0], System.Globalization.CultureInfo.InvariantCulture, out double verticalOffset) ||
+            !double.TryParse(offsets[1], System.Globalization.CultureInfo.InvariantCulture, out double horizontalOffset) ||
+            verticalOffset <= 0 || horizontalOffset <= 0)
+            throw new InvalidOperationException($"Expected vertical and horizontal ScrollPanel offsets after their separate wheel inputs; observed {scrollField}.");
+        double expectedVerticalOffset = OperatingSystem.IsLinux() ? Math.Abs(panelVerticalInput) : 48;
+        double expectedHorizontalOffset = OperatingSystem.IsLinux() ? Math.Abs(panelHorizontalInput) : 48;
+        if (Math.Abs(verticalOffset - expectedVerticalOffset) > 0.1 ||
+            Math.Abs(horizontalOffset - expectedHorizontalOffset) > 0.1)
+            throw new InvalidOperationException($"ScrollPanel offsets did not match the actual platform wheel distance: expected ({expectedVerticalOffset},{expectedHorizontalOffset}), observed ({verticalOffset},{horizontalOffset}).");
+
+        Console.WriteLine($"Popup-controls instance: {result}");
+        Console.WriteLine($"TextEditor offsets: start=({editorStart.VerticalOffset:0.##},{editorStart.HorizontalOffset:0.##}), vertical=({editorVertical.VerticalOffset:0.##},{editorVertical.HorizontalOffset:0.##}), both=({editorHorizontal.VerticalOffset:0.##},{editorHorizontal.HorizontalOffset:0.##}); wheel={textVerticalInput:0.##},{textHorizontalInput:0.##}");
+        return new InstanceResult(result, textVerticalMovement, textHorizontalMovement);
+    }
+
+    private static string Field(string report, string name)
+    {
+        string prefix = name + "=";
+        string? item = report.Split("; ").FirstOrDefault(part => part.StartsWith(prefix, StringComparison.Ordinal));
+        return item is null ? string.Empty : item[prefix.Length..];
+    }
+
+    private static string SelectedText(GubbTestTextState state, string operation)
+    {
+        if (state.Text is not { } text || state.SelectionStart is not { } start ||
+            state.SelectionLength is not { } length || start < 0 || length < 0 || start + length > text.Length)
+            throw new InvalidOperationException($"{operation} did not expose a valid selection: {state}.");
+        return text.Substring(start, length);
+    }
+
+    private static void RequireText(GubbTestTextState state, string expected, string operation)
+    {
+        if (state.Text != expected || state.TextLength != expected.Length)
+            throw new InvalidOperationException($"{operation} expected '{expected}', observed {state}.");
+    }
+
+    private static async Task WaitForTypedTextAsync(GubbTestElement element, string expected,
+        string operation, CancellationToken token)
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(2);
+        TimeSpan interval = TimeSpan.FromMilliseconds(30);
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (elapsed.Elapsed < timeout)
+        {
+            token.ThrowIfCancellationRequested();
+            GubbTestTextState state = await element.ReadTextStateAsync(token);
+            if (state.Text == expected && state.TextLength == expected.Length)
+                return;
+
+            if (state.Text is not { } current || !expected.StartsWith(current, StringComparison.Ordinal))
+                throw new InvalidOperationException($"{operation} expected a prefix of '{expected}' while typing, observed {state}.");
+
+            await Task.Delay(interval, token);
+        }
+
+        throw new TimeoutException($"{operation} did not reach '{expected}' within {timeout.TotalSeconds:0} seconds.");
+    }
+}

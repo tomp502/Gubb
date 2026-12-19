@@ -6,7 +6,12 @@ public sealed partial class GubbTestElement
 {
     /// <summary>Creates a typed view for this runtime TabView ID.</summary>
     /// <remarks>TabView action observation and input are currently supported only by the Win32 driver.</remarks>
-    public GubbTestTabView AsTabView() => new(_session, _id, _dialogToken);
+    public GubbTestTabView AsTabView()
+    {
+        if (_anchoredPopupRootIdentity is not null)
+            throw new NotSupportedException("Typed TabView operations are not supported inside anchored popup scopes.");
+        return new GubbTestTabView(_session, _id, _dialogToken);
+    }
 }
 
 /// <summary>Typed inspection and Win32 input actions for one ordinary TabView.</summary>

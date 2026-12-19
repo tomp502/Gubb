@@ -38,6 +38,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["status-bar-band"] = StatusBarBandCase.RunAsync,
     ["tabs-themes"] = TabsThemesCase.RunAsync,
     ["combined-gallery"] = CombinedGalleryCase.RunAsync,
+    ["popup-controls"] = PopupControlsCase.RunAsync,
     ["gallery-split"] = CombinedGalleryCase.RunSplitAsync,
     ["gallery-themes"] = GalleryThemesCase.RunAsync,
     ["gallery-link"] = CombinedGalleryCase.RunLinkAsync,
@@ -134,7 +135,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
     if (caseName is not (
         "counter" or "counter-inspect" or "calculator" or "button-semantics" or
-        "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or "combined-gallery" or "xp-win7-controls" or
+        "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or "combined-gallery" or "popup-controls" or "xp-win7-controls" or
         "picker-fields" or "status-bar-band" or "textarea" or "textarea-key" or "gallery-themes" or "button-space" or
         "tabs-themes" or "text-editor-themes" or "text-editor-middle-scroll" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
         "retained-tab-command" or "retained-tab-drag" or "text-editor-caret-clip" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
@@ -200,6 +201,8 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("The gallery-themes case requires -- --combined-themes.");
     if (caseName == "combined-gallery" && childArguments is not ["--combined-themes"])
         return UsageError("The combined-gallery case requires -- --combined-themes.");
+    if (caseName == "popup-controls" && childArguments is not ["--popup-controls"])
+        return UsageError("The popup-controls case requires -- --popup-controls.");
     if (caseName is ("xp-caption-actions" or "win7-caption-actions") && childArguments is not ["--combined-themes"])
         return UsageError($"The {caseName} case requires the ordinary -- --combined-themes Wayland sample.");
     if (caseName == "win32-caption-held-theme" && childArguments is not

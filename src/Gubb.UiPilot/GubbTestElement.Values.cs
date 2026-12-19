@@ -5,8 +5,8 @@ public sealed partial class GubbTestElement
     /// <summary>Reads the current range and value of an ordinary Slider with this runtime ID.</summary>
     public async Task<GubbTestSliderState> ReadSliderStateAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        EnsureValueRead();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "Slider" || state.Value is not
             { Value: { } value, Minimum: { } minimum, Maximum: { } maximum })
             throw new InvalidOperationException($"Element '{_id}' is not a present Slider with typed value state.");
@@ -17,8 +17,8 @@ public sealed partial class GubbTestElement
     /// <summary>Reads the committed score and bounds of an ordinary Rating.</summary>
     public async Task<GubbTestRatingState> ReadRatingStateAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        EnsureValueRead();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "Rating" || state.Value is not
             { Value: { } value, Minimum: 0, Maximum: { } maximum })
             throw new InvalidOperationException($"Element '{_id}' is not a present Rating with typed value state.");
@@ -28,8 +28,8 @@ public sealed partial class GubbTestElement
     /// <summary>Reads both ends and the bounds of an ordinary RangeSlider.</summary>
     public async Task<GubbTestRangeSliderState> ReadRangeSliderStateAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        EnsureValueRead();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "RangeSlider" || state.Value is not
             { Minimum: { } minimum, Maximum: { } maximum, LowerValue: { } lower, UpperValue: { } upper })
             throw new InvalidOperationException($"Element '{_id}' is not a present RangeSlider with typed range state.");
@@ -40,8 +40,8 @@ public sealed partial class GubbTestElement
     /// <summary>Reads one supported toggle or selection state without returning text.</summary>
     public async Task<bool> ReadCheckedStateAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        EnsureValueRead();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind is not
             ("ToggleButton" or "CheckBox" or "RadioButton") || state.Value?.IsChecked is not { } checkedValue)
             throw new InvalidOperationException($"Element '{_id}' is not a present ToggleButton, CheckBox or RadioButton with typed checked state.");
@@ -51,8 +51,8 @@ public sealed partial class GubbTestElement
     /// <summary>Reads the current value and bounds of an ordinary NumericUpDown.</summary>
     public async Task<GubbTestNumericUpDownState> ReadNumericUpDownStateAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        EnsureValueRead();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "NumericUpDown" || state.Value is not
             { DecimalValue: { } value, DecimalMinimum: { } minimum, DecimalMaximum: { } maximum, Increment: { } increment })
             throw new InvalidOperationException($"Element '{_id}' is not a present NumericUpDown with typed value state.");
@@ -63,8 +63,8 @@ public sealed partial class GubbTestElement
     /// <summary>Reads the selected item and bounded item-list facts of an ordinary DomainUpDown.</summary>
     public async Task<GubbTestDomainUpDownState> ReadDomainUpDownStateAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        EnsureValueRead();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "DomainUpDown" || state.Value is not
             { SelectedIndex: { } selectedIndex, ItemCount: { } itemCount, SelectedItemLength: var selectedItemLength,
               SelectedItemOmitted: { } selectedItemOmitted, EditorFocused: { } editorFocused, ContentRevision: { } revision })
@@ -76,8 +76,8 @@ public sealed partial class GubbTestElement
     /// <summary>Reads the current determinate value of an ordinary ProgressBar.</summary>
     public async Task<int> ReadProgressBarValueAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        EnsureValueRead();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "ProgressBar" || state.Value?.Value is not { } value)
             throw new InvalidOperationException($"Element '{_id}' is not a present ProgressBar with typed value state.");
         return value;
@@ -133,8 +133,14 @@ public sealed partial class GubbTestElement
 
     private void EnsureOrdinaryValueControl()
     {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
             throw new NotSupportedException("Typed value observation and Slider input support ordinary runtime-ID controls only.");
+    }
+
+    private void EnsureValueRead()
+    {
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
+            throw new NotSupportedException("Typed value observation does not support scoped dialog parts.");
     }
 }
 

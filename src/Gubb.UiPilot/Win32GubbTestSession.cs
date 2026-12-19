@@ -1719,6 +1719,27 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     private sealed record TextEditorPointAdmission(nint TargetWindow, TestingWindow Window,
         TestingElement Element, TestingTextEditorScrollState Scroll, Win32TestDesktop.ClickPoint Point);
 
+    protected override async Task<double> WheelElementCoreAsync(string id, GubbTestWheelAxis axis, int amount,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        ClickAdmission admission = await PrepareClickAdmissionAsync(id, null, null, null, attempt, token)
+            .ConfigureAwait(false);
+        Update(attempt, step => step with { Phase = $"native {axis.ToString().ToLowerInvariant()} wheel" });
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            if (TargetWindow(null) != admission.TargetWindow)
+                throw new InvalidOperationException("The selected native window changed before wheel insertion.");
+            if (Win32TestDesktop.GetClickPoint(admission.Window, processId, admission.Point.LogicalX,
+                admission.Point.LogicalY, admission.OwnerWindow) != admission.Point)
+                throw new InvalidOperationException("The native client window moved before wheel insertion.");
+            Win32TestDesktop.Wheel(admission.TargetWindow, processId, admission.Point.Screen,
+                axis == GubbTestWheelAxis.Horizontal, amount,
+                (attempted, inserted) => RecordInsertion(attempt, attempted, inserted), admission.OwnerWindow);
+        }
+        return amount;
+    }
+
     protected override async Task WheelDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
         GubbTestDataGridWheelAxis axis, int detents, ActionAttempt attempt, CancellationToken token)
     {
@@ -3254,7 +3275,10 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             {
                 bool exactInitialLayoutTransient = offset == 0 && initialTarget is null &&
                     dialogToken is null && dialogPart is null && dialogLabel is null &&
-                    observation == new TestingObservation("not-ready", Detail: "Waiting for completed window layout.");
+                    observation == new TestingObservation("not-ready", Detail: "Waiting for completed window layout.")
+                    {
+                        AnchoredPopupRootIdentity = attempt.AnchoredPopupRootIdentity
+                    };
                 bool exactEditorLayoutTransient = ordinaryEditorContinuation &&
                     observation.Detail == "Waiting for completed window layout.";
                 if (exactInitialLayoutTransient)

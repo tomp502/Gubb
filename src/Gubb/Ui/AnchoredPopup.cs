@@ -83,6 +83,9 @@ internal sealed class AnchoredPopupSession : IPopupSession
     public ControlCoordinator? Controls => _controls;
     public LogicalBounds Bounds { get; private set; }
     public long GeometryRevision => _geometryRevision;
+    internal bool IsAnchorAttachedForTesting => !_disposed && !_cancelRequested &&
+        _request is { IsLifetimeCurrent: true } request && !request.Owner.IsDetaching;
+    internal bool IsAnchorCurrentForTesting => !_disposed && !_cancelRequested && _request?.IsAnchorCurrent() == true;
     public bool CanContinueContentInput(PopupOperationContext context) => false;
 
     public PopupOpenResult TryOpen(PopupOperationContext context)

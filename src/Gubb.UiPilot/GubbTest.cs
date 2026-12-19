@@ -425,6 +425,16 @@ public sealed class GubbTestWindow
         return new GubbTestElement(_session, id, _dialogToken);
     }
 
+    /// <summary>Captures the currently open anchored popup so later actions remain tied to that opening.</summary>
+    /// <param name="cancellationToken">Cancels the bounded observation.</param>
+    /// <returns>A scope for controls in the current anchored popup.</returns>
+    internal Task<GubbTestAnchoredPopupScope> OpenAnchoredPopupAsync(CancellationToken cancellationToken = default)
+    {
+        if (_dialogToken is not null)
+            throw new NotSupportedException("Anchored popup scopes are available on the ordinary window only.");
+        return _session.OpenAnchoredPopupAsync(cancellationToken);
+    }
+
     /// <summary>Observes one exact action in the current blocking in-client prompt.</summary>
     internal Task<GubbTestPromptAction> ObservePromptActionAsync(string exactActionId, string exactVisibleLabel,
         CancellationToken cancellationToken = default)
@@ -673,6 +683,41 @@ internal sealed class GubbTestPromptAction
         _session.ClickPromptActionAsync(this, cancellationToken);
 }
 
+/// <summary>Actions scoped to the exact opening of an anchored popup.</summary>
+/// <remarks>The scope does not own or close the popup. Opening a replacement creates a different scope.</remarks>
+internal sealed class GubbTestAnchoredPopupScope
+{
+    private readonly GubbTestSession _session;
+    private readonly long _rootIdentity;
+
+    internal GubbTestAnchoredPopupScope(GubbTestSession session, long rootIdentity) =>
+        (_session, _rootIdentity) = (session, rootIdentity);
+
+    /// <summary>Creates a view for an element inside this exact popup opening.</summary>
+    internal GubbTestElement ById(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        return new GubbTestElement(_session, id, anchoredPopupRootIdentity: _rootIdentity);
+    }
+
+    /// <summary>Sends one supported key to the current keyboard target in this popup.</summary>
+    internal Task PressAsync(GubbTestKey key, CancellationToken cancellationToken = default) =>
+        _session.PressAsync(key, null, _rootIdentity, cancellationToken);
+
+    /// <summary>Presses one supported key chord in the current popup keyboard target.</summary>
+    internal Task PressChordAsync(GubbTestChord chord, CancellationToken cancellationToken = default) =>
+        _session.PressChordAsync(chord, null, _rootIdentity, cancellationToken);
+}
+
+/// <summary>The axis used by an ordinary element wheel action.</summary>
+internal enum GubbTestWheelAxis
+{
+    /// <summary>Scroll vertically over the current element hit.</summary>
+    Vertical,
+    /// <summary>Scroll horizontally over the current element hit.</summary>
+    Horizontal
+}
+
 /// <summary>Actions and typed observations for one runtime ID or scoped native-dialog part.</summary>
 public sealed partial class GubbTestElement
 {
@@ -681,16 +726,17 @@ public sealed partial class GubbTestElement
     private readonly string? _dialogToken;
     private readonly string? _dialogPart;
     private readonly string? _dialogLabel;
+    private readonly long? _anchoredPopupRootIdentity;
 
     internal GubbTestElement(GubbTestSession session, string id, string? dialogToken = null,
-        string? dialogPart = null, string? dialogLabel = null) =>
-        (_session, _id, _dialogToken, _dialogPart, _dialogLabel) =
-            (session, id, dialogToken, dialogPart, dialogLabel);
+        string? dialogPart = null, string? dialogLabel = null, long? anchoredPopupRootIdentity = null) =>
+        (_session, _id, _dialogToken, _dialogPart, _dialogLabel, _anchoredPopupRootIdentity) =
+            (session, id, dialogToken, dialogPart, dialogLabel, anchoredPopupRootIdentity);
 
     /// <summary>Creates an owner-scoped tester for an ordinary editable ComboBox.</summary>
     public GubbTestComboBox AsComboBox()
     {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
             throw new NotSupportedException("ComboBox popup testing supports ordinary window controls only.");
         return new GubbTestComboBox(_session, _id);
     }
@@ -699,11 +745,11 @@ public sealed partial class GubbTestElement
     /// <param name="cancellationToken">Cancels the bounded action. A native down can already have been sent when cancellation is observed.</param>
     /// <remarks>The driver resolves and rechecks the target, window and foreground before input. The returned task completes after the action's release and observation path.</remarks>
     public Task ClickAsync(CancellationToken cancellationToken = default) =>
-        _session.ClickAsync(_id, _dialogToken, _dialogPart, _dialogLabel, cancellationToken);
+        _session.ClickAsync(_id, _dialogToken, _dialogPart, _dialogLabel, _anchoredPopupRootIdentity, cancellationToken);
 
     internal Task<GubbTestElementObservation> ObserveForCaseAsync(CancellationToken cancellationToken = default)
     {
-        if (_dialogToken is not null || _dialogPart is not null)
+        if (_dialogToken is not null || _dialogPart is not null || _anchoredPopupRootIdentity is not null)
             throw new NotSupportedException("Case element observation supports ordinary runtime-ID controls only.");
         return _session.ObserveElementForCaseAsync(_id, cancellationToken);
     }
@@ -715,25 +761,28 @@ public sealed partial class GubbTestElement
     public Task ExpectTextAsync(string expected, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        return _session.ExpectTextAsync(_id, expected, _dialogToken, _dialogPart, _dialogLabel, cancellationToken);
+        return _session.ExpectTextAsync(_id, expected, _dialogToken, _dialogPart, _dialogLabel,
+            _anchoredPopupRootIdentity, cancellationToken);
     }
 
     /// <summary>Waits for this exact element to own keyboard focus.</summary>
     /// <param name="cancellationToken">Cancels the bounded wait.</param>
     public Task ExpectFocusedAsync(CancellationToken cancellationToken = default) =>
-        _session.ExpectFocusedAsync(_id, _dialogToken, _dialogPart, _dialogLabel, cancellationToken);
+        _session.ExpectFocusedAsync(_id, _dialogToken, _dialogPart, _dialogLabel,
+            _anchoredPopupRootIdentity, cancellationToken);
 
     /// <summary>Reads bounded text, caret and selection state from a live TextBox or TextEditor identified by this element ID.</summary>
     /// <remarks>Password TextBox content and positions are masked. Text longer than 4096 UTF-16 code units is omitted whole; its length and positions remain available.</remarks>
     public Task<GubbTestTextState> ReadTextStateAsync(CancellationToken cancellationToken = default) =>
-        _session.ReadTextStateAsync(_id, _dialogToken, _dialogPart, _dialogLabel, cancellationToken);
+        _session.ReadTextStateAsync(_id, _dialogToken, _dialogPart, _dialogLabel,
+            _anchoredPopupRootIdentity, cancellationToken);
 
     /// <summary>Reads the stored highlighting state and up to 32 foreground samples from an ordinary TextEditor by runtime ID.</summary>
     /// <remarks>Positions are UTF-16 offsets and may include the end offset. A null foreground means no highlighting span covers that position. This reads the current stored snapshot; it does not force highlighting or drawing.</remarks>
     public Task<GubbTestTextEditorHighlightingState> ReadTextEditorHighlightingAsync(
         IReadOnlyList<int> utf16Positions, CancellationToken cancellationToken = default)
     {
-        if (_dialogToken is not null || _dialogPart is not null)
+        if (_dialogToken is not null || _dialogPart is not null || _anchoredPopupRootIdentity is not null)
             throw new NotSupportedException("TextEditor highlighting observation supports ordinary runtime-ID controls, not scoped dialog controls.");
         return _session.ReadTextEditorHighlightingAsync(_id, utf16Positions, cancellationToken);
     }
@@ -741,7 +790,7 @@ public sealed partial class GubbTestElement
     /// <summary>Reads bounded layout and scroll state for this ordinary TextEditor.</summary>
     /// <remarks>Bounds use logical coordinates relative to the window content origin; clip bounds show the visible part.</remarks>
     public Task<GubbTestTextEditorScrollState> ReadTextEditorScrollAsync(CancellationToken cancellationToken = default) =>
-        ReadOrdinaryTextEditorStateAsync(cancellationToken);
+        ReadTextEditorScrollStateAsync(cancellationToken);
 
     internal Task<GubbTestTextEditorScrollFingerprintState> ReadTextEditorScrollFingerprintAsync(
         CancellationToken cancellationToken = default)
@@ -803,10 +852,11 @@ public sealed partial class GubbTestElement
         RunOrdinaryTextEditorAction(() => _session.DragTextEditorScrollThumbAsync(_id, orientation,
             startX, startY, endX, endY, cancellationToken));
 
-    private async Task<GubbTestTextEditorScrollState> ReadOrdinaryTextEditorStateAsync(CancellationToken token)
+    private async Task<GubbTestTextEditorScrollState> ReadTextEditorScrollStateAsync(CancellationToken token)
     {
-        EnsureOrdinaryTextEditor();
-        return await _session.ReadPublicTextEditorScrollAsync(_id, token).ConfigureAwait(false);
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
+            throw new NotSupportedException("TextEditor scroll observation does not support scoped dialog parts.");
+        return await _session.ReadPublicTextEditorScrollAsync(_id, _anchoredPopupRootIdentity, token).ConfigureAwait(false);
     }
 
     private Task RunOrdinaryTextEditorAction(Func<Task> action)
@@ -817,30 +867,46 @@ public sealed partial class GubbTestElement
 
     private void EnsureOrdinaryTextEditor()
     {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
             throw new NotSupportedException("TextEditor scroll observation and input support ordinary runtime-ID elements only.");
     }
 
     private void EnsureOrdinaryElement()
     {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
-            throw new NotSupportedException("Visible pointer movement supports ordinary main-window runtime-ID elements only.");
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
+            throw new NotSupportedException("This operation supports ordinary runtime-ID elements only.");
     }
 
 
     internal Task<GubbTestComboBoxPopupRow> ReadComboBoxPopupRowAsync(string exactLabel,
         CancellationToken cancellationToken = default) =>
-        _session.ReadComboBoxPopupRowAsync(_id, exactLabel, cancellationToken);
+        EnsureOrdinaryComboBoxOperation(() => _session.ReadComboBoxPopupRowAsync(_id, exactLabel, cancellationToken));
 
     internal Task PressComboBoxPopupKeyAsync(long ownerIdentity, long ownerAttachment, long popupGeneration, GubbTestKey key,
         CancellationToken cancellationToken = default) =>
-        _session.PressComboBoxPopupKeyAsync(_id, ownerIdentity, ownerAttachment, popupGeneration, key, cancellationToken);
+        EnsureOrdinaryComboBoxOperation(() => _session.PressComboBoxPopupKeyAsync(
+            _id, ownerIdentity, ownerAttachment, popupGeneration, key, cancellationToken));
 
     internal Task ClickComboBoxDisclosureAsync(CancellationToken cancellationToken = default) =>
-        _session.ClickComboBoxDisclosureAsync(_id, cancellationToken);
+        EnsureOrdinaryComboBoxOperation(() => _session.ClickComboBoxDisclosureAsync(_id, cancellationToken));
 
     internal Task<GubbTestComboBoxPopupActionResult> ClickComboBoxPopupRowAsync(GubbTestComboBoxPopupRow row,
-        CancellationToken cancellationToken = default) => _session.ClickComboBoxPopupRowAsync(row, cancellationToken);
+        CancellationToken cancellationToken = default) =>
+        EnsureOrdinaryComboBoxOperation(() => _session.ClickComboBoxPopupRowAsync(row, cancellationToken));
+
+    private Task<T> EnsureOrdinaryComboBoxOperation<T>(Func<Task<T>> operation)
+    {
+        if (_anchoredPopupRootIdentity is not null)
+            throw new NotSupportedException("ComboBox popup operations are not supported inside anchored popup scopes.");
+        return operation();
+    }
+
+    private Task EnsureOrdinaryComboBoxOperation(Func<Task> operation)
+    {
+        if (_anchoredPopupRootIdentity is not null)
+            throw new NotSupportedException("ComboBox popup operations are not supported inside anchored popup scopes.");
+        return operation();
+    }
     /// <summary>Types up to 2,048 printable ASCII or Latin-1 characters into this focused text control without using the clipboard.</summary>
     /// <param name="text">Text containing printable ASCII or Latin-1 characters only.</param>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
@@ -848,7 +914,8 @@ public sealed partial class GubbTestElement
     /// <exception cref="ArgumentOutOfRangeException">The text exceeds 2,048 characters.</exception>
     /// <exception cref="ArgumentException">The text contains a control character or a character outside the supported range.</exception>
     public Task TypeTextAsync(string text, CancellationToken cancellationToken = default) =>
-        _session.TypeTextAsync(_id, text, _dialogToken, _dialogPart, _dialogLabel, cancellationToken);
+        _session.TypeTextAsync(_id, text, _dialogToken, _dialogPart, _dialogLabel,
+            _anchoredPopupRootIdentity, cancellationToken);
 
     /// <summary>Scrolls the current visible file row's ListBox by a bounded number of vertical wheel detents.</summary>
     public Task WheelAsync(int verticalDetents, CancellationToken cancellationToken = default)
@@ -858,26 +925,46 @@ public sealed partial class GubbTestElement
         return _session.WheelFilePickerRowAsync(_id, _dialogToken, _dialogLabel, verticalDetents, cancellationToken);
     }
 
+    /// <summary>Scrolls over the current hit for this element using the selected platform's wheel input.</summary>
+    /// <param name="axis">The vertical or horizontal wheel axis.</param>
+    /// <param name="amount">A non-zero signed amount from -8 through 8. Windows uses wheel detents; Wayland records the delivered axis value.</param>
+    /// <param name="cancellationToken">Cancels the bounded action.</param>
+    /// <remarks>The driver rechecks the authenticated window, current hit and native input admission before sending input.</remarks>
+    internal Task<double> WheelAsync(GubbTestWheelAxis axis, int amount, CancellationToken cancellationToken = default) =>
+        WheelElementAsync(axis, amount, cancellationToken);
+
+    private Task<double> WheelElementAsync(GubbTestWheelAxis axis, int amount, CancellationToken token)
+    {
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
+            throw new NotSupportedException("Ordinary element wheel input is not available for scoped dialog parts.");
+        return _session.WheelElementAsync(_id, axis, amount, _anchoredPopupRootIdentity, token);
+    }
+
     /// <summary>Reads current state for one generated picker row or dialog button.</summary>
     /// <exception cref="NotSupportedException">This element is not a generated part in a scoped dialog.</exception>
     public Task<GubbTestDialogPartState> ReadDialogPartStateAsync(CancellationToken cancellationToken = default) =>
-        _session.ReadDialogPartStateAsync(_id, _dialogToken, _dialogPart, _dialogLabel, cancellationToken);
+        _anchoredPopupRootIdentity is null
+            ? _session.ReadDialogPartStateAsync(_id, _dialogToken, _dialogPart, _dialogLabel, cancellationToken)
+            : throw new NotSupportedException("Generated dialog part state is not supported inside anchored popup scopes.");
 
     /// <summary>Reads the ordered pages and selected page from a live TabView identified by this element ID.</summary>
     /// <remarks>Page titles are exact display captions and duplicate titles are preserved. Snapshots over 256 pages or 4096 combined UTF-16 title and ID units fail without returning partial data.</remarks>
     public Task<GubbTestTabState> ReadTabStateAsync(CancellationToken cancellationToken = default) =>
-        _session.ReadTabStateAsync(_id, _dialogToken, cancellationToken);
+        _anchoredPopupRootIdentity is null
+            ? _session.ReadTabStateAsync(_id, _dialogToken, cancellationToken)
+            : throw new NotSupportedException("TabView state reads are not supported inside anchored popup scopes.");
 
     /// <summary>Reads exact-ID control state without returning text or authorising native input.</summary>
     /// <remarks>A not-ready reply is reported as <see cref="GubbTestControlStateStatus.NotReady"/>, not treated as absence. Use <see cref="ExpectStateAsync(GubbTestControlStateExpectation, CancellationToken)"/> to wait for selected facts.</remarks>
     public Task<GubbTestControlState> ReadStateAsync(CancellationToken cancellationToken = default) =>
-        _session.ReadControlStateAsync(_id, _dialogToken, cancellationToken);
+        _session.ReadControlStateAsync(_id, _dialogToken, _anchoredPopupRootIdentity, cancellationToken);
 
     /// <summary>Reads committed pane geometry, exact divider identity and current capture for this SplitContainer.</summary>
     public async Task<GubbTestSplitContainerState> ReadSplitContainerStateAsync(CancellationToken cancellationToken = default)
     {
         EnsureOrdinarySplitContainer();
-        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null,
+            _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "SplitContainer" || state.SplitContainer is not { } split)
             throw new InvalidOperationException($"Element '{_id}' is not a present SplitContainer with committed divider geometry.");
         return split;
@@ -894,7 +981,7 @@ public sealed partial class GubbTestElement
 
     private void EnsureOrdinarySplitContainer()
     {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null)
+        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
             throw new NotSupportedException("SplitContainer observation and input support ordinary runtime-ID controls only.");
     }
 
@@ -903,18 +990,24 @@ public sealed partial class GubbTestElement
     /// <param name="cancellationToken">Cancels the bounded wait.</param>
     /// <remarks>Not-ready observations are retried. A missing ID is retried only with <see cref="GubbTestControlStateExpectation.WaitForAppearance"/>; without it, an absence expectation completes and other expectations fail.</remarks>
     public Task ExpectStateAsync(GubbTestControlStateExpectation expected, CancellationToken cancellationToken = default) =>
-        _session.ExpectControlStateAsync(_id, _dialogToken, expected, cancellationToken);
+        _session.ExpectControlStateAsync(_id, _dialogToken, expected, _anchoredPopupRootIdentity, cancellationToken);
 
     /// <summary>Opens this element's registered menu and reads the resulting rows.</summary>
     /// <param name="cancellationToken">Cancels the bounded action and observation.</param>
     /// <returns>The committed menu snapshot after the opening action.</returns>
-    public Task<GubbTestMenuSnapshot> OpenMenuAsync(CancellationToken cancellationToken = default) =>
-        _session.OpenMenuAsync(_id, _dialogToken, cancellationToken);
+    public Task<GubbTestMenuSnapshot> OpenMenuAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureOrdinaryElement();
+        return _session.OpenMenuAsync(_id, _dialogToken, cancellationToken);
+    }
 
     /// <summary>Dismisses the current menu through its supported keyboard dismissal route.</summary>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
-    public Task DismissMenuAsync(CancellationToken cancellationToken = default) =>
-        _session.DismissMenuAsync(_id, _dialogToken, cancellationToken);
+    public Task DismissMenuAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureOrdinaryElement();
+        return _session.DismissMenuAsync(_id, _dialogToken, cancellationToken);
+    }
 
     /// <summary>Activates the unique current menu row with this exact visible label.</summary>
     /// <param name="exactVisibleLabel">The row caption, matched ordinally.</param>
@@ -923,6 +1016,7 @@ public sealed partial class GubbTestElement
     public Task<GubbTestMenuActionResult> ActivateMenuRowAsync(string exactVisibleLabel,
         CancellationToken cancellationToken = default)
     {
+        EnsureOrdinaryElement();
         ArgumentException.ThrowIfNullOrEmpty(exactVisibleLabel);
         return _session.ActivateMenuRowAsync(_id, exactVisibleLabel, null, _dialogToken, cancellationToken);
     }
@@ -934,6 +1028,7 @@ public sealed partial class GubbTestElement
     public Task<GubbTestMenuActionResult> ActivateMenuRowAsync(GubbTestMenuRow row,
         CancellationToken cancellationToken = default)
     {
+        EnsureOrdinaryElement();
         ArgumentNullException.ThrowIfNull(row);
         return _session.ActivateMenuRowAsync(_id, null, row, _dialogToken, cancellationToken);
     }

@@ -595,6 +595,45 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         StartActionAsync(new GubbTestStep("click", clean(id)),
             (attempt, deadline) => ClickAsync(id, dialogToken, dialogPart, dialogLabel, attempt, deadline), token);
 
+    internal Task ClickAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+        long? anchoredPopupRootIdentity, CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("click", clean(id)),
+            (attempt, deadline) => ClickAsync(id, dialogToken, dialogPart, dialogLabel, attempt, deadline),
+            token, anchoredPopupRootIdentity);
+
+    internal Task<GubbTestAnchoredPopupScope> OpenAnchoredPopupAsync(CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("open anchored popup scope", null), async (attempt, deadline) =>
+        {
+            while (true)
+            {
+                TestingObservation observation = await ObserveAsync(new TestingRequest
+                {
+                    AnchoredPopupRootIdentity = 0
+                }, attempt, deadline, recordText: false).ConfigureAwait(false);
+                if (observation.Status == "not-ready")
+                {
+                    await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                    continue;
+                }
+                if (observation.Status != "ok" || observation.Window is null ||
+                    observation.AnchoredPopupRootIdentity is not > 0)
+                    throw new InvalidOperationException("The current window has no admitted anchored popup root to scope.");
+                return new GubbTestAnchoredPopupScope(this, observation.AnchoredPopupRootIdentity.Value);
+            }
+        }, token);
+
+    internal Task<double> WheelElementAsync(string id, GubbTestWheelAxis axis, int amount,
+        long? anchoredPopupRootIdentity, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        if (!Enum.IsDefined(axis)) throw new ArgumentOutOfRangeException(nameof(axis));
+        if (amount is < -8 or > 8 || amount == 0)
+            throw new ArgumentOutOfRangeException(nameof(amount), "Wheel input must be between -8 and -1 or 1 and 8.");
+        return StartValueActionAsync(new GubbTestStep("wheel", clean(id)),
+            (attempt, deadline) => WheelElementCoreAsync(id, axis, amount, attempt, deadline), token,
+            anchoredPopupRootIdentity);
+    }
+
     internal Task<GubbTestPromptAction> ObservePromptActionAsync(string actionId, string label, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("read in-client prompt action", clean(actionId)), async (attempt, deadline) =>
         {
@@ -629,7 +668,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task PressAsync(GubbTestKey key, CancellationToken token) => PressAsync(key, null, token);
 
-    internal Task PressAsync(GubbTestKey key, string? dialogToken, CancellationToken token)
+    internal Task PressAsync(GubbTestKey key, string? dialogToken, CancellationToken token) =>
+        PressAsync(key, dialogToken, null, token);
+
+    internal Task PressAsync(GubbTestKey key, string? dialogToken, long? anchoredPopupRootIdentity,
+        CancellationToken token)
     {
         ushort code = key switch
         {
@@ -651,16 +694,22 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             _ => throw new ArgumentOutOfRangeException(nameof(key))
         };
         return StartActionAsync(new GubbTestStep("press", key.ToString()),
-            (attempt, deadline) => PressAsync(key, code, dialogToken, attempt, deadline), token);
+            (attempt, deadline) => PressAsync(key, code, dialogToken, attempt, deadline), token,
+            anchoredPopupRootIdentity);
     }
 
     internal Task PressChordAsync(GubbTestChord chord, CancellationToken token) => PressChordAsync(chord, null, token);
 
-    internal Task PressChordAsync(GubbTestChord chord, string? dialogToken, CancellationToken token)
+    internal Task PressChordAsync(GubbTestChord chord, string? dialogToken, CancellationToken token) =>
+        PressChordAsync(chord, dialogToken, anchoredPopupRootIdentity: null, token);
+
+    internal Task PressChordAsync(GubbTestChord chord, string? dialogToken, long? anchoredPopupRootIdentity,
+        CancellationToken token)
     {
         if (!Enum.IsDefined(chord)) throw new ArgumentOutOfRangeException(nameof(chord));
         return StartActionAsync(new GubbTestStep("press chord", chord.ToString()),
-            (attempt, deadline) => PressChordAsync(chord, dialogToken, attempt, deadline), token);
+            (attempt, deadline) => PressChordAsync(chord, dialogToken, attempt, deadline), token,
+            anchoredPopupRootIdentity);
     }
 
     internal Task TypeTextAsync(string id, string text, CancellationToken token) => TypeTextAsync(id, text, null, token);
@@ -669,7 +718,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         TypeTextAsync(id, text, dialogToken, null, null, token);
 
     internal Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
-        string? dialogLabel, CancellationToken token)
+        string? dialogLabel, CancellationToken token) =>
+        TypeTextAsync(id, text, dialogToken, dialogPart, dialogLabel, anchoredPopupRootIdentity: null, token);
+
+    internal Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+        string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         ArgumentNullException.ThrowIfNull(text);
@@ -682,7 +735,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 throw new ArgumentException("Typed text accepts printable ASCII and Latin-1 characters only.", nameof(text));
         }
         return StartActionAsync(new GubbTestStep("type text", clean(id)),
-            (attempt, deadline) => TypeTextAsync(id, text, dialogToken, dialogPart, dialogLabel, attempt, deadline), token);
+            (attempt, deadline) => TypeTextAsync(id, text, dialogToken, dialogPart, dialogLabel, attempt, deadline),
+            token, anchoredPopupRootIdentity);
     }
 
     internal Task ExpectTextAsync(string id, string expected, CancellationToken token) => ExpectTextAsync(id, expected, null, token);
@@ -692,8 +746,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task ExpectTextAsync(string id, string expected, string? dialogToken, string? dialogPart,
         string? dialogLabel, CancellationToken token) =>
+        ExpectTextAsync(id, expected, dialogToken, dialogPart, dialogLabel, anchoredPopupRootIdentity: null, token);
+
+    internal Task ExpectTextAsync(string id, string expected, string? dialogToken, string? dialogPart,
+        string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token) =>
         StartActionAsync(new GubbTestStep("expect text", clean(id)) { ExpectedText = clean(expected) },
-            (attempt, deadline) => ExpectTextAsync(id, expected, dialogToken, dialogPart, dialogLabel, attempt, deadline), token);
+            (attempt, deadline) => ExpectTextAsync(id, expected, dialogToken, dialogPart, dialogLabel, attempt, deadline),
+            token, anchoredPopupRootIdentity);
 
     internal Task<GubbTestTextState> ReadTextStateAsync(string id, CancellationToken token) => ReadTextStateAsync(id, null, token);
 
@@ -836,7 +895,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     private static TestingRequest TextEditorDriverRequest(string id) =>
         new(id) { TextEditorScrollProtocol = TestingProtocol.TextEditorScrollDriverProtocolName };
 
-    internal Task<GubbTestTextEditorScrollState> ReadPublicTextEditorScrollAsync(string id, CancellationToken token) =>
+    internal Task<GubbTestTextEditorScrollState> ReadPublicTextEditorScrollAsync(string id,
+        long? anchoredPopupRootIdentity, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("read TextEditor viewport and scroll state", clean(id)), async (attempt, deadline) =>
         {
             while (true)
@@ -862,7 +922,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     state.VerticalOffset, state.VerticalUpperBound, PublicBar(state.VerticalTrack, state.VerticalThumb),
                     PublicBar(state.HorizontalTrack, state.HorizontalThumb), state.TextLength);
             }
-        }, token);
+        }, token, anchoredPopupRootIdentity);
 
     private static void ValidateScrollSnapshot(TestingTextEditorScrollState state, bool requireFingerprint)
     {
@@ -1023,6 +1083,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task<GubbTestTextState> ReadTextStateAsync(string id, string? dialogToken, string? dialogPart,
         string? dialogLabel, CancellationToken token) =>
+        ReadTextStateAsync(id, dialogToken, dialogPart, dialogLabel, null, token);
+
+    internal Task<GubbTestTextState> ReadTextStateAsync(string id, string? dialogToken, string? dialogPart,
+        string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("read text state", clean(id)), async (attempt, deadline) =>
         {
             Update(attempt, step => step with { Phase = "observe text state" });
@@ -1052,7 +1116,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                         throw new InvalidDataException("The host omitted the generated dialog part."));
                 return ToPublicTextState(state);
             }
-        }, token);
+        }, token, anchoredPopupRootIdentity);
 
     internal Task<GubbTestTabState> ReadTabStateAsync(string id, CancellationToken token) => ReadTabStateAsync(id, null, token);
 
@@ -1360,7 +1424,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             }
         }, token);
 
-    internal Task<GubbTestControlState> ReadControlStateAsync(string id, string? dialogToken, CancellationToken token)
+    internal Task<GubbTestControlState> ReadControlStateAsync(string id, string? dialogToken, CancellationToken token) =>
+        ReadControlStateAsync(id, dialogToken, null, token);
+
+    internal Task<GubbTestControlState> ReadControlStateAsync(string id, string? dialogToken,
+        long? anchoredPopupRootIdentity, CancellationToken token)
     {
         if (dialogToken is not null)
             throw new NotSupportedException("Control-state observation supports ordinary window controls, not scoped dialogs.");
@@ -1368,7 +1436,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         {
             Update(attempt, step => step with { Phase = "observe exact control state" });
             return await ReadControlStateWithinActionAsync(id, attempt, deadline).ConfigureAwait(false);
-        }, token);
+        }, token, anchoredPopupRootIdentity);
     }
 
     internal Task<(GubbTestControlState State, string? Detail)> ReadControlStateWithDetailAsync(
@@ -1585,7 +1653,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     internal Task ExpectControlStateAsync(string id, string? dialogToken, GubbTestControlStateExpectation expected,
-        CancellationToken token)
+        CancellationToken token) => ExpectControlStateAsync(id, dialogToken, expected, null, token);
+
+    internal Task ExpectControlStateAsync(string id, string? dialogToken, GubbTestControlStateExpectation expected,
+        long? anchoredPopupRootIdentity, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(expected);
         if (dialogToken is not null)
@@ -1623,7 +1694,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     return;
                 await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
             }
-        }, token);
+        }, token, anchoredPopupRootIdentity);
     }
 
     private async Task<GubbTestControlState> ReadControlStateWithinActionAsync(string id, ActionAttempt attempt,
@@ -2003,8 +2074,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task ExpectFocusedAsync(string id, string? dialogToken, string? dialogPart,
         string? dialogLabel, CancellationToken token) =>
+        ExpectFocusedAsync(id, dialogToken, dialogPart, dialogLabel, anchoredPopupRootIdentity: null, token);
+
+    internal Task ExpectFocusedAsync(string id, string? dialogToken, string? dialogPart,
+        string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token) =>
         StartActionAsync(new GubbTestStep("expect focused", clean(id)),
-            (attempt, deadline) => ExpectFocusedAsync(id, dialogToken, dialogPart, dialogLabel, attempt, deadline), token);
+            (attempt, deadline) => ExpectFocusedAsync(id, dialogToken, dialogPart, dialogLabel, attempt, deadline),
+            token, anchoredPopupRootIdentity);
 
     private async Task ExpectFocusedAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token)
@@ -2028,7 +2104,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     private Task<T> StartValueActionAsync<T>(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task<T>> action,
-        CancellationToken token)
+        CancellationToken token, long? anchoredPopupRootIdentity = null)
     {
         lock (InputGate)
         {
@@ -2036,7 +2112,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (UserCloseRequested) throw new InvalidOperationException("The in-script normal close is terminal; no further tester action is allowed.");
             if (_active is { IsCompleted: false }) throw new InvalidOperationException("Await each Gubb.UiPilot action before starting the next.");
             _actionFailure?.Throw();
-            var attempt = new ActionAttempt(step);
+            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity);
             _steps.Add(attempt);
             Task<T> task = StartResultActionAsync(attempt, action, token);
             _active = task;
@@ -2305,7 +2381,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         lock (InputGate) return _steps.Select(attempt => attempt.Step).ToList().AsReadOnly();
     }
 
-    private Task StartActionAsync(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task> action, CancellationToken token)
+    private Task StartActionAsync(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task> action,
+        CancellationToken token, long? anchoredPopupRootIdentity = null)
     {
         lock (InputGate)
         {
@@ -2313,7 +2390,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (UserCloseRequested) throw new InvalidOperationException("The in-script normal close is terminal; no further tester action is allowed.");
             if (_active is { IsCompleted: false }) throw new InvalidOperationException("Await each Gubb.UiPilot action before starting the next.");
             _actionFailure?.Throw();
-            var attempt = new ActionAttempt(step);
+            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity);
             _steps.Add(attempt);
             return _active = PerformActionAsync(attempt, action, token);
         }
@@ -2371,6 +2448,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task ClickPromptActionCoreAsync(GubbTestPromptAction action,
         ActionAttempt attempt, CancellationToken token) =>
         Task.FromException(new NotSupportedException("In-client prompt action input is currently supported only on Win32."));
+    protected virtual Task<double> WheelElementCoreAsync(string id, GubbTestWheelAxis axis, int amount,
+        ActionAttempt attempt, CancellationToken token) =>
+        Task.FromException<double>(new NotSupportedException("Element wheel input is not supported by this test session."));
     protected abstract Task WheelDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
         GubbTestDataGridWheelAxis axis, int detents, ActionAttempt attempt, CancellationToken token);
     protected abstract Task DoubleClickDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
@@ -2578,7 +2658,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         CancellationToken token, bool allowUnsupported = false, bool recordText = true,
         bool allowAmbiguous = false, bool allowOverflow = false, bool allowStale = false, string? dialogToken = null,
         bool allowBlocked = false, bool allowClosed = false, int? maximumErrorDetailLength = null,
-        bool allowVerifiedRetiredDialog = false)
+        bool allowVerifiedRetiredDialog = false, bool allowVerifiedRetiredPopup = false)
     {
         if (request.DialogPart is not null && dialogToken is null && request.DialogPart != "PromptAction" ||
             request.DialogPart == "PromptAction" && dialogToken is not null ||
@@ -2586,9 +2666,16 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             request.DialogPartIdentity is not null && request.DialogPart is null ||
             request.DialogPart is null && request.DialogLabel is not null)
             throw new InvalidOperationException("Generated dialog parts require a scoped token and a complete locator.");
+        if (attempt?.AnchoredPopupRootIdentity is long anchoredPopupRootIdentity)
+        {
+            if (request.AnchoredPopupRootIdentity is { } requestedRoot && requestedRoot != anchoredPopupRootIdentity)
+                throw new InvalidOperationException("The requested anchored popup scope changed during this action.");
+            request = request with { AnchoredPopupRootIdentity = anchoredPopupRootIdentity };
+        }
         if (dialogToken is not null) request = request with { DialogToken = dialogToken };
         token.ThrowIfCancellationRequested();
         TestingObservation observation = await ExchangeAsync(request, token).ConfigureAwait(false);
+        ValidateAnchoredPopupScope(request, observation);
         if (attempt is not null)
         {
             string? observationDetail = CleanControlStateDetail(observation.Detail);
@@ -2624,6 +2711,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (observation.DialogToken != dialogToken || !MatchesDialogRole(dialogToken, observation.DialogRole))
                 throw new InvalidOperationException("The scoped dialog protocol or token changed before observation completed.");
         }
+        if (observation.Status == "retired-popup" &&
+            (!allowVerifiedRetiredPopup || request.AnchoredPopupRootIdentity is not > 0 || request.Id is not null ||
+             request.AfterInputSequence is null || observation.Window is null || observation.Wayland?.Input is not { Status: "ok" }))
+            throw new InvalidOperationException("The anchored popup retirement receipt was not authorised for this observation.");
         if (attempt is not null)
         {
             if (observation.Element is { } element)
@@ -2646,12 +2737,36 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             allowStale && observation.Status == "stale" || allowBlocked && observation.Status == "blocked" ||
             allowClosed && observation.Status == "closed" || allowVerifiedRetiredDialog && observation.Status == "retired")
             return observation;
+        if (observation.Status == "retired-popup" && allowVerifiedRetiredPopup)
+            return observation;
         if (observation.Status == "ok" && observation.Window is not null && (request.Id is null || observation.Element is not null))
             return observation;
         string? detail = CleanNullable(observation.Detail);
         if (maximumErrorDetailLength is int limit && detail is { Length: > 0 } && detail.Length > limit)
             detail = detail[..limit];
         throw new InvalidOperationException($"Observation returned '{clean(observation.Status)}'. {detail}");
+    }
+
+    private static void ValidateAnchoredPopupScope(TestingRequest request, TestingObservation observation)
+    {
+        long? requestedRoot = request.AnchoredPopupRootIdentity;
+        long? observedRoot = observation.AnchoredPopupRootIdentity;
+        if (requestedRoot == 0)
+        {
+            if (observedRoot is null && observation.Status is "not-ready" or "missing")
+                return;
+            if (observedRoot is not > 0)
+                throw new InvalidDataException("Anchored popup discovery did not return a positive opening identity.");
+            return;
+        }
+        if (requestedRoot is > 0)
+        {
+            if (observedRoot != requestedRoot)
+                throw new InvalidDataException("The host did not echo the exact anchored popup opening identity.");
+            return;
+        }
+        if (observedRoot is not null)
+            throw new InvalidDataException("An ordinary observation returned an unexpected anchored popup scope.");
     }
 
     protected void SaveWindowInfo(TestingWindow window, nint keyboardWindow, uint keyboardProcessId)
@@ -2747,10 +2862,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected string? CleanNullable(string? text) => text is null ? null : clean(text);
 
-    protected sealed class ActionAttempt(GubbTestStep step)
+    protected sealed class ActionAttempt(GubbTestStep step, long? anchoredPopupRootIdentity = null)
     {
         internal GubbTestStep Step { get; set; } = step;
         internal string? LastObservationDetail { get; set; }
+        internal long? AnchoredPopupRootIdentity { get; } = anchoredPopupRootIdentity;
     }
 }
 

@@ -222,6 +222,17 @@ if (args.Contains("--combined-themes", StringComparer.Ordinal))
         return 1;
     }
 }
+if (args.Contains("--popup-controls", StringComparer.Ordinal))
+{
+    if (args is not ["--popup-controls"])
+    {
+        Console.Error.WriteLine("Use --popup-controls by itself.");
+        return 2;
+    }
+    var sample = new PopupControlsSample();
+    return WaylandHostedProgram.RunAutomatic("Gubb popup controls", sample.Root, width: 800, height: 760,
+        frame: UiFrameMode.GubbDrawn, opened: sample.Attach);
+}
 if (args.Contains("--owned-dialog", StringComparer.Ordinal))
 {
     if (args is not ["--owned-dialog"])

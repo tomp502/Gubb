@@ -92,6 +92,9 @@ internal sealed record TestingHello(int Version, string Session, string Secret);
 internal sealed record TestingRequest(string? Id = null, double? X = null, double? Y = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? AnchoredPopupRootIdentity { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WaylandKeyboardProtocol { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingTextEditorScrollContinuation? TextEditorScrollContinuation { get; init; }
@@ -240,6 +243,9 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
 internal sealed record TestingObservation(string Status, TestingWindow? Window = null,
     TestingElement? Element = null, string? Detail = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? AnchoredPopupRootIdentity { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingWaylandObservation? Wayland { get; init; }
 

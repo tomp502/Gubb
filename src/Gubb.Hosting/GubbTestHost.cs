@@ -336,6 +336,36 @@ public static partial class GubbTestHost
 
     internal static TestingObservation? ValidateRequestFields(TestingRequest request)
     {
+        if (request.AnchoredPopupRootIdentity is < 0)
+            return new TestingObservation("invalid", Detail: "The anchored popup root identity cannot be negative.");
+        if (request.AnchoredPopupRootIdentity is not null)
+        {
+            if (request.AnchoredPopupRootIdentity == 0 &&
+                (request with { AnchoredPopupRootIdentity = null }) != new TestingRequest())
+                return new TestingObservation("invalid", Detail: "Popup discovery accepts no fields other than the zero root identity.");
+
+            TestingRequest allowedPopupRequest = new(request.Id, request.X, request.Y)
+            {
+                AnchoredPopupRootIdentity = request.AnchoredPopupRootIdentity,
+                ControlStateProtocol = request.ControlStateProtocol,
+                TextStateProtocol = request.TextStateProtocol,
+                TextEditorScrollProtocol = request.TextEditorScrollProtocol,
+                AfterInputSequence = request.AfterInputSequence,
+                WaylandKeyboardProtocol = request.WaylandKeyboardProtocol
+            };
+            if (request != allowedPopupRequest)
+                return new TestingObservation("invalid", Detail: "Anchored popup observation accepts only element, hit, control-state, text-state, editor-scroll and input-receipt fields.");
+
+            if (request.AfterInputSequence.HasValue && request.Id is null &&
+                (request with
+                {
+                    AnchoredPopupRootIdentity = null,
+                    AfterInputSequence = null,
+                    WaylandKeyboardProtocol = null
+                }) != new TestingRequest())
+                return new TestingObservation("invalid", Detail: "A popup receipt-only continuation accepts only its pinned root identity, input sequence and optional Wayland keyboard request.");
+        }
+
         if (request.WaylandKeyboardProtocol is not null)
         {
             if (request.WaylandKeyboardProtocol != TestingProtocol.WaylandKeyboardProtocolName)
@@ -968,6 +998,13 @@ public static partial class GubbTestHost
                 if (token.IsCancellationRequested) return;
                 try
                 {
+                    if (request.AnchoredPopupRootIdentity is not null &&
+                        GubbTestHost.ValidateRequestFields(request) is { } popupRequestError)
+                    {
+                        reply.SetResult(popupRequestError);
+                        return;
+                    }
+
                     if (request.ToolTipProtocol is not null || request.ToolTipTarget is not null)
                     {
                         reply.SetResult(ObserveToolTipForTesting(request, token));

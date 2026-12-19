@@ -239,6 +239,7 @@ if (args is ["--help"] or ["-h"])
     Console.WriteLine("Gubb.Playground.Win32 default: combined two-window acceptance scene; checklist in window A.");
     Console.WriteLine("Usage: Gubb.Playground.Win32 [--renderer vulkan|gdi] [--frame native|gubb|frameless]");
     Console.WriteLine("Control Gallery: --combined-themes [--renderer vulkan|gdi] [--frame native|gubb|frameless] [--caption-theme-switch-test-proof] (defaults to Vulkan and Gubb-drawn frame).");
+    Console.WriteLine("Popup input: --popup-controls opens the shared stock-control and wheel-input fixture.");
     Console.WriteLine("Block form: --block-form [--renderer vulkan|gdi] [--frame native|gubb|frameless] [--outline-resize].");
     Console.WriteLine("For --image-form, --responsive-form and --textbox, Win32 accepts --renderer vulkan|gdi; Vulkan is the default.");
     Console.WriteLine("Textbox input accepts printable ASCII (U+0020-U+007E), inserts at the end, and supports Backspace. Held-key repeat, IME/Compose and international text are not supported.");
@@ -383,7 +384,17 @@ if (args.Contains("--combined-themes", StringComparer.Ordinal))
         return 1;
     }
 }
-
+if (args.Contains("--popup-controls", StringComparer.Ordinal))
+{
+    if (args is not ["--popup-controls"])
+    {
+        Console.Error.WriteLine("Use --popup-controls by itself.");
+        return 2;
+    }
+    var sample = new PopupControlsSample();
+    return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb popup controls", width: 800, height: 760,
+        frame: UiFrameMode.GubbDrawn, opened: sample.Attach);
+}
 if (args.Contains("--owned-dialog", StringComparer.Ordinal))
 {
     if (args is not ["--owned-dialog"])

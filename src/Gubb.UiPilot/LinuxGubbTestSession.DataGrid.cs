@@ -196,6 +196,102 @@ internal sealed partial class LinuxGubbTestSession
         await ConfirmGridWheelAsync(admission, axisCode, detents, evidence, attempt, token).ConfigureAwait(false);
     }
 
+    protected override async Task<double> WheelElementCoreAsync(string id, GubbTestWheelAxis axis, int amount,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        TestingObservation selected = await ResolveClickAsync(id, attempt, token).ConfigureAwait(false);
+        if (selected is not { Status: "ok", Window: { } window, Wayland: { } wayland,
+                Element: { Enabled: true, Visible: true, HitX: double hitX, HitY: double hitY } element } ||
+            element.Id != id || !double.IsFinite(hitX) || !double.IsFinite(hitY))
+            throw new InvalidOperationException("The selected Wayland element has no current eligible hit point.");
+
+        PointerMap map = await CalibrateAsync(attempt, token).ConfigureAwait(false);
+        selected = await ResolveClickAsync(id, attempt, token).ConfigureAwait(false);
+        if (selected is not { Status: "ok", Window: { } currentWindow, Wayland: { } currentWayland,
+                Element: { Enabled: true, Visible: true, HitX: double currentHitX, HitY: double currentHitY } currentElement } ||
+            currentElement.Id != id || currentWindow.Id != window.Id)
+            throw new InvalidOperationException("The selected Wayland element or owning window changed during pointer calibration.");
+
+        (int inputX, int inputY) = map.ToInput(currentHitX, currentHitY, currentWayland.Geometry);
+        (TestingObservation before, double actualX, double actualY, TestingWaylandInputReceipt motion) =
+            await ConfirmPointerTargetAsync(id, currentElement, currentHitX, currentHitY, currentWindow,
+                currentWayland, attempt, token, inputX, inputY, null, null, null).ConfigureAwait(false);
+        TestingWaylandObservation baseline = before.Wayland!;
+        if (motion.FixedX is null || motion.FixedY is null)
+            throw new InvalidDataException("The admitted Wayland wheel point has no fixed-point surface coordinates.");
+        int axisCode = axis == GubbTestWheelAxis.Vertical ? 0 : 1;
+        GubbTestWaylandInput evidence = new("unconfirmed", baseline.InputSequence,
+            checked((uint)axisCode), ToEvent(motion), []);
+
+        Update(attempt, step => step with
+        {
+            Phase = $"local Linux {axis.ToString().ToLowerInvariant()} element wheel",
+            LogicalHitX = actualX,
+            LogicalHitY = actualY
+        });
+        lock (InputGate)
+        {
+            VerifyCanSendInput(token);
+            VerifySameSurface(baseline);
+            input.Wheel(axis == GubbTestWheelAxis.Horizontal, amount,
+                (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            _lastPointer = (inputX, inputY);
+            Update(attempt, step => step with { WaylandInput = evidence });
+        }
+
+        return await ConfirmElementWheelAsync(baseline, motion, axisCode, amount, evidence, attempt, token)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<double> ConfirmElementWheelAsync(TestingWaylandObservation baseline,
+        TestingWaylandInputReceipt motion, int axisCode, int detents, GubbTestWaylandInput evidence,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        long cursor = baseline.InputSequence;
+        var events = new List<GubbTestWaylandEvent>();
+        double logicalDelta = 0;
+        while (events.Count == 0)
+        {
+            TestingObservation observed = await ObserveAsync(new TestingRequest { AfterInputSequence = cursor },
+                attempt, token).ConfigureAwait(false);
+            VerifySameSurface(baseline);
+            if (observed.Wayland?.Input is not { Status: "ok" })
+            {
+                if (observed.Status is not ("ok" or "not-ready"))
+                    throw new InvalidOperationException($"Wayland wheel confirmation returned '{observed.Status}'. {observed.Detail}");
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
+            TestingWaylandInputReceipt[] batch = ReadBatch(observed, cursor, baseline.Geometry);
+            foreach (TestingWaylandInputReceipt receipt in batch)
+            {
+                int expectedValueSign = axisCode == 0 ? -Math.Sign(detents) : Math.Sign(detents);
+                if (receipt.Kind != "pointer-axis" || receipt.Code != (uint)axisCode || receipt.Time is null ||
+                    receipt.Value is not { } value || value == 0 || Math.Sign(value) != expectedValueSign ||
+                    receipt.FixedX != motion.FixedX || receipt.FixedY != motion.FixedY ||
+                    receipt.Serial is not null || receipt.Down is not null)
+                    throw new InvalidOperationException("Wayland did not report the requested element wheel axis and direction at the admitted point.");
+                events.Add(ToEvent(receipt));
+                logicalDelta += value / 256d;
+                cursor = receipt.Sequence;
+                Update(attempt, step => step with { WaylandInput = evidence with { Events = events.ToArray() } });
+            }
+
+            if (observed.Status is not ("ok" or "not-ready"))
+                throw new InvalidOperationException($"Wayland wheel confirmation returned '{observed.Status}'. {observed.Detail}");
+            if (observed.Wayland is not { } wayland || wayland.SurfaceId != baseline.SurfaceId ||
+                wayland.PointerEntered != true || wayland.KeyboardEntered != true)
+                throw new InvalidOperationException("The pointer or keyboard left the authenticated Wayland surface during wheel delivery.");
+            if (events.Count == 0)
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
+        Update(attempt, step => step with { WaylandInput = evidence with { Status = "confirmed", Events = events.ToArray() } });
+        VerifySameSurface(baseline);
+        return logicalDelta;
+    }
+
     private async Task<GridPointerAdmission> PrepareGridPointerAsync(string id, GubbTestDataGridCellLocator cell,
         ActionAttempt attempt, CancellationToken token)
     {

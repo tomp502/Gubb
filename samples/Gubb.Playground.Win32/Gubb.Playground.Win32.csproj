@@ -15,6 +15,7 @@
     <Compile Include="..\Shared\CollectionsAcceptanceFormSample.cs" Link="CollectionsAcceptanceFormSample.cs" />
     <Compile Include="..\Shared\ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
     <Compile Include="..\Shared\CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
+    <Compile Include="..\Shared\PopupControlsSample.cs" Link="PopupControlsSample.cs" />
     <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" />
     <GubbStarterForm Include="CombinedThemes/GalleryDialog.html" OutputFile="Forms/CombinedThemes/GalleryDialog.gubb" ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
     <GubbStarterForm Include="OutlineResize/outline-resize-child.html" OutputFile="Forms/OutlineResize/outline-resize-child.gubb" ResourceName="Gubb.Playground.OutlineResize.Child.gubb" />
