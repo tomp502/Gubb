@@ -61,7 +61,8 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["retained-tab-drag"] = RetainedTabCommandCase.RunDragAsync,
     ["shipping-billing-keyboard"] = ShippingBillingKeyboardCase.RunAsync,
     ["quote-tooltip"] = ToolTipCase.RunAsync,
-    ["sample-startup"] = SampleStartupCase.RunAsync
+    ["sample-startup"] = (app, token) => SampleStartupCase.RunAsync(app,
+        OperatingSystem.IsLinux() ? "Wayland" : "Win32", token)
 };
 
 string caseName = runnerArguments[0];
@@ -210,7 +211,7 @@ if (OperatingSystem.IsLinux())
             return receipt;
         };
     else if (caseName is "sample-startup" or "catalogue-startup")
-        run = token => SampleStartupCase.RunWaylandAsync(runnerArguments[2], childArguments, token);
+        run = token => SampleStartupCase.RunAsync(runnerArguments[2], childArguments, "Wayland", token);
     else if (caseName == "data-grid-state")
         run = token => DataGridStateCase.RunAsync(runnerArguments[2], token);
     else if (caseName == "data-grid-virtualised-editing")
@@ -801,7 +802,7 @@ else if (runnerArguments is [_, "--app", var executable])
     }
     else if (caseName == "sample-startup")
     {
-        run = token => SampleStartupCase.RunWin32Async(executable, childArguments, token);
+        run = token => SampleStartupCase.RunAsync(executable, childArguments, "Win32", token);
     }
     else if (caseName == "designer-calculator-startup")
     {
@@ -829,7 +830,7 @@ else if (runnerArguments is [_, "--app", var executable])
     }
     else if (caseName == "catalogue-startup")
     {
-        run = token => SampleStartupCase.RunWin32Async(executable, childArguments, token);
+        run = token => SampleStartupCase.RunAsync(executable, childArguments, "Win32", token);
     }
     else if (caseName == "rounded-renderer-pixels")
     {

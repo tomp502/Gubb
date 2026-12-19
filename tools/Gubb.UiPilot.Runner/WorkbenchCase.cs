@@ -120,12 +120,10 @@ internal static class WorkbenchCase
                 await editor.TypeTextAsync(CloseCancelDraftText, token);
                 await RequireEditorTextAsync(editor, CloseCancelDraftText, token);
                 GubbTestWindowGeometry closeGeometry = await window.ReadGeometryAsync(token);
-                if (closeGeometry.Host != "Win32" || closeGeometry.Handle <= 0 || closeGeometry.ProcessId == 0)
-                    throw new InvalidOperationException("Workbench close cancellation requires a fresh authenticated Win32 window identity.");
-                nint closeWindow = checked((nint)closeGeometry.Handle);
-                Win32TestDesktop.VerifyWindow(closeWindow, closeGeometry.ProcessId);
-                Win32TestDesktop.VerifyForeground(closeWindow, closeGeometry.ProcessId);
-                Win32TestDesktop.RequestClose(closeWindow, closeGeometry.ProcessId);
+                if (string.IsNullOrWhiteSpace(closeGeometry.Id) || closeGeometry.ProcessId == 0 ||
+                    (closeGeometry.Host == "Win32" && closeGeometry.Handle <= 0))
+                    throw new InvalidOperationException("Workbench close cancellation requires a fresh authenticated main-window identity.");
+                await window.RequestCloseForPromptAsync(token);
                 GubbTestPromptAction cancelClose = await window.ObservePromptActionAsync("cancel", "Cancel", token);
                 await cancelClose.ClickAsync(token);
                 await window.ById("status").ExpectTextAsync("Close cancelled. Changes remain in the editor.", token);
@@ -143,6 +141,7 @@ internal static class WorkbenchCase
                 await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
                 await RequireEditorTextAsync(editor, SavedText, token);
                 RequireBytes(notesPath, savedBytes, "revert after cancelled close");
+                await window.CloseAsync(token);
             }, options, cancellationToken).ConfigureAwait(false);
             return receipt;
         }

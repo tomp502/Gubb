@@ -245,6 +245,14 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             Update(attempt, step => step with { Phase = "complete", Status = "user-close-requested" });
         }, token);
 
+    internal Task RequestMainWindowCloseForPromptAsync(CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("request main window close prompt", null), async (attempt, deadline) =>
+        {
+            Update(attempt, step => step with { Phase = "verify exact main window before close request" });
+            await RequestMainWindowCloseCoreAsync(attempt, deadline).ConfigureAwait(false);
+            Update(attempt, step => step with { Phase = "complete", Status = "close-prompt-requested" });
+        }, token);
+
     internal abstract Task WaitForReadyAsync(CancellationToken token);
 
     internal Task<GubbTestDialog> WaitForDialogAsync(GubbTestDialogRole role, string exactTitle, CancellationToken token)
@@ -515,7 +523,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             }
             if (observation.Status != "ok")
                 throw new InvalidOperationException("The requested prompt action was not ready for observation.");
-            if (observation.Window is not { Host: "Win32", Handle: not 0 } window ||
+            if (observation.Window is not { } window || !IsPromptActionHost(window, observation) ||
                 observation.Element is not { Enabled: true, Visible: true, HitX: not null, HitY: not null,
                     PromptActionCandidate: true, PromptActionId: { } observedActionId,
                     DialogPartIdentity: { Length: > 0 and <= 256 } identity } element ||
@@ -528,6 +536,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task ClickPromptActionAsync(GubbTestPromptAction action, CancellationToken token) =>
         StartActionAsync(new GubbTestStep("click", "gubb-dialog-prompt-action"),
             (attempt, deadline) => ClickPromptActionCoreAsync(action, attempt, deadline), token);
+
+    private static bool IsPromptActionHost(TestingWindow window, TestingObservation observation) =>
+        (window.Host == "Win32" && window.Handle != 0) ||
+        (window.Host == "Wayland" && window.Handle == 0 && observation.Wayland is { SurfaceId: > 0 });
 
     internal Task PressAsync(GubbTestKey key, CancellationToken token) => PressAsync(key, null, token);
 
@@ -2613,6 +2625,18 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             throw new InvalidOperationException("The generated dialog part changed identity during the action.");
         return identity;
     }
+
+    protected static bool SamePromptActionWindow(TestingWindow before, TestingWindow after) =>
+        before.Id == after.Id && before.Handle == after.Handle && before.Host == after.Host &&
+        before.Revision == after.Revision && before.Scale == after.Scale &&
+        before.PixelWidth == after.PixelWidth && before.PixelHeight == after.PixelHeight &&
+        before.ContentX == after.ContentX && before.ContentY == after.ContentY &&
+        before.ContentWidth == after.ContentWidth && before.ContentHeight == after.ContentHeight;
+
+    protected static bool SameTargetBounds(TestingElement before, TestingElement after) =>
+        before.Scope == after.Scope && before.Kind == after.Kind && before.Left == after.Left && before.Top == after.Top &&
+        before.Width == after.Width && before.Height == after.Height &&
+        before.DialogPartIdentity == after.DialogPartIdentity && before.PromptActionId == after.PromptActionId;
 
     protected void VerifyCanSendInput(CancellationToken token)
     {

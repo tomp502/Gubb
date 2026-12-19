@@ -3860,10 +3860,6 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         before.ContentX == after.ContentX && before.ContentY == after.ContentY &&
         before.ContentWidth == after.ContentWidth && before.ContentHeight == after.ContentHeight;
 
-    private static bool SamePromptActionWindow(TestingWindow before, TestingWindow after) =>
-        before.Id == after.Id && before.Handle == after.Handle && before.Host == after.Host &&
-        SameGeometry(before, after);
-
     private static bool SameNativeFrame(TestingWindow before, TestingWindow after) =>
         before.Handle == after.Handle && before.Scale == after.Scale && before.PixelWidth == after.PixelWidth &&
         before.PixelHeight == after.PixelHeight && before.ContentX == after.ContentX && before.ContentY == after.ContentY &&
@@ -3878,8 +3874,4 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         before.ElementIdentity == after.ElementIdentity && before.ElementAttachment == after.ElementAttachment &&
         before.FocusRevision == after.FocusRevision;
 
-    private static bool SameTargetBounds(TestingElement before, TestingElement after) =>
-        before.Scope == after.Scope && before.Kind == after.Kind && before.Left == after.Left && before.Top == after.Top &&
-        before.Width == after.Width && before.Height == after.Height &&
-        before.DialogPartIdentity == after.DialogPartIdentity && before.PromptActionId == after.PromptActionId;
 }

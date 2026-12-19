@@ -2,55 +2,75 @@ using Gubb.UiPilot;
 
 internal static class SampleStartupCase
 {
-    internal static async Task<GubbTestReceipt> RunWin32Async(string executable, string[] arguments, CancellationToken token)
+    internal static async Task<GubbTestReceipt> RunAsync(string executable, string[] arguments, string expectedHost,
+        CancellationToken token)
     {
         GubbTestWindowGeometry? initial = null;
         GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
         {
-            initial = await RunAsync(app, caseToken);
+            initial = await RunAsync(app, expectedHost, caseToken);
         }, new GubbTestOptions { Arguments = arguments }, token);
-        if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } window ||
-            initial is not { } geometry || window.Id != geometry.Id || window.Handle != geometry.Handle ||
+
+        if (receipt.Outcome != "passed" || receipt.Window is not { } window || initial is not { } geometry ||
+            window.Host != expectedHost || window.Id != geometry.Id || window.Handle != geometry.Handle ||
             receipt.ChildProcessId != geometry.ProcessId || receipt.ChildExitCode != 0 ||
             !receipt.CloseRequested || receipt.UserCloseRequested || receipt.ForcedTermination ||
             receipt.CleanupErrors.Count != 0)
-            throw ReceiptFailure("The standalone sample receipt did not prove a stable Win32 startup window and clean normal close.", receipt);
+            throw ReceiptFailure("The standalone sample receipt did not prove stable window geometry and clean normal close.", receipt);
+
+        if (expectedHost == "Win32")
+        {
+            if (window.Handle == 0 || geometry.Frame is not ("native" or "Gubb-drawn" or "frameless") ||
+                geometry.Renderer is not ("GDI" or "Vulkan"))
+                throw ReceiptFailure("The standalone Win32 sample did not retain its exact window, frame and renderer identity.", receipt);
+        }
+        else if (expectedHost == "Wayland")
+        {
+            if (window.Handle != 0 || window.Renderer != "Vulkan" || geometry.Renderer != "Vulkan" ||
+                !double.IsFinite(window.Scale) || window.Scale <= 0 ||
+                !double.IsFinite(window.ContentWidth) || !double.IsFinite(window.ContentHeight) ||
+                window.ContentWidth <= 0 || window.ContentHeight <= 0 || window.PixelWidth <= 0 ||
+                window.PixelHeight <= 0 || string.IsNullOrWhiteSpace(geometry.Frame) ||
+                receipt.Steps.Count != 2 || receipt.Steps.Any(step => step.Action != "read main window geometry" ||
+                    step.Phase != "complete" || step.AttemptedInputEvents != 0 || step.InsertedInputEvents != 0))
+                throw ReceiptFailure("The standalone Wayland sample did not prove two observation-only Vulkan geometry reads and normal close.", receipt);
+        }
+        else
+        {
+            throw new ArgumentOutOfRangeException(nameof(expectedHost));
+        }
+
         return receipt;
     }
 
-    internal static async Task<GubbTestReceipt> RunWaylandAsync(string executable, string[] arguments, CancellationToken token)
-    {
-        GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (_, caseToken) =>
-            await Task.Delay(TimeSpan.FromSeconds(1), caseToken), new GubbTestOptions { Arguments = arguments }, token);
-        if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Wayland", Handle: 0 } window ||
-            !double.IsFinite(window.ContentWidth) || !double.IsFinite(window.ContentHeight) ||
-            window.ContentWidth <= 0 || window.ContentHeight <= 0 || window.PixelWidth <= 0 || window.PixelHeight <= 0 ||
-            receipt.ChildProcessId is not > 0 || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
-            receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0 || receipt.Steps.Count != 0)
-            throw ReceiptFailure("The Wayland startup and normal-close receipt omitted positive committed window geometry or a clean close.", receipt);
-        return receipt;
-    }
-
-    internal static async Task<GubbTestWindowGeometry> RunAsync(GubbTestApp app, CancellationToken token)
+    internal static async Task<GubbTestWindowGeometry> RunAsync(GubbTestApp app, string expectedHost,
+        CancellationToken token)
     {
         GubbTestWindowGeometry first = await app.MainWindow.ReadGeometryAsync(token);
         await Task.Delay(TimeSpan.FromSeconds(1), token);
         GubbTestWindowGeometry second = await app.MainWindow.ReadGeometryAsync(token);
-        if (first.Host != "Win32" || first.Handle == 0 || first.ProcessId == 0 ||
-            first.Frame is not ("native" or "Gubb-drawn" or "frameless") ||
-            first.Renderer is not ("GDI" or "Vulkan") || !double.IsFinite(first.Scale) || first.Scale <= 0 ||
-            !double.IsFinite(first.ContentWidth) || !double.IsFinite(first.ContentHeight) ||
-            first.ContentWidth <= 0 || first.ContentHeight <= 0 || first.PixelWidth <= 0 || first.PixelHeight <= 0)
-            throw new InvalidOperationException("The standalone sample did not publish positive Win32 committed geometry.");
 
-        if (second.Id != first.Id || second.Handle != first.Handle || second.ProcessId != first.ProcessId ||
-            second.Host != first.Host || second.Renderer != first.Renderer || second.Frame != first.Frame ||
-            !double.IsFinite(second.Scale) || second.Scale <= 0 ||
-            !double.IsFinite(second.ContentWidth) || !double.IsFinite(second.ContentHeight) ||
-            second.ContentWidth <= 0 || second.ContentHeight <= 0 || second.PixelWidth <= 0 || second.PixelHeight <= 0)
+        RequirePositiveGeometry(first, expectedHost);
+        RequirePositiveGeometry(second, expectedHost);
+        bool identityChanged = second.Id != first.Id || second.Handle != first.Handle ||
+            second.ProcessId != first.ProcessId || second.Host != first.Host;
+        bool win32LabelsChanged = expectedHost == "Win32" &&
+            (second.Renderer != first.Renderer || second.Frame != first.Frame);
+        bool waylandRendererChanged = expectedHost == "Wayland" &&
+            (first.Renderer != "Vulkan" || second.Renderer != "Vulkan");
+        if (identityChanged || win32LabelsChanged || waylandRendererChanged)
             throw new InvalidOperationException("The standalone sample's window identity or committed geometry changed between consecutive reads.");
 
         return first;
+    }
+
+    private static void RequirePositiveGeometry(GubbTestWindowGeometry geometry, string expectedHost)
+    {
+        if (geometry.Host != expectedHost || !double.IsFinite(geometry.Scale) || geometry.Scale <= 0 ||
+            !double.IsFinite(geometry.ContentWidth) || !double.IsFinite(geometry.ContentHeight) ||
+            geometry.ContentWidth <= 0 || geometry.ContentHeight <= 0 || geometry.PixelWidth <= 0 ||
+            geometry.PixelHeight <= 0 || geometry.ProcessId == 0)
+            throw new InvalidOperationException($"The standalone {expectedHost} sample did not publish positive committed geometry.");
     }
 
     private static InvalidDataException ReceiptFailure(string message, GubbTestReceipt receipt)

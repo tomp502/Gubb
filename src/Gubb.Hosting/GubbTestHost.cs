@@ -1067,13 +1067,22 @@ public static partial class GubbTestHost
 
         private TestingObservation ObserveInClientPromptAction(TestingRequest request, CancellationToken token)
         {
-            if (window.TestingNativeTarget?.Kind != UiNativeTargetKind.Win32)
-                return new TestingObservation("unsupported", Detail: "In-client prompt action input currently requires the Win32 host.");
+            UiNativeTargetKind? targetKind = window.TestingNativeTarget?.Kind;
+            if (targetKind is not (UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland))
+                return new TestingObservation("unsupported", Detail: "In-client prompt action input requires an authenticated Win32 or Wayland host.");
+            bool coordinatesAreValid = request.X.HasValue == request.Y.HasValue &&
+                (request.X is not double x || double.IsFinite(x) && double.IsFinite(request.Y!.Value));
+            bool inputCursorIsValid = request.AfterInputSequence switch
+            {
+                null => true,
+                >= 0 when targetKind == UiNativeTargetKind.Wayland && request.X.HasValue &&
+                    request.DialogPartIdentity is not null => true,
+                _ => false
+            };
             if (request.Id != "gubb-dialog-prompt-action" || request.DialogLabel is not { Length: > 0 and <= 512 } label ||
                 label.IndexOf('\0') >= 0 || request.DialogActionId is not { Length: > 0 and <= 512 } actionId ||
                 actionId.IndexOf('\0') >= 0 || request.DialogPartIdentity is { Length: 0 or > 256 } ||
-                request.X.HasValue != request.Y.HasValue || request.X is double x &&
-                    (!double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
+                !coordinatesAreValid || !inputCursorIsValid)
                 return new TestingObservation("invalid", Detail: "The in-client prompt action request is invalid.");
             TestingRequest remaining = request with
             {
@@ -1084,6 +1093,8 @@ public static partial class GubbTestHost
                 DialogPartIdentity = null,
                 DialogActionId = null
             };
+            if (targetKind == UiNativeTargetKind.Wayland)
+                remaining = remaining with { AfterInputSequence = null };
             if (remaining != new TestingRequest("gubb-dialog-prompt-action"))
                 return new TestingObservation("invalid", Detail: "The in-client prompt action request includes unsupported fields.");
 

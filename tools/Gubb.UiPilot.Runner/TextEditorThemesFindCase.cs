@@ -37,6 +37,12 @@ internal static class TextEditorThemesFindCase
         await editor.ExpectFocusedAsync(token);
         await status.ExpectTextAsync("Save requests 2 · Find requests 2.", token);
         RequireEditorState(original, await editor.ReadTextStateAsync(token), "after Tab traversal");
+
+        await window.ById("text-editor-confirmation-prompt").ClickAsync(token);
+        GubbTestPromptAction cancel = await window.ObservePromptActionAsync("cancel", "Cancel", token);
+        await cancel.ClickAsync(token);
+        await status.ExpectTextAsync("Confirmation result: cancel.", token);
+        RequireEditorState(original, await editor.ReadTextStateAsync(token), "after cancelling the confirmation prompt");
     }
 
     private static void RequireEditorState(GubbTestTextState expected, GubbTestTextState actual, string action)

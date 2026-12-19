@@ -593,6 +593,13 @@ public sealed class GubbTestWindow
         return _session.RequestMainWindowCloseAsync(cancellationToken);
     }
 
+    internal Task RequestCloseForPromptAsync(CancellationToken cancellationToken)
+    {
+        if (_dialogToken is not null)
+            throw new NotSupportedException("Main-window close requests are available from the ordinary window only.");
+        return _session.RequestMainWindowCloseForPromptAsync(cancellationToken);
+    }
+
     /// <summary>Sends bounded native wheel input over a committed row in the exact current registered menu pane.</summary>
     /// <param name="expectedMenu">The menu snapshot that supplies the exact current popup.</param>
     /// <param name="anchor">A visible row in that snapshot to identify the pane and wheel point.</param>
