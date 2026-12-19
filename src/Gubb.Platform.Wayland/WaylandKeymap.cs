@@ -262,6 +262,9 @@ internal sealed class WaylandKeymap : IDisposable
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern int xkb_state_key_get_utf8(nint state, uint key, nint buffer, nuint size);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern int xkb_state_mod_name_is_active(nint state, string name, uint type);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern uint xkb_state_update_mask(nint state, uint depressed, uint latched, uint locked, uint depressedLayout, uint latchedLayout, uint lockedLayout);
+    [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern uint xkb_state_serialize_mods(nint state, uint type);
+    [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern uint xkb_state_serialize_layout(nint state, uint type);
+    [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern uint xkb_keymap_mod_get_index(nint keymap, string name);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)] private static extern nint xkb_compose_table_new_from_locale(nint context, [MarshalAs(UnmanagedType.LPUTF8Str)] string locale, uint flags);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern void xkb_compose_table_unref(nint table);
     [DllImport("libxkbcommon.so.0", CallingConvention = CallingConvention.Cdecl)] private static extern nint xkb_compose_state_new(nint table, uint flags);

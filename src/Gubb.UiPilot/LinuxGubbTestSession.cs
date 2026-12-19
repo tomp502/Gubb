@@ -339,7 +339,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
                     throw new InvalidOperationException("The Wayland keyboard has a held modifier; no key was sent.");
                 if (id is not null && observation.Element is not { Enabled: true, Visible: true, Focused: true })
-                    throw new InvalidOperationException($"The exact text target '{clean(id)}' is not the focused enabled control.");
+                    throw new InvalidOperationException($"The exact text target '{CleanNullable(id)}' is not the focused enabled control.");
                 return observation;
             }
             if (observation.Status is not ("ok" or "not-ready"))
@@ -353,7 +353,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         if (key == GubbTestKey.Digit7) return RequireMappedText(keyboard, 8, "7", key);
         if (key == GubbTestKey.Space) return RequireMappedText(keyboard, 57, " ", key);
 
-        (uint? keysym, string? text) = key switch
+        (uint? Keysym, string? Text) resolved = key switch
         {
             GubbTestKey.Enter => (0xFF0D, null), GubbTestKey.Escape => (0xFF1B, null),
             GubbTestKey.Tab => (0xFF09, null), GubbTestKey.Left => (0xFF51, null),
@@ -364,6 +364,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             GubbTestKey.F8 => (0xFFC5, null),
             _ => throw new NotSupportedException($"Local Linux key '{key}' is not supported; no key was sent.")
         };
+        uint? keysym = resolved.Keysym;
+        string? text = resolved.Text;
 
         TestingWaylandKeyMapping? match = keyboard.Keys.Where(candidate =>
                 keysym is uint wantedSymbol ? candidate.Keysym == wantedSymbol : candidate.Text == text)
@@ -664,7 +666,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             GubbTestChord.ShiftEnd => ResolveKey(GubbTestKey.End, keyboard),
             _ => throw new NotSupportedException($"Local Linux chord '{chord}' is not supported; no key was sent.")
         };
-        uint modifier = ResolveModifierCode(keyboard, shift ? 0xFFE1 : 0xFFE3);
+        uint modifier = ResolveModifierCode(keyboard, shift ? 0xFFE1u : 0xFFE3u);
         return (modifier, key);
     }
 

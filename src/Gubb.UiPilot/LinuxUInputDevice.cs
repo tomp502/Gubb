@@ -116,12 +116,14 @@ internal sealed class LinuxUInputDevice : IDisposable
             _ = checked((int)code);
             if (!distinctCodes.Add(code)) throw new InvalidOperationException("A Linux virtual key appears more than once in one press.");
         }
-        foreach (uint code in codes) _heldKeys.Add(code);
-
+        Exception? failure = null;
         try
         {
             foreach (uint code in codes)
+            {
+                _heldKeys.Add(code);
                 WriteInputEvent(EvKey, checked((int)code), 1, recordInsertion);
+            }
             WriteEvent(EvSyn, 0, 0);
 
             for (int index = codes.Count - 1; index >= 0; index--)
@@ -132,25 +134,46 @@ internal sealed class LinuxUInputDevice : IDisposable
             }
             WriteEvent(EvSyn, 0, 0);
         }
+        catch (Exception error)
+        {
+            failure = error;
+            throw;
+        }
         finally
         {
-            ReleaseHeldKeySequence(codes, recordInsertion);
+            try { ReleaseHeldKeySequence(codes, recordInsertion); }
+            catch (Exception cleanupError)
+            {
+                if (failure is not null)
+                    throw new AggregateException("Linux uinput failed during key input and key release.", failure, cleanupError);
+                throw;
+            }
         }
     }
 
     private void ReleaseHeldKeySequence(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)
     {
+        var errors = new List<Exception>();
         bool releasedAny = false;
         for (int index = codes.Count - 1; index >= 0; index--)
         {
             uint code = codes[index];
             if (!_heldKeys.Contains(code)) continue;
 
-            WriteInputEvent(EvKey, checked((int)code), 0, recordInsertion);
-            _heldKeys.Remove(code);
-            releasedAny = true;
+            try
+            {
+                WriteInputEvent(EvKey, checked((int)code), 0, recordInsertion);
+                _heldKeys.Remove(code);
+                releasedAny = true;
+            }
+            catch (Exception error) { errors.Add(error); }
         }
-        if (releasedAny) WriteEvent(EvSyn, 0, 0);
+        if (releasedAny)
+        {
+            try { WriteEvent(EvSyn, 0, 0); }
+            catch (Exception error) { errors.Add(error); }
+        }
+        if (errors.Count != 0) throw new AggregateException("Linux uinput could not release every key in the input sequence.", errors);
     }
 
     internal void PressCloseShortcut(Action<int, int>? recordInsertion = null)
