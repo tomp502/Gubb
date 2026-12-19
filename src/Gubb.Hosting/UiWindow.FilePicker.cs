@@ -6,7 +6,7 @@ public sealed partial class UiWindow
 {
     private FilePickerRequest? _filePickerRequest;
 
-    /// <summary>Opens a Gubb-drawn file picker owned by this window.</summary>
+    /// <summary>Opens a Gubb-drawn file picker owned by this window, including file and folder selection modes.</summary>
     public ValueTask<UiFilePickerResult> PickFileAsync(UiFilePickerOptions options,
         CancellationToken cancellationToken = default)
     {
@@ -38,6 +38,14 @@ public sealed partial class UiWindow
     {
         ArgumentNullException.ThrowIfNull(options);
         Verify();
+        if (options.Mode == UiFilePickerMode.OpenFolder &&
+            (options.SuggestedFileName is not null || options.Filters.Count != 0))
+        {
+            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Unsupported,
+                "Folder selection does not accept file names or file filters.");
+            return null;
+        }
+
         if (_state != UiWindowState.Open || _context.IsRetained || cancellationToken.IsCancellationRequested)
         {
             immediate = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
@@ -145,7 +153,21 @@ public sealed partial class UiWindow
             try
             {
                 (string? rememberedFolder, long rememberedRevision) = owner._context.CaptureLastFilePickerFolder();
-                var browser = new UiFilePickerBrowser(Options.Mode, Options.Mode == UiFilePickerMode.Open ? "Open" : "Save",
+                string actionCaption = Options.Mode switch
+                {
+                    UiFilePickerMode.Open => "Open",
+                    UiFilePickerMode.SaveAs => "Save",
+                    UiFilePickerMode.OpenFolder => "Select folder",
+                    _ => throw new ArgumentOutOfRangeException(nameof(Options.Mode))
+                };
+                string dialogTitle = Options.Mode switch
+                {
+                    UiFilePickerMode.Open => "Open file",
+                    UiFilePickerMode.SaveAs => "Save as",
+                    UiFilePickerMode.OpenFolder => "Open folder",
+                    _ => throw new ArgumentOutOfRangeException(nameof(Options.Mode))
+                };
+                var browser = new UiFilePickerBrowser(Options.Mode, actionCaption,
                     Options.StartingDirectory, rememberedFolder,
                     path => owner._context.ClearLastFilePickerFolder(path, rememberedRevision), Options.SuggestedFileName,
                     Options.Filters.Select(filter => new FilePickerBrowserFilter(filter.Label, filter.Extensions)).ToArray(),
@@ -155,7 +177,7 @@ public sealed partial class UiWindow
                 browser.Content.Root.SetStyleSheets(Options.AuthorStyleSheets);
                 browser.Content.Root.SetOwnerInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets);
                 UiWindow? child = owner.TryOpenOwnerModalChild(browser.Content,
-                    new UiWindowOptions(Options.Mode == UiFilePickerMode.Open ? "Open file" : "Save as", 760, 590)
+                    new UiWindowOptions(dialogTitle, 760, 590)
                     { MinimumContentWidth = 560, MinimumContentHeight = 540 },
                     OwnerModalTestingRole.FilePicker,
                     ChildRetired);
@@ -259,6 +281,12 @@ public sealed partial class UiWindow
                 checks = await Task.Run(() =>
                 {
                     var results = new FilePickerCheckResult[selection.FileNames.Length];
+                    if (selection.FolderPath is { } folderPath)
+                    {
+                        validationToken.ThrowIfCancellationRequested();
+                        return [FilePickerSelection.CheckDirectory(folderPath)];
+                    }
+
                     for (int index = 0; index < selection.FileNames.Length; index++)
                     {
                         validationToken.ThrowIfCancellationRequested();
@@ -293,6 +321,25 @@ public sealed partial class UiWindow
                     }
                     if (pathMismatch is not null) { browser.ShowError(pathMismatch); return; }
                     CompleteSelection(checks.Select(check => check.Path!).ToArray());
+                    return;
+                }
+                if (selection.FolderPath is { } folderPath)
+                {
+                    FilePickerCheckResult check = checks[0];
+                    if (check.Status != UiFilePickerStatus.Selected || check.Path is null)
+                    {
+                        browser.ShowError(check.Error ?? "The selected folder could not be checked.");
+                        return;
+                    }
+
+                    if (!string.Equals(check.Path, folderPath, OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    {
+                        browser.ShowError("The selected folder changed while it was being checked.");
+                        return;
+                    }
+
+                    CompleteSelection(check.Path, overwriteConfirmed: false);
                     return;
                 }
                 HandleCheck(browser, selection, checks[0], confirmedStamp);

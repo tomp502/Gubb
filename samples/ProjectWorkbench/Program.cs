@@ -4,7 +4,11 @@ using System.Text;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
+#if WINDOWS
 using Gubb.Hosting.Win32;
+#else
+using Gubb.Hosting.Wayland;
+#endif
 using Gubb.Hosting.Vulkan;
 using Gubb.Layout;
 using Gubb.Shortcuts;
@@ -57,8 +61,12 @@ internal static class Program
                     fixtureFailure = $"Could not provision sample fixture: {error.Message} Resolve local data directory access, then restart Project Workbench.";
                 }
             }
-            view = new ProjectWorkbenchView(project, fixtureFailure, preferences);
+            view = new ProjectWorkbenchView(project, fixtureFailure, preferences, testFixtureRoot);
+#if WINDOWS
             context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#else
+            context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#endif
             window = context.OpenWindow(UiContent.Automatic(view.Root),
                 new UiWindowOptions("Project Workbench", 1000, 680, Frame: UiFrameMode.GubbDrawn)
                 {
@@ -67,7 +75,9 @@ internal static class Program
                 });
             using IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
             view.AttachWindow(window);
+#if WINDOWS
             Win32Hosting.EnableAccessibility(window, view.AccessibilityOptions);
+#endif
             closeRequested = (_, args) => view.OnCloseRequested(args);
             window.CloseRequested += closeRequested;
             context.Run();
@@ -104,6 +114,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private readonly UiRoot _root = new();
     private readonly PreparedUi _prepared;
     private readonly SampleProject? _sampleProject;
+    private readonly string? _testFixtureRoot;
     private readonly SplitContainer _split;
     private readonly TreeView _tree;
     private readonly TextEditor _editor;
@@ -145,9 +156,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private string? _closePermitAction;
     private string _lastSampleFile;
 
-    internal ProjectWorkbenchView(SampleProject? project, string? fixtureFailure, WorkbenchPreferences preferences)
+    internal ProjectWorkbenchView(SampleProject? project, string? fixtureFailure, WorkbenchPreferences preferences,
+        string? testFixtureRoot = null)
     {
         _sampleProject = project;
+        _testFixtureRoot = testFixtureRoot;
         _lastSampleFile = preferences.SampleFile;
         using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.ProjectWorkbench.workbench.gubb")
             ?? throw new InvalidOperationException("The embedded compiled Project Workbench UI resource is missing.");
@@ -233,6 +246,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         _sampleProject.RelativeFiles.Contains(relativePath, StringComparer.Ordinal)
             ? relativePath : "notes.txt";
 
+#if WINDOWS
     internal Win32AccessibilityOptions AccessibilityOptions => new()
     {
         Names = new Dictionary<UiElement, string>(ReferenceEqualityComparer.Instance)
@@ -255,6 +269,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         Status = _status,
         DocumentGeneration = () => _documentGeneration
     };
+#endif
 
     internal void AttachWindow(UiWindow window)
     {
@@ -298,19 +313,29 @@ internal sealed class ProjectWorkbenchView : IDisposable
         _openBusy = true;
         _openFolder.IsEnabled = false;
         RefreshProjectActions();
-        string? folderPath;
+        _ = SelectFolderAsync(window, window.Posts);
+    }
+
+    private async Task SelectFolderAsync(UiWindow window, UiPostHandle ownerPosts)
+    {
+        UiFilePickerResult result;
         try
         {
-            folderPath = Win32Hosting.PickFolder(window);
+            result = await window.PickFileAsync(new UiFilePickerOptions(
+                UiFilePickerMode.OpenFolder, startingDirectory: _testFixtureRoot)).ConfigureAwait(false);
         }
         catch (Exception error)
         {
-            FinishFolderOpen();
-            SetStatus($"Folder picker failed: {error.Message}");
+            ownerPosts.TryPost(() => CompleteFolderSelection(window, null, error));
             return;
         }
 
-        if (!IsLiveWindow())
+        ownerPosts.TryPost(() => CompleteFolderSelection(window, result, null));
+    }
+
+    private void CompleteFolderSelection(UiWindow window, UiFilePickerResult? result, Exception? failure)
+    {
+        if (!ReferenceEquals(_window, window) || !IsLiveWindow())
         {
             FinishFolderOpen();
             return;
@@ -321,10 +346,23 @@ internal sealed class ProjectWorkbenchView : IDisposable
             SetStatus("Cannot open that folder: the current document changed while the picker was open. Save or revert first.");
             return;
         }
-        if (folderPath is null)
+        if (failure is not null)
         {
             FinishFolderOpen();
-            SetStatus("Folder selection cancelled.");
+            SetStatus($"Folder picker failed: {failure.Message}");
+            return;
+        }
+
+        if (result is not { Status: UiFilePickerStatus.Selected, Path: { } folderPath })
+        {
+            FinishFolderOpen();
+            SetStatus(result?.Status switch
+            {
+                UiFilePickerStatus.Cancelled => "Folder selection cancelled.",
+                UiFilePickerStatus.Busy => "Folder selection unavailable: the window is busy.",
+                UiFilePickerStatus.Unsupported => $"Folder selection unavailable: {result?.Detail ?? "folder selection is unsupported."}",
+                _ => $"Folder picker failed: {result?.Detail ?? "no further detail was provided."}"
+            });
             return;
         }
 

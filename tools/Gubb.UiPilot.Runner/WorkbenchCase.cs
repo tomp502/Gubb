@@ -11,7 +11,8 @@ internal static class WorkbenchCase
     private const string OverviewSavedText = "Saved overview by Workbench fixture.";
     private const string CloseCancelDraftText = "Keep this draft after cancelling close.";
 
-    internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken cancellationToken)
+    internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken cancellationToken,
+        bool wayland = false)
     {
         string app = Path.GetFullPath(executable);
         if (!File.Exists(app))
@@ -19,8 +20,11 @@ internal static class WorkbenchCase
 
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb-Workbench-fixture-");
         string fixtureRoot = fixture.FullName;
+        string browseFolder = Path.Combine(fixtureRoot, "BrowseTarget");
         try
         {
+            Directory.CreateDirectory(browseFolder);
+            File.WriteAllText(Path.Combine(browseFolder, "read-only.txt"), "Read-only fixture content.", new UTF8Encoding(false));
             string notesPath = Path.Combine(fixtureRoot, "SampleProject", "notes.txt");
             string overviewPath = Path.Combine(fixtureRoot, "SampleProject", "docs", "overview.txt");
             byte[] savedBytes = new UTF8Encoding(false, true).GetBytes(SavedText);
@@ -30,7 +34,7 @@ internal static class WorkbenchCase
             {
                 Arguments = ["--test-fixture-root", fixtureRoot],
                 WorkingDirectory = Path.GetDirectoryName(app)!,
-                AllowInitialCaptionClick = true
+                AllowInitialCaptionClick = !wayland
             };
             GubbTestReceipt receipt = await GubbTest.RunAsync(app, async (testApp, token) =>
             {
@@ -38,6 +42,29 @@ internal static class WorkbenchCase
                 GubbTestElement editor = window.ById("editor");
                 await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
                 await RequireEditorTextAsync(editor, InitialText, token);
+
+                await window.ById("open-folder").ClickAsync(token);
+                GubbTestDialog folderPicker = await window.WaitForDialogAsync(
+                    GubbTestDialogRole.FilePicker, "Open folder", token);
+                await folderPicker.FileRow("BrowseTarget").ClickAsync(token);
+                GubbTestDialogPartState selectedFolder = await folderPicker.FileRow("BrowseTarget")
+                    .ReadDialogPartStateAsync(token);
+                if (selectedFolder.Selected != true)
+                    throw new InvalidOperationException("The selected Workbench folder row did not report its current selection.");
+                await folderPicker.ByButtonLabel("Select folder").ClickAsync(token);
+                await window.ById("status").ExpectTextAsync($"Opened {browseFolder} read-only.", token);
+                _ = await window.ReadTreeViewLeafLocatorAsync("tree", ["read-only.txt"], token);
+                await window.ById("open-sample").ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("Opened notes.txt.", token);
+                await RequireEditorTextAsync(editor, InitialText, token);
+
+                await window.ById("open-folder").ClickAsync(token);
+                GubbTestDialog cancelledFolder = await window.WaitForDialogAsync(
+                    GubbTestDialogRole.FilePicker, "Open folder", token);
+                await cancelledFolder.ByButtonLabel("Cancel").ClickAsync(token);
+                await cancelledFolder.WaitForRetirementAsync(token);
+                await window.ById("status").ExpectTextAsync("Folder selection cancelled.", token);
+                RequireBytes(notesPath, new UTF8Encoding(false, true).GetBytes(InitialText), "cancelled folder selection");
 
                 await editor.ClickAsync(token);
                 await window.PressChordAsync(GubbTestChord.ControlA, token);
@@ -54,13 +81,39 @@ internal static class WorkbenchCase
                 await editor.ClickAsync(token);
                 await editor.ExpectFocusedAsync(token);
                 byte[] initialBytes = new UTF8Encoding(false, true).GetBytes(InitialText);
-                using (new FileStream(notesPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (OperatingSystem.IsWindows())
                 {
-                    await window.PressChordAsync(GubbTestChord.ControlS, token);
-                    await RequireSaveFailureStatusAsync(window.ById("status"), token);
-                    await RequireEditorTextAsync(editor, SavedText, token);
-                    await editor.ExpectFocusedAsync(token);
-                    RequireBytes(notesPath, initialBytes, "A locked Save changed notes.txt");
+                    using (new FileStream(notesPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        await window.PressChordAsync(GubbTestChord.ControlS, token);
+                        await RequireSaveFailureStatusAsync(window.ById("status"), token);
+                        await RequireEditorTextAsync(editor, SavedText, token);
+                        await editor.ExpectFocusedAsync(token);
+                        RequireBytes(notesPath, initialBytes, "A locked Save changed notes.txt");
+                    }
+                }
+                else
+                {
+                    string heldNotesPath = Path.Combine(fixtureRoot, "notes-held-by-workbench-test.txt");
+                    File.Move(notesPath, heldNotesPath);
+                    try
+                    {
+                        await window.PressChordAsync(GubbTestChord.ControlS, token);
+                        await RequireSaveFailureStatusAsync(window.ById("status"), token);
+                        await RequireEditorTextAsync(editor, SavedText, token);
+                        await editor.ExpectFocusedAsync(token);
+                        if (File.Exists(notesPath))
+                            throw new InvalidOperationException("A failed save recreated the missing Workbench target file.");
+                        RequireBytes(heldNotesPath, initialBytes, "a failed save changed the moved notes.txt bytes");
+                    }
+                    finally
+                    {
+                        if (File.Exists(heldNotesPath))
+                        {
+                            if (File.Exists(notesPath)) File.Delete(notesPath);
+                            File.Move(heldNotesPath, notesPath);
+                        }
+                    }
                 }
                 await window.PressChordAsync(GubbTestChord.ControlS, token);
                 await window.ById("status").ExpectTextAsync("Saved notes.txt.", token);
@@ -143,6 +196,8 @@ internal static class WorkbenchCase
                 RequireBytes(notesPath, savedBytes, "revert after cancelled close");
                 await window.CloseAsync(token);
             }, options, cancellationToken).ConfigureAwait(false);
+            if (wayland && receipt.Window is not { Host: "Wayland", Handle: 0, Renderer: "Vulkan" })
+                throw new InvalidDataException("The Workbench journey did not use its Wayland Vulkan window.");
             return receipt;
         }
         finally
@@ -170,6 +225,6 @@ internal static class WorkbenchCase
         if (observation.Kind != "Label" || observation.Text is not { } text ||
             !text.StartsWith("Could not save notes.txt:", StringComparison.Ordinal) ||
             !text.EndsWith("Changes remain in the editor.", StringComparison.Ordinal))
-            throw new InvalidOperationException("The locked Workbench Save did not report a retained-draft failure.");
+            throw new InvalidOperationException("The failed Workbench Save did not report a retained-draft failure.");
     }
 }

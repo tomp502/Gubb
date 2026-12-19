@@ -53,6 +53,22 @@ public sealed class FilePickerDirectorySnapshotTests
     }
 
     [Test]
+    public void ReadFolderChoicesFiltersFilesBeforeApplyingTheEntryLimit()
+    {
+        using var directory = new TemporaryDirectory();
+        for (int index = 0; index < 513; index++)
+            File.WriteAllText(Path.Combine(directory.Path, $"entry-{index:D3}.txt"), string.Empty);
+        Directory.CreateDirectory(Path.Combine(directory.Path, "child"));
+
+        FilePickerDirectorySnapshot snapshot = FilePickerDirectory.Read(directory.Path,
+            Array.Empty<string>(), string.Empty, CancellationToken.None, directoriesOnly: true);
+
+        Assert.That(snapshot.Entries.Select(entry => entry.Name), Is.EqualTo(new[] { "child" }));
+        Assert.That(snapshot.IsTruncated, Is.False,
+            "A folder chooser must not let unrelated files consume the limit before a later directory is found.");
+    }
+
+    [Test]
     public void ReadRequiresAnAbsolutePathAndHonoursCancellationBeforeEnumeration()
     {
         using var directory = new TemporaryDirectory();

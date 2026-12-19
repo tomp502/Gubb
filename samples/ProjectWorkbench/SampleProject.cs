@@ -174,7 +174,10 @@ internal sealed class SampleProject
 
         string path = Path.GetFullPath(Path.Combine(rootPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         string rootWithSeparator = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath)) + Path.DirectorySeparatorChar;
-        if (!path.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
+        StringComparison pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (!path.StartsWith(rootWithSeparator, pathComparison))
             throw new ArgumentException("The path is outside the sample project.", nameof(relativePath));
         return path;
     }

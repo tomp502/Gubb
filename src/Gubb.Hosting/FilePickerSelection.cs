@@ -19,15 +19,37 @@ internal readonly record struct FilePickerCheckResult(
         new(UiFilePickerStatus.Selected, path, existingFile, null);
 }
 
-/// <summary>Performs synchronous validation of a selected file name and its filesystem entry.</summary>
+/// <summary>Performs synchronous validation of a selected file name or folder and its filesystem entry.</summary>
 internal static class FilePickerSelection
 {
+    internal static FilePickerCheckResult CheckDirectory(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return FilePickerCheckResult.Invalid("Choose an existing folder.");
+        if (!Path.IsPathFullyQualified(path))
+            return FilePickerCheckResult.Invalid("Choose an absolute folder path.");
+
+        try
+        {
+            string fullPath = Path.GetFullPath(path);
+            FileAttributes attributes = File.GetAttributes(fullPath);
+            if ((attributes & FileAttributes.Directory) == 0)
+                return FilePickerCheckResult.Invalid("Choose a folder rather than a file.");
+            return FilePickerCheckResult.Selected(fullPath, null);
+        }
+        catch (Exception error) when (IsExpectedFileSystemError(error))
+        {
+            return FilePickerCheckResult.Invalid(Describe(error, "The folder could not be inspected."));
+        }
+    }
+
     /// <summary>
     /// Checks a single file name against an existing directory without opening the file or probing write access.
     /// </summary>
     internal static FilePickerCheckResult Check(string directory, string fileName, UiFilePickerMode mode)
     {
-        if (!Enum.IsDefined(mode)) return FilePickerCheckResult.Invalid("The file picker mode is not supported.");
+        if (mode is not (UiFilePickerMode.Open or UiFilePickerMode.SaveAs))
+            return FilePickerCheckResult.Invalid("The file picker mode is not supported for file selection.");
         if (string.IsNullOrWhiteSpace(directory)) return FilePickerCheckResult.Invalid("Choose an existing starting directory.");
         if (!System.IO.Path.IsPathFullyQualified(directory)) return FilePickerCheckResult.Invalid("Choose an absolute starting directory.");
         if (string.IsNullOrEmpty(fileName)) return FilePickerCheckResult.Invalid("Enter a file name.");

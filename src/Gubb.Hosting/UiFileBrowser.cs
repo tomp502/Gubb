@@ -30,6 +30,7 @@ public class UiFileBrowser : UiElement
     private readonly string? _initialDirectory;
     private readonly bool _automaticMount;
     private readonly bool _multipleSelection;
+    private readonly bool _directoriesOnly;
     private Func<bool>? _compositionEnterHandler;
     private Button[] _testingButtons = [];
     private IReadOnlyList<string> _selectedExtensions = Array.Empty<string>();
@@ -134,14 +135,16 @@ public class UiFileBrowser : UiElement
     /// <summary>Creates a browser starting at the given absolute directory, or the user profile when omitted.</summary>
     public UiFileBrowser(string? initialDirectory = null) : this(NormaliseInitialDirectory(initialDirectory), automaticMount: true) { }
 
-    internal static UiFileBrowser CreateOwnedBrowser(bool multipleSelection = false) =>
-        new(null, automaticMount: false, multipleSelection);
+    internal static UiFileBrowser CreateOwnedBrowser(bool multipleSelection = false, bool directoriesOnly = false) =>
+        new(null, automaticMount: false, multipleSelection, directoriesOnly);
 
-    private UiFileBrowser(string? initialDirectory, bool automaticMount, bool multipleSelection = false)
+    private UiFileBrowser(string? initialDirectory, bool automaticMount, bool multipleSelection = false,
+        bool directoriesOnly = false)
     {
         _initialDirectory = initialDirectory;
         _automaticMount = automaticMount;
         _multipleSelection = multipleSelection;
+        _directoriesOnly = directoriesOnly;
         AddClass("gubb-file-browser");
 
         var locationRow = CreateRow();
@@ -777,7 +780,7 @@ public class UiFileBrowser : UiElement
         {
             FilePickerDirectorySnapshot snapshot = await Task.Run(() => drives
                 ? FilePickerDirectory.ReadWindowsDrives(token)
-                : FilePickerDirectory.Read(path!, extensions, nameQuery, token), token).ConfigureAwait(false);
+                : FilePickerDirectory.Read(path!, extensions, nameQuery, token, _directoriesOnly), token).ConfigureAwait(false);
             posts.TryPost(() => CompleteNavigation(generation, cancellation, snapshot, null, drives, driveAttempt,
                 extensions, nameQuery, initial, historyTraversal, userInitiated, previousDirectory));
         }
@@ -814,7 +817,8 @@ public class UiFileBrowser : UiElement
                         ? $"Showing the first {DirectoryEntryLimit} matching entries. Refine the search or file type to see more."
                         : $"Showing the first {DirectoryEntryLimit} entries."
                     : snapshot.Entries.Count == 0
-                        ? snapshot.HasEntries ? "No matching entries. Refine the search or file type." : "The folder is empty."
+                        ? _directoriesOnly ? "No folders match the search."
+                            : snapshot.HasEntries ? "No matching entries. Refine the search or file type." : "The folder is empty."
                         : $"{snapshot.Entries.Count} entries.";
             StatusChanged?.Invoke(_statusAfterRefresh ?? listingStatus);
             if (!IsCurrentMount(mount, child) || generation != _navigationGeneration) return;

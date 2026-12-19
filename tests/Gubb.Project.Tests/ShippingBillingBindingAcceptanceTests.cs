@@ -2358,6 +2358,87 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Open_folder_picker_selects_a_directory_or_empty_current_location_and_cancels_cleanly()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-open-folder-picker-");
+        string selectedFolder = Directory.CreateDirectory(Path.Combine(directory.FullName, "selected")).FullName;
+        string emptyFolder = Directory.CreateDirectory(Path.Combine(directory.FullName, "empty")).FullName;
+        File.WriteAllText(Path.Combine(directory.FullName, "ordinary.txt"), "not a folder row");
+        var fileFilter = new UiFilePickerFilter("Text files", [".txt"]);
+
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiFilePickerResult filtered = owner.PickFileAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.OpenFolder, startingDirectory: directory.FullName, filters: [fileFilter])).Result;
+                UiFilePickerResult named = owner.PickFileAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.OpenFolder, startingDirectory: directory.FullName, suggestedFileName: "note.txt")).Result;
+                Assert.That(filtered.Status, Is.EqualTo(UiFilePickerStatus.Unsupported));
+                Assert.That(named.Status, Is.EqualTo(UiFilePickerStatus.Unsupported));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False,
+                    "File-only options are refused before reserving the owner.");
+                Assert.Throws<ArgumentException>(() => owner.PickFilesAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.OpenFolder)));
+
+                ValueTask<UiFilePickerResult> selected = owner.PickFileAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.OpenFolder, startingDirectory: directory.FullName));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                ListBox list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+                Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "empty", "selected" }));
+                TestingDialogPartLookup fileName = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, child, revision, "FileName", null);
+                Assert.That(fileName.Status, Is.EqualTo("unsupported"));
+
+                ListItem selectedRow = list.Items.Single(item => item.Text == "selected");
+                ClickPickerRow(child, list, selectedRow);
+                Directory.Delete(selectedFolder);
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Select folder")), Is.True);
+                DrainPickerUntil(child, () => child.State == UiWindowState.Open &&
+                    UiNode.EnumerateAllElements(child.Content.Root).OfType<Label>()
+                        .Any(label => label.Text == "The file system could not inspect that location."));
+                Assert.That(selected.IsCompleted, Is.False,
+                    "A removed selected directory is rejected and leaves the chooser open for correction.");
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+
+                Directory.CreateDirectory(selectedFolder);
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Select folder")), Is.True);
+                DrainPickerUntil(child, () => selected.IsCompleted);
+                Assert.That((selected.Result.Status, selected.Result.Path),
+                    Is.EqualTo((UiFilePickerStatus.Selected, selectedFolder)));
+                Assert.That(selected.Result.OverwriteConfirmed, Is.False);
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+                ValueTask<UiFilePickerResult> current = owner.PickFileAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.OpenFolder, startingDirectory: emptyFolder));
+                (child, revision) = GetCurrentPickerChild(owner);
+                browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == emptyFolder && !browser.NavigationPending);
+                Assert.That(list.Items, Is.Empty, "The current folder can be selected even when it contains no entries.");
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Select folder")), Is.True);
+                DrainPickerUntil(child, () => current.IsCompleted);
+                Assert.That((current.Result.Status, current.Result.Path),
+                    Is.EqualTo((UiFilePickerStatus.Selected, emptyFolder)));
+
+                ValueTask<UiFilePickerResult> cancelled = owner.PickFileAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.OpenFolder, startingDirectory: directory.FullName));
+                (child, revision) = GetCurrentPickerChild(owner);
+                browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+                Assert.That(cancelled.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                Close(owner);
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     public void PickFilesAsync_rejects_save_mode_before_reservation_and_cancels_without_paths()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-multiple-picker-cancel-");

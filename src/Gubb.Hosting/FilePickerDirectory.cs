@@ -7,10 +7,10 @@ internal static class FilePickerDirectory
     private const int MaximumEntries = 512;
 
     internal static FilePickerDirectorySnapshot Read(string fullPath, CancellationToken cancellationToken) =>
-        Read(fullPath, Array.Empty<string>(), string.Empty, cancellationToken);
+        Read(fullPath, Array.Empty<string>(), string.Empty, cancellationToken, directoriesOnly: false);
 
     internal static FilePickerDirectorySnapshot Read(string fullPath, IReadOnlyList<string> extensions,
-        string nameQuery, CancellationToken cancellationToken)
+        string nameQuery, CancellationToken cancellationToken, bool directoriesOnly = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullPath);
         if (!Path.IsPathFullyQualified(fullPath))
@@ -54,6 +54,8 @@ internal static class FilePickerDirectory
             }
 
             bool isDirectory = (attributes & FileAttributes.Directory) != 0;
+            if (directoriesOnly && !isDirectory)
+                continue;
             if (!isDirectory && extensions.Count != 0 && !extensions.Any(extension =>
                     name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
                 continue;

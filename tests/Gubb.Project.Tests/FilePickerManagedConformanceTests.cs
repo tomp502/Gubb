@@ -7,6 +7,24 @@ namespace Gubb.Project.Tests;
 public sealed class FilePickerManagedConformanceTests
 {
     [Test]
+    public void Open_folder_selection_checks_existing_directories_and_rejects_files_and_missing_paths()
+    {
+        using var directory = new TemporaryDirectory();
+        string child = Directory.CreateDirectory(System.IO.Path.Combine(directory.Path, "child")).FullName;
+        string file = directory.Write("note.txt", "hello");
+
+        FilePickerCheckResult selected = FilePickerSelection.CheckDirectory(child);
+        FilePickerCheckResult rejectedFile = FilePickerSelection.CheckDirectory(file);
+        FilePickerCheckResult missing = FilePickerSelection.CheckDirectory(System.IO.Path.Combine(directory.Path, "missing"));
+
+        Assert.That((selected.Status, selected.Path), Is.EqualTo((UiFilePickerStatus.Selected, System.IO.Path.GetFullPath(child))));
+        Assert.That(selected.ExistingFile, Is.Null);
+        Assert.That(rejectedFile, Is.EqualTo(FilePickerCheckResult.Invalid("Choose a folder rather than a file.")));
+        Assert.That(missing.Status, Is.EqualTo(UiFilePickerStatus.Failed));
+        Assert.That(missing.Path, Is.Null);
+    }
+
+    [Test]
     public void Open_selection_accepts_an_existing_file_and_returns_its_metadata()
     {
         using var directory = new TemporaryDirectory();

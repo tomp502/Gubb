@@ -38,6 +38,9 @@ internal static class ReadOnlyProjectFolder
     {
         ".txt", ".md", ".cs", ".json", ".xml", ".html", ".htm", ".css", ".js", ".yml", ".yaml", ".toml"
     };
+    private static StringComparison PathComparison => OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
 
     internal static ReadOnlyProjectFolderSnapshot Open(string absoluteRootPath, CancellationToken cancellationToken = default)
     {
@@ -247,7 +250,7 @@ internal static class ReadOnlyProjectFolder
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath));
         string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         string rootWithSeparator = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-        return fullPath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase);
+        return fullPath.StartsWith(rootWithSeparator, PathComparison);
     }
 
     private static bool IsReadFailure(Exception error) => error is IOException or UnauthorizedAccessException or System.Security.SecurityException;

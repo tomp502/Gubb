@@ -2,13 +2,15 @@ namespace Gubb.Hosting;
 
 using Gubb.Styling;
 
-/// <summary>Selects whether a file picker opens an existing file or saves to a file name.</summary>
+/// <summary>Selects whether a file picker opens a file, selects a folder, or saves to a file name.</summary>
 public enum UiFilePickerMode
 {
     /// <summary>Select an existing file.</summary>
     Open,
     /// <summary>Select a destination file name.</summary>
-    SaveAs
+    SaveAs,
+    /// <summary>Select an existing folder.</summary>
+    OpenFolder
 }
 
 /// <summary>Selects the presentation used by a file picker.</summary>
@@ -98,7 +100,7 @@ public sealed class UiFilePickerFilter
     }
 }
 
-/// <summary>Immutable options for opening a Gubb or native file picker.</summary>
+/// <summary>Immutable options for opening a Gubb or native file or folder picker.</summary>
 public sealed class UiFilePickerOptions
 {
     private readonly UiFilePickerFilter[] _filters;
@@ -107,7 +109,7 @@ public sealed class UiFilePickerOptions
     private readonly IReadOnlyList<StyleSheet> _authorStyleSheetView;
 
     /// <summary>Creates file picker options.</summary>
-    /// <param name="mode">Whether to open an existing file or choose a save destination.</param>
+    /// <param name="mode">Whether to open a file, select a folder, or choose a save destination.</param>
     /// <param name="provider">The picker presentation; defaults to Gubb.</param>
     /// <param name="startingDirectory">An optional initial directory. When supplied, it must be non-empty and fully qualified according to the current platform's path rules. The directory does not need to exist when these options are created.</param>
     /// <param name="suggestedFileName">An optional initial file name.</param>

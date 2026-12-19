@@ -9,7 +9,7 @@
     box-sizing: border-box;
     padding: 12px;
     gap: 8px;
-    font-family: Segoe UI;
+    font-family: Segoe UI, sans-serif;
     font-size: 14px;
   }
   .header {
@@ -74,7 +74,7 @@
     height: 28px;
     min-width: 0;
     flex-grow: 1;
-    font-family: Segoe UI;
+    font-family: Segoe UI, sans-serif;
     font-size: 14px;
     appearance: none;
     border-width: 0;
@@ -89,7 +89,7 @@
   #tree .tree-disclosure {
     width: 24px;
     height: 28px;
-    font-family: Segoe UI;
+    font-family: Segoe UI, sans-serif;
     font-size: 14px;
     appearance: none;
     border-width: 0;

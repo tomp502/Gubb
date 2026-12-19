@@ -1452,6 +1452,8 @@ public static partial class GubbTestHost
                 if (part == "FileName")
                 {
                     if (label is not null) return new("error", Detail: "FileName does not accept a label.");
+                    if (options.Mode == UiFilePickerMode.OpenFolder)
+                        return new("unsupported", Detail: "File names are not shown when selecting a folder.");
                     Control control = browser.FileNameControl;
                     if (!owner.IsTestingDialogPartVisible(child, control)) return new("not-ready", Detail: "The file-name field has no visible committed placement.");
                     return CompleteTestingDialogPart(expectedOwnerModalRevision, $"n:{control.AttachmentVersion:X}", control, expectedIdentity);

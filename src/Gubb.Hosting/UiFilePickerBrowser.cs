@@ -20,7 +20,8 @@ internal interface IUiFilePickerRequest
 internal sealed class UiFilePickerBrowser : IDisposable
 {
     internal sealed record ValidationSelection(string Directory, string[] FileNames, long Revision,
-        UiFileBrowserSelectionSnapshot? MultipleSnapshot, string[]? ExpectedPaths);
+        UiFileBrowserSelectionSnapshot? MultipleSnapshot, string[]? ExpectedPaths,
+        string? FolderPath = null, string? SelectedFolderPath = null);
 
     private const int HistoryLimit = 64;
     private readonly UiFilePickerMode _mode;
@@ -125,7 +126,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
                 FrameworkStyleDefaults.FilePickerContentPaddingBottom], discoverLayoutProperties: true);
         _root.AddChild(_contentRoot);
 
-        _browser = UiFileBrowser.CreateOwnedBrowser(multipleSelection);
+        _browser = UiFileBrowser.CreateOwnedBrowser(multipleSelection, directoriesOnly: mode == UiFilePickerMode.OpenFolder);
         _browser.AddClass("gubb-file-picker-browser-fit");
         _browser.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.FilePickerBrowserFitMinHeight], discoverLayoutProperties: true);
         _browser.SelectionRevisionChanged += AdvanceSelectionRevision;
@@ -209,7 +210,8 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _contentRoot.AddChild(_places.Element);
         _contentRoot.AddChild(searchRow);
         _contentRoot.AddChild(_browser);
-        _contentRoot.AddChild(nameRow);
+        if (mode != UiFilePickerMode.OpenFolder)
+            _contentRoot.AddChild(nameRow);
         _contentRoot.AddChild(_status);
         if (mode == UiFilePickerMode.SaveAs) _contentRoot.AddChild(_newFolderRow);
         _contentRoot.AddChild(actionRow);
@@ -230,6 +232,27 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _browser.IsCurrentMultipleSelectionSnapshot(snapshot, child);
     internal ValidationSelection? CaptureSelectionForValidation()
     {
+        if (_mode == UiFilePickerMode.OpenFolder)
+        {
+            if (_browser.NavigationPending)
+            {
+                ShowError("Wait for the current folder listing to finish.");
+                return null;
+            }
+
+            string? currentDirectory = DirectoryPath;
+            if (currentDirectory is null)
+            {
+                ShowError("Choose a folder.");
+                return null;
+            }
+
+            UiFileBrowserEntry? selected = _browser.SelectedEntry;
+            string folderPath = selected is { IsDirectory: true } ? selected.FullPath : currentDirectory;
+            string? selectedFolderPath = selected is { IsDirectory: true } ? selected.FullPath : null;
+            return new ValidationSelection(currentDirectory, [], SelectionRevision, null, null, folderPath, selectedFolderPath);
+        }
+
         if (_multipleSelection)
         {
             UiFileBrowserSelectionSnapshot? snapshot = CaptureMultipleSelectionSnapshot();
@@ -264,6 +287,22 @@ internal sealed class UiFilePickerBrowser : IDisposable
 
     internal bool IsCurrentValidationSelection(ValidationSelection selection)
     {
+        if (selection.FolderPath is { } folderPath)
+        {
+            if (_child is not { } currentChild || !_request.IsCurrent(this, currentChild) ||
+                SelectionRevision != selection.Revision ||
+                !string.Equals(DirectoryPath, selection.Directory, StringComparison.Ordinal) ||
+                _browser.NavigationPending)
+                return false;
+
+            if (selection.SelectedFolderPath is { } selectedFolderPath)
+                return _browser.SelectedEntry is { IsDirectory: true } selected &&
+                    string.Equals(selected.FullPath, selectedFolderPath, StringComparison.Ordinal);
+
+            return _browser.SelectedEntry is null &&
+                string.Equals(folderPath, selection.Directory, StringComparison.Ordinal);
+        }
+
         if (selection.MultipleSnapshot is { } snapshot) return IsCurrentMultipleSelectionSnapshot(snapshot);
         return _child is { } child && _request.IsCurrent(this, child) && SelectionRevision == selection.Revision &&
             string.Equals(DirectoryPath, selection.Directory, StringComparison.Ordinal) &&
@@ -301,7 +340,8 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _ = ResolvePlacesAsync(child, child.Posts, _placesResolutionCancellation.Token);
         if (!initialPathIsValid) return;
         if (!string.IsNullOrEmpty(_suggestedFileName)) SetFileName(_suggestedFileName, fromSelection: false);
-        if (child.TryFocus(_fileName) && _mode == UiFilePickerMode.SaveAs && !_initialSuggestionSelectionDone)
+        Control initialFocus = _mode == UiFilePickerMode.OpenFolder ? _browser.Location : _fileName;
+        if (child.TryFocus(initialFocus) && _mode == UiFilePickerMode.SaveAs && !_initialSuggestionSelectionDone)
         {
             _initialSuggestionSelectionDone = true;
             int stemLength = SuggestedStemLength(_fileName.Text);
