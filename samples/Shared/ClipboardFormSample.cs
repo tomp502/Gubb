@@ -16,6 +16,7 @@ internal sealed class ClipboardFormSample : IDisposable
     internal const string ShortcutCutPayload = "Gubb clipboard Cut payload 1188.";
     private readonly UiRoot _root = new();
     private readonly TextBox _editor;
+    private readonly Button? _seedShortcutSentinel;
     private readonly Label _status = new()
     {
         Id = "clipboard-status",
@@ -31,7 +32,7 @@ internal sealed class ClipboardFormSample : IDisposable
     internal IReadOnlyList<ControlPlacement> Placements { get; }
     internal string LastSuccessfulPayload => _lastSuccessfulPayload;
 
-    internal ClipboardFormSample(bool shortcutProof = false)
+    internal ClipboardFormSample(bool shortcutProof = false, bool seedShortcutSentinel = false)
     {
         _editor = new TextBox
         {
@@ -46,6 +47,9 @@ internal sealed class ClipboardFormSample : IDisposable
         var paste = new Button("Paste") { Id = "clipboard-paste" };
         var cancelPaste = new Button("Cancel paste");
         Button? restoreClipboard = shortcutProof ? new Button("Restore clipboard sentinel") { Id = "clipboard-restore" } : null;
+        _seedShortcutSentinel = seedShortcutSentinel
+            ? new Button("Seed clipboard sentinel") { Id = "clipboard-seed-sentinel" }
+            : null;
         Button? verifyCopy = shortcutProof ? new Button("Verify Copy") { Id = "clipboard-verify-copy" } : null;
         Button? verifyCut = shortcutProof ? new Button("Verify Cut / arm Paste") { Id = "clipboard-verify-cut" } : null;
         Button? verifyPaste = shortcutProof ? new Button("Verify Paste") { Id = "clipboard-verify-paste" } : null;
@@ -57,6 +61,8 @@ internal sealed class ClipboardFormSample : IDisposable
         paste.Click += (_, _) => ReadText();
         cancelPaste.Click += (_, _) => CancelRead();
         if (restoreClipboard is not null) restoreClipboard.Click += (_, _) => _ = RestoreKnownClipboardAndVerifyAsync();
+        if (_seedShortcutSentinel is not null)
+            _seedShortcutSentinel.Click += (_, _) => SeedShortcutSentinel();
         if (verifyCopy is not null) verifyCopy.Click += (_, _) => _ = VerifyClipboardAsync(ShortcutCopyPayload, "Copy");
         if (verifyCut is not null) verifyCut.Click += (_, _) => _ = VerifyClipboardAsync(ShortcutCutPayload, "Cut");
         if (verifyPaste is not null) verifyPaste.Click += (_, _) => _ = VerifyClipboardAsync(ShortcutCutPayload, "Paste");
@@ -72,6 +78,7 @@ internal sealed class ClipboardFormSample : IDisposable
         _root.AddChild(_output);
         _root.AddChild(cancelPaste);
         if (restoreClipboard is not null) _root.AddChild(restoreClipboard);
+        if (_seedShortcutSentinel is not null) _root.AddChild(_seedShortcutSentinel);
         if (verifyCopy is not null) _root.AddChild(verifyCopy);
         if (verifyCut is not null) _root.AddChild(verifyCut);
         if (verifyPaste is not null) _root.AddChild(verifyPaste);
@@ -96,6 +103,8 @@ internal sealed class ClipboardFormSample : IDisposable
             placements.Add(new(verifyCut, new LogicalBounds(164, 420, 188, 40)));
         if (verifyPaste is not null)
             placements.Add(new(verifyPaste, new LogicalBounds(360, 420, 132, 40)));
+        if (_seedShortcutSentinel is not null)
+            placements.Add(new(_seedShortcutSentinel, new LogicalBounds(468, 96, 208, 40)));
         Placements = Array.AsReadOnly<ControlPlacement>(placements.ToArray());
     }
 
@@ -126,6 +135,22 @@ internal sealed class ClipboardFormSample : IDisposable
         window.CloseRequested += RestoreKnownClipboardOnClose;
         UiPostHandle posts = window.Posts;
         _ = VerifyShortcutProofSentinelAsync(window, posts);
+    }
+
+    private void SeedShortcutSentinel()
+    {
+        if (_window is not { State: UiWindowState.Open } window || _seedShortcutSentinel is null)
+            return;
+
+        ClipboardWriteResult result = window.Clipboard.WriteText(ShortcutProofSentinel);
+        if (result.Status != ClipboardStatus.Success)
+        {
+            _status.Text = "Clipboard shortcut proof: sentinel could not be seeded.";
+            return;
+        }
+
+        _seedShortcutSentinel.IsEnabled = false;
+        BeginShortcutProof();
     }
 
     private async Task VerifyShortcutProofSentinelAsync(UiWindow window, UiPostHandle posts)

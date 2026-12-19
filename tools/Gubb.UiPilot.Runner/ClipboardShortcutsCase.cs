@@ -5,10 +5,12 @@ internal static class ClipboardShortcutsCase
     private const string CopyPayload = "Gubb clipboard Copy payload 1188.";
     private const string CutPayload = "Gubb clipboard Cut payload 1188.";
 
-    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token, bool seedSentinel = false)
     {
         GubbTestWindow window = app.MainWindow;
         var editor = window.ById("clipboard-editor");
+        if (seedSentinel)
+            await window.ById("clipboard-seed-sentinel").ClickAsync(token);
         await window.ById("clipboard-status").ExpectTextAsync("Clipboard shortcut proof: armed.", token);
         Expect(await editor.ReadTextStateAsync(token), CopyPayload, CopyPayload.Length, CopyPayload.Length, 0, "initial synthetic seed");
         await editor.ClickAsync(token);

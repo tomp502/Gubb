@@ -49,7 +49,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["data-grid-empty-exit"] = DataGridEditingCase.RunEmptyExitAsync,
     ["data-grid-locks"] = DataGridEditingCase.RunLocksAsync,
     ["clipboard-form"] = ClipboardFormCase.RunAsync,
-    ["clipboard-shortcuts"] = ClipboardShortcutsCase.RunAsync,
+    ["clipboard-shortcuts"] = (app, token) => ClipboardShortcutsCase.RunAsync(app, token),
     ["jobs-desk-quantity"] = JobsDeskQuantityCase.RunAsync,
     ["textarea"] = TextAreaCase.RunAsync,
     ["textarea-key"] = TextAreaCase.RunKeyAsync,
@@ -132,8 +132,9 @@ if (OperatingSystem.IsLinux())
         return UsageError("The tabs-themes case requires -- --tabs-themes.");
     if (caseName == "text-editor-themes" && childArguments is not ["--text-editor-themes"])
         return UsageError("The text-editor-themes case requires -- --text-editor-themes.");
-    if (caseName == "clipboard-shortcuts" && childArguments is not ["--clipboard-form", "--clipboard-shortcuts"])
-        return UsageError("The clipboard-shortcuts case requires the opted-in --clipboard-form --clipboard-shortcuts fixture.");
+    if (caseName == "clipboard-shortcuts" && childArguments is not (["--clipboard-form", "--clipboard-shortcuts"] or
+        ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"]))
+        return UsageError("Use -- --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the clipboard-shortcuts case.");
     if (caseName == "retained-tab-command" && childArguments is not ["--retained-tab-transfer-form", "--retained-tab-transfer-proof"])
         return UsageError("The retained-tab-command case requires the opted-in --retained-tab-transfer-form --retained-tab-transfer-proof fixture.");
     if (caseName == "shipping-billing-keyboard" && childArguments.Length != 0)
@@ -176,6 +177,10 @@ if (OperatingSystem.IsLinux())
                 throw new InvalidDataException("The calculator-theme case requires the shared Calculator route on Vulkan with a Gubb-drawn frame.");
             return receipt;
         };
+    else if (caseName == "clipboard-shortcuts")
+        run = token => GubbTest.RunAsync(runnerArguments[2],
+            (app, caseToken) => ClipboardShortcutsCase.RunAsync(app, caseToken,
+                seedSentinel: childArguments.Contains("--seed-sentinel", StringComparer.Ordinal)), options, token);
     else
         run = token => GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
 }
@@ -269,8 +274,9 @@ else if (runnerArguments is [_, "--app", var executable])
     if (caseName == "property-grid-form" && childArguments is not ["--property-grid-form", "--test-proof"])
         return UsageError("The property-grid-form case requires the opted-in --property-grid-form --test-proof fixture.");
 
-    if (caseName == "clipboard-shortcuts" && childArguments is not ["--clipboard-form", "--clipboard-shortcuts"])
-        return UsageError("The clipboard-shortcuts case requires the opted-in --clipboard-form --clipboard-shortcuts fixture.");
+    if (caseName == "clipboard-shortcuts" && childArguments is not (["--clipboard-form", "--clipboard-shortcuts"] or
+        ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"]))
+        return UsageError("Use -- --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the clipboard-shortcuts case.");
 
     if (caseName == "retained-tab-command" && childArguments is not ["--retained-tab-transfer-form", "--retained-tab-transfer-proof"])
         return UsageError("The retained-tab-command case requires the opted-in --retained-tab-transfer-form --retained-tab-transfer-proof fixture.");
@@ -775,7 +781,12 @@ else if (runnerArguments is [_, "--app", var executable])
                     "clipboard-shortcuts" or "retained-tab-command"),
             AllowInitialCaptionClick = true
         };
-        run = token => GubbTest.RunAsync(executable, testCase!, options, token);
+        if (caseName == "clipboard-shortcuts")
+            run = token => GubbTest.RunAsync(executable,
+                (app, caseToken) => ClipboardShortcutsCase.RunAsync(app, caseToken,
+                    seedSentinel: childArguments.Contains("--seed-sentinel", StringComparer.Ordinal)), options, token);
+        else
+            run = token => GubbTest.RunAsync(executable, testCase!, options, token);
     }
 }
 else

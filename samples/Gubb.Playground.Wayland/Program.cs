@@ -141,19 +141,23 @@ if (args.Length == 1 && args[0] == "--help")
 if (args.Contains("--clipboard-form", StringComparer.Ordinal))
 {
     bool shortcutProof = args is ["--clipboard-form", "--clipboard-shortcuts"];
-    if (args is not ["--clipboard-form"] && !shortcutProof)
+    bool seedShortcutSentinel = args is ["--clipboard-form", "--clipboard-shortcuts", "--seed-sentinel"];
+    if (args is not ["--clipboard-form"] && !shortcutProof && !seedShortcutSentinel)
     {
-        Console.Error.WriteLine("Use --clipboard-form [--clipboard-shortcuts]; run a second instance to exchange text between windows.");
+        Console.Error.WriteLine("Use --clipboard-form by itself, or --clipboard-form --clipboard-shortcuts [--seed-sentinel] for the opt-in clipboard test fixture.");
         return 2;
     }
-    using var sample = new ClipboardFormSample(shortcutProof);
-    Console.WriteLine(shortcutProof
-        ? "Clipboard shortcut proof: set the documented ASCII sentinel before launch; it is restored when the window closes normally."
-        : "Clipboard proof: seed a multiline, empty, or editor-sized payload, then Copy or Paste. Run a second instance to exchange text between windows.");
+    using var sample = new ClipboardFormSample(shortcutProof || seedShortcutSentinel, seedShortcutSentinel);
+    string message = seedShortcutSentinel
+        ? "Clipboard shortcut proof: use the visible button to seed the ASCII sentinel; it is restored when the window closes normally."
+        : shortcutProof
+            ? "Clipboard shortcut proof: set the documented ASCII sentinel before launch; it is restored when the window closes normally."
+            : "Clipboard proof: seed a multiline, empty, or editor-sized payload, then Copy or Paste. Run a second instance to exchange text between windows.";
+    Console.WriteLine(message);
     return WaylandHostedProgram.RunManual("Gubb Clipboard Proof", sample.Root, _ => sample.Placements, opened: window =>
     {
         sample.Bind(window);
-        if (shortcutProof) sample.BeginShortcutProof();
+        if (shortcutProof && !seedShortcutSentinel) sample.BeginShortcutProof();
     });
 }
 if (args.Contains("--frame-proof", StringComparer.Ordinal))
