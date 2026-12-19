@@ -168,9 +168,162 @@ internal sealed class DesignerSurface : IDisposable
             targetIsActive, completed);
     }
 
+    public void ApplySharedCssPropertyEdit(long frameId, int nodeIndex, CanvasSharedCssEdit cssEdit,
+        ITextBuffer cssBuffer, Func<bool> targetIsActive, Action<bool, string> completed)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!TryCreatePropertyRequest("set-css-property", frameId, nodeIndex, out CanvasRequest? request,
+                out ITextSnapshot? sourceSnapshot, out string cssBufferStamp, out string cssDiskStamp, out string failure,
+                allowNewlyOpenedCssBuffer: true))
+        {
+            completed(false, failure);
+            return;
+        }
+
+        string targetPath = Path.GetFullPath(cssEdit.Path);
+        CanvasCssDraft? capturedTarget = request!.CssDrafts.FirstOrDefault(draft =>
+            string.Equals(Path.GetFullPath(draft.Path), targetPath, StringComparison.OrdinalIgnoreCase));
+        ITextSnapshot targetSnapshot = cssBuffer.CurrentSnapshot;
+        if (capturedTarget is null || !string.Equals(capturedTarget.Text, targetSnapshot.GetText(), StringComparison.Ordinal))
+        {
+            completed(false, "The CSS editor buffer changed before the edit started. Refresh the preview and try again.");
+            return;
+        }
+
+        request.SharedCssEdit = cssEdit;
+        _sharedCssEditInFlight = true;
+        _ = ApplySharedCssPropertyEditAsync(request, sourceSnapshot!, targetSnapshot, targetPath, cssBuffer,
+            frameId, nodeIndex, cssBufferStamp, cssDiskStamp, targetIsActive, completed);
+    }
+
+    private async System.Threading.Tasks.Task ApplySharedCssPropertyEditAsync(CanvasRequest request,
+        ITextSnapshot sourceSnapshot, ITextSnapshot targetSnapshot, string targetPath, ITextBuffer cssBuffer,
+        long frameId, int nodeIndex, string cssBufferStamp, string cssDiskStamp,
+        Func<bool> targetIsActive, Action<bool, string> completed)
+    {
+        CanvasResponse? response = null;
+        try
+        {
+            response = await _worker.SendAsync(request).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            CompleteSharedCssEdit();
+            completed(false, $"Could not update the shared CSS declaration: {ex.Message}");
+            return;
+        }
+
+        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+        if (!IsCurrentPropertyRequest(request, sourceSnapshot, frameId, nodeIndex, cssBufferStamp, cssDiskStamp,
+                allowNewlyOpenedCssBuffer: true))
+        {
+            CompleteSharedCssEdit();
+            completed(false, "The form or CSS changed before the edit could be applied. No source was changed.");
+            return;
+        }
+
+        if (!ReferenceEquals(targetSnapshot, cssBuffer.CurrentSnapshot))
+        {
+            CompleteSharedCssEdit();
+            completed(false, "The target CSS buffer changed before the edit could be applied. No source was changed.");
+            return;
+        }
+
+        if (response is not { Success: true, CssReplacement: not null } ||
+            response.RequestId != request.RequestId || response.FrameId != frameId ||
+            response.SelectedNodeIndex != nodeIndex)
+        {
+            CompleteSharedCssEdit();
+            completed(false, response?.Error is { Length: > 0 } error
+                ? error
+                : "The canvas worker did not return the requested CSS edit. No source was changed.");
+            return;
+        }
+
+        if (!targetIsActive())
+        {
+            CompleteSharedCssEdit();
+            completed(false, "The active form or selected control changed. No source was changed.");
+            return;
+        }
+
+        CanvasCssReplacement replacement = response.CssReplacement;
+        if (!string.Equals(Path.GetFullPath(replacement.Path), targetPath, StringComparison.OrdinalIgnoreCase))
+        {
+            CompleteSharedCssEdit();
+            completed(false, "The canvas worker returned a CSS path other than the opened target. No source was changed.");
+            return;
+        }
+
+        if (replacement.Offset < 0 || replacement.Length < 0 ||
+            replacement.Offset > targetSnapshot.Length || replacement.Length > targetSnapshot.Length - replacement.Offset)
+        {
+            CompleteSharedCssEdit();
+            completed(false, "The canvas worker returned an invalid CSS path or range. No source was changed.");
+            return;
+        }
+
+        if (!_undoHistories.TryGetHistory(cssBuffer, out ITextUndoHistory history))
+        {
+            CompleteSharedCssEdit();
+            completed(false, "Visual Studio did not provide undo history for this CSS file, so no source was changed.");
+            return;
+        }
+
+        try
+        {
+            if (!targetIsActive() || !ReferenceEquals(targetSnapshot, cssBuffer.CurrentSnapshot))
+            {
+                CompleteSharedCssEdit();
+                completed(false, "The active form or CSS editor changed. No source was changed.");
+                return;
+            }
+
+            using ITextUndoTransaction transaction = history.CreateTransaction("Edit shared Gubb CSS property");
+            using ITextEdit edit = cssBuffer.CreateEdit();
+            if (!edit.Replace(replacement.Offset, replacement.Length, replacement.Text))
+            {
+                transaction.Cancel();
+                CompleteSharedCssEdit();
+                completed(false, "Visual Studio did not accept the CSS edit.");
+                return;
+            }
+
+            ITextSnapshot? applied = edit.Apply();
+            if (applied is null || edit.Canceled)
+            {
+                transaction.Cancel();
+                CompleteSharedCssEdit();
+                completed(false, "Visual Studio did not accept the CSS edit.");
+                return;
+            }
+
+            transaction.Complete();
+            CompleteSharedCssEdit();
+            completed(true, "Shared CSS declaration updated. The selector may affect other matching controls. Use Visual Studio Undo or Save.");
+        }
+        catch (Exception ex)
+        {
+            CompleteSharedCssEdit();
+            completed(false, $"Could not apply the CSS edit: {ex.Message}");
+        }
+    }
+
+    private void CompleteSharedCssEdit()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _sharedCssEditInFlight = false;
+        if (_activated && !_disposed && !_view.IsClosed)
+        {
+            _refreshTimer.Stop();
+            _refreshTimer.Start();
+        }
+    }
+
     private bool TryCreatePropertyRequest(string operation, long frameId, int nodeIndex,
         out CanvasRequest? request, out ITextSnapshot? snapshot, out string cssBufferStamp,
-        out string cssDiskStamp, out string failure)
+        out string cssDiskStamp, out string failure, bool allowNewlyOpenedCssBuffer = false)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         request = null;
@@ -205,8 +358,9 @@ internal sealed class DesignerSurface : IDisposable
         }
 
         cssDiskStamp = GetResolvedCssDiskStamp();
-        if (!string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal) ||
-            !string.Equals(cssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal))
+        bool cssBufferChanged = !string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal);
+        bool cssDiskChanged = !string.Equals(cssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal);
+        if (cssDiskChanged || (cssBufferChanged && !allowNewlyOpenedCssBuffer))
             return false;
 
         snapshot = displayed;
@@ -355,7 +509,7 @@ internal sealed class DesignerSurface : IDisposable
     }
 
     private bool IsCurrentPropertyRequest(CanvasRequest request, ITextSnapshot snapshot, long frameId,
-        int nodeIndex, string cssBufferStamp, string cssDiskStamp)
+        int nodeIndex, string cssBufferStamp, string cssDiskStamp, bool allowNewlyOpenedCssBuffer = false)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_disposed || !_activated || _view.IsClosed ||
@@ -372,7 +526,9 @@ internal sealed class DesignerSurface : IDisposable
         {
             string currentCssBufferStamp = CaptureCurrentCssBufferStamp();
             string currentCssDiskStamp = GetResolvedCssDiskStamp();
-            return string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal) &&
+            bool requestMatchesDisplayedCss = allowNewlyOpenedCssBuffer ||
+                string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal);
+            return requestMatchesDisplayedCss &&
                 string.Equals(cssDiskStamp, _displayedCssDiskStamp, StringComparison.Ordinal) &&
                 string.Equals(currentCssBufferStamp, cssBufferStamp, StringComparison.Ordinal) &&
                 string.Equals(currentCssDiskStamp, cssDiskStamp, StringComparison.Ordinal);
@@ -717,7 +873,8 @@ internal sealed class DesignerSurface : IDisposable
         menu.Opened += (_, _) =>
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            bool operationIsIdle = !_dropInFlight && !_renderInFlight && !_structureProbeInFlight;
+            bool operationIsIdle = !_dropInFlight && !_renderInFlight && !_structureProbeInFlight &&
+                !_sharedCssEditInFlight;
             bool hasCurrentSource = _displayedSnapshot is ITextSnapshot snapshot &&
                 ReferenceEquals(snapshot, _buffer.CurrentSnapshot) &&
                 _selectedNodeFrameId == _displayedFrameId;
@@ -772,6 +929,13 @@ internal sealed class DesignerSurface : IDisposable
     private void OnControlResizeStarted(object sender, DragStartedEventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        if (_sharedCssEditInFlight)
+        {
+            CancelControlResize();
+            SetStatus("Wait for the shared CSS edit to finish before resizing this control.");
+            return;
+        }
+
         if (_selectedNodeIndex is not int nodeIndex)
         {
             CancelControlResize();
@@ -899,7 +1063,7 @@ internal sealed class DesignerSurface : IDisposable
         if (string.IsNullOrEmpty(_formPath) || string.IsNullOrEmpty(_projectRoot))
             return;
 
-        if (_renderInFlight || _dropInFlight || _probeInFlight)
+        if (_renderInFlight || _dropInFlight || _probeInFlight || _sharedCssEditInFlight)
             return;
 
         if (_cssCapture is null)
@@ -979,6 +1143,7 @@ internal sealed class DesignerSurface : IDisposable
     private bool _renderInFlight;
     private bool _dropInFlight;
     private bool _probeInFlight;
+    private bool _sharedCssEditInFlight;
     private Point? _latestProbePoint;
     private Point? _lastProbePoint;
     private string _latestProbeKind = string.Empty;
@@ -1433,6 +1598,12 @@ internal sealed class DesignerSurface : IDisposable
     private void StartMoveProbe()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        if (_sharedCssEditInFlight)
+        {
+            CancelStructureDrag("Wait for the shared CSS edit to finish before moving this control.");
+            return;
+        }
+
         if (_viewport is null || _structureDragNodeIndex is not int nodeIndex ||
             _structureDragSnapshot is not ITextSnapshot snapshot)
             return;
@@ -1576,7 +1747,7 @@ internal sealed class DesignerSurface : IDisposable
         double changeWidth, double changeHeight, Action<bool, string>? completed)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (_dropInFlight || _renderInFlight || _structureProbeInFlight)
+        if (_dropInFlight || _renderInFlight || _structureProbeInFlight || _sharedCssEditInFlight)
         {
             string busy = "Wait for the current canvas operation to finish, then try again.";
             SetStatus(busy);

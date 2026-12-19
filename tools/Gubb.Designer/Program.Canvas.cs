@@ -123,8 +123,9 @@ internal static partial class Program
             if (string.Equals(request.Operation, "set-property", StringComparison.Ordinal)) return SetProperty(request);
             if (string.Equals(request.Operation, "move-probe", StringComparison.Ordinal)) return MoveProbe(request);
             if (string.Equals(request.Operation, "structure", StringComparison.Ordinal)) return Structure(request);
+            if (string.Equals(request.Operation, "set-css-property", StringComparison.Ordinal)) return SetCssProperty(request);
             if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
-            return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop', 'select', 'properties' or 'set-property'.");
+            return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop', 'select', 'properties', 'set-property', 'set-css-property', 'move-probe' or 'structure'.");
         }
 
         private CanvasResponse MoveProbe(CanvasRequest request)
@@ -605,6 +606,90 @@ internal static partial class Program
             }
         }
 
+        private CanvasResponse SetCssProperty(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before editing CSS.");
+            try
+            {
+                ValidateRequest(request);
+                if (request.NodeIndex is not int index || request.SharedCssEdit is not { } edit)
+                    throw new InvalidOperationException("A source node and CSS property edit are required.");
+                if (!current.Matches(request))
+                    throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before editing CSS.");
+                if (!current.TryGetControlProperties(index, out CanvasControlProperties properties))
+                    throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
+                CompileResult fresh = Compile(request, new List<RelativeCssInput>());
+                if (!SameCss(current.Inputs, fresh.Inputs) || !SameDescription(current.Description, fresh.Description))
+                    throw new InvalidOperationException("The resolved CSS changed after this canvas frame. Render it again before editing CSS.");
+                CanvasPropertyOrigin origin = properties.Origins.SingleOrDefault(item =>
+                    item.Property == edit.Property && item.RuleIndex == edit.RuleIndex &&
+                    item.DeclarationIndex == edit.DeclarationIndex && PathEquals(item.Path, edit.Path))
+                    ?? throw new InvalidOperationException("The requested CSS declaration is no longer the selected property's reported origin.");
+                if (!origin.Editable)
+                    throw new InvalidOperationException(origin.Reason.Length == 0 ? "This CSS origin cannot be edited directly." : origin.Reason);
+                if (!IsSafeCssLiteral(edit.Property, edit.Value))
+                    throw new InvalidOperationException("Enter one width, height or color literal without comments or declaration separators.");
+
+                RelativeCssInput input = current.Inputs.Single(item => PathEquals(item.Path, origin.Path));
+                CompiledStyleValue declaration = current.Description.Rules[edit.RuleIndex].Declarations[edit.DeclarationIndex];
+                if (declaration.DeclarationKind != CompiledStyleDeclarationKind.Typed ||
+                    declaration.Keyword != StyleKeyword.Value ||
+                    !declaration.Key.Equals(edit.Property, StringComparison.OrdinalIgnoreCase) ||
+                    declaration.Value.Value is not (LayoutLength or RgbColor))
+                    throw new InvalidOperationException("Only typed width, height and color longhand declarations can be edited.");
+                int valueOffset = FindCssValueOffset(input.Text, current.Description, edit.RuleIndex, edit.DeclarationIndex, declaration.Key);
+                (int valueLength, bool important) = FindCssValueLength(input.Text, valueOffset);
+                if (important != declaration.Important)
+                    throw new InvalidOperationException("The CSS declaration changed after this canvas frame. Render it again before editing.");
+                string updatedText = input.Text.Remove(valueOffset, valueLength).Insert(valueOffset, edit.Value);
+                Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(current.Inputs);
+                cssDrafts[Path.GetFullPath(input.Path)] = new RelativeCssDraft(updatedText, input.HasUtf8Bom);
+                CompileResult candidate = CompileCandidate(request, request.Html, cssDrafts);
+                if (!SameCssExcept(current.Inputs, candidate.Inputs, input.Path, updatedText) ||
+                    candidate.Partials.Count != 0 || candidate.PartialNodes.Count != 0 ||
+                    !SameDescriptionExceptCssValue(current.Description, candidate.Description, edit.RuleIndex, edit.DeclarationIndex))
+                    throw new InvalidOperationException("The CSS edit changed another declaration, control or resolved input.");
+                CanvasRenderState candidateState = CreateState(request, candidate);
+                try
+                {
+                    _ = candidateState.Render();
+                    candidateState.SetSourceControls(candidateState.BuildSourceControls());
+                    CanvasPropertyOrigin? candidateOrigin = candidateState.TryGetControlProperties(index, out CanvasControlProperties candidateProperties)
+                        ? candidateProperties.Origins.SingleOrDefault(item => item.Property == edit.Property && item.Editable &&
+                            item.RuleIndex == edit.RuleIndex && item.DeclarationIndex == edit.DeclarationIndex && PathEquals(item.Path, edit.Path))
+                        : null;
+                    CompiledStyleValue candidateDeclaration = candidate.Description.Rules[edit.RuleIndex].Declarations[edit.DeclarationIndex];
+                    if (candidateOrigin is null || !EffectiveValueMatches(candidateState, index, edit.Property, candidateDeclaration))
+                        throw new InvalidOperationException("The edited declaration did not remain the effective value for this control.");
+                }
+                finally
+                {
+                    candidateState.Dispose();
+                }
+
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = current.FrameId,
+                    SelectedNodeIndex = index,
+                    CssReplacement = new CanvasCssReplacement
+                    {
+                        Path = input.Path,
+                        Offset = valueOffset,
+                        Length = valueLength,
+                        Text = edit.Value
+                    }
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, current.Inputs.Select(input => input.Path));
+            }
+        }
+
         private static string ApplyPropertyEdit(CanvasRequest request, CanvasRenderState current, int index, CanvasPropertyEdit edit)
         {
             string source = request.Html;
@@ -958,6 +1043,147 @@ internal static partial class Program
             return true;
         }
 
+        private static bool SameCssExcept(IReadOnlyList<RelativeCssInput> before, IReadOnlyList<RelativeCssInput> after,
+            string changedPath, string changedText)
+        {
+            if (before.Count != after.Count) return false;
+            for (int index = 0; index < before.Count; index++)
+            {
+                RelativeCssInput original = before[index];
+                RelativeCssInput candidate = after[index];
+                if (!PathEquals(original.Path, candidate.Path) || original.HasUtf8Bom != candidate.HasUtf8Bom) return false;
+                string expected = PathEquals(original.Path, changedPath) ? changedText : original.Text;
+                if (candidate.Text != expected) return false;
+            }
+            return true;
+        }
+
+        private static bool SameDescriptionExceptCssValue(CompiledUiDescription original, CompiledUiDescription candidate,
+            int ruleIndex, int declarationIndex)
+        {
+            if ((uint)ruleIndex >= (uint)original.Rules.Count || (uint)ruleIndex >= (uint)candidate.Rules.Count)
+                return false;
+            CompiledStyleRule originalRule = original.Rules[ruleIndex];
+            CompiledStyleRule candidateRule = candidate.Rules[ruleIndex];
+            if ((uint)declarationIndex >= (uint)originalRule.Declarations.Count ||
+                (uint)declarationIndex >= (uint)candidateRule.Declarations.Count)
+                return false;
+
+            CompiledStyleValue[] declarations = candidateRule.Declarations.ToArray();
+            declarations[declarationIndex] = declarations[declarationIndex] with
+            {
+                Value = originalRule.Declarations[declarationIndex].Value
+            };
+            var rules = candidate.Rules.ToArray();
+            rules[ruleIndex] = candidateRule.ViewportRanges is { } ranges
+                ? CompiledStyleRule.ForViewport(candidateRule.Selector, declarations, ranges, candidateRule.DiagnosticSelectorText)
+                : new CompiledStyleRule(candidateRule.Selector, declarations, candidateRule.DiagnosticSelectorText, candidateRule.MinWidth);
+            var normalised = new CompiledUiDescription(candidate.Nodes, rules, candidate.RootNodeIndex, original.SourceMap);
+            return SameDescription(original, normalised);
+        }
+
+        internal static bool IsSafeCssLiteral(string property, string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsWhiteSpace) || value.Contains("/*", StringComparison.Ordinal) ||
+                value.Contains("*/", StringComparison.Ordinal) || value.Contains('!') || value.Contains(';') ||
+                value.Contains('{') || value.Contains('}')) return false;
+
+            if (property is "width" or "height")
+            {
+                if (value is "auto" or "min-content" or "max-content" or "none") return true;
+                int numberEnd = 0;
+                bool hasDigit = false;
+                while (numberEnd < value.Length && (char.IsAsciiDigit(value[numberEnd]) || value[numberEnd] == '.'))
+                {
+                    hasDigit |= char.IsAsciiDigit(value[numberEnd]);
+                    numberEnd++;
+                }
+                if (!hasDigit) return false;
+                string unit = value[numberEnd..];
+                return unit is "" or "px" or "%" or "em" or "rem";
+            }
+
+            if (property != "color") return false;
+            if ((value.Length is 4 or 7) && value[0] == '#')
+                return value.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
+            if (value.All(char.IsAsciiLetter)) return true;
+            if (!value.StartsWith("rgb(", StringComparison.Ordinal) || !value.EndsWith(')')) return false;
+            string channels = value[4..^1];
+            return channels.Count(character => character == ',') == 2 &&
+                channels.All(character => char.IsAsciiDigit(character) || character is ',' or '.' or '%');
+        }
+
+        internal static bool PathEquals(string left, string right) =>
+            string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+        internal static int FindCssValueOffset(string source, CompiledUiDescription description, int ruleIndex,
+            int declarationIndex, string property)
+        {
+            CompiledSourceLocation[] locations = description.SourceMap?.Locations.Where(location =>
+                location.Kind == CompiledSourceRecordKind.RuleDeclaration && location.OwnerIndex == ruleIndex &&
+                location.ItemIndex == declarationIndex).ToArray() ?? [];
+            if (locations.Length != 1) throw new InvalidOperationException("The CSS declaration has no unique source location.");
+            int keyStart = FindOffsetAtLineColumn(source, locations[0].Line, locations[0].Column);
+            int colon = source.IndexOf(':', keyStart);
+            if (colon < 0) throw new InvalidOperationException("The CSS declaration value could not be located.");
+            string authoredKey = source[keyStart..colon].Trim();
+            if (!string.Equals(authoredKey, property, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Only direct CSS longhand declarations can be edited.");
+            int valueStart = colon + 1;
+            while (valueStart < source.Length && char.IsWhiteSpace(source[valueStart])) valueStart++;
+            return valueStart;
+        }
+
+        private static int FindOffsetAtLineColumn(string source, int line, int column)
+        {
+            int[] starts = SourceLineMap.BuildLineStarts(source);
+            if (line <= 0 || line > starts.Length || column <= 0)
+                throw new InvalidOperationException("The CSS declaration source location is invalid.");
+            return Math.Min(source.Length, starts[line - 1] + column - 1);
+        }
+
+        internal static (int Length, bool Important) FindCssValueLength(string source, int valueOffset)
+        {
+            int end = valueOffset;
+            while (end < source.Length && source[end] is not (';' or '}' or '\r' or '\n')) end++;
+            int trimmedEnd = end;
+            while (trimmedEnd > valueOffset && char.IsWhiteSpace(source[trimmedEnd - 1])) trimmedEnd--;
+            string value = source[valueOffset..trimmedEnd];
+            bool important = value.EndsWith("!important", StringComparison.OrdinalIgnoreCase);
+            int valueEnd = important ? value.LastIndexOf("!important", StringComparison.OrdinalIgnoreCase) : value.Length;
+            while (valueEnd > 0 && char.IsWhiteSpace(value[valueEnd - 1])) valueEnd--;
+            return (valueEnd, important);
+        }
+
+        internal static bool HasSimpleCssValueSpan(string source, int valueOffset, out int valueLength, out bool important)
+        {
+            valueLength = 0;
+            important = false;
+            int end = valueOffset;
+            while (end < source.Length && source[end] is not (';' or '}' or '\r' or '\n'))
+            {
+                if (source[end] == '/' && end + 1 < source.Length && source[end + 1] == '*') return false;
+                end++;
+            }
+            if (end < source.Length && source[end] is '\r' or '\n') return false;
+            (valueLength, important) = FindCssValueLength(source, valueOffset);
+            return valueLength > 0;
+        }
+
+        internal static bool EffectiveValueMatches(CanvasRenderState state, int index, string property, CompiledStyleValue declaration)
+        {
+            UiElement element = state.ElementAt(index);
+            if (property is "width" or "height")
+            {
+                StyleProperty<LayoutLength> styleProperty = property == "width" ? LayoutProperties.Width : LayoutProperties.Height;
+                return element.TryGetEffectiveStyle(styleProperty, out EffectiveStyle<LayoutLength> effective) &&
+                    declaration.Value.Value is LayoutLength expected && effective.Value == expected;
+            }
+            return property == "color" && element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour) &&
+                declaration.Value.Value is RgbColor expectedColour && colour.Value == expectedColour;
+        }
+
         private static bool SameDescription(CompiledUiDescription left, CompiledUiDescription right)
         {
             using var leftStream = new MemoryStream();
@@ -1254,11 +1480,114 @@ internal static partial class Program
                 CanEditIdentitySize = !HasPartials,
                 CanEditColour = !HasPartials && (colour?.Value.Value is RgbColor || colour is null),
                 HasMeasuredPlacement = hasPlacement,
+                Origins = BuildPropertyOrigins(index),
                 EditRestriction = HasPartials
                     ? "Property edits are disabled while the form uses HTML partials."
                     : text is not null || !textSupported ? string.Empty : "Text is not representable by the current source editor."
             };
             return true;
+        }
+
+        private List<CanvasPropertyOrigin> BuildPropertyOrigins(int index)
+        {
+            var result = new List<CanvasPropertyOrigin>();
+            UiElement element = ElementAt(index);
+            Add("width", LayoutProperties.Width, FormatLayout);
+            Add("height", LayoutProperties.Height, FormatLayout);
+            Add("color", StyleProperties.Color, FormatColour);
+            return result;
+
+            void Add<T>(string property, StyleProperty<T> styleProperty, Func<T, string> format)
+            {
+                if (!element.TryGetEffectiveStyle(styleProperty, out EffectiveStyle<T> effective))
+                {
+                    result.Add(new CanvasPropertyOrigin { Property = property, Origin = "unavailable", Reason = "The runtime has no effective value for this property." });
+                    return;
+                }
+
+                StyleSource source = effective.Source;
+                var origin = new CanvasPropertyOrigin { Property = property, Origin = source.Origin.ToString(), Value = format(effective.Value) };
+                if (source.Origin == StyleOrigin.Author && source.RuleOrder >= 0 && source.DeclarationOrder >= 0 &&
+                    (uint)source.RuleOrder < (uint)Description.Rules.Count &&
+                    (uint)source.DeclarationOrder < (uint)Description.Rules[source.RuleOrder].Declarations.Count)
+                {
+                    CompiledStyleValue declaration = Description.Rules[source.RuleOrder].Declarations[source.DeclarationOrder];
+                    CompiledSourceLocation[] locations = Description.SourceMap?.Locations.Where(location =>
+                        location.Kind == CompiledSourceRecordKind.RuleDeclaration && location.OwnerIndex == source.RuleOrder &&
+                        location.ItemIndex == source.DeclarationOrder).ToArray() ?? [];
+                    if (locations.Length == 1)
+                    {
+                        CompiledSourceLocation location = locations[0];
+                        origin.Path = Path.GetFullPath(location.File);
+                        origin.Selector = source.Selector ?? Description.Rules[source.RuleOrder].DiagnosticSelectorText ?? string.Empty;
+                        origin.RuleIndex = source.RuleOrder;
+                        origin.DeclarationIndex = source.DeclarationOrder;
+                        origin.Line = location.Line;
+                        origin.Column = location.Column;
+                        origin.Important = declaration.Important;
+                        bool directTyped = declaration.Key.Equals(property, StringComparison.OrdinalIgnoreCase) &&
+                            declaration.DeclarationKind == CompiledStyleDeclarationKind.Typed &&
+                            declaration.Keyword == StyleKeyword.Value &&
+                            (property == "color" ? declaration.Value.Value is RgbColor : declaration.Value.Value is LayoutLength);
+                        if (directTyped)
+                        {
+                            RelativeCssInput? input = Inputs.FirstOrDefault(item => VisualStudioCanvasWorker.PathEquals(item.Path, location.File));
+                            if (input is not null)
+                            {
+                                try
+                                {
+                                    int valueOffset = VisualStudioCanvasWorker.FindCssValueOffset(input.Text, Description, source.RuleOrder, source.DeclarationOrder, declaration.Key);
+                                    if (VisualStudioCanvasWorker.HasSimpleCssValueSpan(input.Text, valueOffset, out int length, out bool important) &&
+                                        important == declaration.Important)
+                                    {
+                                        string authoredValue = input.Text.Substring(valueOffset, length).Trim();
+                                        if (VisualStudioCanvasWorker.IsSafeCssLiteral(property, authoredValue))
+                                        {
+                                            origin.Value = authoredValue;
+                                            origin.Editable = true;
+                                        }
+                                    }
+                                }
+                                catch (InvalidOperationException)
+                                {
+                                    // Keep provenance visible when its authored span cannot be edited safely.
+                                }
+                            }
+                        }
+                        if (!origin.Editable)
+                            origin.Reason = "The winning author declaration is not a directly editable linked CSS literal; only simple typed width, height and color declarations can be changed.";
+                        else if (declaration.Important)
+                            origin.Reason = "This shared !important rule wins over the inline value.";
+                        result.Add(origin);
+                        return;
+                    }
+                }
+
+                origin.Reason = source.Origin switch
+                {
+                    StyleOrigin.Inline => "This value comes from an inline declaration; the Properties editor preserves inline authoring.",
+                    StyleOrigin.Inherited => "This value is inherited from an ancestor.",
+                    StyleOrigin.Theme => "This value comes from the applied theme.",
+                    StyleOrigin.Framework => "This value comes from a framework default.",
+                    StyleOrigin.Local => "This value was set locally at runtime.",
+                    StyleOrigin.Transition => "This value is currently produced by a transition.",
+                    _ => "This value has no directly editable shared CSS declaration."
+                };
+                result.Add(origin);
+            }
+
+            static string FormatLayout(LayoutLength value) => value.Kind switch
+            {
+                LayoutLengthKind.Pixels => value.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "px",
+                LayoutLengthKind.Percentage => value.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "%",
+                LayoutLengthKind.Em => value.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "em",
+                LayoutLengthKind.Rem => value.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "rem",
+                LayoutLengthKind.Auto => "auto",
+                LayoutLengthKind.MinContent => "min-content",
+                LayoutLengthKind.MaxContent => "max-content",
+                LayoutLengthKind.None => "none",
+                _ => string.Empty
+            };
         }
 
         internal List<CanvasSourceControl> BuildSourceControls()
