@@ -773,8 +773,12 @@ internal sealed class DesignerSurface : IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         string? kind = args.Data.GetDataPresent(ToolboxDataFormat) ? args.Data.GetData(ToolboxDataFormat) as string : null;
-        bool allowed = kind is "label" or "button" or "textbox" or "container" && _displayedSnapshot is not null &&
-            ReferenceEquals(_displayedSnapshot, _buffer.CurrentSnapshot) && _mode != DesignerViewMode.Source && !_renderInFlight && !_dropInFlight;
+        bool allowed = DesignerToolboxCatalogue.CanInsertInVisualStudio(kind) &&
+            _displayedSnapshot is not null &&
+            ReferenceEquals(_displayedSnapshot, _buffer.CurrentSnapshot) &&
+            _mode != DesignerViewMode.Source &&
+            !_renderInFlight &&
+            !_dropInFlight;
         args.Effects = allowed ? DragDropEffects.Copy : DragDropEffects.None; args.Handled = true;
         if (!allowed) { _latestProbePoint = null; HideDropHint(); return; }
         Point point = args.GetPosition(_viewport!);
@@ -1088,7 +1092,12 @@ internal sealed class DesignerSurface : IDisposable
         ThreadHelper.ThrowIfNotOnUIThread();
         InvalidateDropHint();
         if (_dropInFlight || _renderInFlight) { SetStatus("Wait for the current canvas operation to finish before placing another control."); return; }
-        if (!args.Data.GetDataPresent(ToolboxDataFormat) || args.Data.GetData(ToolboxDataFormat) is not string kind || _displayedSnapshot is not ITextSnapshot snapshot || !ReferenceEquals(snapshot, _buffer.CurrentSnapshot)) return;
+        if (!args.Data.GetDataPresent(ToolboxDataFormat) ||
+            args.Data.GetData(ToolboxDataFormat) is not string kind ||
+            !DesignerToolboxCatalogue.CanInsertInVisualStudio(kind) ||
+            _displayedSnapshot is not ITextSnapshot snapshot ||
+            !ReferenceEquals(snapshot, _buffer.CurrentSnapshot))
+            return;
         args.Handled = true;
         ITextSnapshot captured = _buffer.CurrentSnapshot;
         long frameId = _displayedFrameId;

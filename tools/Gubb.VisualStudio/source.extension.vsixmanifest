@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
   <Metadata>
-    <Identity Id="Gubb.VisualStudio.676" Version="0.1.10" Language="en-US" Publisher="Gubb" />
+    <Identity Id="Gubb.VisualStudio.676" Version="0.1.11" Language="en-US" Publisher="Gubb" />
     <DisplayName>Gubb Designer</DisplayName>
     <Description xml:space="preserve">Open a Gubb HTML form in the Visual Studio text editor with a small source-editing workbench.</Description>
   </Metadata>

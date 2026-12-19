@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <Compile Include="..\Gubb.Designer\VisualStudioCanvasProtocol.cs" Link="VisualStudioCanvasProtocol.cs" />
+    <Compile Include="..\Gubb.Designer\DesignerToolboxCatalogue.cs" Link="DesignerToolboxCatalogue.cs" />
   </ItemGroup>
 
   <ItemGroup>
