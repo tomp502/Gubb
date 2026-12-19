@@ -120,8 +120,197 @@ internal static partial class Program
             if (string.Equals(request.Operation, "select", StringComparison.Ordinal)) return Select(request);
             if (string.Equals(request.Operation, "properties", StringComparison.Ordinal)) return Properties(request);
             if (string.Equals(request.Operation, "set-property", StringComparison.Ordinal)) return SetProperty(request);
+            if (string.Equals(request.Operation, "move-probe", StringComparison.Ordinal)) return MoveProbe(request);
+            if (string.Equals(request.Operation, "structure", StringComparison.Ordinal)) return Structure(request);
             if (string.Equals(request.Operation, "snippet", StringComparison.Ordinal)) return GetSnippet(request);
             return Failure(request, "Operation must be 'render', 'snippet', 'probe', 'drop', 'select', 'properties' or 'set-property'.");
+        }
+
+        private CanvasResponse MoveProbe(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before moving a control.");
+            try
+            {
+                if (request.NodeIndex is not int index || !current.TryGetControlProperties(index, out _))
+                    throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
+                if (!double.IsFinite(request.DropX) || !double.IsFinite(request.DropY))
+                    throw new InvalidOperationException("Move coordinates must be finite.");
+                if (current.HasPartials)
+                    throw new InvalidOperationException("Moves in forms that use HTML partials are not supported.");
+                if (!CanvasDropResolver.TryResolve(current, request.DropX, request.DropY, out int parentIndex,
+                        out int? afterIndex, out int? beforeIndex, out CanvasDropHint? hint))
+                    throw new InvalidOperationException("Move to an unambiguous ordinary div using block or non-wrapping flex layout.");
+                if (index == parentIndex || IsDescendant(current.Description, index, parentIndex))
+                    throw new InvalidOperationException("A control cannot be moved into itself or one of its descendants.");
+                if (DesignerSourceEdits.IsAuthoredMenuNode(current.Description, index))
+                    throw new InvalidOperationException("Authored menu controls cannot be moved in the canvas.");
+                int offset = DesignerSourceEdits.ResolveInsertionOffset(current.SourceHtml, current.Description,
+                    parentIndex, afterIndex, beforeIndex);
+                return new CanvasResponse { RequestId = request.RequestId, Success = true, FrameId = current.FrameId,
+                    DropHint = hint, InsertionOffset = offset };
+            }
+            catch (Exception error) { return Failure(request, error.Message); }
+        }
+
+        private CanvasResponse Structure(CanvasRequest request)
+        {
+            CanvasRenderState? current = _current;
+            if (!_dropAllowed || current is null || request.FrameId <= 0 || current.FrameId != request.FrameId)
+                return Failure(request, "The canvas frame is stale. Render the current source before editing its structure.");
+            try
+            {
+                ValidateRequest(request);
+                if (request.NodeIndex is not int index || request.StructureEdit is not { } edit)
+                    throw new InvalidOperationException("A source node and structure edit are required.");
+                if (!current.Matches(request))
+                    throw new InvalidOperationException("The form source or canvas geometry changed. Render it again before editing structure.");
+                if (!current.TryGetControlProperties(index, out _))
+                    throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
+                if (current.HasPartials || current.PartialNodes.Contains(index))
+                    throw new InvalidOperationException("Structure edits on HTML partials are not supported.");
+                if (DesignerSourceEdits.IsAuthoredMenuNode(current.Description, index))
+                    throw new InvalidOperationException("Authored menu controls cannot be edited in the canvas.");
+
+                var discovered = new List<RelativeCssInput>();
+                CompileResult fresh = Compile(request, discovered);
+                if (!SameCss(current.Inputs, fresh.Inputs) || !SameDescription(current.Description, fresh.Description))
+                    throw new InvalidOperationException("The HTML or resolved CSS changed after this canvas frame. Render it again before editing structure.");
+
+                string updated;
+                int? selectionIndex = index;
+                switch (edit.Kind)
+                {
+                    case "delete":
+                        if (index == current.Description.RootNodeIndex)
+                            throw new InvalidOperationException("The authored root cannot be deleted.");
+                        selectionIndex = FindParent(current.Description, index);
+                        updated = DesignerSourceEdits.RemoveSubtree(request.Html, current.Description, index);
+                        break;
+                    case "move":
+                        if (!double.IsFinite(request.DropX) || !double.IsFinite(request.DropY))
+                            throw new InvalidOperationException("Move coordinates must be finite.");
+                        if (!CanvasDropResolver.TryResolve(current, request.DropX, request.DropY, out int parent,
+                                out int? after, out int? before, out _))
+                            throw new InvalidOperationException("Move to an unambiguous ordinary div using block or non-wrapping flex layout.");
+                        if (index == parent || IsDescendant(current.Description, index, parent))
+                            throw new InvalidOperationException("A control cannot be moved into itself or one of its descendants.");
+                        int insertion = DesignerSourceEdits.ResolveInsertionOffset(request.Html, current.Description, parent, after, before);
+                        IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> spans =
+                            DesignerSourceEdits.ReadSourceSpans(request.Html, current.Description, request.FormPath);
+                        if (!spans.TryGetValue(index, out var span) || span.EndOffset <= span.StartOffset)
+                            throw new InvalidOperationException("The selected subtree has no unambiguous source range.");
+                        string markup = request.Html.Substring(span.StartOffset, span.EndOffset - span.StartOffset);
+                        string without = DesignerSourceEdits.RemoveSubtree(request.Html, current.Description, index);
+                        int adjustedOffset = insertion > span.StartOffset ? insertion - markup.Length : insertion;
+                        updated = InsertAtSourceOffset(without, adjustedOffset, markup);
+                        break;
+                    case "resize":
+                        updated = ApplyResize(request, current, index, edit);
+                        break;
+                    case "duplicate":
+                        throw new InvalidOperationException("Duplicating controls with authored IDs or references is not yet supported by this worker.");
+                    default:
+                        throw new InvalidOperationException("Structure edit kind must be delete, duplicate, move or resize.");
+                }
+
+                Dictionary<string, RelativeCssDraft> cssDrafts = FreshDrafts(fresh.Inputs);
+                CompileResult candidate = CompileCandidate(request, updated, cssDrafts);
+                if (!SameCss(fresh.Inputs, candidate.Inputs) || candidate.Partials.Count != 0 || candidate.PartialNodes.Count != 0)
+                    throw new InvalidOperationException("The edited form changed resolved CSS or introduced unsupported HTML partials.");
+                if (edit.Kind == "resize")
+                {
+                    if (!DesignerSourceEdits.InspectorCandidateMatches(current.Description, candidate.Description, index,
+                            updated, current.Description.Nodes[index].Id ?? string.Empty,
+                            DesignerSourceEdits.ReadAuthoredClassText(request.Html, current.Description, index),
+                            DesignerSourceEdits.InlineDimensionText(candidate.Description.Nodes[index], "width"),
+                            DesignerSourceEdits.InlineDimensionText(candidate.Description.Nodes[index], "height")))
+                        throw new InvalidOperationException("The compiler produced an unexpected resized control.");
+                }
+                else if (edit.Kind == "delete")
+                {
+                    if (candidate.Description.Nodes.Count >= current.Description.Nodes.Count ||
+                        current.Description.Nodes[index].Id is string deletedId && deletedId.Length != 0 &&
+                        candidate.Description.Nodes.Any(node => node.Id == deletedId))
+                        throw new InvalidOperationException("The compiler did not remove the selected subtree.");
+                }
+                int selectionOffset = selectionIndex is int selected
+                    ? SourceOffsetForNode(candidate.Description, selected, updated, request.FormPath)
+                    : 0;
+                return new CanvasResponse
+                {
+                    RequestId = request.RequestId,
+                    Success = true,
+                    FrameId = current.FrameId,
+                    CssPaths = fresh.Inputs.Select(input => input.Path).ToList(),
+                    Replacement = CreateReplacement(request.Html, updated),
+                    SelectionOffset = selectionOffset
+                };
+            }
+            catch (Exception error)
+            {
+                return Failure(request, error.Message, current.Inputs.Select(input => input.Path));
+            }
+        }
+
+        private static string ApplyResize(CanvasRequest request, CanvasRenderState current, int index, CanvasStructureEdit edit)
+        {
+            if (!double.IsFinite(edit.ChangeWidth) || !double.IsFinite(edit.ChangeHeight))
+                throw new InvalidOperationException("Resize changes must be finite.");
+            if (edit.ChangeWidth == 0 && edit.ChangeHeight == 0) return request.Html;
+            if (!current.TryGetControlProperties(index, out _))
+                throw new InvalidOperationException("The selected control has no measured canvas bounds.");
+            if (!current.TryGetLayoutBox(index, out LayoutBox box))
+                throw new InvalidOperationException("The selected control has no current layout box.");
+            bool borderBox = current.ElementAt(index).TryGetEffectiveStyle(LayoutProperties.BoxSizing,
+                out EffectiveStyle<LayoutBoxSizing> boxSizing) && boxSizing.Value == LayoutBoxSizing.BorderBox;
+            string updated = request.Html;
+            if (edit.ChangeWidth != 0)
+            {
+                double currentWidth = borderBox ? box.BorderBox.Width : box.ContentBox.Width;
+                double width = Math.Max(1, currentWidth + edit.ChangeWidth);
+                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "width", $"{width:0.###}px");
+            }
+            if (edit.ChangeHeight != 0)
+            {
+                double currentHeight = borderBox ? box.BorderBox.Height : box.ContentBox.Height;
+                double height = Math.Max(1, currentHeight + edit.ChangeHeight);
+                updated = DesignerSourceEdits.SetInlineStyleProperty(updated, current.Description, index, "height", $"{height:0.###}px");
+            }
+            return updated;
+        }
+
+        private static bool IsDescendant(CompiledUiDescription model, int ancestor, int node)
+        {
+            for (int parent = FindParent(model, node); parent >= 0; parent = FindParent(model, parent))
+                if (parent == ancestor) return true;
+            return false;
+        }
+
+        private static int FindParent(CompiledUiDescription model, int node)
+        {
+            for (int parent = 0; parent < model.Nodes.Count; parent++)
+                if (model.Nodes[parent].Content.OfType<CompiledContent.Node>().Any(child => child.Index == node)) return parent;
+            return -1;
+        }
+
+        private static int SourceOffsetForNode(CompiledUiDescription model, int index, string source, string path)
+        {
+            if (model.SourceMap is null) return 0;
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            CompiledSourceLocation[] locations = model.SourceMap.Locations.Where(location =>
+                location.Kind == CompiledSourceRecordKind.Node && location.OwnerIndex == index &&
+                comparer.Equals(Path.GetFullPath(location.File), Path.GetFullPath(path))).ToArray();
+            if (locations.Length != 1) return 0;
+            int line = 1, column = 1;
+            for (int offset = 0; offset < source.Length; offset++)
+            {
+                if (line == locations[0].Line && column == locations[0].Column) return offset;
+                if (source[offset] == '\n') { line++; column = 1; }
+                else column++;
+            }
+            return source.Length;
         }
 
         private CanvasResponse Select(CanvasRequest request)
@@ -811,6 +1000,8 @@ internal static partial class Program
             _canvas.Placements;
 
         internal UiElement ElementAt(int index) => _document.ElementAt(index);
+        internal bool TryGetLayoutBox(int index, out LayoutBox box) =>
+            _canvas.TryGetLayoutBox(ElementAt(index), out box);
         internal ApplicationDocument DocumentForDrop => _document;
 
         internal bool TryGetControlProperties(int index, out CanvasControlProperties properties)

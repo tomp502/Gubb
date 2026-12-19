@@ -29,6 +29,7 @@ internal sealed class CanvasRequest
     [DataMember(Order = 14)] public int? NodeIndex { get; set; }
     [DataMember(Order = 15)] public CanvasPropertyEdit? PropertyEdit { get; set; }
     [DataMember(Order = 16)] public int? InsertionOffset { get; set; }
+    [DataMember(Order = 17)] public CanvasStructureEdit? StructureEdit { get; set; }
 }
 
 [DataContract]
@@ -59,6 +60,17 @@ internal sealed class CanvasResponse
     [DataMember(Order = 13)] public int? SelectedNodeIndex { get; set; }
     [DataMember(Order = 14)] public CanvasControlProperties? Properties { get; set; }
     [DataMember(Order = 15)] public CanvasSourceReplacement? Replacement { get; set; }
+    [DataMember(Order = 16)] public int? SelectionOffset { get; set; }
+}
+
+[DataContract]
+internal sealed class CanvasStructureEdit
+{
+    [DataMember(Order = 1)] public string Kind { get; set; } = string.Empty;
+    [DataMember(Order = 2)] public double DeltaX { get; set; }
+    [DataMember(Order = 3)] public double DeltaY { get; set; }
+    [DataMember(Order = 4)] public double ChangeWidth { get; set; }
+    [DataMember(Order = 5)] public double ChangeHeight { get; set; }
 }
 
 [DataContract]
