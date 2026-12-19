@@ -1,9 +1,11 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
+using Gubb.Designer.CanvasProtocol;
 
 namespace Gubb.VisualStudio;
 
@@ -20,6 +22,7 @@ public sealed class GubbPropertiesToolWindow : ToolWindowPane
 
     protected override void OnClose()
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         _control.DisposeSelectionEvents();
         base.OnClose();
     }
@@ -142,12 +145,14 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
         ISelectionContainer oldSelectionContainer, IVsHierarchy newHierarchy, uint newItemId,
         IVsMultiItemSelect newSelection, ISelectionContainer newSelectionContainer)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         RefreshTarget();
         return VSConstants.S_OK;
     }
 
     public int OnElementValueChanged(uint elementId, object oldValue, object newValue)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (elementId == (uint)VSConstants.VSSELELEMID.SEID_DocumentFrame)
             RefreshTarget();
         return VSConstants.S_OK;
@@ -215,7 +220,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
             ClearFieldValues();
         }
 
-        if (_surface is null || !_surface.IsActivated)
+        if (surface is null || !surface.IsActivated)
         {
             _frameId = 0;
             _nodeIndex = null;
@@ -227,8 +232,8 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
             return;
         }
 
-        long frameId = _surface.CurrentSelectionFrameId;
-        int? nodeIndex = _surface.CurrentSelectedNodeIndex;
+        long frameId = surface.CurrentSelectionFrameId;
+        int? nodeIndex = surface.CurrentSelectedNodeIndex;
         if (_frameId != frameId || _nodeIndex != nodeIndex)
         {
             bool draftWasDiscarded = HasDraftChanges();
@@ -256,8 +261,10 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
         _requestInFlight = true;
         long readVersion = ++_readVersion;
-        surface.RequestProperties(frameId, selectedNode, result =>
+        DesignerSurface activeSurface = surface;
+        activeSurface.RequestProperties(frameId, selectedNode, result =>
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (!IsLoaded)
                 return;
             if (readVersion != _readVersion)
@@ -266,7 +273,7 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
                 return;
             }
             _requestInFlight = false;
-            if (!IsCurrentTarget(surface, frameId, selectedNode))
+            if (!IsCurrentTarget(activeSurface, frameId, selectedNode))
             {
                 RefreshTarget();
                 return;
@@ -333,55 +340,78 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
     private void ApplyIdentityAndSize(object sender, RoutedEventArgs args)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
         if (_surface is null || _nodeIndex is not int selectedNode)
             return;
 
-        bool confirmIdChange = _hasValues && !string.Equals(_id.Text, _loadedId, StringComparison.Ordinal);
+        DesignerSurface targetSurface = _surface;
+        long targetFrameId = _frameId;
+        string id = _id.Text;
+        string classes = _classes.Text;
+        string width = _width.Text;
+        string height = _height.Text;
+        bool confirmIdChange = !string.IsNullOrEmpty(_loadedId) &&
+            !string.Equals(id, _loadedId, StringComparison.Ordinal);
         if (confirmIdChange && MessageBox.Show(
                 "Changing this ID does not update CSS selectors or references elsewhere in the form. Those references will keep the old ID. Continue?",
                 "Rename Gubb control ID", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
 
+        if (!IsCurrentTarget(targetSurface, targetFrameId, selectedNode))
+        {
+            SetReason("The active form or selection changed. No properties were applied.");
+            return;
+        }
+
         SubmitEdit(new CanvasPropertyEdit
         {
             Group = "identity-size",
-            Id = _id.Text,
-            Classes = _classes.Text,
-            Width = _width.Text,
-            Height = _height.Text,
+            Id = id,
+            Classes = classes,
+            Width = width,
+            Height = height,
             ConfirmIdChange = confirmIdChange
-        }, selectedNode);
+        }, targetSurface, targetFrameId, selectedNode);
     }
 
-    private void ApplyText(object sender, RoutedEventArgs args) => SubmitEdit(new CanvasPropertyEdit { Group = "text", Text = _text.Text }, _nodeIndex);
-
-    private void ApplyColour(object sender, RoutedEventArgs args) => SubmitEdit(new CanvasPropertyEdit { Group = "colour", Colour = _colour.Text }, _nodeIndex);
-
-    private void SubmitEdit(CanvasPropertyEdit edit, int? nodeIndex)
+    private void ApplyText(object sender, RoutedEventArgs args)
     {
-        if (_surface is null || nodeIndex is not int selectedNode)
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_surface is not DesignerSurface surface || _nodeIndex is not int nodeIndex)
             return;
-        if (!IsCurrentTarget(_surface, _frameId, selectedNode))
+        SubmitEdit(new CanvasPropertyEdit { Group = "text", Text = _text.Text }, surface, _frameId, nodeIndex);
+    }
+
+    private void ApplyColour(object sender, RoutedEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_surface is not DesignerSurface surface || _nodeIndex is not int nodeIndex)
+            return;
+        SubmitEdit(new CanvasPropertyEdit { Group = "colour", Colour = _colour.Text }, surface, _frameId, nodeIndex);
+    }
+
+    private void SubmitEdit(CanvasPropertyEdit edit, DesignerSurface surface, long frameId, int nodeIndex)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (!IsCurrentTarget(surface, frameId, nodeIndex))
         {
             SetReason("Selection changed. Select the edited control again before applying these values.");
             return;
         }
 
         SetApplyEnabled(false);
-        DesignerSurface surface = _surface;
-        long frameId = _frameId;
-        surface.ApplyPropertyEdit(frameId, selectedNode, edit,
-            () => IsCurrentTarget(surface, frameId, selectedNode), (success, message) =>
+        surface.ApplyPropertyEdit(frameId, nodeIndex, edit,
+            () => IsCurrentTarget(surface, frameId, nodeIndex), (success, message) =>
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             SetReason(message);
-            if (success && IsCurrentTarget(surface, frameId, selectedNode))
+            if (success && IsCurrentTarget(surface, frameId, nodeIndex))
             {
-                _hasValues = false;
-                RefreshTarget();
+                RecordAppliedValues(edit);
             }
             else
             {
-                if (IsCurrentTarget(surface, frameId, selectedNode))
+                if (IsCurrentTarget(surface, frameId, nodeIndex))
                     SetAvailableApplyButtonsEnabled();
             }
         });
@@ -389,10 +419,33 @@ internal sealed class GubbPropertiesControl : UserControl, IVsSelectionEvents
 
     private bool IsCurrentTarget(DesignerSurface surface, long frameId, int nodeIndex)
     {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        GubbDesignerDocumentPane? activePane = GetActivePane();
         return ReferenceEquals(_surface, surface) &&
+            ReferenceEquals(activePane, _pane) &&
+            ReferenceEquals(_pane?.Surface, surface) &&
             surface.CurrentSelectionFrameId == frameId &&
             surface.CurrentSelectedNodeIndex == nodeIndex &&
             surface.IsActivated;
+    }
+
+    private void RecordAppliedValues(CanvasPropertyEdit edit)
+    {
+        switch (edit.Group)
+        {
+            case "identity-size":
+                _loadedId = edit.Id;
+                _loadedClasses = edit.Classes;
+                _loadedWidth = edit.Width;
+                _loadedHeight = edit.Height;
+                break;
+            case "text":
+                _loadedText = edit.Text;
+                break;
+            case "colour":
+                _loadedColour = edit.Colour;
+                break;
+        }
     }
 
     private bool HasDraftChanges()

@@ -20,7 +20,7 @@ namespace Gubb.VisualStudio;
 [ProvideEditorFactory(typeof(GubbDesignerEditorFactory), 101)]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]
-[ProvideToolWindow(typeof(GubbPropertiesToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Properties, Orientation = ToolWindowOrientation.Right, Width = 320, Height = 520)]
+[ProvideToolWindow(typeof(GubbPropertiesToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.PropertyBrowser, Orientation = ToolWindowOrientation.Right, Width = 320, Height = 520)]
 [Guid(PackageGuidString)]
 public sealed class GubbDesignerPackage : AsyncPackage
 {

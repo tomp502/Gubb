@@ -288,7 +288,9 @@ internal sealed class DesignerSurface : IDisposable
             }
 
             CanvasSourceControl? selectedControl = _displayedSourceControls.FirstOrDefault(control => control.NodeIndex == nodeIndex);
-            _propertySelectionPin = selectedControl is null ? null : _buffer.CreateTrackingPoint(selectedControl.StartOffset, PointTrackingMode.Negative);
+            ITrackingPoint? propertySelectionPin = selectedControl is null
+                ? null
+                : snapshot.CreateTrackingPoint(selectedControl.StartOffset, PointTrackingMode.Negative);
             using ITextUndoTransaction transaction = history.CreateTransaction("Edit Gubb control properties");
             using ITextEdit edit = _buffer.CreateEdit();
             if (!edit.Replace(response.Replacement.Offset, response.Replacement.Length, response.Replacement.Text))
@@ -316,6 +318,7 @@ internal sealed class DesignerSurface : IDisposable
             }
 
             transaction.Complete();
+            _propertySelectionPin = propertySelectionPin;
             _lastRequestedSnapshot = null;
             _displayedSnapshot = null;
             _refreshTimer.Stop();
@@ -883,6 +886,7 @@ internal sealed class DesignerSurface : IDisposable
     private void OnCanvasMouseLeftButtonDown(object sender, MouseButtonEventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
+        _propertySelectionPin = null;
         if (_mode == DesignerViewMode.Source || _renderInFlight || _dropInFlight || _viewport is null)
             return;
 
