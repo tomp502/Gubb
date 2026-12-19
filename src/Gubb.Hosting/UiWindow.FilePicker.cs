@@ -53,8 +53,11 @@ public sealed partial class UiWindow
         if (options.Mode != UiFilePickerMode.Open)
             throw new ArgumentException("Selecting several files is supported only in Open mode.", nameof(options));
         if (options.Provider == UiFilePickerProvider.Native)
+        {
+            Verify();
             return ValueTask.FromResult(UiFilePickerMultipleResult.Create(UiFilePickerStatus.Unsupported,
                 "Native file pickers are not available yet."));
+        }
         FilePickerRequest? request = StartFilePicker(options, multipleSelection: true, cancellationToken, out UiFilePickerResult immediate);
         return request is null
             ? ValueTask.FromResult(UiFilePickerMultipleResult.FromSingle(immediate))

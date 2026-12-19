@@ -622,7 +622,7 @@ public partial class Calendar : UiElement
 
     internal bool HasCompiledModelState(DateOnly displayMonth, DateOnly? selectedDate) => !IsDisposed && IsCompositionValid &&
         _displayMonth == displayMonth && _selectedDate == selectedDate && MonthIntersects(displayMonth, _minimumDate, _maximumDate) &&
-        (selectedDate is null || InRange(selectedDate.Value)) && _candidate == Clamp(selectedDate ?? displayMonth);
+        (selectedDate is null || InRange(selectedDate.Value));
 
     internal bool HasCompiledScaffold => !IsDisposed && IsCompositionValid;
 

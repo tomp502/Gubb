@@ -4,7 +4,7 @@ using Gubb.Hosting;
 
 namespace Gubb.Hosting.Wayland;
 
-/// <summary>Reads the optional desktop colour preference from the user's Settings portal.</summary>
+/// <summary>Owns the user message bus for desktop appearance and the FileChooser portal.</summary>
 internal sealed class WaylandSystemAppearance : IDisposable
 {
     private const string BusName = "org.freedesktop.portal.Desktop";
@@ -15,23 +15,26 @@ internal sealed class WaylandSystemAppearance : IDisposable
     private const string FileChooserInterface = "org.freedesktop.portal.FileChooser";
     private const string RequestInterface = "org.freedesktop.portal.Request";
     private const string PortalPath = "/org/freedesktop/portal/desktop";
+    private const string BusInterface = "org.freedesktop.DBus";
+    private const string BusPath = "/org/freedesktop/DBus";
     private const ulong NoTimeout = ulong.MaxValue;
 
     private readonly nint bus;
-    private readonly MessageHandler signalHandler;
+    private readonly MessageHandler appearanceHandler;
     private readonly List<PortalFolderRequest> folderRequests = [];
-    private nint slot;
+    private nint appearanceSlot;
     private UiSystemAppearance current = UiSystemAppearance.Unavailable;
     private UiSystemAppearance? pending;
+    private bool appearanceAttempted;
     private bool disposed;
 
     private WaylandSystemAppearance(nint bus)
     {
         this.bus = bus;
-        signalHandler = HandleSettingChanged;
+        appearanceHandler = HandleSettingChanged;
     }
 
-    internal static WaylandSystemAppearance? TryCreate()
+    internal static WaylandSystemAppearance? TryConnect()
     {
         nint bus = 0;
         WaylandSystemAppearance? result = null;
@@ -40,10 +43,6 @@ internal sealed class WaylandSystemAppearance : IDisposable
             Check(sd_bus_open_user(out bus), "connect to the user message bus");
             result = new WaylandSystemAppearance(bus);
             bus = 0;
-            string match = $"type='signal',sender='{BusName}',path='{ObjectPath}',interface='{InterfaceName}',member='SettingChanged'";
-            Check(sd_bus_add_match(result.bus, out result.slot, match, result.signalHandler, 0), "subscribe to desktop appearance changes");
-            UiSystemAppearance initial = result.ReadInitialValue();
-            if (result.pending is null) result.current = initial;
             return result;
         }
         catch
@@ -54,7 +53,28 @@ internal sealed class WaylandSystemAppearance : IDisposable
         }
     }
 
-    internal UiSystemAppearance Read() => current;
+    internal UiSystemAppearance ReadAppearance()
+    {
+        if (disposed || appearanceAttempted) return current;
+
+        appearanceAttempted = true;
+        string match = $"type='signal',sender='{BusName}'," +
+            $"path='{ObjectPath}',interface='{InterfaceName}',member='SettingChanged'";
+        try
+        {
+            Check(sd_bus_add_match(bus, out appearanceSlot, match, appearanceHandler, 0),
+                "subscribe to desktop appearance changes");
+            UiSystemAppearance initial = ReadInitialValue();
+            if (pending is null) current = initial;
+        }
+        catch
+        {
+            if (appearanceSlot != 0) sd_bus_slot_unref(appearanceSlot);
+            appearanceSlot = 0;
+        }
+
+        return current;
+    }
 
     internal bool TryTakeChange(out UiSystemAppearance appearance)
     {
@@ -76,18 +96,16 @@ internal sealed class WaylandSystemAppearance : IDisposable
     {
         get
         {
-            try
-            {
-                int result = sd_bus_get_timeout(bus, out ulong deadlineUsec);
-                if (result < 0 || deadlineUsec == NoTimeout) return -1;
+            int result = sd_bus_get_timeout(bus, out ulong deadlineUsec);
+            if (result < 0)
+                throw new InvalidOperationException($"Reading the desktop message bus timeout failed with {result}.");
+            if (deadlineUsec == NoTimeout) return -1;
 
-                ulong nowUsec = MonotonicMicroseconds();
-                if (deadlineUsec <= nowUsec) return 0;
-                ulong remainingUsec = deadlineUsec - nowUsec;
-                ulong milliseconds = remainingUsec / 1000 + (remainingUsec % 1000 == 0 ? 0UL : 1UL);
-                return (int)Math.Min(milliseconds, int.MaxValue);
-            }
-            catch { return -1; }
+            ulong nowUsec = MonotonicMicroseconds();
+            if (deadlineUsec <= nowUsec) return 0;
+            ulong remainingUsec = deadlineUsec - nowUsec;
+            ulong milliseconds = remainingUsec / 1000 + (remainingUsec % 1000 == 0 ? 0UL : 1UL);
+            return (int)Math.Min(milliseconds, int.MaxValue);
         }
     }
 
@@ -151,6 +169,12 @@ internal sealed class WaylandSystemAppearance : IDisposable
             if (result < 0) throw new InvalidOperationException($"Processing the desktop appearance message bus failed with {result}.");
             if (result == 0) return;
         }
+    }
+
+    internal void FailFolderRequests(Exception failure)
+    {
+        foreach (PortalFolderRequest request in folderRequests.ToArray())
+            request.Fail(failure);
     }
 
     private UiSystemAppearance ReadInitialValue()
@@ -258,8 +282,10 @@ internal sealed class WaylandSystemAppearance : IDisposable
         private readonly string _parentHandle;
         private readonly string? _currentFolder;
         private readonly Action<UiFilePickerResult> _completed;
+        private readonly MessageHandler _ownerChangedHandler;
         private readonly MessageHandler _responseHandler;
         private readonly MessageHandler _replyHandler;
+        private nint _ownerChangedSlot;
         private nint _responseSlot;
         private nint _callSlot;
         private string? _requestPath;
@@ -274,6 +300,7 @@ internal sealed class WaylandSystemAppearance : IDisposable
             _parentHandle = parentHandle;
             _currentFolder = currentFolder;
             _completed = completed;
+            _ownerChangedHandler = HandleOwnerChanged;
             _responseHandler = HandleResponse;
             _replyHandler = HandleOpenReply;
         }
@@ -287,6 +314,10 @@ internal sealed class WaylandSystemAppearance : IDisposable
                 throw new InvalidOperationException("The user message bus returned an invalid connection name.");
             string senderPath = sender.TrimStart(':').Replace('.', '_');
             _requestPath = $"{PortalPath}/request/{senderPath}/{token}";
+            string ownerMatch = $"type='signal',sender='{BusInterface}'," +
+                $"path='{BusPath}',interface='{BusInterface}',member='NameOwnerChanged',arg0='{BusName}'";
+            Check(sd_bus_add_match(_portal.bus, out _ownerChangedSlot, ownerMatch, _ownerChangedHandler, 0),
+                "subscribe to desktop folder chooser service changes");
             string match = $"type='signal',sender='{BusName}',interface='{RequestInterface}',member='Response'";
             Check(sd_bus_add_match(_portal.bus, out _responseSlot, match, _responseHandler, 0),
                 "subscribe to the folder chooser response");
@@ -315,10 +346,8 @@ internal sealed class WaylandSystemAppearance : IDisposable
             {
                 if (sd_bus_message_is_method_error(message, null) > 0)
                 {
-                    Finish(_cancelRequested
-                        ? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
-                        : UiFilePickerResult.Create(UiFilePickerStatus.Failed,
-                            "The desktop folder chooser could not be opened."));
+                    Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed,
+                        "The desktop folder chooser could not be opened."));
                     return 1;
                 }
 
@@ -344,8 +373,40 @@ internal sealed class WaylandSystemAppearance : IDisposable
                 }
                 return 1;
             }
-            catch { Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed,
-                "The desktop folder chooser reply could not be processed.")); return 1; }
+            catch (Exception failure)
+            {
+                Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed,
+                    $"The desktop folder chooser reply could not be processed: {failure.Message}"));
+                return 1;
+            }
+        }
+
+        private int HandleOwnerChanged(nint message, nint userdata, nint error)
+        {
+            if (_finished) return 0;
+
+            try
+            {
+                string? name = ReadString(message, (byte)'s');
+                string? oldOwner = ReadString(message, (byte)'s');
+                string? newOwner = ReadString(message, (byte)'s');
+                if (name is null || oldOwner is null || newOwner is null)
+                    throw new InvalidDataException("The desktop message bus returned an invalid NameOwnerChanged signal.");
+                if (!string.Equals(name, BusName, StringComparison.Ordinal)) return 0;
+                if (oldOwner.Length == 0) return 0;
+                if (string.Equals(oldOwner, newOwner, StringComparison.Ordinal)) return 0;
+
+                string detail = newOwner.Length == 0
+                    ? "The desktop folder chooser service stopped while a folder was being selected."
+                    : "The desktop folder chooser service changed owners while a folder was being selected.";
+                Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed, detail));
+            }
+            catch (Exception failure)
+            {
+                Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed,
+                    $"The desktop folder chooser service change could not be read: {failure.Message}"));
+            }
+            return 0;
         }
 
         private int HandleResponse(nint message, nint userdata, nint error)
@@ -416,8 +477,33 @@ internal sealed class WaylandSystemAppearance : IDisposable
             if (_finished) return;
             _cancelRequested = true;
             if (_requestPath is null) return;
-            ClosePortalRequest();
+            try { ClosePortalRequest(); }
+            catch (Exception failure)
+            {
+                Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed,
+                    $"The desktop folder chooser could not close: {failure.Message}"));
+                return;
+            }
             Finish(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
+        }
+
+        internal void Fail(Exception failure)
+        {
+            if (_finished) return;
+            Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed,
+                $"The desktop message bus failed while the folder chooser was open: {failure.Message}"));
+        }
+
+        internal void CloseForBusDisposal()
+        {
+            if (_finished) return;
+            if (_requestPath is null)
+            {
+                Finish(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
+                return;
+            }
+
+            Cancel();
         }
 
         private void Finish(UiFilePickerResult result)
@@ -436,10 +522,10 @@ internal sealed class WaylandSystemAppearance : IDisposable
             nint close = 0;
             try
             {
-                if (sd_bus_message_new_method_call(_portal.bus, out close, BusName, _requestPath,
-                        RequestInterface, "Close") < 0)
-                    return;
-                if (sd_bus_send(_portal.bus, close, out _) >= 0) sd_bus_flush(_portal.bus);
+                Check(sd_bus_message_new_method_call(_portal.bus, out close, BusName, _requestPath,
+                    RequestInterface, "Close"), "create the folder chooser close request");
+                Check(sd_bus_send(_portal.bus, close, out _), "send the folder chooser close request");
+                Check(sd_bus_flush(_portal.bus), "flush the folder chooser close request");
             }
             finally
             {
@@ -449,6 +535,11 @@ internal sealed class WaylandSystemAppearance : IDisposable
 
         private void ReleaseSlots()
         {
+            if (_ownerChangedSlot != 0)
+            {
+                sd_bus_slot_unref(_ownerChangedSlot);
+                _ownerChangedSlot = 0;
+            }
             if (_callSlot != 0)
             {
                 sd_bus_slot_unref(_callSlot);
@@ -624,10 +715,10 @@ internal sealed class WaylandSystemAppearance : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        foreach (PortalFolderRequest request in folderRequests.ToArray()) request.Cancel();
-        if (slot != 0) sd_bus_slot_unref(slot);
+        foreach (PortalFolderRequest request in folderRequests.ToArray()) request.CloseForBusDisposal();
+        if (appearanceSlot != 0) sd_bus_slot_unref(appearanceSlot);
         sd_bus_unref(bus);
-        GC.KeepAlive(signalHandler);
+        GC.KeepAlive(appearanceHandler);
     }
 
     [StructLayout(LayoutKind.Sequential)]

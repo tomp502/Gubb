@@ -8,6 +8,10 @@
 - UiPilot can launch an application by its executable path in a local Wayland session. The source-built Linux runner supports shared journeys for keyboard and clipboard input, collections, menus, editor selection, scrolling, dialogs and window startup. Native input requires access to `/dev/uinput` as the logged-in desktop user. No Linux UiPilot NuGet package is provided.
 - The Linux `window-screenshot` case captures the presented Vulkan client surface as a PNG, including its alpha channel. It captures no compositor decorations or overlapping windows.
 - The standalone Designer, Project Workbench, Jobs Desk, Paint and Live Dashboard now have native Wayland Vulkan hosts. More Playground fixtures run on Wayland, including the C# startup sample and rounded renderer and tool-window examples.
+- Hosted contexts can follow system appearance between Gubb Light and Gubb Dark. Win32 reads Windows appearance settings; Wayland reads the desktop appearance setting over the user message bus when available. An unavailable setting keeps the last valid choice, which starts at Gubb Light. Runtime acceptance depends on the host desktop.
+- The optional native folder picker selects one existing folder on Win32 and Wayland. Multiple-file selection and file-open/save modes remain on the Gubb-drawn picker; the Win32 native picker cannot be cancelled with a cancellation token.
+- UiPilot's `ReadGeometryAsync` now reads committed main-window geometry on Win32 and Wayland. Wayland checks use the local desktop and require the source-built Linux runner; no Linux UiPilot package is provided.
+- The Linux UiPilot runner checks dialog ownership before delivering input, uses the current Wayland keymap for key input, and includes assertion failures alongside the run receipt. These routes still require a local Wayland desktop; this source change is not a runtime acceptance claim.
 
 ### Performance
 
@@ -42,6 +46,8 @@
 - A scroll pane with flex: 1 in a definite-height column can use its allocated space even when its percentage basis is zero.
 - CSS `inset` accepts one to four offsets, `background` accepts `none` and a supported vertical `linear-gradient()`, and border shorthands use `currentColor` when the colour is omitted. More supported properties accept `initial`, `inherit` and `unset`.
 - Mixed CheckBoxes match `:indeterminate` as well as `:checked`. Repeating `true` through a Boolean binding preserves a mixed CheckBox, and an explicit `CheckState` can select the requested state.
+- A public anchored popup sends ordinary pointer, keyboard, text and wheel input through the focused control path. Text editing keeps its click position, selection and submit behaviour, and wheel scrolling uses the same logical distance as the main window.
+- Compiled Calendar state is checked against the authored month and selected date, not its private highlight candidate. Compiled RangeSlider changes check factory ownership after each callback-bearing value update.
 - Dropdowns and context menus honour different padding on each edge. Rounded borders keep individual edge colours, and the selected tab joins its page beneath the visible header. An explicitly inherited or unset ProgressBar fill colour suppresses the supplied theme gradient.
 - DataGrid keeps keyboard navigation when a selection callback updates another cell and preserves a new editor draft through its first layout.
 - Typing, Undo and Redo reach the focused ComboBox editor while suggestions are open. Wayland repeats held movement keys in ordinary text editors, and opening a Windows dropdown through accessibility leaves the next physical Space press available.
@@ -75,6 +81,10 @@
 - The Shipping/Billing sample uses replaceable bindings, default and cancel keys and Replace order in package mode with Gubb 0.8.1.
 - Designer can edit the new control examples in HTML. The current `Gubb.CustomControls` source sample demonstrates an application-owned popup through `UiWindow.TryOpenPopup` and `AnchoredPopup`. Build it from current source or with matching packages. The 0.8.1 SDK predates this API.
 - The source includes a Gubb Designer VSIX project for 64-bit Visual Studio Community 2026. It provides Design, Split and Source views, dockable Toolbox, Properties and Document Tree windows, supported HTML and CSS edits and bounded C# control and event-handler generation through Visual Studio undo and save. Build the extension from source; code-behind actions require a resolved target framework.
+- The Visual Studio extension can be built and installed into an existing Visual Studio 2026 Community instance. The build and install steps are documented in the Designer guide; installation requires the instance ID reported by `vswhere` on the developer's machine.
+- Standalone Designer can insert a `Rating` control. Visual Studio Designer keeps an unapplied Properties edit for the same selected control after resize, tracks only CSS files resolved by the form compiler, applies both corner-resize dimensions, and remaps a copied scrollbar to its copied viewport. Generated C# updates refuse malformed region markers instead of replacing nearby handwritten members.
+- Project Workbench's `--native-folder-picker` option requests the platform folder chooser. On Windows it omits a cancellation token because the native dialog cannot be cancelled while open; Workbench retains its own cancellation for folder scans and result delivery.
+- SearchField package configurations now require an explicit SDK version and package feed. The sample uses source project references by default; public 0.8.1 packages do not contain APIs required by the current source examples.
 
 ## 0.8.1 — 2026-12-16
 

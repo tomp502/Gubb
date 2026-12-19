@@ -65,6 +65,7 @@ public static class WaylandHosting
 
 internal sealed partial class WaylandNativeContext : IUiNativeContext
 {
+    private const short PollErrorEvents = 8 | 16 | 32;
     private readonly int ownerThread = Environment.CurrentManagedThreadId;
     private readonly object wakeGate = new();
     private readonly int clipboardMaximumBytes;
@@ -74,8 +75,8 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     private readonly Dictionary<uint, OutputState> outputs = [];
     private readonly WaylandKeymap keymap = new();
     private readonly WaylandPostWake wake = new();
-    private WaylandSystemAppearance? systemAppearance;
-    private bool systemAppearanceAttempted;
+    private WaylandSystemAppearance? desktopBus;
+    private bool desktopBusAttempted;
     private nint display, registry, compositor, subcompositor, wm, decorationManager, seat, pointer, pointerListener, keyboard, keyboardListener, shm;
     private uint compositorName, wmName, seatName, seatVersion;
     private uint toplevelExporterName, toplevelExporterVersion;
@@ -125,27 +126,31 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     {
         lock (wakeGate) return !disposed && wake.TrySignal();
     }
-    public UiSystemAppearance ReadSystemAppearance()
+    private WaylandSystemAppearance? GetDesktopBus()
     {
-        if (!systemAppearanceAttempted)
+        if (!desktopBusAttempted)
         {
-            systemAppearanceAttempted = true;
-            systemAppearance = WaylandSystemAppearance.TryCreate();
+            desktopBusAttempted = true;
+            desktopBus = WaylandSystemAppearance.TryConnect();
         }
-        return systemAppearance?.Read() ?? UiSystemAppearance.Unavailable;
+        return desktopBus;
     }
+
+    public UiSystemAppearance ReadSystemAppearance() =>
+        GetDesktopBus()?.ReadAppearance() ?? UiSystemAppearance.Unavailable;
+
     public bool TryGetSystemAppearanceChange(out UiSystemAppearance appearance)
     {
-        if (systemAppearance is { } source && source.TryTakeChange(out appearance)) return true;
+        if (desktopBus is { } source && source.TryTakeChange(out appearance)) return true;
         appearance = UiSystemAppearance.Unavailable;
         return false;
     }
     public void RetainUntilProcessExit()
     {
         retained = true;
-        try { systemAppearance?.Dispose(); }
+        try { desktopBus?.Dispose(); }
         catch { }
-        systemAppearance = null;
+        desktopBus = null;
     }
 
     public void Open(IUiNativeWindowClient window)
@@ -261,9 +266,16 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 if (postedWorkPending && transfers.Count == 0) continue;
                 int timeout = postedWorkPending ? 0 : GetPollTimeout(live);
                 int[] wakes = [wake.Descriptor];
-                WaylandTransferPollResult[] ready = WaylandPreparedRead.Poll([display], timeout, wakes, transfers);
+                WaylandTransferPollResult[] ready;
+                try { ready = WaylandPreparedRead.Poll([display], timeout, wakes, transfers); }
+                catch (Exception error)
+                {
+                    if (desktopBus is { } bus) RetireFailedDesktopBus(bus, error);
+                    throw;
+                }
                 if (transfers.Count != 0) Dispatch();
                 ProcessClipboardPoll(ready);
+                ProcessDesktopBusPoll(ready);
                 wake.Drain();
                 foreach (WaylandNativeWindow window in live) window.AcknowledgePostWake();
                 context.ThrowIfCallbackFailed();
@@ -283,8 +295,14 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         // Preserve separate deadline reads before evaluating window timeouts.
         int timeout = ClipboardTimeout(Environment.TickCount64);
         timeout = EarlierTimeout(timeout, TextRepeatTimeout(Environment.TickCount64));
-        if (systemAppearance is { } appearance)
-            timeout = EarlierTimeout(timeout, appearance.TimeoutMilliseconds);
+        if (desktopBus is { } bus)
+        {
+            try
+            {
+                timeout = EarlierTimeout(timeout, bus.TimeoutMilliseconds);
+            }
+            catch (Exception error) { RetireFailedDesktopBus(bus, error); }
+        }
         foreach (WaylandNativeWindow window in live)
             timeout = EarlierTimeout(timeout, window.Timeout);
         return timeout;
@@ -295,29 +313,50 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
 
     private void ProcessSystemAppearanceSignals()
     {
-        if (systemAppearance is not { } appearance) return;
-        try { appearance.ProcessPending(); }
-        catch
+        if (desktopBus is not { } bus) return;
+        try { bus.ProcessPending(); }
+        catch (Exception error)
         {
-            appearance.Dispose();
-            systemAppearance = null;
+            RetireFailedDesktopBus(bus, error);
         }
     }
 
     private IReadOnlyList<WaylandTransferPollEntry> GetPollEntries()
     {
         IReadOnlyList<WaylandTransferPollEntry> clipboard = GetClipboardPollEntries();
-        if (systemAppearance is not { } appearance) return clipboard;
+        if (desktopBus is not { } bus) return clipboard;
         var entries = new List<WaylandTransferPollEntry>(clipboard.Count + 1);
         entries.AddRange(clipboard);
-        try { entries.Add(new(appearance, appearance.Descriptor, appearance.Events)); }
-        catch
+        try { entries.Add(new(bus, bus.Descriptor, bus.Events)); }
+        catch (Exception error)
         {
-            appearance.Dispose();
-            systemAppearance = null;
+            RetireFailedDesktopBus(bus, error);
             return clipboard;
         }
         return entries;
+    }
+
+    private void RetireFailedDesktopBus(WaylandSystemAppearance bus, Exception failure)
+    {
+        desktopBus = null;
+        bus.FailFolderRequests(failure);
+        try { bus.Dispose(); }
+        catch { }
+    }
+
+    private void ProcessDesktopBusPoll(IReadOnlyList<WaylandTransferPollResult> ready)
+    {
+        if (desktopBus is not { } bus) return;
+
+        foreach (WaylandTransferPollResult result in ready)
+        {
+            if (!ReferenceEquals(result.Identity, bus)) continue;
+            if ((result.Revents & PollErrorEvents) == 0) continue;
+
+            RetireFailedDesktopBus(bus,
+                new InvalidOperationException($"Polling the desktop message bus failed with events {result.Revents}."));
+            return;
+        }
     }
 
     internal nint Display => display;
@@ -747,7 +786,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         Exception? failure = null;
         void Try(Action action) { try { action(); } catch (Exception e) { failure = Combine(failure, e); } }
         Try(RetireClipboardSeat);
-        Try(() => systemAppearance?.Dispose()); systemAppearance = null;
+        Try(() => desktopBus?.Dispose()); desktopBus = null;
         Try(FlushClipboardCallbacks);
         Try(() => cursor?.Dispose()); cursor = null;
         ReleasePointer(); ReleaseKeyboard(); Destroy(ref seat, false); seatVersion = 0; Destroy(ref shm, false);

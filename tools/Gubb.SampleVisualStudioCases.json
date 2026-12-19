@@ -348,17 +348,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/JobsDesk/Program.cs",
-        "line": 13,
+        "line": 17,
         "function": "Main",
         "text": "JobsDeskView? view = null;",
-        "sha256": "4421faa441e539b673df51777590ba1198bbbb380333c781fab0776728dbebc4"
+        "sha256": "d1a936707c723f0750b4be0b40ae180b353feb0d298bfa6cfc75d8819609891b"
       },
       "ready": {
         "source": "samples/JobsDesk/Program.cs",
-        "line": 25,
+        "line": 33,
         "function": "Main",
         "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
-        "sha256": "4421faa441e539b673df51777590ba1198bbbb380333c781fab0776728dbebc4"
+        "sha256": "d1a936707c723f0750b4be0b40ae180b353feb0d298bfa6cfc75d8819609891b"
       },
       "windows": {
         "extraProfiles": [],
@@ -381,17 +381,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/LiveDashboard/Program.cs",
-        "line": 23,
+        "line": 42,
         "function": "Main",
         "text": "DashboardView? view = null;",
-        "sha256": "a4bb1b564bf8dfb8e5707a2a1d5aa96aa20c2a0e8fc56b0514b9180e6ba61abd"
+        "sha256": "584eebe873c5e1d06a3ef364d48553f7106733de3cd40224cec9cd43dbaae62c"
       },
       "ready": {
         "source": "samples/LiveDashboard/Program.cs",
-        "line": 211,
+        "line": 236,
         "function": "Main",
         "text": "context.Run();",
-        "sha256": "a4bb1b564bf8dfb8e5707a2a1d5aa96aa20c2a0e8fc56b0514b9180e6ba61abd"
+        "sha256": "584eebe873c5e1d06a3ef364d48553f7106733de3cd40224cec9cd43dbaae62c"
       },
       "windows": {
         "extraProfiles": [],
@@ -415,17 +415,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/Paint/Program.cs",
-        "line": 21,
+        "line": 25,
         "function": "Main",
         "text": "if (!TrySelectOptions(args, out bool useGdi, out UiFrameMode frame, out string? optionError))",
-        "sha256": "d39a18b64139b730d36100b25751866e83ff35ad60736484fb8feaa4e31dbfb8"
+        "sha256": "b6e2c04589356ad4cb6fc79d7c620f21125fd1356b8d262d85a432b15468575f"
       },
       "ready": {
         "source": "samples/Paint/Program.cs",
-        "line": 41,
+        "line": 49,
         "function": "Main",
         "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
-        "sha256": "d39a18b64139b730d36100b25751866e83ff35ad60736484fb8feaa4e31dbfb8"
+        "sha256": "b6e2c04589356ad4cb6fc79d7c620f21125fd1356b8d262d85a432b15468575f"
       },
       "windows": {
         "extraProfiles": [],
@@ -449,17 +449,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/Paint/Program.cs",
-        "line": 21,
+        "line": 25,
         "function": "Main",
         "text": "if (!TrySelectOptions(args, out bool useGdi, out UiFrameMode frame, out string? optionError))",
-        "sha256": "d39a18b64139b730d36100b25751866e83ff35ad60736484fb8feaa4e31dbfb8"
+        "sha256": "b6e2c04589356ad4cb6fc79d7c620f21125fd1356b8d262d85a432b15468575f"
       },
       "ready": {
         "source": "samples/Paint/Program.cs",
-        "line": 41,
+        "line": 49,
         "function": "Main",
         "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
-        "sha256": "d39a18b64139b730d36100b25751866e83ff35ad60736484fb8feaa4e31dbfb8"
+        "sha256": "b6e2c04589356ad4cb6fc79d7c620f21125fd1356b8d262d85a432b15468575f"
       },
       "windows": {
         "extraProfiles": [],
@@ -483,17 +483,17 @@
       "kind": "single-window",
       "start": {
         "source": "samples/ProjectWorkbench/Program.cs",
-        "line": 24,
+        "line": 29,
         "function": "Main",
         "text": "string? testFixtureRoot = null;",
-        "sha256": "a9c7f8495e8aad49327b14b8adb5961baf440d5548ac933ffb59b356a832fd95"
+        "sha256": "b601852c52e2f9cdaa3ff416171aeba71a328787c0dc531eaf864a53a5b34a2a"
       },
       "ready": {
         "source": "samples/ProjectWorkbench/Program.cs",
-        "line": 73,
+        "line": 94,
         "function": "Main",
         "text": "context.Run();",
-        "sha256": "a9c7f8495e8aad49327b14b8adb5961baf440d5548ac933ffb59b356a832fd95"
+        "sha256": "b601852c52e2f9cdaa3ff416171aeba71a328787c0dc531eaf864a53a5b34a2a"
       },
       "windows": {
         "extraProfiles": [],
