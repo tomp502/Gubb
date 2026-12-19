@@ -9,23 +9,37 @@ internal static class CaptionActionsCase
     private static async Task RunAsync(GubbTestApp app, bool windows7, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
+        GubbTestWindowGeometry startingGeometry = await window.ReadGeometryAsync(token);
+        bool wayland = startingGeometry.Host == "Wayland";
+        if (!(wayland
+                ? startingGeometry.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal)
+                : startingGeometry.Frame == "Gubb-drawn") ||
+            wayland && startingGeometry.Handle != 0 || !wayland && startingGeometry.Handle == 0)
+            throw new InvalidOperationException("Caption actions require the exact Gubb-drawn window on the selected host.");
         await RunThemeJourneyAsync(window, windows7, token);
 
         GubbTestCaptionButtonReceipt[] initialHits = await ReadCaptionHitsAsync(window, token);
+        if (wayland && initialHits.Any(hit => hit.ExpectedHitCode != -1 || hit.ActualHitCode != -1))
+            throw new InvalidOperationException("Wayland caption hits must not be represented as Win32 hit codes.");
         if (windows7)
         {
             GubbTestWindowGeometry restoredGeometry = await window.ReadGeometryAsync(token);
             ValidateHitGeometry(initialHits, restoredGeometry);
             ValidateWindows7Slots(initialHits);
             ValidateWindows7RestoredGeometry(initialHits);
-            GubbTestCaptionBoundaryReceipt boundaries = await window.ReadGroupedCaptionBoundaryHitsAsync(token);
-            ValidateWindows7Boundaries(boundaries, restoredGeometry);
-            GubbTestCaptionMoveReceipt moved = await window.MoveGroupedCaptionWindowAsync(token);
-            ValidateWindows7Move(moved, initialHits[0], restoredGeometry);
+            if (!wayland)
+            {
+                GubbTestCaptionBoundaryReceipt boundaries = await window.ReadGroupedCaptionBoundaryHitsAsync(token);
+                ValidateWindows7Boundaries(boundaries, restoredGeometry);
+                GubbTestCaptionMoveReceipt moved = await window.MoveGroupedCaptionWindowAsync(token);
+                ValidateWindows7Move(moved, initialHits[0], restoredGeometry);
+            }
         }
 
         GubbTestCaptionButtonActionReceipt cancelled = await window.CancelCaptionButtonDragAsync(
             GubbTestCaptionButton.Maximise, token);
+        if (wayland && (cancelled.ExpectedHitCode != -1 || cancelled.ActualHitCode != -1))
+            throw new InvalidOperationException("Wayland caption cancellation must not report Win32 hit codes.");
         if (cancelled.Button != GubbTestCaptionButton.Maximise || !cancelled.Cancelled ||
             cancelled.MaximisedBefore || cancelled.MaximisedAfter != false ||
             cancelled.ExpectedHitCode != cancelled.ActualHitCode || cancelled.AttemptedInputEvents != 2 ||
@@ -34,6 +48,8 @@ internal static class CaptionActionsCase
             throw new InvalidOperationException($"The Maximise drag-off action did not cancel with the expected input and initial-window identity (expected {initialHits[0].WindowId}/{initialHits[0].WindowHandle}, observed {cancelled.WindowId}/{cancelled.WindowHandle}; cancelled={cancelled.Cancelled}, before={cancelled.MaximisedBefore}, after={cancelled.MaximisedAfter}, expectedHit={cancelled.ExpectedHitCode}, actualHit={cancelled.ActualHitCode}, input={cancelled.AttemptedInputEvents}/{cancelled.InsertedInputEvents}).");
 
         GubbTestCaptionButtonActionReceipt maximised = await window.ToggleCaptionMaximiseAsync(token);
+        if (wayland && (maximised.ExpectedHitCode != -1 || maximised.ActualHitCode != -1))
+            throw new InvalidOperationException("Wayland Maximise must not report Win32 hit codes.");
         if (maximised.Button != GubbTestCaptionButton.Maximise || maximised.MaximisedBefore ||
             maximised.MaximisedAfter != true || maximised.Cancelled ||
             maximised.ExpectedHitCode != maximised.ActualHitCode || maximised.AttemptedInputEvents != 2 ||
@@ -54,6 +70,8 @@ internal static class CaptionActionsCase
         }
 
         GubbTestCaptionButtonActionReceipt restored = await window.ToggleCaptionMaximiseAsync(token);
+        if (wayland && (restored.ExpectedHitCode != -1 || restored.ActualHitCode != -1))
+            throw new InvalidOperationException("Wayland Restore must not report Win32 hit codes.");
         if (restored.Button != GubbTestCaptionButton.Maximise || !restored.MaximisedBefore ||
             restored.MaximisedAfter != false || restored.Cancelled ||
             restored.ExpectedHitCode != restored.ActualHitCode || restored.AttemptedInputEvents != 2 ||
@@ -69,7 +87,10 @@ internal static class CaptionActionsCase
         GubbTestWindowGeometry afterResize = await window.ReadGeometryAsync(token);
         if (resized.Id != beforeResize.Id || resized.Handle != beforeResize.Handle ||
             afterResize.Id != beforeResize.Id || afterResize.Handle != beforeResize.Handle ||
-            resized.Host != "Win32" || resized.Frame != "Gubb-drawn" ||
+            resized.Host != beforeResize.Host ||
+            !(wayland
+                ? resized.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal)
+                : resized.Frame == "Gubb-drawn") ||
             resized.ContentWidth >= beforeResize.ContentWidth || Math.Abs(resized.ContentWidth - targetWidth) > 1 ||
             afterResize.ContentWidth >= beforeResize.ContentWidth ||
             Math.Abs(afterResize.ContentWidth - resized.ContentWidth) > 1 ||
@@ -84,14 +105,29 @@ internal static class CaptionActionsCase
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestWindowGeometry initial = await window.ReadGeometryAsync(token);
-        if (initial.Host != "Win32" || initial.Frame != "Gubb-drawn" || initial.Handle == 0)
-            throw new InvalidOperationException("The held-caption proof requires the exact Win32 Gubb-drawn main window.");
-        GubbTestCaptionThemeSwitchProofReceipt proof = await window.RunCaptionThemeSwitchProofAsync(token);
-        if (proof.WindowId != initial.Id || proof.WindowHandle != initial.Handle ||
-            proof.XpRightEdgeHitAfterSwitch != 20 || proof.StillMaximiseHitAtPressPoint != 9 ||
-            proof.Windows7LayoutRevision <= proof.XpLayoutRevision || proof.MaximisedAfterRelease ||
-            !proof.CaptureRetired || proof.AttemptedInputEvents != 2 || proof.InsertedInputEvents != 2)
-            throw new InvalidOperationException($"The held XP-to-Windows 7 caption proof was incomplete (window={proof.WindowId}/{proof.WindowHandle}, expected={initial.Id}/{initial.Handle}, hits={proof.XpRightEdgeHitAfterSwitch}/{proof.StillMaximiseHitAtPressPoint}, revisions={proof.XpLayoutRevision}/{proof.Windows7LayoutRevision}, maximised={proof.MaximisedAfterRelease}, capture={proof.CaptureRetired}, input={proof.AttemptedInputEvents}/{proof.InsertedInputEvents}).");
+        if (!(initial.Host == "Wayland"
+                ? initial.Frame.StartsWith("Gubb-drawn", StringComparison.Ordinal)
+                : initial.Frame == "Gubb-drawn") || initial.Host is not ("Win32" or "Wayland") ||
+            initial.Host == "Win32" && initial.Handle == 0 || initial.Host == "Wayland" && initial.Handle != 0)
+            throw new InvalidOperationException("The held-caption proof requires the exact Gubb-drawn main window.");
+        if (initial.Host == "Wayland")
+        {
+            GubbTestWaylandCaptionThemeSwitchProofReceipt proof = await window.RunWaylandCaptionThemeSwitchProofAsync(token);
+            if (proof.WindowId != initial.Id || proof.SurfaceId == 0 || proof.ButtonBeforeSwitch != 2 ||
+                proof.ButtonAfterSwitch != 2 || proof.Windows7LayoutRevision <= proof.XpLayoutRevision ||
+                proof.MaximisedAfterRelease || !proof.PressRetired ||
+                proof.AttemptedInputEvents != 2 || proof.InsertedInputEvents != 2)
+                throw new InvalidOperationException($"The held Wayland XP-to-Windows 7 caption proof was incomplete (window={proof.WindowId}/{proof.SurfaceId}, expected={initial.Id}, buttons={proof.ButtonBeforeSwitch}/{proof.ButtonAfterSwitch}, revisions={proof.XpLayoutRevision}/{proof.Windows7LayoutRevision}, maximised={proof.MaximisedAfterRelease}, retired={proof.PressRetired}, input={proof.AttemptedInputEvents}/{proof.InsertedInputEvents}).");
+        }
+        else
+        {
+            GubbTestCaptionThemeSwitchProofReceipt proof = await window.RunCaptionThemeSwitchProofAsync(token);
+            if (proof.WindowId != initial.Id || proof.WindowHandle != initial.Handle ||
+                proof.XpRightEdgeHitAfterSwitch != 20 || proof.StillMaximiseHitAtPressPoint != 9 ||
+                proof.Windows7LayoutRevision <= proof.XpLayoutRevision || proof.MaximisedAfterRelease ||
+                !proof.CaptureRetired || proof.AttemptedInputEvents != 2 || proof.InsertedInputEvents != 2)
+                throw new InvalidOperationException($"The held XP-to-Windows 7 caption proof was incomplete (window={proof.WindowId}/{proof.WindowHandle}, expected={initial.Id}/{initial.Handle}, hits={proof.XpRightEdgeHitAfterSwitch}/{proof.StillMaximiseHitAtPressPoint}, revisions={proof.XpLayoutRevision}/{proof.Windows7LayoutRevision}, maximised={proof.MaximisedAfterRelease}, capture={proof.CaptureRetired}, input={proof.AttemptedInputEvents}/{proof.InsertedInputEvents}).");
+        }
         await window.ById("combined-status").ExpectTextAsync(
             "Theme: Windows 7. Control values and selections are retained.", token);
         GubbTestWindowGeometry final = await window.ReadGeometryAsync(token);
@@ -182,7 +218,7 @@ internal static class CaptionActionsCase
         foreach (GubbTestCaptionButton button in Enum.GetValues<GubbTestCaptionButton>())
         {
             GubbTestCaptionButtonReceipt hit = await window.ReadCaptionButtonHitAsync(button, token);
-            if (hit.Button != button || hit.ExpectedHitCode != hit.ActualHitCode || hit.WindowHandle == 0 ||
+            if (hit.Button != button || hit.ExpectedHitCode != hit.ActualHitCode ||
                 hit.ClientX < 0 || hit.ClientX >= hit.ClientWidth || hit.ClientY < 0 || hit.ClientY >= hit.ClientHeight ||
                 hit.AttemptedInputEvents != 0 || hit.InsertedInputEvents != 0 ||
                 hits.Count > 0 && (hit.WindowId != hits[0].WindowId || hit.WindowHandle != hits[0].WindowHandle))

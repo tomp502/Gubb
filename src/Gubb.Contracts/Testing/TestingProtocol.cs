@@ -391,6 +391,8 @@ internal sealed record TestingWindow(string Id, long Handle, string Host, string
     public double? PointerY { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? ContentPointerMoveMessageSerial { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ThemeAppearance { get; init; }
     public bool InputBlocked { get; init; }
 }
 

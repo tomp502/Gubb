@@ -180,6 +180,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         StartValueActionAsync(new GubbTestStep("switch caption theme during exact captured Maximise press", "XP Blue to Windows 7"),
             (attempt, deadline) => RunCaptionThemeSwitchProofCoreAsync(attempt, deadline), token);
 
+    internal Task<GubbTestWaylandCaptionThemeSwitchProofReceipt> RunWaylandCaptionThemeSwitchProofAsync(CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("switch Wayland caption theme during Maximise press", "XP Blue to Windows 7"),
+            (attempt, deadline) => RunWaylandCaptionThemeSwitchProofCoreAsync(attempt, deadline), token);
+
     internal Task<GubbTestCaptionButtonActionReceipt> CancelCaptionButtonDragAsync(
         GubbTestCaptionButton button, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("drag exact Gubb-drawn caption button off and release", button.ToString()),
@@ -425,18 +429,22 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected virtual Task<GubbTestCaptionButtonActionReceipt> ToggleCaptionMaximiseCoreAsync(
         ActionAttempt attempt, CancellationToken token) =>
-        throw new NotSupportedException("Physical Gubb-drawn caption actions are currently available only on Win32.");
+        throw new NotSupportedException("Physical Gubb-drawn caption actions are not supported by this test host.");
 
     protected virtual Task<GubbTestCaptionThemeSwitchProofReceipt> RunCaptionThemeSwitchProofCoreAsync(
         ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("The held-caption theme-switch proof is currently available only on Win32.");
 
+    protected virtual Task<GubbTestWaylandCaptionThemeSwitchProofReceipt> RunWaylandCaptionThemeSwitchProofCoreAsync(
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("The held-caption theme-switch proof is currently available only on Linux Wayland.");
+
     protected virtual Task<GubbTestCaptionButtonActionReceipt> CancelCaptionButtonDragCoreAsync(
         GubbTestCaptionButton button, ActionAttempt attempt, CancellationToken token) =>
-        throw new NotSupportedException("Physical Gubb-drawn caption actions are currently available only on Win32.");
+        throw new NotSupportedException("Physical Gubb-drawn caption actions are not supported by this test host.");
 
     protected virtual Task ActivateCaptionCloseCoreAsync(ActionAttempt attempt, CancellationToken token) =>
-        throw new NotSupportedException("Physical Gubb-drawn caption actions are currently available only on Win32.");
+        throw new NotSupportedException("Physical Gubb-drawn caption actions are not supported by this test host.");
 
     protected virtual Task ActivateOwnedMessageBoxCaptionCloseCoreAsync(string dialogToken,
         ActionAttempt attempt, CancellationToken token) =>
@@ -444,7 +452,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected virtual Task<GubbTestWindowGeometry> ResizeRightEdgeCoreAsync(double targetContentWidth,
         ActionAttempt attempt, CancellationToken token) =>
-        throw new NotSupportedException("Native right-edge window resizing is currently available only on Win32.");
+        throw new NotSupportedException("Native right-edge window resizing is not supported by this test host.");
 
     protected virtual Task<GubbTestWindowGeometry> ResizeRightEdgeCoreAsync(double targetContentWidth,
         GubbTestOutlineResizeOutcome outcome, ActionAttempt attempt, CancellationToken token) =>

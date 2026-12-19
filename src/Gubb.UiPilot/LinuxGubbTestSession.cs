@@ -125,7 +125,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
         return Task.FromResult(new GubbTestWindowGeometry(window.Id, 0, processId, window.Host, window.Renderer,
             window.Frame, window.Scale, window.ContentWidth, window.ContentHeight, window.PixelWidth,
-            window.PixelHeight, window.Revision));
+            window.PixelHeight, window.Revision) { ThemeAppearance = window.ThemeAppearance });
     }
 
     protected override void ObserveWindow(TestingRequest request, TestingObservation observation)
@@ -438,13 +438,13 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
     private async Task<(TestingObservation Observation, TestingWaylandInputReceipt Motion)> MoveAndObserveAsync(int x, int y,
         TestingWaylandObservation expected, long after, bool requireEntry, CancellationToken token,
-        string? dialogToken = null, ActionAttempt? attempt = null)
+        string? dialogToken = null, ActionAttempt? attempt = null, bool allowResizeConfigureAdvance = false)
     {
         token.ThrowIfCancellationRequested();
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            VerifySameSurface(expected);
+            VerifySameSurface(expected, allowResizeConfigureAdvance);
             input.Move(x, y);
         }
         _lastPointer = (x, y);
@@ -454,9 +454,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 dialogToken: dialogToken).ConfigureAwait(false);
             if (observation.Wayland is { } currentWayland)
             {
-                VerifySameSurface(expected);
+                VerifySameSurface(expected, allowResizeConfigureAdvance);
                 if (TryGetUsableCurrentMotion(observation, expected, after, _windowId!, requireEntry,
-                    out TestingWaylandInputReceipt motion))
+                    out TestingWaylandInputReceipt motion, allowResizeConfigureAdvance))
                     return (observation, motion);
             }
 
@@ -517,22 +517,35 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     }
 
     private bool TryGetUsableCurrentMotion(TestingObservation observation, TestingWaylandObservation expected,
-        long after, string windowId, bool requireEntry, out TestingWaylandInputReceipt motion)
+        long after, string windowId, bool requireEntry, out TestingWaylandInputReceipt motion,
+        bool allowResizeConfigureAdvance = false)
     {
         motion = default;
         if (observation.Wayland is not { Input: { Status: "ok" } } wayland) return false;
-        TestingWaylandInputReceipt[] batch = ReadBatch(observation, after);
-        if (batch.Any(receipt => receipt.Kind is not ("pointer-enter" or "pointer-motion" or "pointer-leave")))
-            throw new InvalidOperationException("Non-pointer input changed during local pointer movement.");
-
+        TestingWaylandInputReceipt[] batch = ReadBatch(observation, after,
+            validateGeometry: !allowResizeConfigureAdvance);
+        if (allowResizeConfigureAdvance &&
+            batch.Any(receipt => !HasSameGeometryAfterConfigureAdvance(expected.Geometry, receipt.Geometry)))
+            throw new InvalidOperationException("The Wayland pointer receipt changed surface geometry during resize re-entry.");
         TestingWaylandInputReceipt? latestPointer = null;
         foreach (TestingWaylandInputReceipt receipt in batch)
-            latestPointer = receipt;
+        {
+            if (receipt.Kind is "pointer-enter" or "pointer-motion" or "pointer-leave")
+            {
+                latestPointer = receipt;
+                continue;
+            }
+
+            if (allowResizeConfigureAdvance && receipt.Kind is ("keyboard-enter" or "keyboard-leave"))
+                continue;
+
+            throw new InvalidOperationException("Unexpected input changed during local pointer movement.");
+        }
         if (latestPointer is not { } latest || observation.Status != "ok" ||
             observation.Window is not { } window || window.Id != windowId)
             return false;
 
-        VerifySameSurface(expected);
+        VerifySameSurface(expected, allowResizeConfigureAdvance);
         motion = latest;
         if (latest.Kind == "pointer-leave")
             return !requireEntry && !wayland.PointerEntered;
@@ -626,27 +639,54 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         int yProbe = origin.Y + yDelta;
         if ((uint)xProbe > 65535 || (uint)yProbe > 65535)
             throw new InvalidOperationException("The Wayland surface has no room for separated local pointer mapping probes.");
-        (TestingObservation xObservation, TestingWaylandInputReceipt xMotion) = await MoveAndObserveAsync(xProbe, origin.Y,
+        (TestingObservation anchorObservation, TestingWaylandInputReceipt anchorMotion) = await MoveAndObserveAsync(xProbe, origin.Y,
             originWayland, originWayland.InputSequence, requireEntry: true, token, dialogToken).ConfigureAwait(false);
+        (TestingObservation xObservation, TestingWaylandInputReceipt xMotion) = await MoveAndObserveAsync(origin.X, origin.Y,
+            anchorObservation.Wayland!, anchorObservation.Wayland!.InputSequence, requireEntry: true, token, dialogToken).ConfigureAwait(false);
         (TestingObservation yObservation, TestingWaylandInputReceipt yMotion) = await MoveAndObserveAsync(origin.X, yProbe,
             xObservation.Wayland!, xObservation.Wayland!.InputSequence, requireEntry: true, token, dialogToken).ConfigureAwait(false);
-        if (xObservation.Window?.PointerX is not { } xSurface || yObservation.Window?.PointerY is not { } ySurface ||
+        if (anchorObservation.Window is not { } anchorWindow ||
+            anchorObservation.Wayland is not { } anchorWayland ||
+            xObservation.Window is not { } xWindow || yObservation.Window is not { } yWindow ||
+            xObservation.Wayland is not { } xWayland || yObservation.Wayland is not { } yWayland ||
+            anchorWindow.PointerX is not { } anchorSurface || anchorWindow.PointerY is not { } anchorPointerY ||
+            xWindow.PointerX is not { } xSurface || xWindow.PointerY is not { } xPointerY ||
+            yWindow.PointerX is not { } yPointerX || yWindow.PointerY is not { } ySurface ||
+            anchorMotion.ContentX is not { } anchorContentX || anchorMotion.ContentY is not { } anchorContentY ||
             xMotion.ContentX is not { } xContentX || xMotion.ContentY is not { } xContentY ||
             yMotion.ContentX is not { } yContentX || yMotion.ContentY is not { } yContentY ||
-            xContentX - xObservation.Wayland!.Geometry.ViewportX != xSurface ||
-            yContentY - yObservation.Wayland!.Geometry.ViewportY != ySurface)
-            throw new InvalidOperationException("The separated local pointer probes did not return current surface-local positions.");
-        double xScale = (xContentX - originContentX) / (xProbe - origin.X);
-        double yScale = (yContentY - originContentY) / (yProbe - origin.Y);
-        if (!double.IsFinite(xScale) || !double.IsFinite(yScale) || Math.Abs(xScale) < 0.000001 || Math.Abs(yScale) < 0.000001 ||
-            Math.Abs(xObservation.Window!.PointerY!.Value - originY) > 1 ||
-            Math.Abs(yObservation.Window!.PointerX!.Value - originX) > 1)
-            throw new InvalidOperationException("The movement-only local Wayland mapping probes were not separable on both axes.");
+            anchorContentX - anchorWayland.Geometry.ViewportX != anchorSurface ||
+            anchorContentY - anchorWayland.Geometry.ViewportY != anchorPointerY ||
+            xContentX - xWayland.Geometry.ViewportX != xSurface ||
+            xContentY - xWayland.Geometry.ViewportY != xPointerY ||
+            yContentX - yWayland.Geometry.ViewportX != yPointerX ||
+            yContentY - yWayland.Geometry.ViewportY != ySurface ||
+            Math.Abs(xPointerY - anchorPointerY) > 1 ||
+            Math.Abs(yPointerX - xSurface) > 1 ||
+            Math.Abs(xContentY - anchorContentY) > 1 ||
+            Math.Abs(yContentX - xContentX) > 1)
+            throw new InvalidOperationException($"The separated local pointer probes did not return current surface-local positions. " +
+                $"origin input=({origin.X},{origin.Y}) content=({originContentX:R},{originContentY:R}) geometry={originWayland.Geometry}; " +
+                $"anchor input=({xProbe},{origin.Y}) receipt={FormatProbe(anchorMotion)} projected=({anchorObservation.Window?.PointerX},{anchorObservation.Window?.PointerY}) geometry={anchorObservation.Wayland?.Geometry}; " +
+                $"X input=({origin.X},{origin.Y}) receipt={FormatProbe(xMotion)} projected=({xObservation.Window?.PointerX},{xObservation.Window?.PointerY}) geometry={xObservation.Wayland?.Geometry}; " +
+                $"Y input=({origin.X},{yProbe}) receipt={FormatProbe(yMotion)} projected=({yObservation.Window?.PointerX},{yObservation.Window?.PointerY}) geometry={yObservation.Wayland?.Geometry}.");
+        double xScale = (xContentX - anchorContentX) / (origin.X - xProbe);
+        double yScale = (yContentY - xContentY) / (yProbe - origin.Y);
+        if (!double.IsFinite(xScale) || !double.IsFinite(yScale) || Math.Abs(xScale) < 0.000001 || Math.Abs(yScale) < 0.000001)
+            throw new InvalidOperationException($"The movement-only local Wayland mapping probes were not separable on both axes. " +
+                $"origin input=({origin.X},{origin.Y}) content=({originContentX:R},{originContentY:R}) geometry={originWayland.Geometry}; " +
+                $"anchor input=({xProbe},{origin.Y}) receipt={FormatProbe(anchorMotion)} geometry={anchorObservation.Wayland?.Geometry}; " +
+                $"X input=({origin.X},{origin.Y}) receipt={FormatProbe(xMotion)} geometry={xObservation.Wayland?.Geometry}; " +
+                $"Y input=({origin.X},{yProbe}) receipt={FormatProbe(yMotion)} geometry={yObservation.Wayland?.Geometry}.");
         _map = new PointerMap(xScale, yScale,
-            originContentX - origin.X * xScale, originContentY - origin.Y * yScale);
+            xContentX - origin.X * xScale, xContentY - origin.Y * yScale);
         _mapSurfaceId = wayland.SurfaceId;
         _lastPointer = (origin.X, yProbe);
         return _map;
+
+        static string FormatProbe(TestingWaylandInputReceipt receipt) =>
+            $"{receipt.Kind}@{receipt.Sequence} serial={receipt.Serial?.ToString() ?? "none"} " +
+            $"time={receipt.Time?.ToString() ?? "none"} content=({receipt.ContentX?.ToString("R") ?? "none"},{receipt.ContentY?.ToString("R") ?? "none"})";
     }
 
     private async Task<(TestingObservation Observation, TestingWaylandInputReceipt Motion)?> WaitForAcquisitionMotionAsync(
@@ -1109,12 +1149,21 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
     }
 
-    private void VerifySameSurface(TestingWaylandObservation expected)
+    private void VerifySameSurface(TestingWaylandObservation expected, bool allowResizeConfigureAdvance = false)
     {
         if (_wayland is not { } current || current.SurfaceId != expected.SurfaceId || current.Marker != expected.Marker ||
-            current.TitleRevision != expected.TitleRevision || current.Geometry != expected.Geometry)
+            current.TitleRevision != expected.TitleRevision)
+            throw new InvalidOperationException("The authenticated Wayland surface or geometry changed before local input.");
+
+        if (current.Geometry != expected.Geometry &&
+            (!allowResizeConfigureAdvance || !HasSameGeometryAfterConfigureAdvance(expected.Geometry, current.Geometry)))
             throw new InvalidOperationException("The authenticated Wayland surface or geometry changed before local input.");
     }
+
+    private static bool HasSameGeometryAfterConfigureAdvance(TestingWaylandGeometry expected,
+        TestingWaylandGeometry actual) =>
+        actual.ConfigureGeneration >= expected.ConfigureGeneration &&
+        (actual with { ConfigureGeneration = expected.ConfigureGeneration }) == expected;
 
     private void VerifySameSurfaceIdentity(TestingWaylandObservation expected)
     {

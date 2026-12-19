@@ -3874,7 +3874,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("The host projection does not match the exact HWND/PID client geometry.");
         return new GubbTestWindowGeometry(window.Id, window.Handle, processId, window.Host, window.Renderer,
             window.Frame, window.Scale, window.ContentWidth, window.ContentHeight, window.PixelWidth,
-            window.PixelHeight, window.Revision);
+            window.PixelHeight, window.Revision) { ThemeAppearance = window.ThemeAppearance };
     }
 
     private static bool SameGeometry(TestingWindow before, TestingWindow after) =>
