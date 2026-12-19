@@ -29,6 +29,14 @@ public static partial class GubbTest
         return exception.Data[ReceiptKey] as GubbTestReceipt;
     }
 
+    internal static void AttachReceipt(Exception exception, GubbTestReceipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (GetReceipt(exception) is null)
+            exception.Data[ReceiptKey] = receipt;
+    }
+
     /// <summary>Starts a local Windows or Linux application, runs actions against its authenticated main window, and returns the run receipt.</summary>
     /// <param name="executable">Path to the application executable.</param>
     /// <param name="script">Actions to run after the opted-in host reports a usable main window.</param>

@@ -76,13 +76,7 @@ internal sealed partial class LinuxGubbTestSession
                 state.RowGeneration != target.RowGeneration)
                 throw new InvalidOperationException("The DataGrid cell or editor identity changed before Latin key input.");
 
-            GubbTestDataGridCell? targetCell = state.Cells.SingleOrDefault(candidate =>
-                candidate.Row == target.Row && candidate.Column == target.Column && candidate.RowIdentity == target.RowIdentity);
-            if (!state.Enabled || !state.Visible || state.DraftCell != target || state.DraftText is null ||
-                !state.DraftEditorFocused || state.DraftParked || targetCell is not
-                    { Enabled: true, Visible: true, Focused: true, ReadOnly: false, RowEnabled: true, ColumnEnabled: true } ||
-                targetCell.Geometry is not { Width: > 0, Height: > 0, ClipWidth: > 0, ClipHeight: > 0 })
-                throw new InvalidOperationException("Latin key input requires the exact visible, enabled, focused editable DataGrid draft.");
+            GubbTestDataGridCell targetCell = RequireEditableDataGridDraft(state, target);
 
             return new LatinKeyAdmission(window, state, targetCell, wayland, keyboard);
         }

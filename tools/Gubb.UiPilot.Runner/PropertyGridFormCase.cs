@@ -30,7 +30,7 @@ internal static class PropertyGridFormCase
             catch (InvalidOperationException validationError)
             {
                 var terminalError = new InvalidOperationException(validationError.Message, error);
-                terminalError.Data["Gubb.UiPilot.Receipt"] = receipt;
+                GubbTest.AttachReceipt(terminalError, receipt);
                 throw terminalError;
             }
             return receipt;

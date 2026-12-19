@@ -14,6 +14,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal const int MaximumTypedCharacters = 2048;
     private const int MaximumRetiredDialogTokens = 16;
     private const int MaximumWindowGeometryDetailLength = 512;
+    protected const double ListViewStartWidth = 270;
+    protected const double ListViewNeighbourWidth = 220;
+    protected const double MaximumListViewWidth = 330;
+    protected const string ListViewFirstColumnCaption = "Name";
 
     protected readonly object InputGate = new();
     private readonly string _dataGridSessionIdentity = Guid.NewGuid().ToString("N");
@@ -1136,12 +1140,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task ClickDataGridCellAsync(string id, GubbTestDataGridCellLocator cell, CancellationToken token)
     {
-        if (!string.Equals(id, cell.GridId, StringComparison.Ordinal))
-            throw new ArgumentException("The DataGrid cell locator belongs to a different element ID.", nameof(cell));
-        if (cell.SessionIdentity != _dataGridSessionIdentity || string.IsNullOrEmpty(cell.WindowId) ||
-            cell.GridIdentity <= 0 || cell.GridAttachment <= 0 || cell.RowGeneration < 0 || cell.RowIdentity <= 0 ||
-            cell.Row < 0 || cell.Column < 0 || cell.Header is null)
-            throw new ArgumentException("The DataGrid cell locator is malformed.", nameof(cell));
+        ArgumentNullException.ThrowIfNull(cell);
+        ValidateDataGridCellLocator(id, cell);
         return StartActionAsync(new GubbTestStep("click DataGrid cell", clean(id)),
             (attempt, deadline) => ClickAsync(id, null, null, null, attempt, deadline, dataGridCell: cell), token);
     }
@@ -1230,11 +1230,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         GubbTestDataGridWheelAxis axis, int detents, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(cell);
-        if (cell.GridId != id) throw new ArgumentException("The DataGrid cell locator belongs to a different element ID.", nameof(cell));
-        if (cell.SessionIdentity != _dataGridSessionIdentity || string.IsNullOrEmpty(cell.WindowId) ||
-            cell.GridIdentity <= 0 || cell.GridAttachment <= 0 || cell.RowGeneration < 0 || cell.RowIdentity <= 0 ||
-            cell.Row < 0 || cell.Column < 0 || cell.Header is null)
-            throw new ArgumentException("The DataGrid cell locator is malformed.", nameof(cell));
+        ValidateDataGridCellLocator(id, cell);
         if (axis is not (GubbTestDataGridWheelAxis.Vertical or GubbTestDataGridWheelAxis.Horizontal))
             throw new ArgumentOutOfRangeException(nameof(axis));
         if (detents is < -8 or > 8 || detents == 0) throw new ArgumentOutOfRangeException(nameof(detents), "Wheel detents must be between -8 and -1 or 1 and 8.");
@@ -1257,11 +1253,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task DoubleClickDataGridCellAsync(string id, GubbTestDataGridCellLocator cell, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(cell);
-        if (cell.GridId != id) throw new ArgumentException("The DataGrid cell locator belongs to a different element ID.", nameof(cell));
-        if (cell.SessionIdentity != _dataGridSessionIdentity || string.IsNullOrEmpty(cell.WindowId) ||
-            cell.GridIdentity <= 0 || cell.GridAttachment <= 0 || cell.RowGeneration < 0 || cell.RowIdentity <= 0 ||
-            cell.Row < 0 || cell.Column < 0 || cell.Header is null)
-            throw new ArgumentException("The DataGrid cell locator is malformed.", nameof(cell));
+        ValidateDataGridCellLocator(id, cell);
         return StartActionAsync(new GubbTestStep("double-click DataGrid cell", clean(id)),
             (attempt, deadline) => DoubleClickDataGridCellCoreAsync(id, cell, attempt, deadline), token);
     }
@@ -1270,6 +1262,19 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     {
         if (value.Length > TestingProtocol.MaximumDataGridTextLength || value.IndexOf('\0') >= 0)
             throw new ArgumentOutOfRangeException(parameter, "DataGrid locator values are limited to 4096 UTF-16 units and cannot contain NUL.");
+    }
+
+    protected static GubbTestDataGridCell RequireEditableDataGridDraft(GubbTestDataGridState state,
+        GubbTestDataGridCellLocator target)
+    {
+        GubbTestDataGridCell? cell = state.Cells.SingleOrDefault(candidate =>
+            candidate.Row == target.Row && candidate.Column == target.Column && candidate.RowIdentity == target.RowIdentity);
+        if (!state.Enabled || !state.Visible || state.DraftCell != target || state.DraftText is null ||
+            !state.DraftEditorFocused || state.DraftParked || cell is not
+                { Enabled: true, Visible: true, Focused: true, ReadOnly: false, RowEnabled: true, ColumnEnabled: true } ||
+            cell.Geometry is not { Width: > 0, Height: > 0, ClipWidth: > 0, ClipHeight: > 0 })
+            throw new InvalidOperationException("Latin key input requires the exact visible, enabled, focused editable DataGrid draft.");
+        return cell;
     }
 
     private GubbTestDataGridCellLocator ToLocator(string id, string windowId, int row,
@@ -1501,16 +1506,18 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnToAsync(string id, double targetWidth, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("resize ListView first column", clean(id)), async (attempt, deadline) =>
         {
-            if (!double.IsFinite(targetWidth) || targetWidth <= 270 || targetWidth > 330)
-                throw new ArgumentOutOfRangeException(nameof(targetWidth), "The first-column target width must be greater than 270 and at most 330 logical pixels.");
+            if (!double.IsFinite(targetWidth) || targetWidth <= ListViewStartWidth || targetWidth > MaximumListViewWidth)
+                throw new ArgumentOutOfRangeException(nameof(targetWidth),
+                    $"The first-column target width must be greater than {ListViewStartWidth} and at most {MaximumListViewWidth} logical pixels.");
             Update(attempt, step => step with { Phase = "verify exact ListView before divider drag" });
             GubbTestControlState state = await ReadControlStateWithinActionAsync(id, attempt, deadline).ConfigureAwait(false);
             if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "ListView" ||
                 state.Identity is not { } identity || state.Attachment is not { } attachment ||
                 state.Enabled != true || state.Visible != true)
                 throw new InvalidOperationException($"Element '{clean(id)}' is not the present, enabled ListView fixture; no pointer input was sent.");
-            return await ResizeListViewFirstColumnCoreAsync(id, state, identity, attachment, targetWidth,
-                attempt, deadline).ConfigureAwait(false);
+            var target = new TestingListViewResizeTarget(identity, attachment, 0, ListViewFirstColumnCaption,
+                ListViewStartWidth, ListViewNeighbourWidth, targetWidth);
+            return await ResizeListViewFirstColumnCoreAsync(id, state, target, attempt, deadline).ConfigureAwait(false);
         }, token);
 
     internal Task<GubbTestSplitContainerState> ResizeSplitContainerDividerToAsync(string id, double targetFirstSize,
@@ -2357,7 +2364,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Verified Slider thumb dragging is currently supported only on Win32.");
     protected virtual Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnCoreAsync(string id, GubbTestControlState expected,
-        long identity, long attachment, double targetWidth, ActionAttempt attempt, CancellationToken token) =>
+        TestingListViewResizeTarget target, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Verified ListView first-column divider input is currently supported only on Win32.");
     protected virtual Task<GubbTestSplitContainerState> ResizeSplitContainerDividerCoreAsync(string id,
         GubbTestControlState expected, long identity, long attachment, double targetFirstSize,

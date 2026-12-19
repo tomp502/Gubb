@@ -8,6 +8,24 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     CancellationToken lifetime, Func<string, string> clean, LinuxUInputDevice input)
     : GubbTestSession(actionTimeout, lifetime, clean)
 {
+    private Exception? ReleasePointerIfHeld(ActionAttempt attempt, Exception? failure)
+    {
+        try
+        {
+            lock (InputGate)
+            {
+                if (input.IsPointerButtonDown)
+                    input.PointerUp((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            }
+        }
+        catch (Exception cleanupError)
+        {
+            return failure is null ? cleanupError : new AggregateException(failure, cleanupError);
+        }
+
+        return failure;
+    }
+
     private string? _windowId;
     private uint? _surfaceId;
     private string? _ownerWindowId;

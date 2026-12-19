@@ -322,7 +322,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
             double x = buttonBounds.BorderBox.X + buttonBounds.BorderBox.Width / 2;
             double y = buttonBounds.BorderBox.Y + buttonBounds.BorderBox.Height / 2;
             var left = new MenuPointerButton(MenuPointerButtonKind.Left);
-            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            Assert.That(window.Coordinator, Is.Not.Null);
+            ControlCoordinator coordinator = window.Coordinator!;
 
             Assert.That(window.RouteOrdinaryPointerDown(x, y, left), Is.False);
             Assert.That(coordinator.PointerPressed(x, y), Is.True);
@@ -374,7 +375,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
             double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
             var completions = new List<DragCompletion>();
             using IDisposable registration = window.DragDrop.RegisterSource(source, static () => new object(), completions.Add);
-            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            Assert.That(window.Coordinator, Is.Not.Null);
+            ControlCoordinator coordinator = window.Coordinator!;
 
             Assert.That(coordinator.PointerPressed(x, y), Is.True);
             coordinator.PointerMoved(x + UiDragDrop.PointerThreshold + 1, y);
@@ -415,7 +417,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
             IDisposable oldRegistration = (IDisposable)Field(window, "_menuBarRegistrationToken");
             long oldId = (long)Field(window, "_menuBarRegistrationId");
-            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            Assert.That(window.Coordinator, Is.Not.Null);
+            ControlCoordinator coordinator = window.Coordinator!;
             double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
             double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
             Assert.That(coordinator.PointerPressed(x, y), Is.True, "The fixture began a real accepted pointer operation before registration replacement.");
@@ -573,7 +576,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
             editHeader.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(68));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
-            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            Assert.That(window.Coordinator, Is.Not.Null);
+            ControlCoordinator coordinator = window.Coordinator!;
             Assert.That(coordinator.TryGetDisplayPlacement(editHeader, out LogicalBounds editBounds,
                 out LogicalBounds editClip, completedLayoutOnly: true, requireEnabled: false), Is.True);
             LogicalBounds visibleEditHeader = editBounds.Intersect(editClip);
@@ -1924,7 +1928,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Button forward = browser.TestingButtons.Single(button => button.Caption == "Forward");
                 Button newFolder = (Button)Field(picker, "_newFolderButton");
                 UiElement places = ((UiFilePickerPlaces)Field(picker, "_places")).Element;
-                var coordinator = (ControlCoordinator)Field(child, "_coordinator");
+                Assert.That(child.Coordinator, Is.Not.Null);
+                var coordinator = child.Coordinator!;
 
                 void Click(Button button)
                 {
@@ -3853,7 +3858,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
             window.HandleInput(input => input.SetKeyboardFocus(true));
             Button priorFocus = FormInstance(window).Find<Button>("button")!;
             Assert.That(window.TryFocus(priorFocus), Is.True);
-            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            Assert.That(window.Coordinator, Is.Not.Null);
+            ControlCoordinator coordinator = window.Coordinator!;
             Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(priorFocus));
 
             Assert.That(window.TryShowPrompt(first, action =>
@@ -5045,7 +5051,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Assert.That(child.Content.Root.TryGetLayoutBounds(row, out LayoutBox bounds), Is.True);
         double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
         double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
-        var coordinator = (ControlCoordinator)Field(child, "_coordinator");
+        Assert.That(child.Coordinator, Is.Not.Null);
+        var coordinator = child.Coordinator!;
         Assert.That(coordinator.PointerPressed(x, y, shift, control), Is.True,
             "The row press is admitted by the current child coordinator.");
         coordinator.PointerReleased(x, y, shift, control);
