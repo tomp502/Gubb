@@ -16,10 +16,11 @@ using Task = System.Threading.Tasks.Task;
 namespace Gubb.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.9")]
+[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.10")]
 [ProvideEditorFactory(typeof(GubbDesignerEditorFactory), 101)]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]
+[ProvideToolWindow(typeof(GubbPropertiesToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Properties, Orientation = ToolWindowOrientation.Right, Width = 320, Height = 520)]
 [Guid(PackageGuidString)]
 public sealed class GubbDesignerPackage : AsyncPackage
 {
@@ -27,6 +28,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
     internal static readonly Guid CommandSetGuid = new("a0726243-80c1-4d6e-b03d-cb48a7e2ca42");
     private const int OpenInDesignerCommandId = 0x0100;
     private const int ShowToolboxCommandId = 0x0101;
+    private const int ShowPropertiesCommandId = 0x0102;
     private IVsMonitorSelection? _monitorSelection;
     private IVsEditorAdaptersFactoryService? _editorAdapters;
     private ITextDocumentFactoryService? _documents;
@@ -62,6 +64,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
             command.BeforeQueryStatus += UpdateCommandVisibility;
             commands.AddCommand(command);
             commands.AddCommand(new OleMenuCommand(ShowToolbox, new CommandID(CommandSetGuid, ShowToolboxCommandId)));
+            commands.AddCommand(new OleMenuCommand(ShowProperties, new CommandID(CommandSetGuid, ShowPropertiesCommandId)));
         }
     }
 
@@ -107,6 +110,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
             }
             pane.Configure(projectRoot, _runningDocuments, _runningDocuments4, _documents);
             ShowToolbox(this, EventArgs.Empty);
+            ShowProperties(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
@@ -133,6 +137,20 @@ public sealed class GubbDesignerPackage : AsyncPackage
         }
 
         window.Configure(_monitorSelection, _editorAdapters);
+        frame.Show();
+    }
+
+    private void ShowProperties(object sender, EventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        var window = FindToolWindow(typeof(GubbPropertiesToolWindow), 0, create: true) as GubbPropertiesToolWindow;
+        if (window?.Frame is not IVsWindowFrame frame)
+        {
+            ShowDesignerUnavailable("Visual Studio could not open the Gubb Properties window.");
+            return;
+        }
+
+        window.Configure(_monitorSelection);
         frame.Show();
     }
 
