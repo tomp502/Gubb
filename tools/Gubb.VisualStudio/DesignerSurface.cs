@@ -56,6 +56,7 @@ internal sealed class DesignerSurface : IDisposable
     private Image? _preview;
     private TextBlock? _status;
     private Rectangle? _dropLine;
+    private Rectangle? _selectedControlOutline;
     private Border? _dropContainer;
     private Thumb? _resizeThumb;
     private RadioButton[] _modeButtons = Array.Empty<RadioButton>();
@@ -63,6 +64,10 @@ internal sealed class DesignerSurface : IDisposable
     private ITextSnapshot? _displayedSnapshot;
     private long _requestId;
     private long _displayedFrameId;
+    private IReadOnlyList<CanvasSourceControl> _displayedSourceControls = Array.Empty<CanvasSourceControl>();
+    private int? _selectedNodeIndex;
+    private long _selectedNodeFrameId;
+    private long _selectionGeneration;
     private bool _disposed;
     private bool _activated;
     private bool _hasInputOverride;
@@ -95,13 +100,18 @@ internal sealed class DesignerSurface : IDisposable
         _root.Children.Add(_body);
         _refreshTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(220), DispatcherPriority.Background, RefreshTick, _root.Dispatcher);
         _view.Closed += OnViewClosed;
+        _view.Caret.PositionChanged += OnCaretPositionChanged;
         _body.SizeChanged += OnBodySizeChanged;
     }
 
     public FrameworkElement VisualElement => _root;
     public bool IsActivated => _activated && !_disposed;
     public DesignerViewMode Mode => _mode;
+    public long CurrentSelectionFrameId => _selectedNodeFrameId;
+    public int? CurrentSelectedNodeIndex => _selectedNodeIndex;
     public event Action<IReadOnlyList<string>, bool>? CssPathsChanged;
+    public event Action<long, int?>? SelectedNodeChanged;
+    public event Action? HtmlSourceSelectionRequested;
 
     public void SetHtmlSourceSelected(bool selected) => _htmlSourceSelected = selected;
 
@@ -115,6 +125,7 @@ internal sealed class DesignerSurface : IDisposable
     {
         if (_disposed) return;
         InvalidateDropHint();
+        ClearSelectedControl();
         _formPath = Path.GetFullPath(formPath);
         _projectRoot = Path.GetFullPath(projectRoot);
         bool canCaptureOpenCss = runningDocuments is not null &&
@@ -152,6 +163,8 @@ internal sealed class DesignerSurface : IDisposable
             return;
 
         InvalidateDropHint();
+        _selectionGeneration++;
+        ClearSelectedControl();
         if (mode == DesignerViewMode.Design) SaveAndProhibitTextInput();
         else if (_mode == DesignerViewMode.Design) RestoreTextInputOption();
         _mode = mode;
@@ -292,6 +305,7 @@ internal sealed class DesignerSurface : IDisposable
         _refreshTimer.Stop();
         RestoreTextInputOption();
         _view.Closed -= OnViewClosed;
+        _view.Caret.PositionChanged -= OnCaretPositionChanged;
         if (_viewport is not null) { _viewport.DragLeave -= OnCanvasDragLeave; _viewport.SizeChanged -= OnViewportSizeChanged; }
         _body.SizeChanged -= OnBodySizeChanged;
         _worker.Dispose();
@@ -313,6 +327,8 @@ internal sealed class DesignerSurface : IDisposable
         _preview = new Image { Stretch = Stretch.Fill, SnapsToDevicePixels = true };
         _viewport.Children.Add(_preview);
         var accent = new SolidColorBrush(Color.FromRgb(38, 198, 218));
+        _selectedControlOutline = new Rectangle { Stroke = accent, StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+        _viewport.Children.Add(_selectedControlOutline);
         _dropLine = new Rectangle { Fill = accent, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         _dropContainer = new Border { BorderBrush = accent, BorderThickness = new Thickness(2), Background = new SolidColorBrush(Color.FromArgb(20, 38, 198, 218)), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         _viewport.Children.Add(_dropContainer);
@@ -326,6 +342,7 @@ internal sealed class DesignerSurface : IDisposable
         _viewport.DragOver += OnCanvasDragOver;
         _viewport.DragLeave += OnCanvasDragLeave;
         _viewport.SizeChanged += OnViewportSizeChanged;
+        _viewport.MouseLeftButtonDown += OnCanvasMouseLeftButtonDown;
         _viewport.Drop += OnCanvasDrop;
         Grid.SetRow(_canvas, 0); _body.Children.Add(_canvas);
         Grid.SetRow(_sourceWorkspace, 2); _body.Children.Add(_sourceWorkspace);
@@ -398,6 +415,7 @@ internal sealed class DesignerSurface : IDisposable
         _lastCssDiskStamp = cssDiskStamp;
         _displayedSnapshot = null;
         InvalidateDropHint();
+        ClearSelectedControl();
         string html = snapshot.GetText();
         long requestId = ++_requestId;
         var request = new CanvasRequest
@@ -472,8 +490,10 @@ internal sealed class DesignerSurface : IDisposable
             BitmapSource image = BitmapSource.Create(response.PixelWidth, response.PixelHeight, 96 * request.Scale, 96 * request.Scale, PixelFormats.Bgr32, null, pixels, stride);
             image.Freeze(); _preview!.Source = image;
             _displayedSnapshot = snapshot; _displayedFrameId = response.FrameId;
+            _displayedSourceControls = response.SourceControls ?? new List<CanvasSourceControl>();
             _displayedCssBufferStamp = cssBufferStamp; _displayedCssDiskStamp = cssDiskStamp;
             _displayedWidth = width; _displayedHeight = height; _displayedScale = scale;
+            UpdateCaretSelection();
             SetStatus("Rendered from the current Visual Studio buffer.");
         }
         catch (Exception ex)
@@ -515,6 +535,210 @@ internal sealed class DesignerSurface : IDisposable
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         InvalidateDropHint();
+        ClearSelectedControl();
+    }
+
+    private void OnCaretPositionChanged(object? sender, CaretPositionChangedEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        _selectionGeneration++;
+        UpdateCaretSelection();
+    }
+
+    private void UpdateCaretSelection()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_displayedSnapshot is not ITextSnapshot snapshot ||
+            !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) ||
+            _displayedFrameId == 0)
+        {
+            ClearSelectedControl();
+            return;
+        }
+
+        SnapshotPoint caret = _view.Caret.Position.BufferPosition;
+        if (!ReferenceEquals(caret.Snapshot.TextBuffer, _buffer))
+        {
+            SnapshotPoint? mappedPoint = _view.BufferGraph.MapDownToBuffer(
+                caret,
+                PointTrackingMode.Positive,
+                _buffer,
+                PositionAffinity.Successor);
+            if (mappedPoint is not SnapshotPoint point)
+            {
+                ClearSelectedControl();
+                return;
+            }
+            caret = point;
+        }
+
+        int position = caret.TranslateTo(snapshot, PointTrackingMode.Positive).Position;
+        CanvasSourceControl? selected = _displayedSourceControls
+            .Where(control => control.StartOffset <= position && position < control.EndOffset)
+            .OrderBy(control => control.EndOffset - control.StartOffset)
+            .FirstOrDefault();
+        SetSelectedNode(selected?.NodeIndex);
+        ShowSelectedControl(selected);
+    }
+
+    private void SetSelectedNode(int? nodeIndex)
+    {
+        if (_selectedNodeIndex == nodeIndex)
+        {
+            bool frameChanged = _selectedNodeFrameId != _displayedFrameId;
+            _selectedNodeFrameId = _displayedFrameId;
+            if (nodeIndex is null || !frameChanged)
+                return;
+        }
+
+        _selectedNodeIndex = nodeIndex;
+        _selectedNodeFrameId = _displayedFrameId;
+        SelectedNodeChanged?.Invoke(_displayedFrameId, nodeIndex);
+    }
+
+    private void ShowSelectedControl(CanvasSourceControl? control)
+    {
+        if (_selectedControlOutline is null || control is null ||
+            control.Width <= 0 || control.Height <= 0 ||
+            double.IsNaN(control.X) || double.IsInfinity(control.X) ||
+            double.IsNaN(control.Y) || double.IsInfinity(control.Y) ||
+            double.IsNaN(control.Width) || double.IsInfinity(control.Width) ||
+            double.IsNaN(control.Height) || double.IsInfinity(control.Height))
+        {
+            if (_selectedControlOutline is not null)
+                _selectedControlOutline.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _selectedControlOutline.Width = control.Width;
+        _selectedControlOutline.Height = control.Height;
+        _selectedControlOutline.Margin = new Thickness(control.X, control.Y, 0, 0);
+        _selectedControlOutline.Visibility = Visibility.Visible;
+    }
+
+    private void ClearSelectedControl()
+    {
+        SetSelectedNode(null);
+        ShowSelectedControl(null);
+    }
+
+    private void OnCanvasMouseLeftButtonDown(object sender, MouseButtonEventArgs args)
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_mode == DesignerViewMode.Source || _renderInFlight || _dropInFlight || _viewport is null)
+            return;
+
+        if (!IsDisplayedFrameCurrent())
+        {
+            ClearSelectedControl();
+            return;
+        }
+
+        Point point = args.GetPosition(_viewport);
+        long generation = ++_selectionGeneration;
+        ClearSelectedControl();
+        long frameId = _displayedFrameId;
+        ITextSnapshot snapshot = _displayedSnapshot!;
+        string cssBufferStamp = _displayedCssBufferStamp;
+        string cssDiskStamp = _displayedCssDiskStamp;
+        double width = _displayedWidth;
+        double height = _displayedHeight;
+        double scale = _displayedScale;
+        var request = new CanvasRequest
+        {
+            RequestId = ++_requestId,
+            Operation = "select",
+            FrameId = frameId,
+            DropX = point.X,
+            DropY = point.Y
+        };
+        args.Handled = true;
+        _ = SelectCanvasPointAsync(request, snapshot, frameId, generation, cssBufferStamp, cssDiskStamp, width, height, scale);
+    }
+
+    private async System.Threading.Tasks.Task SelectCanvasPointAsync(CanvasRequest request, ITextSnapshot snapshot,
+        long frameId, long generation, string cssBufferStamp, string cssDiskStamp, double width, double height, double scale)
+    {
+        try
+        {
+            CanvasResponse response = await _worker.SendAsync(request).ConfigureAwait(false);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            bool selectionWasSuperseded = generation != _selectionGeneration;
+            bool responseDoesNotMatch = request.RequestId != response.RequestId || !response.Success || response.FrameId != frameId;
+            bool sourceChanged = !ReferenceEquals(snapshot, _buffer.CurrentSnapshot);
+            bool frameChanged = frameId != _displayedFrameId ||
+                !string.Equals(CaptureCurrentCssBufferStamp(), cssBufferStamp, StringComparison.Ordinal) ||
+                !string.Equals(GetResolvedCssDiskStamp(), cssDiskStamp, StringComparison.Ordinal) ||
+                !GeometryMatches(width, height, scale);
+            bool selectionIsStale = _disposed || _view.IsClosed || selectionWasSuperseded ||
+                responseDoesNotMatch || sourceChanged || frameChanged;
+            if (selectionIsStale)
+                return;
+
+            int? nodeIndex = response.SelectedNodeIndex;
+            CanvasSourceControl? control = nodeIndex is int index
+                ? _displayedSourceControls.FirstOrDefault(item => item.NodeIndex == index)
+                : null;
+            if (nodeIndex.HasValue && control is null)
+                return;
+
+            SnapshotPoint? viewPoint = null;
+            if (control is not null)
+            {
+                if (control.StartOffset < 0 || control.StartOffset >= control.EndOffset || control.EndOffset > snapshot.Length)
+                    return;
+
+                SnapshotPoint sourcePoint = new SnapshotPoint(snapshot, control.StartOffset);
+                viewPoint = _view.BufferGraph.MapUpToBuffer(
+                    sourcePoint,
+                    PointTrackingMode.Positive,
+                    PositionAffinity.Successor,
+                    _view.TextBuffer);
+                if (viewPoint is null)
+                    return;
+            }
+
+            SetSelectedNode(nodeIndex);
+            ShowSelectedControl(control);
+            if (control is null)
+                return;
+
+            if (_mode == DesignerViewMode.Split && !_htmlSourceSelected)
+                HtmlSourceSelectionRequested?.Invoke();
+            _view.Selection.Clear();
+            _view.Caret.MoveTo(viewPoint!.Value);
+            if (_mode == DesignerViewMode.Split && _sourceWorkspace.IsVisible)
+            {
+                _view.ViewScroller.EnsureSpanVisible(new SnapshotSpan(viewPoint.Value, 0), EnsureSpanVisibleOptions.MinimumScroll);
+                _view.VisualElement.Focus();
+            }
+        }
+        catch (Exception ex)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (!_disposed && generation == _selectionGeneration)
+                SetStatus($"Could not select the canvas control: {ex.Message}");
+        }
+    }
+
+    private bool IsDisplayedFrameCurrent()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_viewport is null || _displayedSnapshot is not ITextSnapshot snapshot ||
+            !ReferenceEquals(snapshot, _buffer.CurrentSnapshot) || !_viewport.IsVisible)
+            return false;
+
+        return GeometryMatches(_displayedWidth, _displayedHeight, _displayedScale) &&
+            string.Equals(CaptureCurrentCssBufferStamp(), _displayedCssBufferStamp, StringComparison.Ordinal) &&
+            string.Equals(GetResolvedCssDiskStamp(), _displayedCssDiskStamp, StringComparison.Ordinal);
+    }
+
+    private bool GeometryMatches(double width, double height, double scale)
+    {
+        return _viewport is not null &&
+            Math.Abs(_viewport.ActualWidth - width) <= 1 &&
+            Math.Abs(_viewport.ActualHeight - height) <= 1 &&
+            Math.Abs(VisualTreeHelper.GetDpi(_viewport).DpiScaleX - scale) <= 0.001;
     }
 
     private void InvalidateDropHint()
