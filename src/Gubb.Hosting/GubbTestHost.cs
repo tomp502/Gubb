@@ -340,32 +340,7 @@ public static partial class GubbTestHost
         {
             if (request.WaylandKeyboardProtocol != TestingProtocol.WaylandKeyboardProtocolName)
                 return new TestingObservation("unsupported", Detail: "The requested Wayland keyboard protocol is unsupported.");
-            TestingRequest ordinaryKeyboardRequest = request with
-            {
-                WaylandKeyboardProtocol = null,
-                AfterInputSequence = null
-            };
-            bool ordinaryObservation = ordinaryKeyboardRequest == new TestingRequest(request.Id);
-            bool comboBoxPopupKey = request.AfterInputSequence is null && request.Id is not null &&
-                ordinaryKeyboardRequest == new TestingRequest(request.Id)
-                {
-                    ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
-                    ComboBoxPopupKeyTarget = request.ComboBoxPopupKeyTarget
-                } && request.ComboBoxPopupKeyTarget is not null;
-            bool calendarDateKey = request.AfterInputSequence is null && request.Id is not null &&
-                ordinaryKeyboardRequest == new TestingRequest(request.Id)
-                {
-                    CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName,
-                    CalendarDateTarget = request.CalendarDateTarget,
-                    CalendarDateKeyTarget = request.CalendarDateKeyTarget
-                } && request.CalendarDateTarget is not null && request.CalendarDateKeyTarget is not null;
-            bool menuEscape = request.AfterInputSequence is null && request.Id is null &&
-                ordinaryKeyboardRequest == new TestingRequest
-                {
-                    MenuProtocol = TestingProtocol.MenuV2
-                };
-            if (!ordinaryObservation && !comboBoxPopupKey && !calendarDateKey && !menuEscape)
-                return new TestingObservation("invalid", Detail: "Wayland keyboard observation accepts an ordinary element ID, an exact ComboBox or DatePicker key target, or a registered menu Escape target.");
+            request = request with { WaylandKeyboardProtocol = null };
         }
         if (request.Id is "" || (request.X.HasValue != request.Y.HasValue) ||
             request.X is double x && (request.Id is null || !double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
