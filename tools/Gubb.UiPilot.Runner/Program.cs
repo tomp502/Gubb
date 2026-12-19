@@ -30,6 +30,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["status-bar-band"] = StatusBarBandCase.RunAsync,
     ["tabs-themes"] = TabsThemesCase.RunAsync,
     ["combined-gallery"] = CombinedGalleryCase.RunAsync,
+    ["gallery-themes"] = GalleryThemesCase.RunAsync,
     ["gallery-link"] = CombinedGalleryCase.RunLinkAsync,
     ["xp-caption-actions"] = CaptionActionsCase.RunXpAsync,
     ["win7-caption-actions"] = CaptionActionsCase.RunWindows7Async,
@@ -43,6 +44,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["button-semantics"] = ButtonSemanticsCase.RunAsync,
     ["button-space"] = ButtonSemanticsCase.RunSpaceAsync,
     ["data-grid-editing"] = DataGridEditingCase.RunAsync,
+    ["data-grid-wheel"] = DataGridWheelCase.RunAsync,
     ["data-grid-double-click"] = DataGridEditingCase.RunDoubleClickAsync,
     ["data-grid-empty-exit"] = DataGridEditingCase.RunEmptyExitAsync,
     ["data-grid-locks"] = DataGridEditingCase.RunLocksAsync,
@@ -50,6 +52,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["clipboard-shortcuts"] = ClipboardShortcutsCase.RunAsync,
     ["jobs-desk-quantity"] = JobsDeskQuantityCase.RunAsync,
     ["textarea"] = TextAreaCase.RunAsync,
+    ["textarea-key"] = TextAreaCase.RunKeyAsync,
     ["text-editor-themes"] = TextEditorThemesFindCase.RunAsync,
     ["text-editor-caret-clip"] = TextEditorCaretClipCase.RunAsync,
     ["text-editor-middle-scroll"] = TextEditorMiddleScrollCase.RunAsync,
@@ -88,8 +91,17 @@ if (OperatingSystem.IsLinux())
         return UsageError("--left-third is available only for authenticated Win32 app cases.");
     if (runnerArguments.Length != 3 || runnerArguments[1] != "--app" || !IsAbsoluteLinuxPath(runnerArguments[2]))
         return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
-    if (caseName is not ("counter" or "counter-inspect" or "calculator" or "button-semantics" or "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup"))
+    if (caseName is not (
+        "counter" or "counter-inspect" or "calculator" or "button-semantics" or
+        "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup" or
+        "picker-fields" or "status-bar-band" or "textarea-key"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
+    if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
+        return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
+    if (caseName == "status-bar-band" && childArguments is not ["--status-bar-band-form", "--min", "both"])
+        return UsageError("The Linux status-bar-band case requires -- --status-bar-band-form --min both; resize headroom is Win32-only.");
+    if (caseName == "textarea-key" && childArguments is not ["--textarea"])
+        return UsageError("The textarea-key case requires the opted-in --textarea fixture.");
     if (caseName == "button-semantics" && childArguments is not ["--button-semantics"])
         return UsageError("The button-semantics case requires -- --button-semantics.");
     if (caseName == "progress-bar-form" && childArguments is not ["--progress-bar-form"])
@@ -172,6 +184,15 @@ else if (runnerArguments is [_, "--app", var executable])
 
     if (caseName == "picker-fields" && childArguments is not ["--time-picker-form", "--test-proof"])
         return UsageError("The picker-fields case requires the opted-in --time-picker-form --test-proof fixture.");
+
+    if (caseName is "textarea-key" && childArguments is not ["--textarea"])
+        return UsageError("The textarea-key case requires the opted-in --textarea fixture.");
+
+    if (caseName is "gallery-themes" && childArguments is not ["--combined-themes"])
+        return UsageError("The gallery-themes case requires -- --combined-themes.");
+
+    if (caseName is "data-grid-wheel" && childArguments is not ["--data-grid-form", "--large"])
+        return UsageError("The data-grid-wheel case requires -- --data-grid-form --large.");
 
     if (caseName == "colour-picker-channel" && childArguments is not ["--colour-picker-form", "--test-proof"])
         return UsageError("The colour-picker-channel case requires the opted-in --colour-picker-form --test-proof fixture.");
@@ -875,8 +896,8 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, button-semantics, progress-bar-form, clipboard-form, sample-startup, catalogue-startup)");
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, button-semantics, progress-bar-form, clipboard-form, picker-fields, status-bar-band, textarea-key, sample-startup, catalogue-startup)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|clipboard-form|clipboard-shortcuts> --app <published-exe> --left-third [-- <child-arguments...>]");
 }

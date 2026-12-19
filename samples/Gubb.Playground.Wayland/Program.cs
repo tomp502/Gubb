@@ -735,14 +735,15 @@ if (args.Contains("--file-browser-form", StringComparer.Ordinal))
 
 if (args.Contains("--time-picker-form", StringComparer.Ordinal))
 {
-    if (args is not ["--time-picker-form"])
+    bool testProof = args is ["--time-picker-form", "--test-proof"];
+    if (!testProof && args is not ["--time-picker-form"])
     {
-        Console.Error.WriteLine("Use --time-picker-form by itself.");
+        Console.Error.WriteLine("Use --time-picker-form [--test-proof].");
         return 2;
     }
     try
     {
-        var sample = new TimePickerFormSample();
+        var sample = new TimePickerFormSample(testProof);
         WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, width: 800, height: 300, frame: UiFrameMode.GubbDrawn);
         return 0;
     }

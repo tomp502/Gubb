@@ -1,0 +1,14 @@
+using Gubb.UiPilot;
+
+internal static class GalleryThemesCase
+{
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        await window.ById("combined-theme-readout").ExpectTextAsync("Theme: Gubb Dark", token);
+
+        await CombinedGalleryCase.SelectThemeAsync(window, "Windows XP Blue", 1, 2, token);
+        await CombinedGalleryCase.SelectThemeAsync(window, "Windows 7", 2, 3, token);
+        await CombinedGalleryCase.SelectThemeAsync(window, "Gubb Light", 3, 0, token);
+    }
+}

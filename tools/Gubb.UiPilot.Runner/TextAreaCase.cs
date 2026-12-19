@@ -13,14 +13,11 @@ internal static class TextAreaCase
         GubbTestElement archivedCaption = window.ById("locked-notes-caption");
         GubbTestElement archived = window.ById("locked-notes");
 
-        await notesCaption.ClickAsync(token);
-        await notes.ExpectFocusedAsync(token);
+        await FocusEmptyNotesAsync(notesCaption, notes, token);
         await notes.TypeTextAsync(NotesText, token);
 
         GubbTestTextState edited = await notes.ReadTextStateAsync(token);
-        if (edited.Kind != "TextEditor" || edited.Text != NotesText || edited.TextLength != NotesText.Length ||
-            edited.CaretIndex != NotesText.Length || edited.SelectionStart != NotesText.Length || edited.SelectionLength != 0)
-            throw new InvalidOperationException("Working notes did not retain the typed text and collapsed end selection.");
+        RequireCollapsedText(edited, NotesText, "Working notes did not retain the typed text and collapsed end selection.");
 
         await notes.ExpectFocusedAsync(token);
         await window.PressAsync(GubbTestKey.Home, token);
@@ -115,6 +112,37 @@ internal static class TextAreaCase
         archivedState = await archived.ReadTextStateAsync(token);
         if (archivedState.Text != ArchivedText || archivedState.TextLength != ArchivedText.Length)
             throw new InvalidOperationException("Reading the working note changed the archived note contents.");
+    }
+
+    internal static async Task RunKeyAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement notes = window.ById("notes");
+
+        await FocusEmptyNotesAsync(window.ById("notes-caption"), notes, token);
+        await window.PressAsync(GubbTestKey.Digit7, token);
+
+        GubbTestTextState state = await notes.ReadTextStateAsync(token);
+        RequireCollapsedText(state, "7", "The focused TextArea did not retain physical Digit7 input with a collapsed caret at the end.");
+    }
+
+    private static async Task FocusEmptyNotesAsync(GubbTestElement caption, GubbTestElement notes,
+        CancellationToken token)
+    {
+        await caption.ClickAsync(token);
+        await notes.ExpectFocusedAsync(token);
+
+        GubbTestTextState state = await notes.ReadTextStateAsync(token);
+        if (state.Kind != "TextEditor" || state.Text != string.Empty || state.TextLength != 0 ||
+            state.CaretIndex != 0 || state.SelectionStart != 0 || state.SelectionLength != 0)
+            throw new InvalidOperationException("The working notes editor did not start empty with a collapsed caret at the beginning.");
+    }
+
+    private static void RequireCollapsedText(GubbTestTextState state, string expectedText, string errorMessage)
+    {
+        if (state.Kind != "TextEditor" || state.Text != expectedText || state.TextLength != expectedText.Length ||
+            state.CaretIndex != expectedText.Length || state.SelectionStart != expectedText.Length || state.SelectionLength != 0)
+            throw new InvalidOperationException(errorMessage);
     }
 
 }
