@@ -23,7 +23,7 @@ internal sealed partial class LinuxGubbTestSession
             !SameMenuHeader(element, freshElement, registration, attachment))
             throw new InvalidOperationException("The registered menu header changed during pointer calibration.");
 
-        (int inputX, int inputY) = map.ToInput(freshHitX, freshHitY);
+        (int inputX, int inputY) = map.ToInput(freshHitX, freshHitY, freshWayland.Geometry);
         (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
             freshWayland, freshWayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } movedWindow,
@@ -204,7 +204,7 @@ internal sealed partial class LinuxGubbTestSession
             return RefusedPopupAction(initial, row.PopupGeneration);
 
         await ClickTypedPointAsync(attempt, token,
-            (x, y, _) => ObserveComboBoxPopupAsync(row.Id, target with { X = x, Y = y }, null, attempt, token),
+            (x, y, _) => ObserveComboBoxPopupAsync(row.Id, target with { X = x ?? row.X, Y = y ?? row.Y }, null, attempt, token),
             observation => observation.ComboBoxPopup?.Action?.Row is { } admitted
                 ? (admitted.HitX, admitted.HitY) : null,
             observation => observation is { Status: "ok", Window: { Host: "Wayland", Handle: 0,
@@ -323,7 +323,7 @@ internal sealed partial class LinuxGubbTestSession
             freshPlacement != placement || candidate.Window is not { } window || candidate.Wayland is not { } wayland)
             throw new InvalidOperationException("The menu row or placement changed during pointer calibration.");
 
-        (int inputX, int inputY) = map.ToInput(hitX, hitY);
+        (int inputX, int inputY) = map.ToInput(hitX, hitY, wayland.Geometry);
         (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
             wayland, wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } movedWindow,
@@ -506,7 +506,7 @@ internal sealed partial class LinuxGubbTestSession
             !sameTarget(beforeCalibration, candidate) || getHit(candidate) is not { } candidateHit)
             throw new InvalidOperationException("The typed Wayland target changed during pointer calibration.");
 
-        (int inputX, int inputY) = map.ToInput(candidateHit.X, candidateHit.Y);
+        (int inputX, int inputY) = map.ToInput(candidateHit.X, candidateHit.Y, wayland.Geometry);
         (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(inputX, inputY,
             wayland, wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } movedWindow,
@@ -540,7 +540,7 @@ internal sealed partial class LinuxGubbTestSession
             !sameTarget(exact, confirmed))
             throw new InvalidOperationException("The typed Wayland admission changed before native input insertion.");
 
-        TestingWaylandInput evidence = new("unconfirmed", confirmedWayland.InputSequence, 0x110,
+        GubbTestWaylandInput evidence = new("unconfirmed", confirmedWayland.InputSequence, 0x110,
             ToEvent(motion), []);
         Update(attempt, step => step with { Phase = "local Linux typed pointer click", LogicalHitX = actualX, LogicalHitY = actualY });
         lock (InputGate)
@@ -684,12 +684,9 @@ internal sealed partial class LinuxGubbTestSession
         first is { MenuBarHeader: true, Enabled: true, Visible: true } left &&
         second is { MenuBarHeader: true, Enabled: true, Visible: true } right &&
         left.Id == right.Id && left.Kind == right.Kind && left.Scope == right.Scope &&
-        left.Identity == right.Identity && left.Attachment == right.Attachment &&
         left.MenuBarRegistrationId == registration && right.MenuBarRegistrationId == registration &&
         left.MenuBarAttachment == attachment && right.MenuBarAttachment == attachment &&
-        left.Left == right.Left && left.Top == right.Top && left.Width == right.Width && left.Height == right.Height &&
-        left.ClipLeft == right.ClipLeft && left.ClipTop == right.ClipTop &&
-        left.ClipWidth == right.ClipWidth && left.ClipHeight == right.ClipHeight;
+        left.Left == right.Left && left.Top == right.Top && left.Width == right.Width && left.Height == right.Height;
 
     private static GubbTestComboBoxPopupActionResult RefusedPopupAction(TestingObservation observation, long generation)
     {
