@@ -350,6 +350,7 @@ public class RangeSlider : Control
         return true;
     }
 
+    /// <inheritdoc />
     protected override bool OnNavigationKey(ControlNavigationKeyInput input)
     {
         VerifyOwnerThread();

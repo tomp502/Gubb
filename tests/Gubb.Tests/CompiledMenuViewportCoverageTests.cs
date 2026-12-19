@@ -152,8 +152,10 @@ public sealed class CompiledMenuViewportCoverageTests
 
         Calendar loaded = UiNode.EnumerateAllElements(root).OfType<Calendar>().Single();
         Assert.That(loaded.DisplayMonth, Is.EqualTo(new DateOnly(2025, 3, 1)));
-        Assert.That(loaded.SelectedDate, Is.Null);
-        Assert.That(loaded.TryGetVisibleDay(new DateOnly(2025, 3, 7), out _), Is.True);
+        DateOnly authoredDate = new(2025, 3, 7);
+        Assert.That(loaded.SelectedDate, Is.EqualTo(authoredDate));
+        Assert.That(loaded.TryGetVisibleDay(authoredDate, out Button? selectedDay), Is.True);
+        Assert.That(selectedDay!.Classes, Does.Contain("calendar-day-selected"));
         var resolver = new StyleResolver();
         Assert.That(resolver.Update(root), Is.True);
         Assert.That(resolver.GetEffective((UiElement)loaded.InternalChildren[0].InternalChildren[1], LayoutProperties.FlexGrow), Is.EqualTo(3d));

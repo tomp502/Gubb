@@ -4393,8 +4393,6 @@ internal sealed class ControlCoordinator : IDisposable
                 interactionGenerationBeforeCleanup, releaseInputRevision,
                 new(inputRevisionBeforeCleanup, focusRevisionBeforeCleanup), x, y, releasedPointerGestureBounds,
                 PointerGestureReleaseAdmission);
-        if (releasedPointerGestureOwner is { IsDisposed: false } && !preparedPointerGestureRelease)
-            releasedPointerGestureOwner.CancelPointerGesture(releasedPointerGestureIdentity);
         _activeButton = null;
         if (pointerGestureCaptureBeforeRelease is { } releasedPointerGestureCapture &&
             IsActivePointerGestureCapture(releasedPointerGestureCapture))
@@ -4404,6 +4402,19 @@ internal sealed class ControlCoordinator : IDisposable
         _activeControl = null;
         SetInputOwner(InputOwner.None);
         SetActivePath(null);
+        if (releasedPointerGestureOwner is { IsDisposed: false } && !preparedPointerGestureRelease)
+        {
+            Exception? releaseFailure = null;
+            try { _releaseContentPointerCapture?.Invoke(); }
+            catch (Exception error) { releaseFailure = error; }
+            try { releasedPointerGestureOwner.CancelPointerGesture(releasedPointerGestureIdentity); }
+            catch (Exception error)
+            {
+                releaseFailure = releaseFailure is null ? error : new AggregateException(releaseFailure, error);
+            }
+            if (releaseFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(releaseFailure).Throw();
+        }
         bool PointerGestureReleaseCurrent(Control owner) => !_disposed && disableStampBeforeEnsure?.IsCurrent == true &&
             _inputOwner == InputOwner.None && _activeControl is null &&
             _interactionGeneration == expectedGenerationAfterReset && _inputRevision == inputRevisionBeforeCleanup &&
@@ -6372,8 +6383,20 @@ internal sealed class ControlCoordinator : IDisposable
             _activeAttachmentVersion = 0;
             SetInputOwner(InputOwner.None);
             SetActivePath(null);
+            Exception? cancellationFailure = null;
+            try { _releaseContentPointerCapture?.Invoke(); }
+            catch (Exception error) { cancellationFailure = error; }
             if (!pointerGestureCapture.Owner.IsDisposed)
-                pointerGestureCapture.Owner.CancelPointerGesture(pointerGestureCapture.Identity);
+            {
+                try { pointerGestureCapture.Owner.CancelPointerGesture(pointerGestureCapture.Identity); }
+                catch (Exception error)
+                {
+                    cancellationFailure = cancellationFailure is null
+                        ? error : new AggregateException(cancellationFailure, error);
+                }
+            }
+            if (cancellationFailure is not null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancellationFailure).Throw();
             if (cancelDrag) _dragDrop?.Cancel(DragCompletionReason.CaptureLost);
             return;
         }

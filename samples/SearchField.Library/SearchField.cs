@@ -57,6 +57,8 @@ public sealed class SearchField : UiElement
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
         "example.search-field", static () => new SearchField(), DefaultStyleSheets);
 
+    protected override Control GetFocusTarget() => _query;
+
     protected override void DisposeCore()
     {
         Submitted = null;

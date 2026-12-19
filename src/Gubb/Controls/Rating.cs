@@ -123,9 +123,11 @@ public class Rating : CustomControl
         _previewValue = null;
     }
 
+    /// <inheritdoc />
     protected internal override void ObserveResolvedPointerPosition(CustomControlPointerPosition position) =>
         UpdateHoverPosition(position);
 
+    /// <inheritdoc />
     protected internal override void OnHoverChanged(bool hovered)
     {
         if (!hovered) ClearHoverPreview();
@@ -137,6 +139,7 @@ public class Rating : CustomControl
         base.OnEnabledChanged(previous, current);
     }
 
+    /// <inheritdoc />
     protected override void OnPointerActivated(CustomControlPointerPosition position)
     {
         UpdateHoverPosition(position);
@@ -144,6 +147,7 @@ public class Rating : CustomControl
         if (!IsDisposed) base.OnPointerActivated(position);
     }
 
+    /// <inheritdoc />
     protected override bool OnNavigationKey(ControlNavigationKeyInput input)
     {
         VerifyOwnerThread();

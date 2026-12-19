@@ -380,7 +380,7 @@ public sealed partial class UiWindow
 
         ContentMenuRegistration? registration = null;
         UiAnchoredMenuRegistration? publicRegistration = null;
-        Action<Button, long, bool> onClickDispatched = (button, _, completed) =>
+        Action<Button, long, bool> onClickDispatched = (button, dispatchIdentity, completed) =>
         {
             if (!completed || !ReferenceEquals(button, trigger) || registration is null) return;
             ControlCoordinator? coordinator = _coordinator;

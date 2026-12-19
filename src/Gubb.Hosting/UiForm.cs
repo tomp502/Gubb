@@ -269,7 +269,8 @@ public abstract class UiForm
         long initialAttachment = initialFocusTarget?.AttachmentVersion ?? 0;
         OnLoad(window);
         if (window.ClosedCleanlyDuringOpening) return;
-        if (initialFocusTarget is { IsDisposed: false, IsAttached: true } &&
+        if (initialFocusTarget is { IsDisposed: false } &&
+            initialFocusTarget.OwnerThreadId == Environment.CurrentManagedThreadId &&
             initialFocusTarget.AttachmentVersion == initialAttachment)
             window.ArmAuthoredAutofocus(initialFocusTarget, initialAttachment);
     }

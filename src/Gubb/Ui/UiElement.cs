@@ -1605,7 +1605,7 @@ public class UiElement : UiNode
 
     private bool IsFocusTargetDescendant(Control target)
     {
-        if (IsDisposed || !IsAttached || target.IsDisposed || !target.IsAttached) return false;
+        if (IsDisposed || target.IsDisposed || !target.IsAttached) return false;
         int? ownerThread = OwnerThreadId;
         if (ownerThread is null || target.OwnerThreadId != ownerThread)
             return false;

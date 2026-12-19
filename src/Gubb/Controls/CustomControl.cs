@@ -612,20 +612,7 @@ public abstract class CustomControl : Control
         VerifyOwnerThread();
         if (_pointerDragIdentity != identity || !IsPointerGestureCurrent(identity, currentRootStamp)) return false;
         if (!continuationCurrent()) return false;
-        try
-        {
-            OnPointerDragMoved(ToPointerPosition(x, y, bounds));
-        }
-        catch (Exception moveError)
-        {
-            try { CancelPointerGesture(identity); }
-            catch (Exception cancellationError)
-            {
-                throw new AggregateException("The pointer drag and its cancellation callback both failed.",
-                    moveError, cancellationError);
-            }
-            throw;
-        }
+        OnPointerDragMoved(ToPointerPosition(x, y, bounds));
         return IsPointerGestureCurrent(identity, currentRootStamp) && continuationCurrent();
     }
 
