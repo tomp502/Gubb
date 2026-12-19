@@ -52,12 +52,7 @@ internal sealed partial class WaylandNativeContext
         Action<UiFilePickerResult> completed)
     {
         Verify();
-        if (!systemAppearanceAttempted)
-        {
-            systemAppearanceAttempted = true;
-            systemAppearance = WaylandSystemAppearance.TryCreate();
-        }
-        if (systemAppearance is not { } portal)
+        if (GetDesktopBus() is not { } portal)
             throw new NotSupportedException("The desktop file chooser portal is unavailable on the user message bus.");
         return portal.StartFolderPicker(parentHandle, currentFolder, completed);
     }
@@ -163,6 +158,12 @@ internal sealed class WaylandNativeFolderPickerOperation : IDisposable
     private void HandleExported(string handle)
     {
         if (_finished) return;
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            Cancel();
+            return;
+        }
+
         try
         {
             string parent = $"wayland:{handle}";
@@ -207,6 +208,8 @@ internal sealed class WaylandNativeFolderPickerOperation : IDisposable
     private void Complete(UiFilePickerResult result)
     {
         if (_finished) return;
+        if (result.Status == UiFilePickerStatus.Selected && _cancellationToken.IsCancellationRequested)
+            result = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
         _finished = true;
         Exception? cleanupFailure = null;
         void TryCleanup(Action cleanup)

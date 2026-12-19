@@ -1286,7 +1286,8 @@ public sealed class UiContext : IDisposable
         _themeMode = theme.Mode;
         _lightTheme = theme.LightTheme;
         _darkTheme = theme.DarkThemeOverride;
-        RefreshSystemAppearance(advancePolicy: false);
+        if (_themeMode == UiThemeMode.FollowSystem)
+            RefreshSystemAppearance(advancePolicy: false);
         if (fixedThemeSheets is not null)
             _fixedThemeSheets = fixedThemeSheets;
         if (_themeMode == UiThemeMode.Fixed && _fixedThemeSheets is null)
