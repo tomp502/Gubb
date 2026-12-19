@@ -1800,10 +1800,9 @@ internal sealed class DesignerSurface : IDisposable
         }
 
         string cssBufferStamp;
-        List<CanvasCssDraft> cssDrafts;
         try
         {
-            cssDrafts = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
+            _ = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
         }
         catch (Exception ex)
         {
@@ -1827,13 +1826,6 @@ internal sealed class DesignerSurface : IDisposable
         {
             RequestId = ++_requestId,
             Operation = "move-probe",
-            FormPath = _formPath,
-            ProjectRoot = _projectRoot,
-            Html = snapshot.GetText(),
-            CssDrafts = cssDrafts,
-            Width = _displayedWidth,
-            Height = _displayedHeight,
-            Scale = scale,
             FrameId = frameId,
             NodeIndex = nodeIndex,
             DropX = probePoint.X,
