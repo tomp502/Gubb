@@ -155,8 +155,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private IDisposable? _findNextShortcut;
     private IDisposable? _findPreviousShortcut;
     private FolderLoadRequest? _folderLoad;
-    private long _folderRequestId;
-    private bool _openBusy;
     private bool _restoringSelection;
     private bool _updatingDocument;
     private bool _resettingFind;
@@ -311,7 +309,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void OpenFolder()
     {
-        if (_openBusy || _root.IsDisposed) return;
+        if (_folderLoad is not null || _root.IsDisposed) return;
         if (IsDirty)
         {
             SetStatus("Cannot open a project folder: save or revert the current sample changes first.");
@@ -323,9 +321,8 @@ internal sealed class ProjectWorkbenchView : IDisposable
             return;
         }
 
-        var request = new FolderLoadRequest(++_folderRequestId);
+        var request = new FolderLoadRequest();
         _folderLoad = request;
-        _openBusy = true;
         _openFolder.IsEnabled = false;
         RefreshProjectActions();
         _ = SelectFolderAsync(request, window);
@@ -430,10 +427,25 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void FinishFolderSelection(FolderLoadRequest request)
     {
-        if (ReferenceEquals(_folderLoad, request)) _folderLoad = null;
+        try { FinishFolderLoad(request); }
+        finally { request.Dispose(); }
+    }
+
+    private bool RetireFolderLoad(FolderLoadRequest request)
+    {
+        if (!ReferenceEquals(_folderLoad, request)) return false;
+
+        _folderLoad = null;
         request.Retire();
-        request.Dispose();
+        return true;
+    }
+
+    private bool FinishFolderLoad(FolderLoadRequest request)
+    {
+        if (!RetireFolderLoad(request)) return false;
+
         FinishFolderOpen();
+        return true;
     }
 
     private async Task LoadFolderAsync(FolderLoadRequest request, string folderPath)
@@ -466,10 +478,8 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void CompleteFolderLoad(FolderLoadRequest request, ReadOnlyProjectFolderSnapshot? snapshot, Exception? failure, bool cancelled)
     {
-        if (!ReferenceEquals(_folderLoad, request) || request.Id != _folderRequestId) return;
         cancelled |= request.IsCancellationRequested;
-        _folderLoad = null;
-        FinishFolderOpen();
+        if (!FinishFolderLoad(request)) return;
         if (!IsLiveWindow() || _root.IsDisposed) return;
         HideCancelScan();
         if (cancelled)
@@ -526,8 +536,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void FinishFolderOpen()
     {
-        _openBusy = false;
-        if (!_root.IsDisposed && _window is { State: UiWindowState.Open })
+        if (_folderLoad is null && !_root.IsDisposed && _window is { State: UiWindowState.Open })
             _openFolder.IsEnabled = true;
         RefreshProjectActions();
     }
@@ -535,9 +544,9 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private void RefreshProjectActions()
     {
         if (_root.IsDisposed) return;
-        bool enabled = _folderSnapshot is not null && _sampleProject is not null && !_openBusy && _folderLoad is null;
+        bool enabled = _folderSnapshot is not null && _sampleProject is not null && _folderLoad is null;
         bool wasEnabled = _openSample.IsEnabled;
-        if (wasEnabled && !enabled && !_openBusy && _folderLoad is null && _openSample.IsFocused &&
+        if (wasEnabled && !enabled && _folderLoad is null && _openSample.IsFocused &&
             IsLiveWindow() && _window is { State: UiWindowState.Open } window)
             window.TryFocus(_editor);
         _openSample.IsEnabled = enabled;
@@ -567,7 +576,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void OpenSample()
     {
-        if (_folderSnapshot is null || _sampleProject is null || _openBusy || _folderLoad is not null) return;
+        if (_folderSnapshot is null || _sampleProject is null || _folderLoad is not null) return;
         if (IsDirty)
         {
             SetStatus("Cannot reopen the sample: save or revert the current sample changes first.");
@@ -614,15 +623,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void CancelFolderLoad()
     {
-        ++_folderRequestId;
         FolderLoadRequest? request = _folderLoad;
-        _folderLoad = null;
-        if (request is not null)
-        {
-            request.Retire();
-            if (!request.IsScanning) request.Dispose();
-        }
-        _openBusy = false;
+        if (request is null) return;
+
+        RetireFolderLoad(request);
+        if (!request.IsScanning) request.Dispose();
     }
 
     internal void OnCloseRequested(System.ComponentModel.CancelEventArgs args)
@@ -1232,13 +1237,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
         private bool _retired;
         private bool _cancelled;
         private bool _scanning;
-        internal FolderLoadRequest(long id)
+        internal FolderLoadRequest()
         {
-            Id = id;
             _token = _cancellation.Token;
             _deliveryToken = _deliveryStop.Token;
         }
-        internal long Id { get; }
         internal CancellationToken Token => _token;
         internal CancellationToken DeliveryToken => _deliveryToken;
         internal bool IsRetired { get { lock (_gate) return _retired; } }

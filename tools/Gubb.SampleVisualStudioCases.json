@@ -486,14 +486,14 @@
         "line": 29,
         "function": "Main",
         "text": "string? testFixtureRoot = null;",
-        "sha256": "b601852c52e2f9cdaa3ff416171aeba71a328787c0dc531eaf864a53a5b34a2a"
+        "sha256": "12cc8a3cec3433498c807b0d1cc2712bd875a8140bdc679aba75299f86e2a077"
       },
       "ready": {
         "source": "samples/ProjectWorkbench/Program.cs",
         "line": 94,
         "function": "Main",
         "text": "context.Run();",
-        "sha256": "b601852c52e2f9cdaa3ff416171aeba71a328787c0dc531eaf864a53a5b34a2a"
+        "sha256": "12cc8a3cec3433498c807b0d1cc2712bd875a8140bdc679aba75299f86e2a077"
       },
       "windows": {
         "extraProfiles": [],
