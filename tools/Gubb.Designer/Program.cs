@@ -4676,7 +4676,7 @@ internal static partial class Program
         }
 
         private static bool SameCompiledNodes(CompiledUiDescription expected, CompiledUiDescription actual) =>
-            SameCompiledNodes(expected, actual, allowJoinedTextAt: null);
+            DesignerSourceEdits.SameCompiledNodes(expected, actual);
 
         private static bool SameCompiledNodes(CompiledUiDescription expected, CompiledUiDescription actual,
             (int NodeIndex, int ContentIndex)? allowJoinedTextAt)
@@ -4740,41 +4740,7 @@ internal static partial class Program
 
         private static bool InspectorCandidateMatches(CompiledUiDescription original, CompiledUiDescription candidate,
             int index, string source, string id, string classes, string width, string height)
-        {
-            if (original.RootNodeIndex != candidate.RootNodeIndex || original.Nodes.Count != candidate.Nodes.Count ||
-                (uint)index >= (uint)candidate.Nodes.Count) return false;
-            CompiledNodeDefinition before = original.Nodes[index];
-            CompiledNodeDefinition after = candidate.Nodes[index];
-            string? expectedId = id.Length == 0 ? null : id;
-            if (!string.Equals(after.Id, expectedId, StringComparison.Ordinal) ||
-                !string.Equals(DesignerSourceEdits.ReadAuthoredClassText(source, candidate, index), classes, StringComparison.Ordinal)) return false;
-            string[] expectedClasses = classes.Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries)
-                .Distinct(StringComparer.Ordinal).ToArray();
-            expectedClasses = expectedClasses.Concat(after.Kind switch
-            {
-                "slider" => ["gubb-slider"],
-                "rangeslider" => ["gubb-slider", "gubb-range-slider"],
-                "progress" => ["gubb-progress"],
-                "rating" => ["gubb-rating"],
-                "splitbutton" => ["gubb-split-button"],
-                "scrollbar" => ["gubb-scrollbar"],
-                _ => Array.Empty<string>()
-            }).Distinct(StringComparer.Ordinal).ToArray();
-            if (!expectedClasses.SequenceEqual(after.Classes, StringComparer.Ordinal)) return false;
-
-            foreach ((string property, string requested) in new[] { ("width", width), ("height", height) })
-            {
-                int count = after.InlineStyle.Count(declaration => declaration.Key == property);
-                if (count > 1 || (!string.IsNullOrWhiteSpace(requested)) != (count == 1)) return false;
-            }
-            if (!before.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height"))
-                    .SequenceEqual(after.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height")))) return false;
-
-            var expectedNode = new CompiledNodeDefinition(before.Kind, after.Id, before.Tag, after.Classes,
-                before.Properties, after.InlineStyle, before.Content, before.Events, before.IsInstanceBoundary);
-            return SameCompiledNodes(ReplaceNode(original, index, expectedNode), candidate);
-
-        }
+            => DesignerSourceEdits.InspectorCandidateMatches(original, candidate, index, source, id, classes, width, height);
 
         private void ReplaceSourceBeforePreviewRetirement(string expectedText, string replacementText)
         {
@@ -5714,8 +5680,8 @@ internal static partial class Program
                 catch (ArgumentException) { }
             }
             _authoredClasses.Text = classes;
-            _inlineWidth.Text = InlineDimensionText(node, "width");
-            _inlineHeight.Text = InlineDimensionText(node, "height");
+            _inlineWidth.Text = DesignerSourceEdits.InlineDimensionText(node, "width");
+            _inlineHeight.Text = DesignerSourceEdits.InlineDimensionText(node, "height");
         }
 
         private void RefreshMeasuredSize()
@@ -5786,18 +5752,6 @@ internal static partial class Program
             _ => false
         };
 
-        private static string InlineDimensionText(CompiledNodeDefinition node, string property)
-        {
-            CompiledStyleValue? declaration = node.InlineStyle.FirstOrDefault(value => value.Key == property);
-            if (declaration is null) return string.Empty;
-            string formatted = HtmlSourceWriter.FormatDeclarations([declaration]);
-            int separator = formatted.IndexOf(':');
-            if (separator < 0) return string.Empty;
-            string value = formatted[(separator + 1)..].Trim();
-            int important = value.LastIndexOf("!important", StringComparison.OrdinalIgnoreCase);
-            return important < 0 ? value : value[..important].TrimEnd();
-        }
-
         private void ApplyInspectorFields()
         {
             if (!TryCurrent(out CompiledUiDescription model) || _document is not { } document) return;
@@ -5823,50 +5777,10 @@ internal static partial class Program
 
             try
             {
-                string authoredClasses = DesignerSourceEdits.ReadAuthoredClassText(_source.Text, model, index);
-                string source = _source.Text;
-                (string Property, CompiledSourceLocation Location)[] existingDimensions = new[] { "width", "height" }
-                    .Where(property => node.InlineStyle.Any(value => value.Key == property))
-                    .Select(property =>
-                    {
-                        int itemIndex = Array.FindIndex(node.InlineStyle.ToArray(), value => value.Key == property);
-                        CompiledSourceLocation[] locations = model.SourceMap?.Locations.Where(location =>
-                            location.Kind == CompiledSourceRecordKind.InlineDeclaration && location.OwnerIndex == index &&
-                            location.ItemIndex == itemIndex).ToArray() ?? [];
-                        if (locations.Length != 1) throw new InvalidDataException($"The inline {property} source location is ambiguous.");
-                        return (Property: property, Location: locations[0]);
-                    })
-                    .OrderByDescending(item => item.Location.Line)
-                    .ThenByDescending(item => item.Location.Column)
-                    .ToArray();
-                foreach (var item in existingDimensions)
-                {
-                    string requested = item.Property == "width" ? width : height;
-                    string previous = InlineDimensionText(node, item.Property);
-                    if (!string.Equals(previous, requested, StringComparison.Ordinal))
-                        source = DesignerSourceEdits.SetInlineStyleProperty(source, model, index, item.Property, requested);
-                }
-                foreach (string property in new[] { "width", "height" })
-                {
-                    if (node.InlineStyle.Any(value => value.Key == property)) continue;
-                    string requested = property == "width" ? width : height;
-                    if (!string.IsNullOrWhiteSpace(requested))
-                        source = DesignerSourceEdits.SetInlineStyleProperty(source, model, index, property, requested);
-                }
-
-                if (!string.Equals(existingId, replacementId, StringComparison.Ordinal))
-                    source = DesignerSourceEdits.SetAuthoredIdOrClass(source, model, index, "id",
-                        replacementId.Length == 0 ? null : replacementId);
-                if (!string.Equals(authoredClasses, classes, StringComparison.Ordinal))
-                {
-                    CompiledUiDescription identityUpdatedModel = string.Equals(existingId, replacementId, StringComparison.Ordinal)
-                        ? model
-                        : RelativeCssEditMode
-                            ? CompileRelativeHtmlEdit(source, _sourcePath ?? _path.Text.Trim()).Description
-                            : CompileSource(source, _sourcePath ?? _path.Text.Trim()).Description;
-                    source = DesignerSourceEdits.SetAuthoredIdOrClass(source, identityUpdatedModel, index, "class",
-                        classes.Length == 0 ? null : classes);
-                }
+                string source = DesignerSourceEdits.ApplyIdentitySizeFields(_source.Text, model, index,
+                    replacementId, classes, width, height, identitySource => RelativeCssEditMode
+                        ? CompileRelativeHtmlEdit(identitySource, _sourcePath ?? _path.Text.Trim()).Description
+                        : CompileSource(identitySource, _sourcePath ?? _path.Text.Trim()).Description);
                 if (string.Equals(source, _source.Text, StringComparison.Ordinal))
                 {
                     SetStatus("Inspector fields are unchanged.");
