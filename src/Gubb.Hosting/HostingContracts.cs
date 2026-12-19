@@ -2628,13 +2628,8 @@ public sealed partial class UiWindow : IDisposable
         _renderSession = _rendering.Factory.Create(native.Target, _binding);
         if (_binding is IUiCanvasContentBinding sessionCanvasBinding && _renderSession is IVulkanCanvasSession canvasSession)
             sessionCanvasBinding.SetSuspend(canvasSession.SuspendCanvas);
-        _coordinator = Content.Arrange is { } arrange
-            ? new ControlCoordinator(Content.Root, arrange, Changed, _renderSession.PrepareEditor, _renderSession.PrepareTextBox,
-                () => _native?.ReleaseHostedPointerCapture(), measureText: _renderSession.MeasureText, classifiedChanged: Changed)
-            : new ControlCoordinator(Content.Root, Changed,
-                _renderSession.PrepareText, _renderSession.PrepareInline, _renderSession.PrepareEditor, _renderSession.MeasureText,
-                _renderSession.MeasureInlineMaxContent, _renderSession.MeasureInlineIntrinsic, _renderSession.PrepareTextBox,
-                () => _native?.ReleaseHostedPointerCapture(), classifiedChanged: Changed);
+        _coordinator = CreateHostedCoordinator(Content.Root, Changed, _renderSession, Content.Arrange,
+            styleViewport: null, includeWindowCallbacks: true);
         _coordinator.BindDragDrop(_dragDrop);
         _coordinator.BindNumericRepeat(NumericRepeatChanged);
         _coordinator.FocusAdmission = PromptFocusAdmission;
@@ -2648,6 +2643,26 @@ public sealed partial class UiWindow : IDisposable
             UpdateCoordinator(refreshedGeometry.Public.ContentBounds);
         if (_state != UiWindowState.Open)
             throw new InvalidOperationException("The window closed while it was being initialised.");
+    }
+
+    private ControlCoordinator CreateHostedCoordinator(UiRoot root, Action changed,
+        IUiRenderSession renderSession, Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? arrange,
+        LogicalBounds? styleViewport, bool includeWindowCallbacks)
+    {
+        Action? releaseContentPointerCapture = includeWindowCallbacks
+            ? () => _native?.ReleaseHostedPointerCapture()
+            : null;
+        Action<UiNode, UiChangeKind>? classifiedChanged = includeWindowCallbacks ? Changed : null;
+
+        if (arrange is not null)
+            return new ControlCoordinator(root, arrange, changed, renderSession.PrepareEditor,
+                renderSession.PrepareTextBox, releaseContentPointerCapture,
+                measureText: renderSession.MeasureText, classifiedChanged: classifiedChanged);
+
+        return new ControlCoordinator(root, changed, renderSession.PrepareText, renderSession.PrepareInline,
+            renderSession.PrepareEditor, renderSession.MeasureText, renderSession.MeasureInlineMaxContent,
+            renderSession.MeasureInlineIntrinsic, renderSession.PrepareTextBox, releaseContentPointerCapture,
+            classifiedChanged, styleViewport);
     }
     internal void Show()
     {

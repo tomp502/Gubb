@@ -30,13 +30,16 @@ internal interface IPopupSession : IDisposable
     PopupOpenResult TryOpen(PopupOperationContext context);
     bool Observe(PopupOperationContext context);
     PopupRouteResult RouteKey(PopupOperationContext context, PopupKey key, bool repeat,
-        bool shift, bool control, bool alt, bool super);
+        bool shift, bool control, bool alt, bool super, PopupCoordinatorKeyRoute? ordinaryRoute = null);
     PopupRouteResult RouteKeyRelease(PopupOperationContext context, PopupKey key);
     PopupRouteResult RouteText(PopupOperationContext? context, string text, bool repeat,
-        bool control, bool alt, bool super);
+        bool control, bool alt, bool super, PopupCoordinatorTextRoute? ordinaryRoute = null);
     PopupRouteResult RoutePointer(PopupOperationContext context, PopupPointerEvent input,
-        MenuPointerButton button, double x, double y, bool canContinueNativeInput);
-    PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y, double dx, double dy, bool shift);
+        MenuPointerButton button, double x, double y, bool canContinueNativeInput,
+        bool shift = false, bool control = false, bool alt = false, bool super = false,
+        PointerClickInfo? clickInfo = null);
+    PopupRouteResult RouteWheel(PopupOperationContext context, double x, double y, double dx, double dy,
+        bool shift, bool control = false, bool alt = false, bool super = false);
     bool ConsumeMatchingRelease(MenuPointerButton button);
     bool HasConsumedRelease(MenuPointerButton button);
     void CancelConsumedReleases();

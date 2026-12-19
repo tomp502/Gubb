@@ -1661,15 +1661,8 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool IsCurrentPopupOwner(PopupOpenRequest request)
     {
         VerifyOwnerThread();
-        if (_disposed || request.Owner.IsDisposed || request.Owner.AttachmentVersion != request.AttachmentVersion || !request.Owner.OwnerThreadId.HasValue ||
-            request.Owner.OwnerThreadId != _ownerThreadId || !IsInRoot(request.Owner) || !request.Owner.IsEnabled ||
-            request.FocusTarget.IsDisposed || request.FocusTarget.AttachmentVersion != request.FocusAttachmentVersion ||
-            request.FocusTarget.OwnerThreadId != _ownerThreadId || !_controls.Contains(request.FocusTarget, ReferenceEqualityComparer.Instance) ||
-            !IsEnabled(request.FocusTarget) || !HasPlacement(request.FocusTarget) || TabView.TryGetHiddenPageOwner(this, request.FocusTarget, out _)) return false;
-        bool ownerRegistered = request.Owner is Control ownerControl
-            ? _controls.Contains(ownerControl, ReferenceEqualityComparer.Instance)
-            : _elements.Contains(request.Owner, ReferenceEqualityComparer.Instance);
-        return ownerRegistered && request.Owner.IsCurrentPopupOpenRequest(request);
+        ArgumentNullException.ThrowIfNull(request);
+        return IsCurrentPopupOwnerAdmission(request);
     }
 
     internal long PopupOwnerRevision(UiElement owner) => owner.PopupOpenRevision;

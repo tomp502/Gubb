@@ -4,6 +4,9 @@ using Gubb.Layout;
 
 namespace Gubb.Ui;
 
+internal delegate ControlCoordinator PopupCoordinatorFactory(UiRoot root, Action changed,
+    LogicalBounds styleViewport);
+
 internal class PopupOpenRequest : IDisposable
 {
     private readonly (UiElement Element, long AttachmentVersion, double ScrollX, double ScrollY)[] _ancestors;
@@ -124,13 +127,15 @@ internal class PopupOpenRequest : IDisposable
         FocusTarget.DisableRevision == _focusTargetDisableRevision;
 
     internal IPopupSession CreateSession(PlainTextPreparer? prepareText,
-        TextContentMeasurer? measureText, Action changed)
+        TextContentMeasurer? measureText, Action changed, PopupCoordinatorFactory? createCoordinator = null)
     {
         if (!IsPublicPopup) return Owner.CreatePopupSession(this, prepareText, measureText, changed);
         Func<AnchoredPopup, UiElement> createContent = _popupContentFactory ??
             throw new ObjectDisposedException(nameof(PopupOpenRequest));
+        PopupCoordinatorFactory coordinatorFactory = createCoordinator ??
+            throw new InvalidOperationException("A public popup requires the current renderer's control coordinator factory.");
         _popupContentFactory = null;
-        return new AnchoredPopupSession(this, createContent, prepareText, measureText, changed);
+        return new AnchoredPopupSession(this, createContent, coordinatorFactory, changed);
     }
 
     private bool IsCurrent() => IsLifetimeCurrent && Coordinator.IsCurrentPopupOwner(this);
