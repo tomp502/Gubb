@@ -6,6 +6,7 @@ using Gubb.Compilation;
 using Gubb.Contracts.Hosting;
 using Gubb.Controls;
 using Gubb.Designer;
+using Gubb.Designer.CanvasProtocol;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Html;
@@ -600,6 +601,169 @@ public sealed class DesignerManagedConformanceTests
         }));
         Assert.That(result.Nodes.Single(node => node.Id == "first").Content.OfType<CompiledContent.Text>().Single().Value, Is.EqualTo("First"));
         Assert.That(result.Nodes.Single(node => node.Id == "last").Content.OfType<CompiledContent.Text>().Single().Value, Is.EqualTo("Last"));
+    }
+
+    [Test]
+    public void Designer_canvas_duplicate_remaps_only_scrollbar_links_inside_the_copied_pair()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "form.html");
+        const string source = """
+            <div id="form" style="display:block;width:500px;height:300px">
+              <div id="external-viewport" data-gubb-scrollviewport="true" style="display:block;height:100px"><div style="display:block"><div style="display:block;height:200px">External content</div></div></div>
+              <div id="pair" style="display:block;width:280px;height:180px">
+                <div id="local-viewport" data-gubb-scrollviewport="true" style="display:block;height:120px"><div style="display:block"><div style="display:block;height:240px">Local content</div></div></div>
+                <div id="local-bar" data-gubb-scrollbar="true" data-gubb-viewport="local-viewport" data-gubb-orientation="vertical" style="display:block;width:14px;height:120px"></div>
+                <div id="external-bar" data-gubb-scrollbar="true" data-gubb-viewport="external-viewport" data-gubb-orientation="vertical" style="display:block;width:14px;height:100px"></div>
+              </div>
+            </div>
+            """;
+        File.WriteAllText(path, source, new UTF8Encoding(false));
+
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, path);
+        int pairIndex = IndexOf(original, "pair");
+        var worker = CreateDesignerCanvasWorker();
+        try
+        {
+            CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 1,
+                Operation = "render",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 500,
+                Height = 300,
+                Scale = 1
+            });
+            Assert.That(rendered.Success, Is.True, rendered.Error);
+
+            CanvasResponse duplicated = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 2,
+                Operation = "structure",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 500,
+                Height = 300,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                NodeIndex = pairIndex,
+                StructureEdit = new CanvasStructureEdit { Kind = "duplicate" }
+            });
+            Assert.That(duplicated.Success, Is.True, duplicated.Error);
+            Assert.That(duplicated.Replacement, Is.Not.Null);
+
+            string updatedSource = source.Remove(duplicated.Replacement!.Offset, duplicated.Replacement.Length)
+                .Insert(duplicated.Replacement.Offset, duplicated.Replacement.Text);
+            CompiledUiDescription updated = HtmlUiCompiler.Compile(updatedSource, path);
+            Assert.That(updated.Nodes.Count(node => node.Id == "pair"), Is.EqualTo(1));
+            Assert.That(updated.Nodes.Count(node => node.Id == "local-viewport"), Is.EqualTo(1));
+            Assert.That(updated.Nodes.Count(node => node.Id == "local-bar"), Is.EqualTo(1));
+            Assert.That(updated.Nodes.Count(node => node.Id == "external-viewport"), Is.EqualTo(1));
+            Assert.That(updated.Nodes.Count(node => node.Id == "external-bar"), Is.EqualTo(1));
+
+            CompiledNodeDefinition[] copiedNodes = updated.Nodes.Where(node => node.Id is not null &&
+                node.Id.StartsWith("designer", StringComparison.Ordinal)).ToArray();
+            CompiledNodeDefinition copiedPair = copiedNodes.Single(node => node.Kind == "element" && node.Tag == "div");
+            Assert.That(copiedPair.Id, Does.StartWith("designer"));
+            CompiledNodeDefinition copiedViewport = copiedNodes.Single(node => node.Kind == "scrollviewport");
+            CompiledNodeDefinition copiedLocalBar = copiedNodes.Single(node => node.Kind == "scrollbar" &&
+                Equals(node.Properties.Single(property => property.Key == "viewport-id").Value.Value,
+                    copiedViewport.Id));
+            CompiledNodeDefinition copiedExternalBar = copiedNodes.Single(node => node.Kind == "scrollbar" &&
+                Equals(node.Properties.Single(property => property.Key == "viewport-id").Value.Value,
+                    "external-viewport"));
+            Assert.That(copiedExternalBar.Id, Is.Not.EqualTo("external-bar"));
+            Assert.That(updated.Nodes.Single(node => node.Id == "external-bar").Properties
+                .Single(property => property.Key == "viewport-id").Value.Value, Is.EqualTo("external-viewport"));
+
+            using PreparedUi prepared = CompiledUiLoader.Prepare(updated);
+            ScrollViewport originalViewport = prepared.Instance.Find<ScrollViewport>("local-viewport")!;
+            ScrollBar originalBar = prepared.Instance.Find<ScrollBar>("local-bar")!;
+            Assert.That(originalBar.Viewport, Is.SameAs(originalViewport));
+            Assert.That(prepared.Instance.Find<ScrollBar>(copiedLocalBar.Id!)!.Viewport,
+                Is.SameAs(prepared.Instance.Find<ScrollViewport>(copiedViewport.Id!)!));
+            Assert.That(prepared.Instance.Find<ScrollBar>(copiedExternalBar.Id!)!.Viewport,
+                Is.SameAs(prepared.Instance.Find<ScrollViewport>("external-viewport")!));
+        }
+        finally
+        {
+            worker.Dispose();
+        }
+    }
+
+    [TestCase("width:90px;height:30px;color:#123456", 10, 10, "100px", "40px")]
+    [TestCase("height:30px;color:#123456;width:90px", 10, 10, "100px", "40px")]
+    [TestCase("width:90px;color:#123456", 10, 0, "100px", "")]
+    [TestCase("height:30px;color:#123456", 0, 10, "", "40px")]
+    public void Designer_canvas_resize_preserves_source_while_editing_each_authored_dimension(
+        string style, double changeWidth, double changeHeight, string expectedWidth, string expectedHeight)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "form.html");
+        string source = $"""
+            <div id="form" style="display:block;width:300px;height:200px">
+              <div id="resizable" style="{style}">Box</div>
+              <p id="other">Keep this text.</p>
+            </div>
+            """;
+        File.WriteAllText(path, source, new UTF8Encoding(false));
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, path);
+        int resizeIndex = IndexOf(original, "resizable");
+        var worker = CreateDesignerCanvasWorker();
+        try
+        {
+            CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 1,
+                Operation = "render",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 200,
+                Scale = 1
+            });
+            Assert.That(rendered.Success, Is.True, rendered.Error);
+
+            CanvasResponse resized = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 2,
+                Operation = "structure",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 200,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                NodeIndex = resizeIndex,
+                StructureEdit = new CanvasStructureEdit
+                {
+                    Kind = "resize",
+                    ChangeWidth = changeWidth,
+                    ChangeHeight = changeHeight
+                }
+            });
+            Assert.That(resized.Success, Is.True, resized.Error);
+            Assert.That(resized.Replacement, Is.Not.Null);
+
+            string updatedSource = source.Remove(resized.Replacement!.Offset, resized.Replacement.Length)
+                .Insert(resized.Replacement.Offset, resized.Replacement.Text);
+            Assert.That(updatedSource, Does.Contain("<p id=\"other\">Keep this text.</p>"));
+            CompiledUiDescription updated = HtmlUiCompiler.Compile(updatedSource, path);
+            CompiledNodeDefinition node = updated.Nodes.Single(item => item.Id == "resizable");
+            Assert.That(DesignerSourceEdits.InlineDimensionText(node, "width"), Is.EqualTo(expectedWidth));
+            Assert.That(DesignerSourceEdits.InlineDimensionText(node, "height"), Is.EqualTo(expectedHeight));
+            Assert.That(node.InlineStyle.Single(item => item.Key == "color").Value.Value,
+                Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+        }
+        finally
+        {
+            worker.Dispose();
+        }
     }
 
     [Test]
@@ -1239,6 +1403,18 @@ public sealed class DesignerManagedConformanceTests
 
     private static int IndexOf(CompiledUiDescription model, string? id) =>
         model.Nodes.Select((node, index) => (node, index)).Single(pair => pair.node.Id == id).index;
+
+    private static IDisposable CreateDesignerCanvasWorker()
+    {
+        Type workerType = DesignerProgramType().GetNestedType("VisualStudioCanvasWorker", BindingFlags.NonPublic)!;
+        return (IDisposable)Activator.CreateInstance(workerType, nonPublic: true)!;
+    }
+
+    private static CanvasResponse RunDesignerCanvas(IDisposable worker, CanvasRequest request)
+    {
+        MethodInfo handle = worker.GetType().GetMethod("Handle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return (CanvasResponse)handle.Invoke(worker, [request])!;
+    }
 
     private static Type DesignerProgramType() => typeof(DesignerSourceEdits).Assembly.GetType("Gubb.Designer.Program", throwOnError: true)!;
 

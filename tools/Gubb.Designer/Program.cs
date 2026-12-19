@@ -4174,7 +4174,7 @@ internal static partial class Program
             {
                 "label" => new CompiledNodeDefinition("label", id, "label", inlineStyle: styles, content: [CompiledContent.TextRun("New label")]),
                 "rating" => new CompiledNodeDefinition("rating", id, "div",
-                    properties: [new("value", CompiledValue.From(0)), new("maximum", CompiledValue.From(5))],
+                    properties: [new("maximum", CompiledValue.From(5)), new("value", CompiledValue.From(0))],
                     inlineStyle: styles),
                 "button" => new CompiledNodeDefinition("button", id, "button", content: [CompiledContent.TextRun("New button")], events: [new("Click", NoopHandler)]),
                 "textbox" => new CompiledNodeDefinition("textbox", id, "input", properties: [new("text", CompiledValue.From(""))], inlineStyle: styles),

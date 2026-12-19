@@ -93,6 +93,47 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
     }
 
     [Test]
+    public void Derived_rangeslider_that_is_adopted_during_range_notification_is_not_given_the_authored_selection()
+    {
+        var foreignOwner = new UiElement();
+        AdoptedRangeSlider? slider = null;
+        try
+        {
+            CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+                .UseControlFactory<AdoptedRangeSlider>("rangeslider", _ =>
+                {
+                    slider = new AdoptedRangeSlider(foreignOwner);
+                    return slider;
+                });
+            var description = new CompiledUiDescription(
+            [
+                new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+                new CompiledNodeDefinition("rangeslider", id: "range", tag: "div", properties:
+                [
+                    new CompiledPropertyValue("minimum", CompiledValue.From(0d)),
+                    new CompiledPropertyValue("maximum", CompiledValue.From(50d)),
+                    new CompiledPropertyValue("lower-value", CompiledValue.From(10d)),
+                    new CompiledPropertyValue("upper-value", CompiledValue.From(40d))
+                ])
+            ]);
+
+            Assert.Throws<InvalidOperationException>(() => CompiledUiLoader.Prepare(description, registry: registry));
+
+            Assert.That(slider, Is.Not.Null);
+            Assert.That(slider!.Parent, Is.SameAs(foreignOwner));
+            Assert.That(slider.IsDisposed, Is.False);
+            Assert.That((slider.Minimum, slider.Maximum), Is.EqualTo((0, 50)));
+            Assert.That((slider.LowerValue, slider.UpperValue), Is.EqualTo((0, 50)),
+                "The loader must refuse the factory result after SetRange notifies its owner, before applying the authored 10–40 selection.");
+            Assert.That(slider.Selections, Is.EqualTo(new[] { (0, 50) }));
+        }
+        finally
+        {
+            foreignOwner.Dispose();
+        }
+    }
+
+    [Test]
     public void Incompatible_registered_toggle_factory_is_rejected_and_retires_its_fresh_result()
     {
         UiElement? invalidCandidate = null;
@@ -1071,6 +1112,23 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             DateOnly initialMonth = DisplayMonth;
             DisplayMonth = initialMonth.AddMonths(1);
             DisplayMonth = initialMonth;
+        }
+    }
+
+    private sealed class AdoptedRangeSlider : RangeSlider
+    {
+        private readonly UiElement _foreignOwner;
+
+        internal List<(int Lower, int Upper)> Selections { get; } = [];
+
+        internal AdoptedRangeSlider(UiElement foreignOwner)
+        {
+            _foreignOwner = foreignOwner;
+            SelectionChanged += (_, args) =>
+            {
+                Selections.Add((args.LowerValue, args.UpperValue));
+                _foreignOwner.AddChild(this);
+            };
         }
     }
 
