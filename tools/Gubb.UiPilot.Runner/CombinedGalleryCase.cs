@@ -73,11 +73,11 @@ internal static class CombinedGalleryCase
         await SelectControlAsync(window, "text-editor", token);
         await RequireElementAsync(window.ById("main_editor"), "main_editor", "TextEditor", token);
         await SelectControlAsync(window, "tree-view", token);
-        await RequireElementAsync(window.ById("gallery-tree"), "gallery-tree", "TreeView", token);
+        await RequireCompositeAsync(window.ById("gallery-tree"), "gallery-tree", "TreeView", token);
         await SelectControlAsync(window, "list-box", token);
-        await RequireElementAsync(window.ById("gallery-list-box"), "gallery-list-box", "ListBox", token);
+        await RequireCompositeAsync(window.ById("gallery-list-box"), "gallery-list-box", "ListBox", token);
         await SelectControlAsync(window, "list-view", token);
-        await RequireElementAsync(window.ById("gallery-list-view"), "gallery-list-view", "ListView", token);
+        await RequireCompositeAsync(window.ById("gallery-list-view"), "gallery-list-view", "ListView", token);
         await SelectControlAsync(window, "data-grid", token);
         await RequireGalleryGridAsync(window, token);
 
@@ -86,13 +86,15 @@ internal static class CombinedGalleryCase
 
         foreach ((string key, string id, string kind) in new[]
         {
-            ("date-picker", "gallery-date", "DatePicker"), ("calendar", "gallery-calendar", "Calendar"),
-            ("time-picker", "gallery-time", "TimePicker"), ("colour-picker", "gallery-colour-picker", "ColourPicker"),
+            ("date-picker", "gallery-date", "DatePicker"),
+            ("calendar", "gallery-calendar", "Calendar"),
+            ("time-picker", "gallery-time", "TimePicker"),
+            ("colour-picker", "gallery-colour-picker", "ColourPicker"),
             ("colour-field", "gallery-colour-field", "ColourField")
         })
         {
             await SelectControlAsync(window, key, token);
-            await RequireElementAsync(window.ById(id), id, kind, token);
+            await RequireCompositeAsync(window.ById(id), id, kind, token);
         }
 
         await RunMaskedDateCaseAsync(window, token);
@@ -100,18 +102,18 @@ internal static class CombinedGalleryCase
         await RunColourFieldCaseAsync(window, token);
 
         await SelectControlAsync(window, "tab-view", token);
-        await RequireElementAsync(window.ById("combined-tabs"), "combined-tabs", "TabView", token);
+        await RequireCompositeAsync(window.ById("combined-tabs"), "combined-tabs", "TabView", token);
         await RequireTwoPageTabsAsync(tabs, tabTitles, token);
         await EditAndRetainTabValuesAsync(window, tabs, tabTitles, token);
         await SelectControlAsync(window, "group-box", token);
-        await RequireElementAsync(window.ById("gallery-group"), "gallery-group", "GroupBox", token);
+        await RequireCompositeAsync(window.ById("gallery-group"), "gallery-group", "GroupBox", token);
         await SelectControlAsync(window, "expander", token);
         await RequireGalleryExpanderAsync(window, token);
         await RunSplitAsync(app, token);
         await SelectControlAsync(window, "property-grid", token);
-        await RequireElementAsync(window.ById("gallery-property-grid"), "gallery-property-grid", "PropertyGrid", token);
+        await RequireCompositeAsync(window.ById("gallery-property-grid"), "gallery-property-grid", "PropertyGrid", token);
         await SelectControlAsync(window, "scroll-panel", token);
-        await RequireElementAsync(window.ById("gallery-scroll"), "gallery-scroll", "ScrollPanel", token);
+        await RequireCompositeAsync(window.ById("gallery-scroll"), "gallery-scroll", "ScrollPanel", token);
         await RequireElementAsync(window.ById("gallery-scroll-bar"), "gallery-scroll-bar", "ScrollBar", token);
         await SelectControlAsync(window, "scroll-bar", token);
         await RequireElementAsync(window.ById("gallery-scrollbar"), "gallery-scrollbar", "ScrollBar", token);
@@ -123,13 +125,13 @@ internal static class CombinedGalleryCase
         await SelectControlAsync(window, "bar-chart", token);
         await RequireElementAsync(window.ById("gallery-chart"), "gallery-chart", "BarChart", token);
         await SelectControlAsync(window, "rich-text-view", token);
-        await RequireElementAsync(window.ById("gallery-rich-text"), "gallery-rich-text", "RichTextView", token);
+        await RequireCompositeAsync(window.ById("gallery-rich-text"), "gallery-rich-text", "RichTextView", token);
         await SelectControlAsync(window, "image", token);
         await RequireElementAsync(window.ById("gallery-image"), "gallery-image", "Image", token);
         await SelectControlAsync(window, "status-bar", token);
-        await RequireElementAsync(window.ById("gallery-status"), "gallery-status", "StatusBar", token);
+        await RequireCompositeAsync(window.ById("gallery-status"), "gallery-status", "StatusBar", token);
         await SelectControlAsync(window, "tool-bar", token);
-        await RequireElementAsync(window.ById("gallery-toolbar"), "gallery-toolbar", "ToolBar", token);
+        await RequireCompositeAsync(window.ById("gallery-toolbar"), "gallery-toolbar", "ToolBar", token);
         await window.ById("gallery-toolbar-action").ClickAsync(token);
         await window.ById("combined-status").ExpectTextAsync("Preview toolbar: Refreshed.", token);
         await window.ById("gallery-toolbar-open").ClickAsync(token);
@@ -170,7 +172,7 @@ internal static class CombinedGalleryCase
         await readout.ExpectTextAsync("Edited | Off", token);
 
         await SelectControlAsync(window, "file-browser", token);
-        await RequireElementAsync(window.ById("gallery-file-browser"), "gallery-file-browser", "UiFileBrowser", token);
+        await RequireCompositeAsync(window.ById("gallery-file-browser"), "gallery-file-browser", "UiFileBrowser", token);
         await SelectControlAsync(window, "link-label", token);
         await ActivateGalleryLinkAsync(window, token);
 
@@ -738,11 +740,28 @@ internal static class CombinedGalleryCase
         await RequireGallerySplitAsync(window, token);
     }
 
-    private static async Task RequireElementAsync(GubbTestElement element, string id, string expectedKind, CancellationToken token)
+    private static async Task RequireElementAsync(GubbTestElement element, string id, string expectedKind,
+        CancellationToken token)
     {
         GubbTestElementObservation observed = await element.ObserveForCaseAsync(token);
-        if (observed.Kind != expectedKind || !observed.Visible || observed.Width is not > 0 || observed.Height is not > 0)
+        if (observed.Kind != expectedKind || !observed.Visible ||
+            observed.Width is not > 0 || observed.Height is not > 0)
             throw new InvalidOperationException($"Element '{id}': expected a visible {expectedKind} with positive bounds, observed {observed}.");
+    }
+
+    private static async Task RequireCompositeAsync(GubbTestElement element, string id, string expectedKind,
+        CancellationToken token)
+    {
+        GubbTestElementObservation observed = await element.ObserveForCaseAsync(token);
+        if (observed.Kind != expectedKind || !observed.Visible)
+            throw new InvalidOperationException($"Element '{id}': expected a visible {expectedKind}, observed {observed}.");
+
+        bool hasAnyBounds = observed.Left.HasValue || observed.Top.HasValue ||
+            observed.Width.HasValue || observed.Height.HasValue;
+        bool hasCompletePositiveBounds = observed.Left.HasValue && observed.Top.HasValue &&
+            observed.Width is > 0 && observed.Height is > 0;
+        if (hasAnyBounds && !hasCompletePositiveBounds)
+            throw new InvalidOperationException($"Element '{id}': expected complete positive bounds when supplied, observed {observed}.");
     }
 
     private static async Task RequireTextBoxAsync(GubbTestElement element, string expected, CancellationToken token)

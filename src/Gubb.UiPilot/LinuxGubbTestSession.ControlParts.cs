@@ -91,6 +91,13 @@ internal sealed partial class LinuxGubbTestSession
                 throw new NotSupportedException("The application host does not support typed TabView actions.");
             if (observation.Status is "unsupported" or "ambiguous")
                 throw new InvalidOperationException(observation.Detail ?? "The exact TabView action is unavailable.");
+            if (observation is { Status: "ok", TabAction.Action: { Admitted: true } admittedAction })
+            {
+                if (admittedAction.Geometry is not { } geometry)
+                    throw new InvalidOperationException("The admitted TabView action has no current hit geometry.");
+                if (geometry.HitX != currentTarget.X || geometry.HitY != currentTarget.Y)
+                    throw new InvalidOperationException("The TabView hit geometry changed for the requested point.");
+            }
             return observation;
         }
 
@@ -115,9 +122,7 @@ internal sealed partial class LinuxGubbTestSession
                 left.StructureRevision != right.StructureRevision || left.Action.Admitted != right.Action.Admitted)
                 return false;
             return SameTabActionGeometry(target.ExpectedGeometry, leftGeometry) &&
-                SameTabActionGeometry(target.ExpectedGeometry, rightGeometry) &&
-                leftGeometry.HitX == target.X && leftGeometry.HitY == target.Y &&
-                rightGeometry.HitX == target.X && rightGeometry.HitY == target.Y;
+                SameTabActionGeometry(target.ExpectedGeometry, rightGeometry);
         }
 
         await ClickTypedPointAsync(attempt, token,
