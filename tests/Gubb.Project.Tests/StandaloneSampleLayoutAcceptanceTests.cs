@@ -202,6 +202,7 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         });
         using var panelHost = new ManagedSampleWindow(panel.Root, 540, 440, UiFrameMode.GubbDrawn);
         Assert.That(panelHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        panelHost.Window.HandleInput(input => input.SetKeyboardFocus(true));
         AssertInside(panelHost.Window, Find<UiElement>(panel.Root, "panel-heading"), 540, 440);
         AssertInside(panelHost.Window, workload, 540, 440);
         AssertInside(panelHost.Window, updateMode, 540, 440);
@@ -233,6 +234,7 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
             Assert.That(host.Window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None),
                 Is.True, label.Text);
             Assert.That(target.SelectedIndex, Is.EqualTo(selectedIndex + 1), label.Text);
+            Assert.That(host.Window.ConsumePopupKeyRelease(PopupKey.Down), Is.False, label.Text);
         }
 
         PressLabelAndAdvanceSelection(panelHost, workloadLabel, workload);
