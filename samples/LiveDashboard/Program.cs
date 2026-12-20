@@ -84,9 +84,7 @@ internal static class Program
             flashes = priceFlashes;
             var quietFeed = new QuietPriceFeed(view, posts, priceFlashes);
             quiet = quietFeed;
-            view.FlashesToggled += enabled => priceFlashes.SetEnabled(enabled);
             view.SetMotionEnabled(false);
-            view.SetFlashesEnabled(true);
             priceFlashes.Reset(24);
             view.SetStatus(mainStatus);
             quietFeed.Resume();
@@ -152,7 +150,6 @@ internal static class Program
                 quietFeed.Pause();
                 session?.JoinAndDispose();
                 view.SetMotionEnabled(motionEnabled);
-                view.SetFlashesEnabled(flashesEnabled);
                 priceFlashes.SetEnabled(flashesEnabled);
                 int rowCount = PriceSimulation.RowCount(scenario);
                 int requestedRate = PriceSimulation.RequestedRate(scenario);
@@ -160,14 +157,13 @@ internal static class Program
                 view.SetRows(PriceSimulation.CreateRows(rowCount));
                 mainStatus = $"Running {rowCount} × 3 cells at {(scenario == DashboardCase.Burst ? $"{requestedRate}/s + burst" : $"{requestedRate}/s")} for 30 seconds";
                 runStatus = mainStatus;
-                var next = new RunSession(scenario, updateMode, scriptedBenchmarkEnabled, view, posts, priceFlashes,
+                var next = new RunSession(scenario, updateMode, motionEnabled, flashesEnabled, scriptedBenchmarkEnabled, view, posts, priceFlashes,
                     window, rendererName, (status, receipt) =>
                 {
                     runStatus = status;
                     mainStatus = "Ready · quiet feed active";
                     latestReceipt = receipt;
                     view.SetMotionEnabled(false);
-                    view.SetFlashesEnabled(true);
                     priceFlashes.SetEnabled(true);
                     priceFlashes.Reset(24);
                     view.SetRows(PriceSimulation.CreateRows(24));
@@ -203,7 +199,6 @@ internal static class Program
                 timingMonitor?.Stop();
                 quietFeed.Dispose();
                 priceFlashes.Stop();
-                session?.CaptureToggleState();
                 session?.Cancel();
             };
             if (scriptedBenchmarkEnabled)
@@ -293,7 +288,8 @@ internal static class Program
         return args is ["--renderer", "vulkan"];
     }
 
-    private sealed class RunSession(DashboardCase scenario, BenchmarkUpdateMode mode, bool scriptedBenchmarkEnabled,
+    private sealed class RunSession(DashboardCase scenario, BenchmarkUpdateMode mode, bool motionEnabled, bool flashesEnabled,
+        bool scriptedBenchmarkEnabled,
         DashboardView view, UiPostHandle posts, PriceFlashes flashes, UiWindow window, string renderer,
         Action<string, string> completed)
     {
@@ -311,16 +307,12 @@ internal static class Program
         private int _admissionCount;
         private readonly string _runId = Guid.NewGuid().ToString("N")[..8];
         private int _latencyOmitted;
-        private readonly int _initialMotionRevision = view.MotionRevision;
-        private readonly bool _initialMotionEnabled = view.MotionEnabled;
-        private readonly int _initialFlashRevision = view.FlashRevision;
-        private readonly bool _initialFlashEnabled = view.FlashesEnabled;
+        private readonly bool _motionEnabledAtStart = motionEnabled;
+        private readonly bool _flashesEnabledAtStart = flashesEnabled;
         private readonly WindowGeometry? _startingGeometry = window.Geometry;
         private readonly int[] _priceHistory = Enumerable.Range(0, PriceSimulation.RowCount(scenario) * PriceSimulation.PriceColumns)
             .Select(cell => PriceSimulation.InitialCents(cell / PriceSimulation.PriceColumns, cell % PriceSimulation.PriceColumns)).ToArray();
         private Thread? _producer;
-        private int _outstanding;
-        private int _inboxDepth;
         private int _peakInboxDepth;
         private int _inboxWakeOutstanding;
         private int _inboxWakePosts;
@@ -348,10 +340,7 @@ internal static class Program
         private int _summaryPublished;
         private int _disposed;
         private int _runReason;
-        private int _lastMotionRevision = view.MotionRevision;
-        private bool _lastMotionEnabled = view.MotionEnabled;
-        private int _lastFlashRevision = view.FlashRevision;
-        private bool _lastFlashEnabled = view.FlashesEnabled;
+        private string? _completedSummary;
         private long _startedAt;
         private long _producerFinishedAt;
         private long _queueDrainFinishedAt;
@@ -515,10 +504,8 @@ internal static class Program
                 if (mode == BenchmarkUpdateMode.BoundedInbox)
                 {
                     _inbox.Enqueue(update);
-                    _inboxDepth++;
-                    if (_inboxDepth > _peakInboxDepth) _peakInboxDepth = _inboxDepth;
+                    if (_inbox.Count > _peakInboxDepth) _peakInboxDepth = _inbox.Count;
                 }
-                Volatile.Write(ref _outstanding, _admissionCount);
                 Interlocked.Increment(ref _accepted);
                 UpdatePeakOutstanding(_admissionCount);
                 return true;
@@ -535,7 +522,6 @@ internal static class Program
                     _admissions[tail] = default;
                     _admissionCount--;
                 }
-                Volatile.Write(ref _outstanding, _admissionCount);
                 Interlocked.Decrement(ref _accepted);
             }
             _progress.Set();
@@ -551,7 +537,7 @@ internal static class Program
             if (mode != BenchmarkUpdateMode.BoundedInbox || _cancellation.IsCancellationRequested) return false;
             lock (_admissionGate)
             {
-                if (_inboxDepth == 0) return true;
+                if (_inbox.Count == 0) return true;
             }
             if (Volatile.Read(ref _inboxWakeOutstanding) != 0) return true;
             Volatile.Write(ref _inboxWakeOutstanding, 1);
@@ -584,11 +570,9 @@ internal static class Program
             {
                 abandoned = _inbox.Count;
                 _inbox.Clear();
-                _inboxDepth = 0;
                 Array.Clear(_admissions, 0, _admissions.Length);
                 _admissionHead = 0;
                 _admissionCount = 0;
-                Volatile.Write(ref _outstanding, 0);
             }
             if (abandoned != 0) Interlocked.Add(ref _inboxAbandoned, abandoned);
             _progress.Set();
@@ -618,7 +602,7 @@ internal static class Program
                 bool allAdmissionsDrained;
                 lock (_admissionGate)
                 {
-                    inboxPending = _inboxDepth != 0;
+                    inboxPending = _inbox.Count != 0;
                     allAdmissionsDrained = _admissionCount == 0;
                 }
 
@@ -663,9 +647,8 @@ internal static class Program
                     AdmittedPriceUpdate update;
                     lock (_admissionGate)
                     {
-                        if (_inboxDepth == 0) break;
+                        if (_inbox.Count == 0) break;
                         update = _inbox.Dequeue();
-                        _inboxDepth--;
                     }
                     Apply(update);
                     dequeued++;
@@ -703,7 +686,6 @@ internal static class Program
                     if (_latencies.Count < MaxLatencySamples) _latencies.Add(latency);
                     else _latencyOmitted++;
                 }
-                CaptureToggleState();
             }
             catch (Exception error)
             {
@@ -728,7 +710,6 @@ internal static class Program
                     _admissionHead = (_admissionHead + 1) % MaxOutstandingUpdates;
                     _admissionCount--;
                 }
-                Volatile.Write(ref _outstanding, _admissionCount);
             }
             if (missing) RecordFault(new InvalidOperationException("An applied price update was absent from the outstanding admission ledger."));
             _progress.Set();
@@ -756,14 +737,6 @@ internal static class Program
         private readonly record struct AdmittedPriceUpdate(
             long Id, int Row, int Column, int Cents, long ArrivalTimestamp);
 
-        internal void CaptureToggleState()
-        {
-            _lastMotionRevision = view.MotionRevision;
-            _lastMotionEnabled = view.MotionEnabled;
-            _lastFlashRevision = view.FlashRevision;
-            _lastFlashEnabled = view.FlashesEnabled;
-        }
-
         private void OnGeometryChanged(object? sender, EventArgs e)
         {
             WindowGeometry? geometry = window.Geometry;
@@ -786,12 +759,19 @@ internal static class Program
             long drainedAt = Stopwatch.GetTimestamp();
             long producerFinishedAt = Volatile.Read(ref _producerFinishedAt);
             if (producerFinishedAt != 0) Volatile.Write(ref _queueDrainFinishedAt, drainedAt);
-            bool queueDrained = Applied == Accepted && Volatile.Read(ref _outstanding) == 0 &&
-                (mode != BenchmarkUpdateMode.BoundedInbox || Volatile.Read(ref _inboxDepth) == 0 && Volatile.Read(ref _inboxWakeOutstanding) == 0);
+            bool allAdmissionsDrained;
+            bool inboxDrained;
+            lock (_admissionGate)
+            {
+                allAdmissionsDrained = _admissionCount == 0;
+                inboxDrained = _inbox.Count == 0;
+            }
+            bool queueDrained = Applied == Accepted && allAdmissionsDrained &&
+                (mode != BenchmarkUpdateMode.BoundedInbox || inboxDrained && Volatile.Read(ref _inboxWakeOutstanding) == 0);
             Volatile.Write(ref _queueDrainState, queueDrained ? 1 : 2);
             UiFrameCaptureSummary? frameSummary = _frameCapture?.Stop();
-            CaptureToggleState();
             string summary = CreateSummary(Environment.MachineName, frameSummary);
+            _completedSummary = summary;
             string status = $"{ReasonText()} · generated {Generated}, accepted {Accepted}, applied {Applied}, update-post rejects {HostRejected}, inbox-wake rejects {Volatile.Read(ref _inboxWakeRejected)}, app-cap stops {AppCapStops}";
             view.SetStatus(status);
             Console.WriteLine(summary);
@@ -809,10 +789,6 @@ internal static class Program
             double p95 = Percentile(samples, 0.95);
             double max = samples.Length == 0 ? 0 : samples[^1];
             int latencyOmitted;
-            string motion = _lastMotionRevision != _initialMotionRevision || _lastMotionEnabled != _initialMotionEnabled
-                ? "mixed" : (_initialMotionEnabled ? "on" : "off");
-            string flash = _lastFlashRevision != _initialFlashRevision || _lastFlashEnabled != _initialFlashEnabled
-                ? "mixed" : (_initialFlashEnabled ? "on" : "off");
             string frames = FrameSummaryText(frameSummary ?? _frameCapture?.Summary);
             double[] slips;
             double maximumSlip;
@@ -831,6 +807,8 @@ internal static class Program
             TimeSpan producerElapsed = ProducerFeedElapsed(producerFinishedAt);
             double actualRate = producerElapsed.TotalSeconds > 0 ? Generated / producerElapsed.TotalSeconds : 0;
             string queueDrain = QueueDrainText();
+            string motionUse = _motionEnabledAtStart ? "on" : "off";
+            string flashUse = _flashesEnabledAtStart ? "on" : "off";
             string startingGeometry = _startingGeometry is { } geometry
                 ? string.Create(CultureInfo.InvariantCulture,
                     $"{geometry.ContentBounds.Width:F0}×{geometry.ContentBounds.Height:F0} logical px at {geometry.Scale:F2}×")
@@ -881,7 +859,7 @@ internal static class Program
             lines.AddRange(new[]
             {
                 string.Create(CultureInfo.InvariantCulture, $"Latency: median/p95/max {median:F2}/{p95:F2}/{max:F2} ms · {samples.Length} kept, {latencyOmitted} omitted"),
-                string.Create(CultureInfo.InvariantCulture, $"Toggle use: motion {motion} rev {_initialMotionRevision}→{_lastMotionRevision} · flash {flash} rev {_initialFlashRevision}→{_lastFlashRevision}"),
+                $"Toggle use: motion {motionUse} · flash {flashUse}",
                 string.Create(CultureInfo.InvariantCulture, $"Geometry: starting content {startingGeometry} · resize/mixed {(_resizeObserved ? "yes" : "no")}"),
                 $"Frames: {frames}",
                 $"Build: {buildId}",
@@ -899,9 +877,9 @@ internal static class Program
 
         internal string CreateCloseReceipt(string machine)
         {
-            string summary = CreateSummary(machine, _frameCapture?.Summary);
+            string summary = _completedSummary ?? CreateSummary(machine, _frameCapture?.Summary);
             string receipt = $"Close receipt · accepted/applied {Accepted}/{Applied}\n{summary}";
-            if (Volatile.Read(ref _summaryPublished) == 0)
+            if (_completedSummary is null)
                 Console.WriteLine(summary);
             return receipt;
         }

@@ -148,7 +148,6 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         using var dashboard = new DashboardView();
         dashboard.SetRows(PriceSimulation.CreateRows(24));
         dashboard.SetMotionEnabled(false);
-        dashboard.SetFlashesEnabled(true);
         using var dashboardHost = new ManagedSampleWindow(dashboard.Root, width, height, UiFrameMode.GubbDrawn);
 
         Assert.That(dashboardHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
@@ -174,11 +173,74 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
             BenchmarkUpdateMode.PostPerUpdate);
         panel.SetRunning(running: false, "No benchmark run yet.");
         panel.SetSummary("No benchmark receipt yet.");
+        DropDownList workload = Find<DropDownList>(panel.Root, "workload");
+        DropDownList updateMode = Find<DropDownList>(panel.Root, "update-mode");
+        Label workloadLabel = Find<Label>(panel.Root, "workload-label");
+        Label updateModeLabel = Find<Label>(panel.Root, "update-mode-label");
+        Assert.Multiple(() =>
+        {
+            Assert.That(workload.Options.Select(option => (option.Caption, option.Value)), Is.EqualTo(new[]
+            {
+                ("24 rows · 8 arrivals/s", "FirstRun"),
+                ("64 rows · 24 arrivals/s", "Rate24"),
+                ("64 rows · 96 arrivals/s", "Rate96"),
+                ("64 rows · 384 arrivals/s", "Rate384"),
+                ("64 rows · 24/s + burst", "Burst")
+            }));
+            Assert.That(updateMode.Options.Select(option => (option.Caption, option.Value)), Is.EqualTo(new[]
+            {
+                ("One post per update", "PostPerUpdate"),
+                ("Bounded inbox (batch)", "BoundedInbox")
+            }));
+            Assert.That(workloadLabel.Target, Is.SameAs(workload));
+            Assert.That(updateModeLabel.Target, Is.SameAs(updateMode));
+            Assert.That(panel.Scenario, Is.EqualTo(DashboardCase.Burst));
+            Assert.That(panel.UpdateMode, Is.EqualTo(BenchmarkUpdateMode.PostPerUpdate));
+            Assert.That(workload.IsEnabled && updateMode.IsEnabled &&
+                Find<CheckBox>(panel.Root, "motion").IsEnabled && Find<CheckBox>(panel.Root, "flashes").IsEnabled &&
+                Find<Button>(panel.Root, "start").IsEnabled, Is.True);
+        });
         using var panelHost = new ManagedSampleWindow(panel.Root, 540, 440, UiFrameMode.GubbDrawn);
         Assert.That(panelHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
         AssertInside(panelHost.Window, Find<UiElement>(panel.Root, "panel-heading"), 540, 440);
-        AssertInside(panelHost.Window, Find<UiElement>(panel.Root, "receipt"), 540, 440);
-        AssertInside(panelHost.Window, Find<Button>(panel.Root, "start"), 540, 440);
+        AssertInside(panelHost.Window, workload, 540, 440);
+        AssertInside(panelHost.Window, updateMode, 540, 440);
+        TextEditor receipt = Find<TextEditor>(panel.Root, "receipt");
+        AssertInside(panelHost.Window, receipt, 540, 440);
+        Button start = Find<Button>(panel.Root, "start");
+        AssertInside(panelHost.Window, start, 540, 440);
+
+        workload.SelectedIndex = 2;
+        updateMode.SelectedIndex = 1;
+        (DashboardCase Scenario, bool Motion, bool Flashes, BenchmarkUpdateMode Mode)? started = null;
+        panel.StartRequested += (scenario, motion, flashes, mode) => started = (scenario, motion, flashes, mode);
+        LayoutBox startBox = Layout(panelHost.Window, start);
+        ControlCoordinator coordinator = panelHost.Window.Coordinator!;
+        double startX = startBox.BorderBox.X + startBox.BorderBox.Width / 2;
+        double startY = startBox.BorderBox.Y + startBox.BorderBox.Height / 2;
+        coordinator.PointerMoved(startX, startY);
+        Assert.That(coordinator.PointerPressed(startX, startY), Is.True);
+        coordinator.PointerReleased(startX, startY);
+        Assert.That(started, Is.EqualTo((DashboardCase.Rate96, true, false, BenchmarkUpdateMode.BoundedInbox)));
+
+        panel.SetSummary("Finished run summary");
+        panel.SetRunning(running: true, "Running");
+        Assert.Multiple(() =>
+        {
+            Assert.That(receipt.Text, Is.EqualTo("Finished run summary"));
+            Assert.That(workload.IsEnabled, Is.False);
+            Assert.That(updateMode.IsEnabled, Is.False);
+            Assert.That(Find<CheckBox>(panel.Root, "motion").IsEnabled, Is.False);
+            Assert.That(Find<CheckBox>(panel.Root, "flashes").IsEnabled, Is.False);
+            Assert.That(start.IsEnabled, Is.False);
+        });
+        panel.SetRunning(running: false, "Finished");
+        Assert.That((panel.Scenario, panel.UpdateMode),
+            Is.EqualTo((DashboardCase.Rate96, BenchmarkUpdateMode.BoundedInbox)));
+        using var reopenedPanel = new BenchmarkPanelView(panel.Scenario, panel.MotionEnabled,
+            panel.FlashesEnabled, panel.UpdateMode);
+        Assert.That((reopenedPanel.Scenario, reopenedPanel.MotionEnabled, reopenedPanel.FlashesEnabled, reopenedPanel.UpdateMode),
+            Is.EqualTo((DashboardCase.Rate96, true, false, BenchmarkUpdateMode.BoundedInbox)));
         panelHost.CloseNormally();
     }
 
@@ -188,7 +250,6 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         using var dashboard = new DashboardView();
         dashboard.SetRows(PriceSimulation.CreateRows(24));
         dashboard.SetMotionEnabled(false);
-        dashboard.SetFlashesEnabled(false);
 
         UiElement table = Find<UiElement>(dashboard.Root, "price-table");
         ScrollPanel scrollPanel = UiNode.EnumerateAllElements(dashboard.Root).OfType<ScrollPanel>().Single();

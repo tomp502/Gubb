@@ -40,8 +40,6 @@ internal sealed class BenchmarkPanelView : IDisposable
         _fallbackScenario = scenario;
         _fallbackUpdateMode = updateMode;
         PreparedUi? prepared = null;
-        DropDownList? workload = null;
-        DropDownList? modeControl = null;
         try
         {
             using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.LiveDashboard.benchmark-panel.gubb")
@@ -58,19 +56,15 @@ internal sealed class BenchmarkPanelView : IDisposable
             _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
-            workload = new DropDownList(Presets.Select(value => new DropDownOption(ScenarioCaption(value), value.ToString())),
-                Math.Max(0, Array.IndexOf(Presets, scenario))) { Id = "workload" };
-            modeControl = new DropDownList(UpdateModes.Select(value => new DropDownOption(UpdateModeCaption(value), value.ToString())),
-                Math.Max(0, Array.IndexOf(UpdateModes, updateMode))) { Id = "update-mode" };
-            UiElement workloadSlot = ui.Find<UiElement>("workload-slot")
-                ?? throw new InvalidOperationException("The authored workload selector slot is missing.");
-            UiElement updateModeSlot = ui.Find<UiElement>("update-mode-slot")
-                ?? throw new InvalidOperationException("The authored update mode selector slot is missing.");
-            ReplaceSlot(workloadSlot, workload);
-            ReplaceSlot(updateModeSlot, modeControl);
-
-            _workload = workload;
-            _updateMode = modeControl;
+            _workload = ui.Find<DropDownList>("workload")
+                ?? throw new InvalidOperationException("The authored workload selector is missing.");
+            _updateMode = ui.Find<DropDownList>("update-mode")
+                ?? throw new InvalidOperationException("The authored update mode selector is missing.");
+            if (!_workload.ReplaceOptions(Presets.Select(value => new DropDownOption(ScenarioCaption(value), value.ToString())),
+                    Math.Max(0, Array.IndexOf(Presets, scenario))) ||
+                !_updateMode.ReplaceOptions(UpdateModes.Select(value => new DropDownOption(UpdateModeCaption(value), value.ToString())),
+                    Math.Max(0, Array.IndexOf(UpdateModes, updateMode))))
+                throw new InvalidOperationException("The authored benchmark options changed while being initialised.");
             _motion = ui.Find<CheckBox>("motion")
                 ?? throw new InvalidOperationException("The authored motion checkbox is missing.");
             _flashes = ui.Find<CheckBox>("flashes")
@@ -100,23 +94,13 @@ internal sealed class BenchmarkPanelView : IDisposable
             motionLabel.IsTabStop = false;
             flashesLabel.IsTabStop = false;
             receiptHeading.IsTabStop = false;
-            workloadLabel.Target = _workload;
-            updateModeLabel.Target = _updateMode;
             _motion.IsChecked = motion;
             _flashes.IsChecked = flashes;
         }
         catch
         {
             try { _root.Dispose(); }
-            finally
-            {
-                try { prepared?.Dispose(); }
-                finally
-                {
-                    if (workload is not null && !workload.IsDisposed) workload.Dispose();
-                    if (modeControl is not null && !modeControl.IsDisposed) modeControl.Dispose();
-                }
-            }
+            finally { prepared?.Dispose(); }
             throw;
         }
     }
@@ -139,18 +123,6 @@ internal sealed class BenchmarkPanelView : IDisposable
     }
 
     internal void SetSummary(string summary) => _receipt.Text = summary;
-
-    private static void ReplaceSlot(UiElement slot, UiElement replacement)
-    {
-        UiElement parent = slot.Parent ?? throw new InvalidOperationException("An authored insertion point has no parent.");
-        int index = -1;
-        IReadOnlyList<UiNode> children = parent.Children;
-        for (int i = 0; i < children.Count; i++)
-            if (ReferenceEquals(children[i], slot)) { index = i; break; }
-        if (index < 0) throw new InvalidOperationException("An authored insertion point is not in its parent.");
-        parent.InsertChild(index, replacement);
-        slot.Dispose();
-    }
 
     private static string ScenarioCaption(DashboardCase scenario) => scenario switch
     {

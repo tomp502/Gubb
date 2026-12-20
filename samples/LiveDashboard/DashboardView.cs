@@ -20,10 +20,6 @@ internal sealed class DashboardView : IDisposable
     private Action? _benchmarkRequested;
     private Action? _timingMonitorRequested;
     private Action? _sourcePauseRequested;
-    private Action<bool>? _flashesToggled;
-    private int _motionRevision;
-    private int _flashRevision;
-    private bool _flashesEnabled = true;
 
     internal DashboardView(bool showTimingMonitorControls = false)
     {
@@ -84,11 +80,6 @@ internal sealed class DashboardView : IDisposable
     internal event Action? BenchmarkRequested { add => _benchmarkRequested += value; remove => _benchmarkRequested -= value; }
     internal event Action? TimingMonitorRequested { add => _timingMonitorRequested += value; remove => _timingMonitorRequested -= value; }
     internal event Action? SourcePauseRequested { add => _sourcePauseRequested += value; remove => _sourcePauseRequested -= value; }
-    internal bool MotionEnabled => _marker.Enabled;
-    internal int MotionRevision => _motionRevision;
-    internal bool FlashesEnabled => _flashesEnabled;
-    internal int FlashRevision => _flashRevision;
-    internal event Action<bool>? FlashesToggled { add => _flashesToggled += value; remove => _flashesToggled -= value; }
 
     internal void SetRows(IReadOnlyList<IReadOnlyList<string>> rows) => _table.SetRows(rows);
     internal void SetPrice(int row, int column, string text) => _table.SetPrice(row, column, text);
@@ -101,15 +92,6 @@ internal sealed class DashboardView : IDisposable
     {
         if (_marker.Enabled == enabled) return;
         _marker.Enabled = enabled;
-        _motionRevision++;
-    }
-
-    internal void SetFlashesEnabled(bool enabled)
-    {
-        if (_flashesEnabled == enabled) return;
-        _flashesEnabled = enabled;
-        _flashRevision++;
-        _flashesToggled?.Invoke(enabled);
     }
 
     private static void ReplaceSlot(UiElement slot, UiElement replacement)

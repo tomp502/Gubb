@@ -37,10 +37,8 @@
   min-width: 0;
 }
 
-.workload-slot,
-.update-mode-slot,
-#workload,
-#update-mode {
+.workload,
+.update-mode {
   width: 300px;
   min-width: 0;
 }
