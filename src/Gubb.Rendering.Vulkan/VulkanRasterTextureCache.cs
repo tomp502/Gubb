@@ -166,10 +166,12 @@ internal sealed class VulkanRasterTextureCache<TSource, TTexture>
         foreach (TTexture texture in _recorded)
             if (_byTexture.TryGetValue(texture, out Entry? entry)) entry.NeedsUpload = false;
         _recorded.Clear();
-        bool unchanged = _lastSubmitted.SetEquals(_candidate);
-        _lastSubmitted.Clear();
-        _lastSubmitted.UnionWith(_candidate);
-        if (!unchanged) _trimPending = true;
+        if (!_lastSubmitted.SetEquals(_candidate))
+        {
+            _lastSubmitted.Clear();
+            _lastSubmitted.UnionWith(_candidate);
+            _trimPending = true;
+        }
         return _trimPending ? Trim() : NoEvictions;
     }
 

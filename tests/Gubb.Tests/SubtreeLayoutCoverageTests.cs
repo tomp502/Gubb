@@ -427,6 +427,56 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
+    public void Hidden_page_label_text_is_used_when_the_page_is_shown()
+    {
+        var fixture = CreatePageFixture(pageVisible: false, labelText: "short");
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        long fullBlockCalculationCount = coordinator.FullBlockCalculationCount;
+        LayoutBox siblingBefore = Layout(fixture.Root, fixture.Sibling);
+        LayoutBox hitBefore = Layout(fixture.Root, fixture.HitTarget);
+
+        fixture.Label.Text = "wrap this label across lines";
+        Assert.That(fixture.Label.Text, Is.EqualTo("wrap this label across lines"));
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBlockCalculationCount));
+        Assert.That(Layout(fixture.Root, fixture.Sibling), Is.EqualTo(siblingBefore));
+        Assert.That(Layout(fixture.Root, fixture.HitTarget), Is.EqualTo(hitBefore));
+        Assert.That(fixture.Root.TryGetLayoutBounds(fixture.Label, out _), Is.False);
+
+        fixture.Page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(viewport);
+
+        var expected = CreatePageFixture(pageVisible: true, labelText: "wrap this label across lines");
+        using var expectedCoordinator = new ControlCoordinator(expected.Root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        expectedCoordinator.Update(viewport);
+        ControlFrame actualFrame = coordinator.Capture();
+        ControlFrame expectedFrame = expectedCoordinator.Capture();
+
+        Assert.That(Layout(fixture.Root, fixture.Label), Is.EqualTo(Layout(expected.Root, expected.Label)));
+        Assert.That(Layout(fixture.Root, fixture.Sibling), Is.EqualTo(Layout(expected.Root, expected.Sibling)));
+        Assert.That(Layout(fixture.Root, fixture.HitTarget), Is.EqualTo(Layout(expected.Root, expected.HitTarget)));
+        PreparedTextLayout actualText = PreparedLabel(actualFrame, fixture.Label).Layout;
+        PreparedTextLayout expectedText = PreparedLabel(expectedFrame, expected.Label).Layout;
+        Assert.That(actualText.Lines.Count, Is.EqualTo(2), "The longer hidden text must reflow when the page is shown.");
+        Assert.That(actualText.Lines.Select(line => line.Baseline),
+            Is.EqualTo(expectedText.Lines.Select(line => line.Baseline)));
+        Assert.That(Layout(fixture.Root, fixture.Sibling).BorderBox.Y, Is.GreaterThan(siblingBefore.BorderBox.Y));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(fixture.HitTarget, out LogicalBounds hitBounds, out _), Is.True);
+        Assert.That(expectedCoordinator.TryGetDisplayPlacement(expected.HitTarget, out LogicalBounds expectedHitBounds, out _), Is.True);
+        Assert.That(hitBounds, Is.EqualTo(expectedHitBounds));
+        Assert.That(hitBounds.Bottom, Is.LessThanOrEqualTo(viewport.Bottom));
+        Assert.That(coordinator.PointerPressed(hitBounds.X + 4, hitBounds.Y + 4), Is.True);
+        Assert.That(fixture.HitTarget.IsPressed, Is.True);
+        coordinator.PointerReleased(hitBounds.X + 4, hitBounds.Y + 4);
+    }
+
+    [Test]
     public void Reentrant_text_change_during_local_prepare_keeps_previous_frame_and_retries_full_layout()
     {
         var fixture = CreateFixture();
@@ -1123,6 +1173,30 @@ public sealed class SubtreeLayoutCoverageTests
         root.AddChild(scroll);
         root.AddChild(hitTarget);
         return (root, label, sibling, scroll, hitTarget);
+    }
+
+    private static (UiRoot Root, UiElement Page, Label Label, Label Sibling, Button HitTarget) CreatePageFixture(
+        bool pageVisible, string labelText)
+    {
+        var root = new UiRoot();
+        var page = new UiElement();
+        page.LocalStyle.Set(LayoutProperties.Display, pageVisible ? LayoutDisplay.Block : LayoutDisplay.None);
+        var label = new Label { Text = labelText };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        page.AddChild(label);
+        var sibling = new Label { Text = "sibling" };
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        sibling.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(18));
+        var hitTarget = new Button("hit");
+        hitTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        hitTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        hitTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(page);
+        root.AddChild(sibling);
+        root.AddChild(hitTarget);
+        return (root, page, label, sibling, hitTarget);
     }
 
     private static Button CreateHoverButton(string caption)

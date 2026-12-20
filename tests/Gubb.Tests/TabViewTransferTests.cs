@@ -1,4 +1,7 @@
 using Gubb.Controls;
+using Gubb.Drawing;
+using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -157,6 +160,43 @@ public sealed class TabViewTransferTests
     }
 
     [Test]
+    public void Root_layout_requested_from_transfer_notification_sees_the_transferred_page()
+    {
+        using var scope = new LinkedViews(prepareText: true);
+        foreach (TabView tabs in new[] { scope.Source, scope.Destination })
+        {
+            tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+            tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        }
+        Assert.Throws<InvalidOperationException>(scope.Root.UpdateLayout);
+        scope.Coordinator.Update(new LogicalBounds(0, 0, 300, 400));
+        scope.SourcePage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        scope.SourcePage.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(64));
+        scope.SourcePage.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        scope.Coordinator.Update(new LogicalBounds(0, 0, 300, 400));
+        int layoutRequests = 0;
+        scope.Source.SelectionChanged += (_, _) =>
+        {
+            layoutRequests++;
+            scope.Root.UpdateLayout();
+            Assert.That(scope.Root.TryGetLayoutBounds(scope.SourcePage, out LayoutBox layout), Is.True);
+            Assert.That(layout.BorderBox.Width, Is.EqualTo(64));
+            Assert.That(layout.BorderBox.Height, Is.EqualTo(24));
+        };
+
+        Assert.DoesNotThrow(() => scope.Link.MovePage(scope.Source, scope.SourcePage));
+
+        Assert.That(layoutRequests, Is.EqualTo(1));
+        Assert.That(scope.Source.SelectedPage, Is.SameAs(scope.SourceOtherPage));
+        Assert.That(scope.Destination.SelectedPage, Is.SameAs(scope.SourcePage));
+        Assert.That(scope.SourcePage.Parent, Is.SameAs(scope.Destination.PageWrapper(1)));
+        Assert.DoesNotThrow(scope.Root.UpdateLayout);
+        Assert.That(scope.Root.TryGetLayoutBounds(scope.SourcePage, out LayoutBox pageLayout), Is.True);
+        Assert.That(pageLayout.BorderBox.Width, Is.EqualTo(64));
+        Assert.That(pageLayout.BorderBox.Height, Is.EqualTo(24));
+    }
+
+    [Test]
     public void Reordering_pages_retains_selected_page_object_and_identity()
     {
         using var scope = new LinkedViews();
@@ -211,13 +251,15 @@ public sealed class TabViewTransferTests
         internal TabView Destination { get; }
         internal TabViewDockLink Link { get; }
 
-        internal LinkedViews()
+        internal LinkedViews(bool prepareText = false)
         {
             Source = new TabView([("Source", SourcePage), ("Other", SourceOtherPage)]);
             Destination = new TabView([("Destination", DestinationPage)]);
             Root.AddChild(Source);
             Root.AddChild(Destination);
-            Coordinator = new ControlCoordinator(Root, static () => { });
+            Coordinator = prepareText
+                ? new ControlCoordinator(Root, static () => { }, prepareInline: PrepareInlineText, measureText: MeasureText)
+                : new ControlCoordinator(Root, static () => { });
             Assert.That(Source.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
             Assert.That(Destination.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
             Assert.That(UiNode.ShareAttachedInstanceScope(Source, Destination), Is.True);
@@ -231,4 +273,14 @@ public sealed class TabViewTransferTests
             Root.Dispose();
         }
     }
+
+    private static TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
+        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null) =>
+        new(text.Length * fontSize * 0.5, text.Length * fontSize * 0.5, fontSize * 1.25);
+
+    private static PreparedInlineTextLayout PrepareInlineText(IReadOnlyList<InlineTextRun> runs, string? fontFamily,
+        double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace,
+        FontWeight weight = FontWeight.Normal) =>
+        new(new PreparedTextLayout(fontSize, availableWidth, 0, Array.Empty<PreparedTextLine>()),
+            new Dictionary<int, IReadOnlyList<LogicalBounds>>());
 }

@@ -45,7 +45,6 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private readonly TextBox _newFolderName;
     private readonly Button _createFolderButton;
     private readonly Button _cancelFolderButton;
-    private Button[] _testingButtons = [];
     private readonly IReadOnlyList<FilePickerBrowserFilter> _filters;
     private readonly int _allFilesFilterIndex;
     private readonly Label _status;
@@ -188,7 +187,6 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _acceptButton.OwnerClick += (_, _) => AcceptCurrent();
         _cancelButton = new Button("Cancel");
         _cancelButton.OwnerClick += (_, _) => _child?.RequestClose();
-        _testingButtons = [.. _browser.TestingButtons, _acceptButton, _cancelButton];
         _newFolderRow = Row();
         _newFolderRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
         _newFolderName = new TextBox(_contentRoot) { Placeholder = "Folder name" };
@@ -310,7 +308,19 @@ internal sealed class UiFilePickerBrowser : IDisposable
     }
     internal TextBox FileNameControl => _fileName;
     internal TextBox LocationControl => _browser.Location;
-    internal IReadOnlyList<Button> TestingButtons => _testingButtons;
+    internal IEnumerable<Button> EnumerateTestingActionButtons()
+    {
+        foreach (Button button in _browser.EnumerateTestingActionButtons()) yield return button;
+        if (_acceptButton.Parent is UiElement actionRow)
+        {
+            foreach (Button button in actionRow.Children.OfType<Button>()) yield return button;
+        }
+        if (_newFolderRow.Parent is not null)
+        {
+            foreach (Button button in _newFolderRow.Children.OfType<Button>()) yield return button;
+        }
+        foreach (Button button in _places.Element.Children.OfType<Button>()) yield return button;
+    }
     internal TestingFileRowLookup ResolveTestingFileRow(string exactLabel, Func<Button, bool> isVisible) =>
         _browser.ResolveTestingFileRow(exactLabel, isVisible);
 

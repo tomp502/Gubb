@@ -193,33 +193,16 @@ public partial class ScrollPanel : UiElement
         _viewport.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength height) &&
         height == LayoutLength.Percentage(100);
 
-    internal override bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
-        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
+    internal override bool OwnsAllocatedChildContentHeight(UiElement parent, UiElement child) =>
+        _fixedViewportHeight is null && OwnsVerticalChildPair(parent, child);
+
+    internal bool OwnsVerticalChildPair(UiElement parent, UiElement child)
     {
-        if (_fixedViewportHeight is not null || !HasExactVerticalComposition())
-        {
-            contentHeight = 0;
-            return false;
-        }
+        if (!HasExactVerticalComposition()) return false;
 
-        return TryGetOwnedVerticalChildContentHeight(parent, child, parentContentHeight,
-            childVerticalEdges, childVerticalMargins, out contentHeight);
-    }
-
-    internal bool TryGetOwnedVerticalChildContentHeight(UiElement parent, UiElement child,
-        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
-    {
-        bool ownedChild = ReferenceEquals(parent, this) && (OwnsWrapper(child) || OwnsVerticalBar(child)) ||
-            OwnsWrapper(parent) && OwnsViewport(child);
-        if (!ownedChild || !double.IsFinite(parentContentHeight) || parentContentHeight < 0 ||
-            !double.IsFinite(childVerticalEdges) || childVerticalEdges < 0 || !double.IsFinite(childVerticalMargins))
-        {
-            contentHeight = 0;
-            return false;
-        }
-
-        contentHeight = Math.Max(0, parentContentHeight - childVerticalEdges - childVerticalMargins);
-        return true;
+        bool panelOwnsChild = ReferenceEquals(parent, this) && (OwnsWrapper(child) || OwnsVerticalBar(child));
+        bool wrapperOwnsViewport = OwnsWrapper(parent) && OwnsViewport(child);
+        return panelOwnsChild || wrapperOwnsViewport;
     }
 
     internal bool HasExactVerticalComposition()

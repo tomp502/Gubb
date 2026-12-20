@@ -186,6 +186,19 @@ internal static class TextEditorSharedPickerCase
             RequireBytes(copyPath, replacementBytes, "Replacing the existing copy did not write the exact replacement bytes");
             await replaceOverwrite.WaitForRetirementAsync(cancellation);
 
+            GubbTestDialog newFolderPicker = await OpenPickerAsync(window, "text-editor-save-as", "Save as", wayland, cancellation);
+            GubbTestDialogPartState existingCopy = await newFolderPicker.FileRow("copy.txt").ReadDialogPartStateAsync(cancellation);
+            if (!existingCopy.Visible || !existingCopy.Enabled)
+                throw new InvalidDataException("The saved copy was not available after the new Save As picker finished navigating.");
+            await newFolderPicker.ByButtonLabel("New folder").ClickAsync(cancellation);
+            GubbTestDialogPartState createFolder = await newFolderPicker.ByButtonLabel("Create")
+                .ReadDialogPartStateAsync(cancellation);
+            if (!createFolder.Visible || !createFolder.Enabled)
+                throw new InvalidDataException("The New folder row did not expose its Create button after navigation completed.");
+            await newFolderPicker.PressAsync(GubbTestKey.Escape, cancellation);
+            await newFolderPicker.WaitForRetirementAsync(cancellation);
+            RequireFixtureFiles([samplePath, copyPath], ["sample.txt", "copy.txt"], [sampleBytes, replacementBytes]);
+
             GubbTestDialog cancelledOpen = await OpenPickerAsync(window, "text-editor-open-file", "Open file", wayland, cancellation);
             await cancelledOpen.PressAsync(GubbTestKey.Escape, cancellation);
             await cancelledOpen.WaitForRetirementAsync(cancellation);

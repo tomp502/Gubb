@@ -420,11 +420,11 @@ public partial class TabView : UiElement
     }
 
     private bool TryGetHeaderViewportShrinkReveal(BlockLayoutResult? previous, BlockLayoutResult candidate,
-        Control? focusedControl, bool eligible, bool offsetCandidateAvailable, out HeaderRevealOffset? reveal)
+        Control? focusedControl, out HeaderRevealOffset? reveal)
     {
         reveal = null;
-        if (!eligible || previous is null || IsDisposed || PendingHeaderReveal is not null ||
-            HeaderViewport is not { } viewport || viewport.HasScrollOffsetXCandidate && !offsetCandidateAvailable ||
+        if (previous is null || IsDisposed || PendingHeaderReveal is not null ||
+            HeaderViewport is not { } viewport || viewport.HasScrollOffsetXCandidate ||
             !TryGetHeaderViewport(viewport, out _) || !TryGetSelectedHeaderParts(out UiElement? page,
                 out Button? header, out Button? closeButton) || page is null || header is null ||
             !ReferenceEquals(CommittedSelectedPage, page) ||
@@ -491,7 +491,6 @@ public partial class TabView : UiElement
 
         if (HeaderViewport is not { } viewport ||
             !TryGetHeaderViewportShrinkReveal(previous, candidate, focusedControl,
-                eligible: true, offsetCandidateAvailable: !viewport.HasScrollOffsetXCandidate,
                 out HeaderRevealOffset? reveal) || reveal is null || !IsCurrentHeaderViewportShrinkReveal(reveal)) return null;
         viewport.SetPendingHorizontalScrollOffset(reveal.DesiredOffset, reveal);
         return reveal;

@@ -1732,11 +1732,20 @@ public sealed class StatusBarTransitionClockTests
     public void System_theme_change_notifies_each_inherited_window_once_and_preserves_a_pinned_window_when_a_subscriber_throws()
     {
         using var fixture = new ManagedWindowFixture(UiSystemAppearance.Light, openThroughContext: true);
-        StyleSheet light = PairTheme(ThemeAppearance.Light, 30);
-        StyleSheet dark = PairTheme(ThemeAppearance.Dark, 60);
+        StyleSheet light = PairThemeWithStatusBar(ThemeAppearance.Light, 30,
+            new RgbaColor(220, 230, 240, 255));
+        StyleSheet dark = PairThemeWithStatusBar(ThemeAppearance.Dark, 60,
+            new RgbaColor(20, 30, 40, 255));
         fixture.Context.SetSystemThemePair(light, dark);
         using var secondRoot = new UiRoot();
         using var secondWindow = fixture.OpenRegisteredWindow(secondRoot, "second inherited");
+        var secondBar = new StatusBar([new StatusBarPanel("Ready")]);
+        secondWindow.SetStatusBar(secondBar);
+        secondWindow.Paint();
+        Assert.That(secondBar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> initialBarBackground), Is.True);
+        Assert.That(initialBarBackground.Value, Is.EqualTo(new RgbaColor(220, 230, 240, 255)));
+
         using var pinnedRoot = new UiRoot();
         StyleSheet pinned = PairTheme(ThemeAppearance.Unspecified, 90);
         pinnedRoot.SetThemeStyleSheets([pinned]);
@@ -1758,12 +1767,41 @@ public sealed class StatusBarTransitionClockTests
         AssertTheme(fixture.Root, dark);
         AssertTheme(secondRoot, dark);
         AssertTheme(pinnedRoot, pinned);
+        secondWindow.Paint();
+        Assert.That(secondBar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> darkBarBackground), Is.True);
+        Assert.That(darkBarBackground.Value, Is.EqualTo(new RgbaColor(20, 30, 40, 255)),
+            "A separately hosted bar follows the inherited window theme even when another window subscriber throws.");
+    }
+
+    [Test]
+    public void Context_theme_replacement_updates_the_attached_status_bar_when_appearance_stays_light()
+    {
+        using var fixture = new ManagedWindowFixture(openThroughContext: true);
+        var bar = new StatusBar([new StatusBarPanel("Ready")]);
+        fixture.Window.SetStatusBar(bar);
+        StyleSheet first = StatusBarTheme(ThemeAppearance.Light, new RgbaColor(20, 40, 60, 255));
+        StyleSheet replacement = StatusBarTheme(ThemeAppearance.Light, new RgbaColor(70, 90, 110, 255));
+
+        fixture.Context.SetFixedThemeStyleSheets([first]);
+        fixture.Window.Paint();
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> firstBackground), Is.True);
+        Assert.That(firstBackground.Value, Is.EqualTo(new RgbaColor(20, 40, 60, 255)));
+
+        fixture.Context.SetFixedThemeStyleSheets([replacement]);
+        fixture.Window.Paint();
+
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> nextBackground), Is.True);
+        Assert.That(nextBackground.Value, Is.EqualTo(new RgbaColor(70, 90, 110, 255)),
+            "A different sheet with the same appearance still changes the separately hosted bar.");
     }
 
     [Test]
     public void Reentrant_fixed_theme_policy_from_first_window_subscriber_survives_old_system_theme_update()
     {
         using var fixture = new ManagedWindowFixture(UiSystemAppearance.Light, openThroughContext: true);
+        var bar = new StatusBar([new StatusBarPanel("Ready")]);
+        fixture.Window.SetStatusBar(bar);
         StyleSheet light = PairTheme(ThemeAppearance.Light, 30);
         StyleSheet dark = PairTheme(ThemeAppearance.Dark, 60);
         fixture.Context.SetSystemThemePair(light, dark);
@@ -1785,6 +1823,10 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(callbackCount, Is.EqualTo(1));
         Assert.That(fixture.Context.ThemeMode, Is.EqualTo(UiThemeMode.Fixed));
         AssertTheme(fixture.Root, newer);
+        UiRoot statusBarRoot = (UiRoot)(typeof(UiWindow).GetField("_statusBarRoot", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window) ?? throw new InvalidOperationException("The status bar root was not retained."));
+        Assert.That(statusBarRoot.ThemeStyleSheets, Is.EqualTo(new[] { newer }),
+            "A callback that chooses a newer policy also refreshes the separately hosted bar to that policy.");
         AssertTheme(secondRoot, newer);
         using var ownedRoot = new UiRoot();
         using var ownedWindow = fixture.OpenOwnedWindow(ownedRoot, "newer fixed policy");
@@ -2109,6 +2151,72 @@ public sealed class StatusBarTransitionClockTests
             {
                 if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    [Test]
+    public void FileBrowserIgnoresLateIconForReplacedRowAndDecoratesTheCurrentRow()
+    {
+        string directory = Directory.CreateTempSubdirectory("gubb-file-browser-late-row-icon-").FullName;
+        string firstDirectory = Path.Combine(directory, "first");
+        string secondDirectory = Path.Combine(directory, "second");
+        Directory.CreateDirectory(firstDirectory);
+        Directory.CreateDirectory(secondDirectory);
+        File.WriteAllText(Path.Combine(firstDirectory, "old.txt"), "old");
+        File.WriteAllText(Path.Combine(secondDirectory, "current.md"), "current");
+
+        var native = new FakeIconNativeWindow();
+        try
+        {
+            using (var fixture = new ManagedWindowFixture(nativeWindow: native, supportsRasterImages: true))
+            {
+                var browser = UiFileBrowser.CreateOwnedBrowser();
+                browser.Navigate(firstDirectory);
+                fixture.MainTarget.AddChild(browser);
+                fixture.Window.MountFileBrowser(browser);
+
+                Assert.That(SpinWait.SpinUntil(() => native.Posts.HasPending, TimeSpan.FromSeconds(5)), Is.True,
+                    "The first directory listing should post through the window queue.");
+                native.DrainPostedCallbacks(fixture.Window);
+
+                ListItem oldRow = browser.CurrentRows.Single(row => row.Entry.Name == "old.txt").Row;
+                Assert.That(native.Session.RequestedExtensions, Is.EqualTo(new string?[] { ".txt" }));
+
+                browser.Navigate(secondDirectory);
+                Assert.That(SpinWait.SpinUntil(() => native.Posts.HasPending, TimeSpan.FromSeconds(5)), Is.True,
+                    "The second directory listing should post through the window queue.");
+                native.DrainPostedCallbacks(fixture.Window);
+
+                ListItem currentRow = browser.CurrentRows.Single(row => row.Entry.Name == "current.md").Row;
+                Assert.That(currentRow, Is.Not.SameAs(oldRow));
+                Assert.That(native.Session.RequestedExtensions, Is.EqualTo(new string?[] { ".txt", ".md" }));
+                ListBox list = UiNode.EnumerateAllElements(browser).OfType<ListBox>().Single();
+                Assert.That(list.TryGetAccessibilityRow(currentRow, out Button currentButton), Is.True);
+
+                var staleIcon = new DecodedRasterImage(1, 1, [10, 20, 30, 255]);
+                Assert.That(browser.SetRowIconIfCurrent(oldRow, staleIcon, folder: false), Is.False);
+                native.Session.CompleteFile(0, staleIcon);
+                Assert.That(native.Posts.HasPending, Is.True);
+                native.DrainPostedCallbacks(fixture.Window);
+                Assert.That(list.TryGetAccessibilityRow(currentRow, out currentButton), Is.True);
+                Assert.That(((ListBox.DecoratedRowButton)currentButton).RowImage, Is.Null,
+                    "The late result for the removed row must not decorate a different current row.");
+
+                var currentIcon = new DecodedRasterImage(1, 1, [40, 50, 60, 255]);
+                native.Session.CompleteFile(1, currentIcon);
+                Assert.That(native.Posts.HasPending, Is.True);
+                native.DrainPostedCallbacks(fixture.Window);
+                Assert.That(list.TryGetAccessibilityRow(currentRow, out currentButton), Is.True);
+                Assert.That(((ListBox.DecoratedRowButton)currentButton).RowImage, Is.SameAs(currentIcon),
+                    "A fresh result still decorates the current row.");
+            }
+
+            Assert.That(native.Session.DisposeCount, Is.EqualTo(1),
+                "Disposing the hosted window retires the native icon session.");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 
@@ -4509,6 +4617,18 @@ public sealed class StatusBarTransitionClockTests
     private static StyleSheet PairTheme(ThemeAppearance appearance, byte blue) => new([
         new StyleRule(".pair-marker", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
             StyleValue<RgbaColor?>.From(new RgbaColor(30, 60, blue, 255))))
+    ], appearance);
+
+    private static StyleSheet PairThemeWithStatusBar(ThemeAppearance appearance, byte blue, RgbaColor barBackground) => new([
+        new StyleRule(".pair-marker", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+            StyleValue<RgbaColor?>.From(new RgbaColor(30, 60, blue, 255)))),
+        new StyleRule("footer", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+            StyleValue<RgbaColor?>.From(barBackground)))
+    ], appearance);
+
+    private static StyleSheet StatusBarTheme(ThemeAppearance appearance, RgbaColor background) => new([
+        new StyleRule("footer", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+            StyleValue<RgbaColor?>.From(background)))
     ], appearance);
 
     private static StyleSheet InvalidPairTheme(ThemeAppearance appearance) => new([

@@ -459,18 +459,21 @@ public sealed class StyleResolver
         if (!ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
             snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight)) return false;
 
-        UiNode[] nodes;
+        IReadOnlyList<UiNode> nodes;
         if (snapshot.Participating)
         {
             if (!TryCollectParticipatingNodes(root, snapshot, out List<UiNode>? storedNodes) || storedNodes is null)
                 return false;
-            nodes = storedNodes.ToArray();
+            nodes = storedNodes;
         }
-        else nodes = Walk(root).ToArray();
-        if (nodes.Length != snapshot.Nodes.Count) return false;
-        for (int i = 0; i < nodes.Length; i++)
-            if (!snapshot.Nodes.TryGetValue(nodes[i], out NodeStyleSnapshot? stamp) || stamp is null ||
-                !HasSameNodeStamp(nodes[i], stamp)) return false;
+        else
+        {
+            nodes = Walk(root).ToArray();
+            if (nodes.Count != snapshot.Nodes.Count) return false;
+            for (int i = 0; i < nodes.Count; i++)
+                if (!snapshot.Nodes.TryGetValue(nodes[i], out NodeStyleSnapshot? stamp) || stamp is null ||
+                    !HasSameNodeStamp(nodes[i], stamp)) return false;
+        }
 
         var replacements = new List<LocalGeometryReplacement>();
         var refreshedNodeSnapshots = new Dictionary<UiElement, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance);
@@ -478,23 +481,14 @@ public sealed class StyleResolver
 
         foreach (UiElement.LocalStyleMutationBatch batch in batches)
         {
-            if (batch.EndRevision != unchecked(batch.StartRevision + batch.MutationCount) ||
-                batch.StartOwnerThreadId != batch.EndOwnerThreadId ||
-                batch.StartAttachmentVersion != batch.EndAttachmentVersion ||
-                !ReferenceEquals(batch.StartParent, batch.EndParent) ||
-                batch.StartParentLinkRevision != batch.EndParentLinkRevision ||
-                !snapshot.Nodes.TryGetValue(batch.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
-                batch.StartOwnerThreadId != nodeSnapshot.OwnerThreadId || batch.StartAttachmentVersion != nodeSnapshot.Attachment ||
-                !ReferenceEquals(batch.StartParent, nodeSnapshot.Parent) || batch.StartParentLinkRevision != nodeSnapshot.ParentLinkRevision ||
+            if (!snapshot.Nodes.TryGetValue(batch.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
                 batch.StartRevision != nodeSnapshot.LocalStyleRevision) return false;
 
             Dictionary<IStyleProperty, PropertyStyleSnapshot>? refreshedProperties = null;
             foreach (LocalStyleMutation mutation in batch.Mutations)
             {
                 IStyleProperty property = mutation.Property;
-                if (!mutation.HadOldValue || !mutation.HasNewValue ||
-                    !snapshot.SafeLocalGeometryProperties.Contains(property) ||
-                    !property.IsValidBoxed(mutation.OldValue) || !property.IsValidBoxed(mutation.NewValue) ||
+                if (!snapshot.SafeLocalGeometryProperties.Contains(property) ||
                     !nodeSnapshot.Properties.TryGetValue(property, out PropertyStyleSnapshot? propertySnapshot) ||
                     propertySnapshot is null || !propertySnapshot.HasCandidate || propertySnapshot.Candidate.Authored is not null ||
                     propertySnapshot.Candidate.Source.Origin != StyleOrigin.Local || propertySnapshot.Candidate.Rank != 7 ||

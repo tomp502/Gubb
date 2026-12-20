@@ -134,9 +134,7 @@ public class UiElement : UiNode
     internal virtual bool TryGetAllocatedLength(StyleProperty<LayoutLength> property, bool hasOwnedHeightAssignment, out LayoutLength value) =>
         TryGetAllocatedLength(property, out value);
     internal virtual UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) => null;
-    internal virtual bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
-        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
-    { contentHeight = 0; return false; }
+    internal virtual bool OwnsAllocatedChildContentHeight(UiElement parent, UiElement child) => false;
     internal virtual void ValidateAdmittedLayout() { }
     internal virtual bool TryArrangeLayoutChildren(double contentWidth, double? definiteContentHeight,
         BlockLayout.OwnedChildBuilder children, out double naturalHeight)

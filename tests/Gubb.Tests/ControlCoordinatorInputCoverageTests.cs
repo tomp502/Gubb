@@ -46,6 +46,39 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     }
 
     [Test]
+    public void TabTraversalUsesShownAndInsertedControlsInCurrentTreeOrder()
+    {
+        var root = new UiRoot();
+        var first = FocusSlider();
+        var hidden = FocusSlider();
+        hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var last = FocusSlider();
+        root.AddChild(first);
+        root.AddChild(hidden);
+        root.AddChild(last);
+        using var coordinator = CreateCoordinator(root, 240, 120);
+
+        hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var inserted = FocusSlider();
+        root.AddChild(inserted);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 120));
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(first));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(hidden));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(last));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(inserted));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, true, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(last));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, true, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(hidden));
+    }
+
+    [Test]
     public void RadioTabUsesSelectedPositionAndArrowNavigationSkipsDisabledMembers()
     {
         var root = new UiRoot();

@@ -661,26 +661,6 @@ internal sealed unsafe class VulkanPaintResources
 
     private void PrepareImages(IReadOnlyList<VulkanDrawOperation> operations)
     {
-        bool hasImage = false;
-        for (int index = 0; index < operations.Count; index++)
-            if (operations[index] is VulkanImageDraw) { hasImage = true; break; }
-        if (!hasImage)
-        {
-            _rasterCache.BeginCandidate();
-            try
-            {
-                DestroyEvictedTextures(_rasterCache.FinishCandidate());
-                _rasterCache.CopyPendingUploadsTo(_pendingImageUploads);
-            }
-            catch
-            {
-                DestroyEvictedTextures(_rasterCache.DiscardRecording());
-                _rasterCache.CopyPendingUploadsTo(_pendingImageUploads);
-                throw;
-            }
-            return;
-        }
-
         _rasterCache.BeginCandidate();
         try
         {
@@ -973,7 +953,6 @@ internal sealed unsafe class VulkanPaintResources
 
         if (written == 0 && !overflow)
         {
-            DrawPreparedTextQuads(text);
             return;
         }
         // The cursor is committed only when the complete label fits; an overflow tail is reusable.

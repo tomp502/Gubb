@@ -1603,7 +1603,7 @@ public static partial class GubbTestHost
                     return CompleteTestingDialogPart(expectedOwnerModalRevision, "r:" + row.Identity, row.Control, expectedIdentity, row.Selected);
                 }
                 if (part == "ButtonLabel")
-                    return ResolveTestingDialogButton(owner, child, expectedOwnerModalRevision, browser.TestingButtons,
+                    return ResolveTestingDialogButton(owner, child, expectedOwnerModalRevision, browser.EnumerateTestingActionButtons(),
                         label, expectedIdentity, "picker");
                 if (part == "PickerOverwriteAction")
                 {
@@ -1640,24 +1640,27 @@ public static partial class GubbTestHost
         }
 
         private static TestingDialogPartLookup ResolveTestingDialogButton(UiWindow owner, UiWindow child, long revision,
-            IReadOnlyList<Button> buttons, string? label, string? expectedIdentity, string identityPrefix)
+            IEnumerable<Button> buttons, string? label, string? expectedIdentity, string identityPrefix)
         {
             if (string.IsNullOrEmpty(label)) return new("error", Detail: "ButtonLabel requires an exact visible label.");
             Button? match = null;
             int matchIndex = -1;
-            int matches = 0;
-            for (int index = 0; index < buttons.Count; index++)
+            int index = 0;
+            foreach (Button button in buttons)
             {
-                Button button = buttons[index];
-                if (button.Caption != label || !owner.IsTestingDialogPartVisible(child, button)) continue;
-                match = button;
-                matchIndex = index;
-                matches++;
+                if (string.Equals(button.Caption, label, StringComparison.Ordinal) &&
+                    owner.IsTestingDialogPartVisible(child, button))
+                {
+                    if (match is not null)
+                        return new("ambiguous", Detail: "More than one visible generated button has the exact label.");
+                    match = button;
+                    matchIndex = index;
+                }
+                index++;
             }
-            if (matches == 0) return new("missing", Detail: "No visible generated button has the exact label.");
-            if (matches > 1) return new("ambiguous", Detail: "More than one visible generated button has the exact label.");
+            if (match is null) return new("missing", Detail: "No visible generated button has the exact label.");
             return CompleteTestingDialogPart(revision,
-                $"{identityPrefix}:{matchIndex:X}:{match!.AttachmentVersion:X}", match, expectedIdentity);
+                $"{identityPrefix}:{matchIndex:X}:{match.AttachmentVersion:X}", match, expectedIdentity);
         }
 
         internal static bool IsCurrentTestingPickerOverwritePromptAction(UiWindow child, Control? control,

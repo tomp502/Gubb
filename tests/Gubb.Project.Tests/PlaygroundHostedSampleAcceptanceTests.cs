@@ -1566,6 +1566,9 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     };
                     handled = rangeKey is { } mapped && coordinator.RouteFocusedRangeKey(mapped,
                         isRepeat: false, shift: false, control: false, alt: false, super: false);
+                    if (!handled && key is (EditorKey.PageUp or EditorKey.PageDown))
+                        handled = coordinator.KeyboardNavigationKeyPressed(key, isRepeat: false,
+                            shift: false, control: false, alt: false, super: false);
                     if (!handled) handled = coordinator.HandleFocusedKey(key,
                         repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false);
                 });
@@ -1653,6 +1656,43 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} the focused key change must update the captured Rating drawing.");
                 Assert.That(ReferenceEquals(keyboardImages[4].Image.Source, committedImages[3].Image.Source), Is.True,
                     $"{backend} the captured fifth star must reflect the committed value after the key change.");
+
+                rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+                rating.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+                window.Paint();
+                CustomDrawImage[] narrowImages = RatingImages();
+                Assert.That(narrowImages, Has.Length.EqualTo(5),
+                    $"{backend} the 80px Rating must draw every score that fits.");
+                Assert.That(narrowImages.All(image => image.Bounds.Right <= 80), Is.True,
+                    $"{backend} all narrow Rating stars must fit in the content width.");
+
+                (double X, double Y) fourth = RatingStarPoint(3);
+                (double X, double Y) fifth = RatingStarPoint(4);
+                _ = AdmittedPoint(rating, fourth.X, fourth.Y);
+                _ = AdmittedPoint(rating, fifth.X, fifth.Y);
+                rating.Value = 3;
+                window.Paint();
+                MovePointer(fourth.X, fourth.Y);
+                window.Paint();
+                CustomDrawImage[] narrowPreview = RatingImages();
+                Assert.That(narrowPreview.Take(4).All(image =>
+                    ReferenceEquals(image.Image.Source, narrowImages[0].Image.Source)), Is.True,
+                    $"{backend} hovering the fourth narrow star must preview four.");
+                Assert.That(ReferenceEquals(narrowPreview[4].Image.Source, narrowImages[4].Image.Source), Is.True,
+                    $"{backend} hovering the fourth narrow star must leave the fifth unfilled.");
+                Assert.That(rating.Value, Is.EqualTo(3));
+                Assert.That(ratingReadout.Text, Is.EqualTo("3 of 5"));
+                Assert.That(Press(fourth.X, fourth.Y), Is.True);
+                Release(fifth.X, fifth.Y);
+                window.Paint();
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((5, "5 of 5")),
+                    $"{backend} the release point must select the fifth narrow star without an intervening move.");
+                Assert.That(ratingChanges, Is.EqualTo(new[] { 5, 4, 3, 5 }));
+
+                rating.Maximum = int.MaxValue;
+                window.Paint();
+                Assert.That(RatingImages(), Has.Length.LessThanOrEqualTo(80),
+                    $"{backend} drawing a huge Rating maximum must stay bounded by the narrow content width.");
             }
 
             if (controlCase == "RatingRelease")
@@ -1790,6 +1830,38 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That((range.LowerValue, range.UpperValue, rangeReadout.Text), Is.EqualTo((61, 81, "61–81")));
                 Assert.That(rangeChanges, Is.EqualTo(new[] { (80, 80), (60, 80), (60, 81), (61, 81) }),
                     $"{backend} each changed range must publish one pair; endpoint selection alone publishes none.");
+
+                bool changedSteps = false;
+                EventHandler<RangeSliderSelectionChangedEventArgs> updateSteps = (_, _) =>
+                {
+                    if (changedSteps) return;
+                    changedSteps = true;
+                    range.SmallChange = 2;
+                    range.LargeChange = 12;
+                };
+                range.SelectionChanged += updateSteps;
+                (double X, double Y) start = RangePoint(61);
+                (double X, double Y) firstMove = RangePoint(50);
+                (double X, double Y) release = RangePoint(40);
+                _ = AdmittedPoint(range, start.X, start.Y);
+                MovePointer(start.X, start.Y);
+                Assert.That(Press(start.X, start.Y), Is.True,
+                    $"{backend} the lower RangeSlider thumb press was refused.");
+                MovePointer(firstMove.X, firstMove.Y);
+                Assert.That(changedSteps, Is.True,
+                    $"{backend} the first selection notification must update the keyboard steps.");
+                MovePointer(release.X, release.Y);
+                Release(release.X, release.Y);
+                window.Paint();
+                range.SelectionChanged -= updateSteps;
+                Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((40, 81)),
+                    $"{backend} changing only keyboard steps during a drag must preserve the grabbed lower end through release.");
+                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+                Assert.That(Key(EditorKey.Right), Is.True);
+                Assert.That(Key(EditorKey.PageUp), Is.True);
+                window.Paint();
+                Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((54, 81)),
+                    $"{backend} the next arrow and Page keys must use the updated increments.");
             }
 
             // The primary face is a Save action. The private arrow opens its own menu and returns focus.

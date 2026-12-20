@@ -1906,6 +1906,56 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Save_as_replace_reports_failed_child_cleanup_without_returning_the_path()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-save-as-retirement-failure-");
+        string path = Path.Combine(directory.FullName, "report.txt");
+        byte[] originalBytes = "original contents"u8.ToArray();
+        File.WriteAllBytes(path, originalBytes);
+        var cleanupFailure = new InvalidOperationException("Save As child cleanup sentinel");
+
+        try
+        {
+            Exception failure = Assert.Catch<Exception>(() => RunActualForm((UiForm)CreateOwnerFixture(), (owner, _) =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.SaveAs, startingDirectory: directory.FullName, suggestedFileName: "report.txt"));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                try
+                {
+                    UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+                    Button save = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save");
+                    Assert.That(child.TryInvoke(save), Is.True);
+                    DrainPickerUntil(child, () => Field(child, "_prompt") is not null);
+
+                    Button replace = PickerPart<Button>(owner, child, revision, "PickerOverwriteAction", "Replace");
+                    TestRenderSession renderer = (TestRenderSession)Field(child, "_renderSession");
+                    renderer.NextRetireFailure = cleanupFailure;
+                    Assert.That(child.TryInvoke(replace), Is.True);
+                    DrainPickerUntil(child, () => operation.IsCompleted);
+
+                    Assert.That(operation.IsCompleted, Is.True);
+                    Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Failed));
+                    Assert.That(operation.Result.Path, Is.Null);
+                    Assert.That(File.ReadAllBytes(path), Is.EqualTo(originalBytes));
+                    Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                }
+                finally
+                {
+                    if (child.State == UiWindowState.Open) Close(child);
+                    if (owner.State == UiWindowState.Open) Close(owner);
+                }
+            }, captureNativeFailures: true))!;
+
+            AssertOnlyLeafError(failure, cleanupFailure);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     [Platform("Win")]
     public void Hosted_file_picker_places_navigate_from_drives_and_preserve_history()
     {
@@ -1929,10 +1979,6 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 UiFilePickerBrowser picker = (UiFilePickerBrowser)(request.GetType()
                     .GetProperty("Browser", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(request)
                     ?? throw new InvalidOperationException("The current file picker request has no browser."));
-                Button drives = browser.TestingButtons.Single(button => button.Caption == "Drives");
-                Button back = browser.TestingButtons.Single(button => button.Caption == "Back");
-                Button forward = browser.TestingButtons.Single(button => button.Caption == "Forward");
-                Button newFolder = (Button)Field(picker, "_newFolderButton");
                 UiElement places = ((UiFilePickerPlaces)Field(picker, "_places")).Element;
                 Assert.That(child.Coordinator, Is.Not.Null);
                 var coordinator = child.Coordinator!;
@@ -1951,6 +1997,15 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 DrainPickerUntil(child, () => !browser.NavigationPending && browser.CurrentDirectory is not null &&
                     list.Items.Count > 0 && UiNode.EnumerateAllElements(places).OfType<Button>()
                         .Any(button => button.Caption == "Home"));
+                Button drives = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Drives");
+                Button back = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Back");
+                Button forward = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Forward");
+                Button newFolder = PickerPart<Button>(owner, child, revision, "ButtonLabel", "New folder");
+                Button save = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Save");
+                TestingDialogPartLookup pickerCancel = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, child, revision, "ButtonLabel", "Cancel");
+                Assert.That(pickerCancel.Status, Is.EqualTo("ok"), pickerCancel.Detail);
+                Assert.That(save.IsEnabled, Is.True, "Save is available; an empty name is checked when it is invoked.");
                 var placeButtons = UiNode.EnumerateAllElements(places).OfType<Button>()
                     .ToDictionary(button => button.Caption, StringComparer.Ordinal);
 
@@ -1984,7 +2039,23 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     Assert.That(browser.CurrentDirectory, Is.EqualTo(expectedDirectory));
                 }
 
-                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+                Click(newFolder);
+                Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+                    "The expanded folder row must have completed layout before its actions are looked up.");
+                Button create = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Create");
+                Assert.That(create.IsEnabled, Is.True, "Create is available and validates the entered folder name when invoked.");
+                TestingDialogPartLookup duplicateCancel = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, child, revision, "ButtonLabel", "Cancel", pickerCancel.Identity);
+                Assert.That(duplicateCancel.Status, Is.EqualTo("ambiguous"),
+                    "The folder row and picker each have a visible Cancel, so input must be refused.");
+                Click((Button)Field(picker, "_cancelFolderButton"));
+                Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+                    "The collapsed folder row must have completed layout before the picker Cancel is looked up again.");
+                TestingDialogPartLookup currentCancel = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, child, revision, "ButtonLabel", "Cancel", pickerCancel.Identity);
+                Assert.That(currentCancel.Status, Is.EqualTo("ok"), currentCancel.Detail);
+                Assert.That(currentCancel.Control, Is.SameAs(pickerCancel.Control));
+                Assert.That(child.TryInvoke((Button)currentCancel.Control!), Is.True);
                 Assert.That(operation.IsCompleted, Is.True);
                 Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
                 Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
@@ -2338,6 +2409,56 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void PickFilesAsync_reports_failed_child_cleanup_without_returning_selected_paths()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-multiple-picker-retirement-failure-");
+        File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "alpha");
+        File.WriteAllText(Path.Combine(directory.FullName, "b.txt"), "bravo");
+        var cleanupFailure = new InvalidOperationException("Multiple picker child cleanup sentinel");
+
+        try
+        {
+            Exception failure = Assert.Catch<Exception>(() => RunActualForm((UiForm)CreateOwnerFixture(), (owner, _) =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerMultipleResult> operation = owner.PickFilesAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                try
+                {
+                    UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                    ListBox list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending &&
+                        list.Items.Any(item => item.Text == "a.txt") && list.Items.Any(item => item.Text == "b.txt"));
+                    ClickPickerRow(child, list, list.Items.Single(item => item.Text == "a.txt"));
+                    ClickPickerRow(child, list, list.Items.Single(item => item.Text == "b.txt"), control: true);
+                    Assert.That(list.SelectedItems.Select(item => item.Text), Is.EqualTo(new[] { "a.txt", "b.txt" }));
+
+                    Button open = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open");
+                    TestRenderSession renderer = (TestRenderSession)Field(child, "_renderSession");
+                    renderer.NextRetireFailure = cleanupFailure;
+                    Assert.That(child.TryInvoke(open), Is.True);
+                    DrainPickerUntil(child, () => operation.IsCompleted);
+
+                    Assert.That(operation.IsCompleted, Is.True);
+                    Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Failed));
+                    Assert.That(operation.Result.Paths, Is.Empty);
+                    Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                }
+                finally
+                {
+                    if (child.State == UiWindowState.Open) Close(child);
+                    if (owner.State == UiWindowState.Open) Close(owner);
+                }
+            }, captureNativeFailures: true))!;
+
+            AssertOnlyLeafError(failure, cleanupFailure);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     public void Cancelled_picker_remembers_the_last_user_navigated_folder()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-remembered-folder-");
@@ -2579,6 +2700,107 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(ownerClosed.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
                 Assert.That(ownerClosed.Result.Paths, Is.Empty);
                 Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Picker_file_named_cancel_and_reopened_cancel_use_distinct_current_identities()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-cancel-row-identity-");
+        File.WriteAllText(Path.Combine(directory.FullName, "Cancel"), "file contents");
+
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerResult> firstOperation = owner.PickFileAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (UiWindow firstChild, long firstRevision) = GetCurrentPickerChild(owner);
+                UiFileBrowser firstBrowser = UiNode.EnumerateAllElements(firstChild.Content.Root)
+                    .OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(firstChild, () => firstBrowser.CurrentDirectory == directory.FullName &&
+                    !firstBrowser.NavigationPending && firstBrowser.CurrentRows.Any(row => row.Entry.Name == "Cancel"));
+
+                TestingDialogPartLookup cancelFile = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, firstChild, firstRevision, "FileRow", "Cancel");
+                Assert.That(cancelFile.Status, Is.EqualTo("ok"), cancelFile.Detail);
+                Assert.That(cancelFile.Control, Is.Not.Null);
+                TestingDialogPartLookup firstCancel = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, firstChild, firstRevision, "ButtonLabel", "Cancel");
+                Assert.That(firstCancel.Status, Is.EqualTo("ok"), firstCancel.Detail);
+                Assert.That(firstCancel.Identity, Is.Not.Null.And.Not.Empty);
+                Assert.That(firstCancel.Control, Is.Not.SameAs(cancelFile.Control));
+
+                Assert.That(firstChild.TryInvoke((Button)firstCancel.Control!), Is.True);
+                Assert.That(firstOperation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+                ValueTask<UiFilePickerResult> secondOperation = owner.PickFileAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (UiWindow secondChild, long secondRevision) = GetCurrentPickerChild(owner);
+                UiFileBrowser secondBrowser = UiNode.EnumerateAllElements(secondChild.Content.Root)
+                    .OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(secondChild, () => secondBrowser.CurrentDirectory == directory.FullName &&
+                    !secondBrowser.NavigationPending && secondBrowser.CurrentRows.Any(row => row.Entry.Name == "Cancel"));
+
+                TestingDialogPartLookup staleCancel = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, secondChild, secondRevision, "ButtonLabel", "Cancel", firstCancel.Identity);
+                Assert.That(staleCancel.Status, Is.EqualTo("stale"));
+                TestingDialogPartLookup currentCancel = GubbTestHost.ResolveDialogPartForTesting(
+                    owner, secondChild, secondRevision, "ButtonLabel", "Cancel");
+                Assert.That(currentCancel.Status, Is.EqualTo("ok"), currentCancel.Detail);
+                Assert.That(currentCancel.Identity, Is.Not.EqualTo(firstCancel.Identity));
+                Assert.That(secondChild.TryInvoke((Button)currentCancel.Control!), Is.True);
+                Assert.That(secondOperation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                Close(owner);
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Built_in_file_picker_reset_to_empty_owner_theme_tracks_later_owner_changes()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-empty-owner-theme-");
+        StyleSheet childPin = new([], ThemeAppearance.Dark);
+        StyleSheet nextOwnerTheme = new([], ThemeAppearance.Light);
+
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                owner.Content.Root.SetThemeStyleSheets([]);
+                Assert.That(owner.Content.Root.ThemeStyleSheets, Is.Empty,
+                    "The owner deliberately supplies an empty theme list.");
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+
+                Assert.That(child.Content.Root.ThemeStyleSheets, Is.Empty,
+                    "The built-in picker starts from the owner's explicit empty theme list.");
+                child.Content.Root.SetThemeStyleSheets([childPin]);
+                Assert.That(child.Content.Root.ThemeStyleSheets, Is.EqualTo(new[] { childPin }));
+
+                owner.Context.InheritContextTheme(child);
+                Assert.That(child.Content.Root.ThemeStyleSheets, Is.Empty,
+                    "Resetting the picker removes its local theme pin, even when the owner's theme is empty.");
+
+                owner.Content.Root.SetThemeStyleSheets([nextOwnerTheme]);
+                Assert.That(child.Content.Root.ThemeStyleSheets, Is.EqualTo(new[] { nextOwnerTheme }),
+                    "A reset picker resumes following later owner theme changes.");
+
+                Button cancel = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel");
+                Assert.That(child.TryInvoke(cancel), Is.True);
+                Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                Close(owner);
             });
         }
         finally { directory.Delete(recursive: true); }
@@ -3249,6 +3471,44 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Application_modal_form_returns_to_context_theme_and_tracks_later_context_changes()
+    {
+        var childForm = CreateOwnerModalFixture(new List<string>());
+        UiWindow? childWindow = null;
+        SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window => childWindow = window));
+
+        StyleSheet contextTheme = new([], ThemeAppearance.Light);
+        StyleSheet ownerTheme = new([], ThemeAppearance.Dark);
+        StyleSheet nextContextTheme = new([], ThemeAppearance.Light);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            owner.Context.SetFixedThemeStyleSheets([contextTheme]);
+            owner.Content.Root.SetThemeStyleSheets([ownerTheme]);
+            owner.OpenModalForm((UiForm)childForm, _ => { });
+
+            Assert.That(childWindow, Is.Not.Null);
+            Assert.That(childWindow!.Content.Root.ThemeStyleSheets, Is.EqualTo(new[] { contextTheme }),
+                "An application modal form starts with the context theme, even when its owner is pinned.");
+
+            StyleSheet pin = new([], ThemeAppearance.Dark);
+            childWindow.Content.Root.SetThemeStyleSheets([pin]);
+            owner.Context.InheritContextTheme(childWindow);
+            Assert.That(childWindow.Content.Root.ThemeStyleSheets, Is.EqualTo(new[] { contextTheme }),
+                "Reset clears the modal's pin and returns it to the source used when it opened.");
+
+            StyleSheet nextOwnerTheme = new([], ThemeAppearance.Dark);
+            owner.Content.Root.SetThemeStyleSheets([nextOwnerTheme]);
+            Assert.That(childWindow.Content.Root.ThemeStyleSheets, Is.EqualTo(new[] { contextTheme }),
+                "An application modal follows the context independently of later owner-only changes.");
+
+            owner.Context.SetFixedThemeStyleSheets([nextContextTheme]);
+            Assert.That(childWindow.Content.Root.ThemeStyleSheets, Is.EqualTo(new[] { nextContextTheme }),
+                "A later app-wide context replacement updates the reset modal too.");
+        });
+    }
+
+    [Test]
     public void Owned_native_modal_blocks_owner_restores_focus_and_returns_the_show_result()
     {
         object form = CreateOwnerFixture();
@@ -3479,6 +3739,39 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(native.DestroyCount, Is.EqualTo(1));
             Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
         });
+    }
+
+    [Test]
+    public void Message_box_suppresses_pending_yes_when_child_cleanup_fails()
+    {
+        var cleanupFailure = new InvalidOperationException("Message box child cleanup sentinel");
+        int actionCount = 0;
+
+        Exception failure = Assert.Catch<Exception>(() => RunActualForm((UiForm)CreateOwnerFixture(), (owner, _) =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(owner.TryShowMessageBox(UiMessageBoxOptions.ForButtons("Confirm", "Run the operation?",
+                UiMessageBoxKind.Question, UiMessageBoxButtonSet.YesNo), action =>
+            {
+                Assert.That(action, Is.EqualTo("yes"));
+                actionCount++;
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow child,
+                out OwnerModalTestingRole role, out long revision), Is.True);
+            Assert.That(role, Is.EqualTo(OwnerModalTestingRole.MessageBox));
+
+            Button yes = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Yes");
+            TestRenderSession renderer = (TestRenderSession)Field(child, "_renderSession");
+            renderer.NextRetireFailure = cleanupFailure;
+            Assert.That(child.TryInvoke(yes), Is.True);
+
+            Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+        }, captureNativeFailures: true))!;
+
+        Assert.That(actionCount, Is.Zero);
+        AssertOnlyLeafError(failure, cleanupFailure);
     }
 
     [Test]
@@ -5856,6 +6149,17 @@ public sealed class ShippingBillingBindingAcceptanceTests
     private static int CountExceptionIdentity(Exception exception, Exception expected) =>
         EnumerateExceptions(exception).Count(error => ReferenceEquals(error, expected));
 
+    private static void AssertOnlyLeafError(Exception failure, Exception expected)
+    {
+        Assert.That(CountExceptionIdentity(failure, expected), Is.EqualTo(1));
+        Exception[] leafErrors = EnumerateExceptions(failure)
+            .Where(error => error is AggregateException aggregate
+                ? aggregate.InnerExceptions.Count == 0
+                : error.InnerException is null)
+            .ToArray();
+        Assert.That(leafErrors, Is.EqualTo(new[] { expected }));
+    }
+
     private static IEnumerable<Exception> EnumerateExceptions(Exception exception)
     {
         yield return exception;
@@ -6108,6 +6412,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
         public Exception? NextDrawFailure { get; set; }
+        public Exception? NextRetireFailure { get; set; }
         public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry,
             UiNativePaintTarget? paintTarget)
         {
@@ -6116,7 +6421,12 @@ public sealed class ShippingBillingBindingAcceptanceTests
             if (failure is not null) throw failure;
             return true;
         }
-        public UiRetirementResult Retire() => new(UiRetirementState.Retired);
+        public UiRetirementResult Retire()
+        {
+            Exception? failure = NextRetireFailure;
+            NextRetireFailure = null;
+            return new(UiRetirementState.Retired, failure);
+        }
         public void Dispose() => _text.Dispose();
     }
 

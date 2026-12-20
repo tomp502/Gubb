@@ -1290,12 +1290,20 @@ public static class BlockLayout
         {
             bool hasOwnedHeight = false;
             double ownedHeight = 0;
-            if (heightOwner is not null && parentContentHeight.HasValue)
+            if (heightOwner is not null && parentContentHeight is double availableContentHeight &&
+                heightOwner.OwnsAllocatedChildContentHeight(parent, child))
             {
                 Edges edges = Padding(child) + Border(child);
                 Edges margin = Margin(child);
-                hasOwnedHeight = heightOwner.TryGetOwnedChildContentHeight(parent, child, parentContentHeight.Value,
-                    edges.Vertical, margin.Vertical, out ownedHeight);
+                double childVerticalEdges = edges.Vertical;
+                double childVerticalMargins = margin.Vertical;
+                if (double.IsFinite(availableContentHeight) && availableContentHeight >= 0 &&
+                    double.IsFinite(childVerticalEdges) && childVerticalEdges >= 0 &&
+                    double.IsFinite(childVerticalMargins))
+                {
+                    ownedHeight = Math.Max(0, availableContentHeight - childVerticalEdges - childVerticalMargins);
+                    hasOwnedHeight = true;
+                }
             }
             return Build(child, availableWidth, containingHeight, assignedWidth,
                 hasOwnedHeight ? ownedHeight : assignedHeight, boundary, naturalHeightOnly, tableCell,

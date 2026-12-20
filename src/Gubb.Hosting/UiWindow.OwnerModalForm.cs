@@ -6,6 +6,8 @@ namespace Gubb.Hosting;
 public sealed partial class UiWindow
 {
     private OwnerModalFormSession? _ownerModalFormSession;
+    internal bool IsFrameworkOwnerModalChild => IsOwnerModalChild && _ownerModalFormSession is null;
+
     /// <summary>Opens a compiled form as a non-blocking owner-modal dialog.</summary>
     /// <param name="form">The single-use form to open.</param>
     /// <param name="completed">Called once after successful retirement and reservation release.</param>

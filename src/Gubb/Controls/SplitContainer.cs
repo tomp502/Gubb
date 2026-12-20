@@ -863,8 +863,7 @@ public class SplitContainer : UiElement
     private bool IsPreferredPaneGeometryPair(UiElement.LocalStyleMutationBatch firstBatch,
         UiElement.LocalStyleMutationBatch secondBatch, double preferredFirstSize)
     {
-        if (!ReferenceEquals(firstBatch.Element, FirstHost) || !ReferenceEquals(secondBatch.Element, SecondHost) ||
-            !IsCompleteBatch(firstBatch) || !IsCompleteBatch(secondBatch)) return false;
+        if (!ReferenceEquals(firstBatch.Element, FirstHost) || !ReferenceEquals(secondBatch.Element, SecondHost)) return false;
         bool horizontal = _orientation == SplitOrientation.LeftRight;
         StyleProperty<LayoutLength> sizingMinimum = horizontal ? LayoutProperties.MinWidth : LayoutProperties.MinHeight;
         StyleProperty<LayoutLength> crossMinimum = horizontal ? LayoutProperties.MinHeight : LayoutProperties.MinWidth;
@@ -901,18 +900,10 @@ public class SplitContainer : UiElement
                 else if (ReferenceEquals(mutation.Property, crossMinimum))
                     expected = LayoutLength.Pixels(0);
                 else return false;
-                if (!StyleResolver.IsRawLocalGeometryWrite(mutation) || !Equals(expected, mutation.NewValue)) return false;
+                if (!Equals(expected, mutation.NewValue)) return false;
             }
             return true;
         }
-
-        static bool IsCompleteBatch(UiElement.LocalStyleMutationBatch batch) =>
-            batch.MutationCount == batch.Mutations.Count && batch.MutationCount >= 0 &&
-            batch.EndRevision == unchecked(batch.StartRevision + batch.MutationCount) &&
-            batch.StartOwnerThreadId == batch.EndOwnerThreadId &&
-            batch.StartAttachmentVersion == batch.EndAttachmentVersion &&
-            ReferenceEquals(batch.StartParent, batch.EndParent) &&
-            batch.StartParentLinkRevision == batch.EndParentLinkRevision;
     }
 
     internal bool IsCurrent(long attachmentVersion, long revision) => !IsDisposed && OwnerThreadId.HasValue &&

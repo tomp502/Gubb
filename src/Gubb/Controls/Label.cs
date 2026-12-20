@@ -687,6 +687,13 @@ public class Label : Control
         ValidatePlainLabelAdmission(GetPlainTextContent(), EffectiveFontSize);
     }
 
+    internal bool CanOmitOffscreenCapture()
+    {
+        if (GetType() != typeof(Label) || _icon is not null) return false;
+        ValidateCaptureText();
+        return true;
+    }
+
     private double EffectiveIconSlotWidth => TryGetEffectiveStyle(StyleProperties.IconSlotWidth, out EffectiveStyle<double> width)
         ? width.Value : FrameworkStyleDefaults.IconSlotWidthValue;
     private double EffectiveIconSlotHeight => TryGetEffectiveStyle(StyleProperties.IconSlotHeight, out EffectiveStyle<double> height)

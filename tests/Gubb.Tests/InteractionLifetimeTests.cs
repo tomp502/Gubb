@@ -604,6 +604,17 @@ public sealed class InteractionLifetimeTests
         Assert.That(selectedHeader.Width, Is.EqualTo(80));
         Assert.That(selectedHeader.X, Is.GreaterThanOrEqualTo(visibleLeft - 0.001));
         Assert.That(selectedHeader.Right, Is.LessThanOrEqualTo(visibleRight + 0.001));
+
+        viewport.ScrollTo(20, viewport.ScrollOffsetY);
+        Assert.That(viewport.HasScrollOffsetXCandidate, Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 200));
+
+        Assert.That(viewport.CommittedScrollExtentX, Is.GreaterThan(viewport.CommittedScrollViewportWidth));
+        Assert.That(viewport.ScrollOffsetX, Is.EqualTo(20).Within(0.001),
+            "A queued explicit scroll wins over another selected-header reveal during the next shrink.");
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(3));
+        Assert.That(tabs.SelectedPage, Is.SameAs(pages[3]));
+        Assert.That(selectionChanges, Is.Zero);
     }
 
     [Test]

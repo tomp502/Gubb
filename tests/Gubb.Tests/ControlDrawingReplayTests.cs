@@ -4016,6 +4016,49 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void RichTextViewAllocatedViewportHeightClampsBelowItsEdgesThenGrows()
+    {
+        using var root = new UiRoot();
+        var view = new RichTextView([new RichTextRun("A retained paragraph")]);
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(70));
+        view.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        root.AddChild(view);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        var viewportBounds = new LogicalBounds(0, 0, 500, 400);
+        coordinator.Update(viewportBounds);
+
+        ScrollPanel panel = UiNode.EnumerateAllElements(root).OfType<ScrollPanel>()
+            .Single(candidate => view.OwnsScrollPanel(candidate));
+        panel.Viewport.LocalStyle.Set(LayoutProperties.PaddingTop, 40d);
+        panel.Viewport.LocalStyle.Set(LayoutProperties.PaddingBottom, 40d);
+        panel.Viewport.LocalStyle.Set(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(2));
+        panel.Viewport.LocalStyle.Set(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(2));
+        panel.Viewport.LocalStyle.Set(LayoutProperties.BorderTopStyle, LayoutBorderStyle.Solid);
+        panel.Viewport.LocalStyle.Set(LayoutProperties.BorderBottomStyle, LayoutBorderStyle.Solid);
+        panel.Viewport.LocalStyle.Set(LayoutProperties.MarginTop, 5d);
+        panel.Viewport.LocalStyle.Set(LayoutProperties.MarginBottom, 5d);
+        coordinator.Update(viewportBounds);
+
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox shortPanel), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.Viewport, out LayoutBox clampedViewport), Is.True);
+        Assert.That(shortPanel.ContentBox.Height, Is.LessThan(94));
+        Assert.That(clampedViewport.ContentBox.Height, Is.Zero);
+
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        coordinator.Update(viewportBounds);
+
+        Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox grownPanel), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.Viewport, out LayoutBox grownViewport), Is.True);
+        Assert.That(grownPanel.ContentBox.Height, Is.GreaterThan(94));
+        Assert.That(grownViewport.ContentBox.Height,
+            Is.EqualTo(grownPanel.ContentBox.Height - 94).Within(0.001));
+    }
+
+    [Test]
     public void FailedRichTextViewCandidateLayoutKeepsPreviousCompletedBoundsReadable()
     {
         using var root = new UiRoot();

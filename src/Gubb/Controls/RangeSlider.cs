@@ -102,13 +102,25 @@ public class RangeSlider : Control
     public int SmallChange
     {
         get { VerifyOwnerThread(); return _smallChange; }
-        set { VerifyOwnerThread(); if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value)); if (_smallChange == value) return; _smallChange = value; BumpInputRevision(); }
+        set
+        {
+            VerifyOwnerThread();
+            if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_smallChange == value) return;
+            _smallChange = value;
+        }
     }
     /// <summary>Gets or sets the positive step used by page-key adjustments.</summary>
     public int LargeChange
     {
         get { VerifyOwnerThread(); return _largeChange; }
-        set { VerifyOwnerThread(); if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value)); if (_largeChange == value) return; _largeChange = value; BumpInputRevision(); }
+        set
+        {
+            VerifyOwnerThread();
+            if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_largeChange == value) return;
+            _largeChange = value;
+        }
     }
 
     /// <summary>Sets inclusive bounds and clamps both selection ends before publishing one change event.</summary>

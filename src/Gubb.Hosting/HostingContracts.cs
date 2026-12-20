@@ -1403,16 +1403,17 @@ public sealed class UiContext : IDisposable
         }
     }
 
-    /// <summary>Returns a window's root to the context's inherited theme.</summary>
+    /// <summary>Returns an application window to its context theme, or a built-in owner-modal window to its owner's theme.</summary>
     public void InheritContextTheme(UiWindow window)
     {
         Verify();
         ArgumentNullException.ThrowIfNull(window);
         if (!ReferenceEquals(window.Context, this)) throw new ArgumentException("The window must belong to this context.", nameof(window));
         if (window.State != UiWindowState.Open) throw new InvalidOperationException("The window must be open.");
-        if (window.IsOwnerModalChild && window.Owner is { } owner)
+        if (window.IsFrameworkOwnerModalChild && window.Owner is { } owner)
         {
             window.Content.Root.SetOwnerInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets);
+            window.UpdateStatusBarTheme();
             window.UpdateThemeAppearance();
         }
         else
@@ -1477,16 +1478,26 @@ public sealed class UiContext : IDisposable
                 if (policyVersion != _themePolicyVersion) break;
                 if (!assignmentPublished || unpinMatchingTheme) continue;
 
-                bool windowAndTargetStillCurrent = !_retained && !_disposed && !_disposePending && !_exitCommitting && !_exitRequested &&
-                    window.State == UiWindowState.Open && _windows.Contains(window) && ReferenceEquals(window.Context, this) &&
-                    ReferenceEquals(window.Content.Root, root) && root.ThemeStyleSheetWriteVersion == unchecked(rootWriteVersion + 1) &&
-                    !root.ThemeStyleSheetsPinned && root.ThemeStyleSheetsInheritOwner == inheritsOwnerTheme &&
-                    (inheritsOwnerTheme
-                        ? themeOwner is { State: UiWindowState.Open } && _windows.Contains(themeOwner) &&
-                            window.IsOwnerModalChild && ReferenceEquals(window.Owner, themeOwner) &&
-                            ReferenceSequenceEqual(root.ThemeStyleSheets, themeOwner.Content.Root.ThemeStyleSheets)
-                        : ReferenceSequenceEqual(root.ThemeStyleSheets, sheets));
-                if (windowAndTargetStillCurrent)
+                bool AssignmentStillCurrent()
+                {
+                    if (_retained || _disposed || _disposePending || _exitCommitting || _exitRequested) return false;
+                    if (policyVersion != _themePolicyVersion) return false;
+                    if (window.State != UiWindowState.Open || !_windows.Contains(window)) return false;
+                    if (!ReferenceEquals(window.Context, this) || !ReferenceEquals(window.Content.Root, root)) return false;
+                    if (root.ThemeStyleSheetWriteVersion != unchecked(rootWriteVersion + 1)) return false;
+                    if (root.ThemeStyleSheetsPinned || root.ThemeStyleSheetsInheritOwner != inheritsOwnerTheme) return false;
+
+                    if (!inheritsOwnerTheme) return ReferenceSequenceEqual(root.ThemeStyleSheets, sheets);
+                    if (themeOwner is not { State: UiWindowState.Open } || !_windows.Contains(themeOwner)) return false;
+                    if (!window.IsOwnerModalChild || !ReferenceEquals(window.Owner, themeOwner)) return false;
+                    return ReferenceSequenceEqual(root.ThemeStyleSheets, themeOwner.Content.Root.ThemeStyleSheets);
+                }
+
+                if (!AssignmentStillCurrent()) continue;
+                try { window.UpdateStatusBarTheme(); }
+                catch (Exception error) { failure = Combine(failure, error); }
+
+                if (AssignmentStillCurrent())
                 {
                     try { window.UpdateThemeAppearance(); }
                     catch (Exception error) { failure = Combine(failure, error); }
@@ -2264,6 +2275,7 @@ public sealed partial class UiWindow : IDisposable
                 !child.IsOwnerModalChild || !child.Content.Root.ThemeStyleSheetsInheritOwner) continue;
             using var operation = child.EnterNativeOperation();
             child.Content.Root.SetOwnerInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
+            child.UpdateStatusBarTheme();
             child.UpdateThemeAppearance();
         }
     }

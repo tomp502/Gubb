@@ -481,6 +481,13 @@ public sealed partial class UiWindow
             Browser = null;
             Child = null;
             CancelValidation();
+            if (retirement == OwnerModalChildRetirement.CleanupFailed)
+            {
+                Finish(UiFilePickerResult.Create(UiFilePickerStatus.Failed,
+                    "The file picker did not close cleanly."));
+                return;
+            }
+
             bool canReturnSelection = owner._state == UiWindowState.Open && !owner._context.IsRetained &&
                 !owner._context.FormOpeningCancelled && !CancellationToken.IsCancellationRequested;
             bool canRememberFolder = Started && retirement == OwnerModalChildRetirement.Normal && canReturnSelection &&

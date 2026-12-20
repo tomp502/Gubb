@@ -48,22 +48,11 @@ public class RichTextView : UiElement
             ? this
             : null;
 
-    internal override bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
-        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
+    internal override bool OwnsAllocatedChildContentHeight(UiElement parent, UiElement child)
     {
-        if (!HasExactLayoutScaffold())
-        {
-            contentHeight = 0;
-            return false;
-        }
-
-        if (ReferenceEquals(parent, this) && ReferenceEquals(child, _scrollPanel))
-        {
-            return TryGetContentHeight(parentContentHeight, childVerticalEdges, childVerticalMargins, out contentHeight);
-        }
-
-        return _scrollPanel.TryGetOwnedVerticalChildContentHeight(parent, child, parentContentHeight,
-            childVerticalEdges, childVerticalMargins, out contentHeight);
+        if (!HasExactLayoutScaffold()) return false;
+        if (ReferenceEquals(parent, this) && ReferenceEquals(child, _scrollPanel)) return true;
+        return _scrollPanel.OwnsVerticalChildPair(parent, child);
     }
 
     private bool HasExactLayoutScaffold()
@@ -74,20 +63,6 @@ public class RichTextView : UiElement
         return !content.IsDisposed && content.InternalChildren.Count == 1 &&
             ReferenceEquals(content.InternalChildren[0], _paragraph) && ReferenceEquals(_paragraph.Parent, content) &&
             !_paragraph.IsDisposed;
-    }
-
-    private static bool TryGetContentHeight(double parentContentHeight, double childVerticalEdges, double childVerticalMargins,
-        out double contentHeight)
-    {
-        if (!double.IsFinite(parentContentHeight) || parentContentHeight < 0 ||
-            !double.IsFinite(childVerticalEdges) || childVerticalEdges < 0 || !double.IsFinite(childVerticalMargins))
-        {
-            contentHeight = 0;
-            return false;
-        }
-
-        contentHeight = Math.Max(0, parentContentHeight - childVerticalEdges - childVerticalMargins);
-        return true;
     }
 
     /// <summary>Gets the immutable snapshot currently displayed by this view.</summary>

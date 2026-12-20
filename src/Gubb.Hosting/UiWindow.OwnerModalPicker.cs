@@ -4,7 +4,7 @@ using System.Runtime.ExceptionServices;
 
 namespace Gubb.Hosting;
 
-internal enum OwnerModalChildRetirement { Normal, OwnerClosing, ContextRetained }
+internal enum OwnerModalChildRetirement { Normal, OwnerClosing, ContextRetained, CleanupFailed }
 
 internal enum OwnerModalTestingRole { FilePicker, MessageDialog, MessageBox }
 
@@ -359,7 +359,13 @@ public sealed partial class UiWindow
         if (retirement is { } reason && reservation.Started && reservation.OnRetired is { } callback)
         {
             if (_context.IsRetained) callback(reservation.Child!, OwnerModalChildRetirement.ContextRetained);
-            else Invoke(() => callback(reservation.Child!, reason));
+            else
+            {
+                OwnerModalChildRetirement callbackReason = reason == OwnerModalChildRetirement.Normal && !retirementSucceeded
+                    ? OwnerModalChildRetirement.CleanupFailed
+                    : reason;
+                Invoke(() => callback(reservation.Child!, callbackReason));
+            }
         }
         if (retirement is { } formReason && reservation.Child is not null && reservation.FormSession is { } formSession)
             formSession.Retired(formReason != OwnerModalChildRetirement.Normal, retirementSucceeded);

@@ -32,7 +32,6 @@ public class UiFileBrowser : UiElement
     private readonly bool _multipleSelection;
     private readonly bool _directoriesOnly;
     private Func<bool>? _compositionEnterHandler;
-    private Button[] _testingButtons = [];
     private IReadOnlyList<string> _selectedExtensions = Array.Empty<string>();
     private string _selectedNameQuery = string.Empty;
     private readonly Dictionary<ListItem, FilePickerDirectoryEntry> _entryByRow = new(ReferenceEqualityComparer.Instance);
@@ -193,7 +192,6 @@ public class UiFileBrowser : UiElement
         _openFolder = new Button("Open Folder") { IsEnabled = false };
         _openFolder.OwnerClick += (_, _) => OpenSelectedFolder();
         folderRow.AddChild(_openFolder);
-        _testingButtons = [_back, _forward, _drives, _up, _go, _resetPath, _openFolder];
 
         AddChild(locationRow);
         if (!automaticMount) AddChild(navigationRow);
@@ -216,7 +214,18 @@ public class UiFileBrowser : UiElement
     internal bool NavigationPending => _navigationCancellation is not null || _criteriaRefreshCancellation is not null;
     internal IEnumerable<(ListItem Row, FilePickerDirectoryEntry Entry)> CurrentRows =>
         _entryByRow.Select(pair => (pair.Key, pair.Value));
-    internal IReadOnlyList<Button> TestingButtons => _testingButtons;
+    internal IEnumerable<Button> EnumerateTestingActionButtons()
+    {
+        foreach (Button button in EnumerateRowButtons(_back)) yield return button;
+        foreach (Button button in EnumerateRowButtons(_up)) yield return button;
+        foreach (Button button in EnumerateRowButtons(_openFolder)) yield return button;
+
+        static IEnumerable<Button> EnumerateRowButtons(Control anchor)
+        {
+            if (anchor.Parent is not UiElement row) yield break;
+            foreach (Button button in row.Children.OfType<Button>()) yield return button;
+        }
+    }
     internal bool HasFolderRows => _entryByRow.Values.Any(entry => entry.IsDirectory);
 
     /// <summary>Raised when the selected entry changes.</summary>
@@ -345,9 +354,9 @@ public class UiFileBrowser : UiElement
     }
     internal bool SetRowIconIfCurrent(ListItem row, DecodedRasterImage image, bool folder)
     {
-        if (_disposed || _browsingStopped || !_entryByRow.ContainsKey(row) || !_entries.Owns(row)) return false;
-        _entries.SetRowDecoration(row, image, folder ? ListBoxRowDecorationKind.Folder : ListBoxRowDecorationKind.File);
-        return true;
+        if (_disposed || _browsingStopped || !_entryByRow.ContainsKey(row)) return false;
+        return _entries.TrySetRowDecorationIfCurrent(row, image,
+            folder ? ListBoxRowDecorationKind.Folder : ListBoxRowDecorationKind.File);
     }
 
     internal void RefreshIcons(Func<DecodedRasterImage?> getFolderIcon,
@@ -1153,7 +1162,7 @@ public class UiFileBrowser : UiElement
         for (int index = 0; index < items.Count; index++)
         {
             ListItem item = items[index];
-            if (!_entryByRow.ContainsKey(item) || !string.Equals(item.Text, exactLabel, StringComparison.Ordinal)) continue;
+            if (!string.Equals(item.Text, exactLabel, StringComparison.Ordinal)) continue;
             if (!TryGetCurrentRow(item, out Button? currentRow, requireEnabled: false) || currentRow is null) continue;
             if (!string.Equals(currentRow.Caption, item.Text, StringComparison.Ordinal))
                 return new("error", Detail: "The visible file-row caption differs from its current list item.");

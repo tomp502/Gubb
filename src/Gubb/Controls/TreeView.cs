@@ -221,18 +221,8 @@ public partial class TreeView : UiElement
             ? this
             : null;
 
-    internal override bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
-        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
-    {
-        contentHeight = 0;
-        if (!ReferenceEquals(parent, this) || !ReferenceEquals(child, _viewport) || !OwnsFlexAssignedViewport ||
-            !double.IsFinite(parentContentHeight) || parentContentHeight < 0 ||
-            !double.IsFinite(childVerticalEdges) || childVerticalEdges < 0 ||
-            !double.IsFinite(childVerticalMargins)) return false;
-
-        contentHeight = Math.Max(0, parentContentHeight - childVerticalEdges - childVerticalMargins);
-        return true;
-    }
+    internal override bool OwnsAllocatedChildContentHeight(UiElement parent, UiElement child) =>
+        ReferenceEquals(parent, this) && ReferenceEquals(child, _viewport) && OwnsFlexAssignedViewport;
 
     /// <summary>Raised synchronously after the selected node changes.</summary>
     /// <remarks>Its arguments retain the previous and new node references for that change. No event is raised when the selected node is unchanged.</remarks>

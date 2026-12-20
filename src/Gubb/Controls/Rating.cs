@@ -10,6 +10,8 @@ namespace Gubb.Controls;
 /// <remarks>Hover previews a value. Pointer release or keyboard input commits it; the control has one focus stop.</remarks>
 public class Rating : CustomControl
 {
+    private readonly record struct StarLayout(double Slot, double Gap, double Step, double StripWidth, int VisibleStars);
+
     private EventHandler<RatingValueChangedEventArgs>? _valueChanged;
     private int _value;
     private int _maximum = 5;
@@ -63,8 +65,8 @@ public class Rating : CustomControl
 
     private CustomContentMeasurement MeasureRatingContent()
     {
-        (double slot, double gap) = GetStarMetrics();
-        return new CustomContentMeasurement(0, _maximum * slot + (_maximum - 1) * gap, slot);
+        StarLayout layout = GetStarLayout();
+        return new CustomContentMeasurement(0, layout.StripWidth, layout.Slot);
     }
 
     /// <inheritdoc />
@@ -77,21 +79,19 @@ public class Rating : CustomControl
 
     private void AppendStarImages(double width, double height, RgbColor foreground, CustomDrawingBuilder drawing)
     {
-        (double slot, double gap) = GetStarMetrics();
-        double step = slot + gap;
-        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0 ||
-            !double.IsFinite(step) || step <= 0) return;
+        if (!double.IsFinite(height) || height <= 0) return;
+        StarLayout layout = GetStarLayout(width);
+        if (layout.VisibleStars == 0) return;
 
         CapturedIcon? filled = Capture(StyleProperties.RatingFilledImage);
         CapturedIcon? empty = Capture(StyleProperties.RatingEmptyImage);
-        int visibleStars = (int)Math.Min(_maximum, Math.Ceiling(width / step));
-        double sizeToDraw = Math.Min(slot, height);
+        double sizeToDraw = Math.Min(layout.Slot, height);
         double y = (height - sizeToDraw) / 2;
-        for (int index = 0; index < visibleStars; index++)
+        for (int index = 0; index < layout.VisibleStars; index++)
         {
             CapturedIcon? image = index < (_previewValue ?? _value) ? filled : empty;
             if (image is not { } icon) continue;
-            drawing.DrawCapturedImage(icon, new LogicalBounds(index * step, y, sizeToDraw, sizeToDraw));
+            drawing.DrawCapturedImage(icon, new LogicalBounds(index * layout.Step, y, sizeToDraw, sizeToDraw));
         }
 
         CapturedIcon? Capture(StyleProperty<CssArtworkImage?> property) =>
@@ -99,13 +99,47 @@ public class Rating : CustomControl
                 ? source.Capture(foreground) : null;
     }
 
-    private (double Slot, double Gap) GetStarMetrics()
+    private StarLayout GetStarLayout(double? availableWidth = null)
     {
         double slot = TryGetEffectiveStyle(StyleProperties.RatingStarSize, out EffectiveStyle<double> size)
             ? size.Value : StyleProperties.RatingStarSize.InitialValue;
         double gap = TryGetEffectiveStyle(StyleProperties.RatingStarGap, out EffectiveStyle<double> spacing)
             ? spacing.Value : StyleProperties.RatingStarGap.InitialValue;
-        return (slot, gap);
+
+        if (!double.IsFinite(slot) || slot <= 0 || !double.IsFinite(gap) || gap < 0)
+            return new StarLayout(0, 0, 0, 0, 0);
+
+        if (_maximum == 1) gap = 0;
+        double stripWidth = _maximum * slot + (_maximum - 1) * gap;
+        if (!double.IsFinite(stripWidth) || stripWidth <= 0)
+            return new StarLayout(0, 0, 0, 0, 0);
+
+        double step = slot + gap;
+        if (!double.IsFinite(step) || step <= 0)
+            return new StarLayout(0, 0, 0, 0, 0);
+
+        if (availableWidth is not { } width || !double.IsFinite(width) || width <= 0)
+            return new StarLayout(slot, gap, step, stripWidth, 0);
+
+        if (stripWidth > width)
+        {
+            double scale = width / stripWidth;
+            double originalStep = step;
+            double minimumStep = Math.Min(1, originalStep);
+            double fittedStep = originalStep * scale;
+            if (fittedStep < minimumStep)
+                scale = minimumStep / originalStep;
+
+            slot *= scale;
+            gap *= scale;
+            stripWidth = _maximum * slot + (_maximum - 1) * gap;
+        }
+
+        step = slot + gap;
+        if (!double.IsFinite(step) || step <= 0)
+            return new StarLayout(0, 0, 0, 0, 0);
+        int visibleStars = (int)Math.Min(_maximum, Math.Ceiling(width / step));
+        return new StarLayout(slot, gap, step, stripWidth, visibleStars);
     }
 
     internal void UpdateHoverPosition(CustomControlPointerPosition position)
@@ -172,13 +206,13 @@ public class Rating : CustomControl
     private int? StarAt(double x, double contentWidth)
     {
         if (!double.IsFinite(x) || x < 0 || !double.IsFinite(contentWidth) || contentWidth <= 0) return null;
-        (double slot, double gap) = GetStarMetrics();
-        double strip = _maximum * slot + (_maximum - 1) * gap;
-        if (x >= strip) return null;
-        int index = (int)(x / (slot + gap));
-        double within = x - index * (slot + gap);
-        if (index >= _maximum) return null;
-        if (within > slot && within - slot >= gap / 2) index++;
+        StarLayout layout = GetStarLayout(contentWidth);
+        if (layout.VisibleStars == 0 || x >= layout.StripWidth) return null;
+        int index = (int)(x / layout.Step);
+        double within = x - index * layout.Step;
+        if (index >= layout.VisibleStars) return null;
+        if (within > layout.Slot && within - layout.Slot >= layout.Gap / 2)
+            index = Math.Min(index + 1, layout.VisibleStars - 1);
         return Math.Clamp(index + 1, 1, _maximum);
     }
 

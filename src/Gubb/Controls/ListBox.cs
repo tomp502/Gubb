@@ -56,9 +56,10 @@ internal sealed class TypeAheadEligibilitySnapshot(
 /// <remarks>All members are accessed on the UI thread that owns this element. The list attaches its items to drawn rows while they are inserted; item objects remain caller-owned and are detached by removal, clearing or list disposal. Item and selection accessors return read-only snapshots. An empty list displays an empty-list row.</remarks>
 public partial class ListBox : UiElement
 {
-    internal sealed class DecoratedRowButton(string caption) : Button(caption)
+    internal sealed class DecoratedRowButton(ListItem item) : Button(item.RawText)
     {
         internal const string FileChooserRowClassName = "gubb-file-chooser-row";
+        internal ListItem Item { get; } = item;
         internal DecodedRasterImage? RowImage { get; private set; }
         internal ListBoxRowDecorationKind? Decoration { get; private set; }
 
@@ -375,9 +376,22 @@ public partial class ListBox : UiElement
         ArgumentNullException.ThrowIfNull(item);
         VerifyOwnerThread();
         if (!Owns(item)) throw new ArgumentException("The decorated item must belong to this list.", nameof(item));
+        SetRowDecoration((DecoratedRowButton)_rows[item], image, fallbackKind);
+    }
+
+    internal bool TrySetRowDecorationIfCurrent(ListItem item, DecodedRasterImage image, ListBoxRowDecorationKind kind)
+    {
+        VerifyOwnerThread();
+        if (!TryGetCurrentRow(item, out Button row)) return false;
+        SetRowDecoration((DecoratedRowButton)row, image, kind);
+        return true;
+    }
+
+    private static void SetRowDecoration(DecoratedRowButton row, DecodedRasterImage? image,
+        ListBoxRowDecorationKind fallbackKind)
+    {
         if (fallbackKind is not (ListBoxRowDecorationKind.File or ListBoxRowDecorationKind.Folder))
             throw new ArgumentOutOfRangeException(nameof(fallbackKind));
-        DecoratedRowButton row = (DecoratedRowButton)_rows[item];
         row.SetDecoration(image, fallbackKind);
     }
 
@@ -892,10 +906,12 @@ public partial class ListBox : UiElement
     internal Button EmptyRow => _emptyRow;
     internal bool TryGetItem(Button button, out ListItem? item)
     {
-        foreach (var pair in _rows)
-            if (ReferenceEquals(pair.Value, button)) { item = pair.Key; return true; }
-        if (ReferenceEquals(button, _emptyRow)) { item = null; return true; }
-        item = null; return false;
+        item = null;
+        if (ReferenceEquals(button, _emptyRow)) return true;
+        if (button is not DecoratedRowButton row || !_rows.TryGetValue(row.Item, out Button? current) ||
+            !ReferenceEquals(current, button)) return false;
+        item = row.Item;
+        return true;
     }
     internal bool TryGetOwnedButton(Button button, out ListItem? item, out bool empty)
     {
@@ -1132,11 +1148,12 @@ public partial class ListBox : UiElement
         if (TryGetOwnedButton(button, out ListItem? item, out _))
         {
             bool selected = item is not null && IsSelected(item);
+            bool disabled = !ControlEnabledState.IsEnabled(button) || !IsEnabled;
             defaults = new FrameworkStateDefaults(
                 FrameworkStyleDefaults.ListBoxRowMinWidth,
-                !ControlEnabledState.IsEnabled(button) || !IsEnabled ? FrameworkStyleDefaults.TreeDisabledForeground
+                disabled ? FrameworkStyleDefaults.TreeDisabledForeground
                 : selected ? FrameworkStyleDefaults.TreeSelectedForeground : FrameworkStyleDefaults.TreeCaptionForeground,
-                !ControlEnabledState.IsEnabled(button) || !IsEnabled ? FrameworkStyleDefaults.TreeDisabledBackground
+                disabled ? FrameworkStyleDefaults.TreeDisabledBackground
                 : selected ? FrameworkStyleDefaults.TreeSelectedBackground : FrameworkStyleDefaults.TreeCaptionBackground);
             return true;
         }
@@ -2158,7 +2175,7 @@ public partial class ListBox : UiElement
 
     private Button CreateBoundRow(ListItem item)
     {
-        var row = new DecoratedRowButton(item.RawText);
+        var row = new DecoratedRowButton(item);
         row.CollectionOwner = this;
         row.SetFrameworkThemeFace(false);
         row.AddClass("listbox-item");
@@ -2168,9 +2185,10 @@ public partial class ListBox : UiElement
         row.CheckState = _checkBoxes ? item.RawIsChecked : null;
         row.OwnerClick += (_, _) =>
         {
-            if (!Owns(item)) return;
-            var pointerSelection = ConsumePointerSelection(item, row);
-            FocusAndSelect(item, pointerSelection.Shift, pointerSelection.Control, pointerSelection.Shift && pointerSelection.Control);
+            ListItem clickedItem = row.Item;
+            if (!Owns(clickedItem)) return;
+            var pointerSelection = ConsumePointerSelection(clickedItem, row);
+            FocusAndSelect(clickedItem, pointerSelection.Shift, pointerSelection.Control, pointerSelection.Shift && pointerSelection.Control);
         };
         return row;
     }
