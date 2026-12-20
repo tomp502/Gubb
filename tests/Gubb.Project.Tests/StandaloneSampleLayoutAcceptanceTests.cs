@@ -210,12 +210,34 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         Button start = Find<Button>(panel.Root, "start");
         AssertInside(panelHost.Window, start, 540, 440);
 
-        workload.SelectedIndex = 2;
-        updateMode.SelectedIndex = 1;
+        workload.SelectedIndex = 1;
+        updateMode.SelectedIndex = 0;
         (DashboardCase Scenario, bool Motion, bool Flashes, BenchmarkUpdateMode Mode)? started = null;
         panel.StartRequested += (scenario, motion, flashes, mode) => started = (scenario, motion, flashes, mode);
         LayoutBox startBox = Layout(panelHost.Window, start);
         ControlCoordinator coordinator = panelHost.Window.Coordinator!;
+
+        static void PressLabelAndAdvanceSelection(ManagedSampleWindow host, Label label, DropDownList target)
+        {
+            LayoutBox labelBox = Layout(host.Window, label);
+            double labelX = labelBox.BorderBox.X + labelBox.BorderBox.Width / 2;
+            double labelY = labelBox.BorderBox.Y + labelBox.BorderBox.Height / 2;
+            ControlCoordinator coordinator = host.Window.Coordinator!;
+
+            coordinator.PointerMoved(labelX, labelY);
+            Assert.That(coordinator.PointerPressed(labelX, labelY), Is.True);
+            coordinator.PointerReleased(labelX, labelY);
+            Assert.That(coordinator.IsFocusedControlForOwner(target), Is.True, label.Text);
+
+            int selectedIndex = target.SelectedIndex;
+            Assert.That(host.Window.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None),
+                Is.True, label.Text);
+            Assert.That(target.SelectedIndex, Is.EqualTo(selectedIndex + 1), label.Text);
+        }
+
+        PressLabelAndAdvanceSelection(panelHost, workloadLabel, workload);
+        PressLabelAndAdvanceSelection(panelHost, updateModeLabel, updateMode);
+
         double startX = startBox.BorderBox.X + startBox.BorderBox.Width / 2;
         double startY = startBox.BorderBox.Y + startBox.BorderBox.Height / 2;
         coordinator.PointerMoved(startX, startY);
@@ -241,6 +263,14 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
             panel.FlashesEnabled, panel.UpdateMode);
         Assert.That((reopenedPanel.Scenario, reopenedPanel.MotionEnabled, reopenedPanel.FlashesEnabled, reopenedPanel.UpdateMode),
             Is.EqualTo((DashboardCase.Rate96, true, false, BenchmarkUpdateMode.BoundedInbox)));
+
+        using var reopenedHost = new ManagedSampleWindow(reopenedPanel.Root, 478, 412, UiFrameMode.GubbDrawn);
+        Assert.That(reopenedHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        AssertInside(reopenedHost.Window, Find<DropDownList>(reopenedPanel.Root, "workload"), 478, 412);
+        AssertInside(reopenedHost.Window, Find<DropDownList>(reopenedPanel.Root, "update-mode"), 478, 412);
+        AssertInside(reopenedHost.Window, Find<Button>(reopenedPanel.Root, "start"), 478, 412);
+        AssertInside(reopenedHost.Window, Find<TextEditor>(reopenedPanel.Root, "receipt"), 478, 412);
+        reopenedHost.CloseNormally();
         panelHost.CloseNormally();
     }
 
