@@ -1217,9 +1217,9 @@ public static partial class GubbTestHost
             if (remaining != new TestingRequest("gubb-dialog-prompt-action"))
                 return new TestingObservation("invalid", Detail: "The in-client prompt action request includes unsupported fields.");
 
-            bool freshObservation = request.DialogPartIdentity is null && request.X is null && request.Y is null;
+            bool coordinateFreeLookup = request.X is null && request.Y is null;
             TestingDialogPartLookup lookup = ResolveTestingPromptAction(window, actionId, label,
-                request.DialogPartIdentity, freshObservation);
+                request.DialogPartIdentity, coordinateFreeLookup);
             if (lookup.Status != "ok" || lookup.Control is null || lookup.Identity is null || lookup.ActionId is null)
                 return new TestingObservation(lookup.Status, Detail: lookup.Detail);
             TestingObservation observation = window.ObserveForTesting(_windowId,
@@ -1229,12 +1229,16 @@ public static partial class GubbTestHost
         }
 
         internal static TestingDialogPartLookup ResolveTestingPromptAction(UiWindow owner, string exactActionId,
-            string exactLabel, string? expectedIdentity, bool freshObservation)
+            string exactLabel, string? expectedIdentity, bool coordinateFreeLookup)
         {
             UiWindow.PromptRequest? prompt = owner.CurrentPromptForTesting;
             if (prompt is null)
-                return freshObservation && owner.CanWaitForTestingPrompt ? new("not-ready") :
-                    new("stale", Detail: "There is no current blocking in-client prompt.");
+            {
+                if (coordinateFreeLookup && expectedIdentity is null && owner.CanWaitForTestingPrompt)
+                    return new("not-ready");
+
+                return new("stale", Detail: "There is no current blocking in-client prompt.");
+            }
             if (prompt.Retiring || prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput ||
                 owner.TestingCoordinator is not { } coordinator || !prompt.IsCurrent(coordinator))
                 return new("stale", Detail: "There is no current blocking in-client prompt.");
