@@ -154,8 +154,8 @@ if (result.Status == UiFilePickerStatus.Selected &amp;&amp; result.Path is { } f
   <pre><code class="language-csharp">long sum = await Task.Run(
     () =&gt; CalculateAsync(input, request.Token)).ConfigureAwait(false);
 outcome = WorkOutcome.Success(sum);
-_ = posts.TryPost(() =&gt; ApplyOutcome(formIdentity, request, outcome));</code></pre>
-  <p>For example, start a calculation, cancel it and start another before the first worker posts its result. The old request must not replace the new total. The callback runs through the UI post queue. <code>ApplyOutcome</code> checks that the form is open and the same request is still current before touching controls; a superseded result is ignored. Retiring a request cancels it, and the form retires its current request when the window closes. If posting is refused after close, do not try to reach controls from the worker. Keep cancellation and cleanup even when no callback is delivered.</p>
+_ = posts.TryPost(() =&gt; ApplyOutcome(request, outcome));</code></pre>
+  <p>For example, start a calculation, cancel it and start another before the first worker posts its result. The old request must not replace the new total. The callback runs through the UI post queue. <code>ApplyOutcome</code> checks that the same request is still current before touching controls; a superseded result is ignored. Retiring a request cancels it, and the form retires its current request when the window closes. Cancellation already updates the status, so the worker returns without posting a cancelled outcome. If posting a success or error is refused after close, the worker still cleans up without reaching controls.</p>
 </section>
 
 <section aria-labelledby="settings-heading">

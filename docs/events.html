@@ -195,9 +195,9 @@ Own(Hotkeys.Register(window, new KeyChord(Hotkey.Digit0, KeyModifiers.Control), 
 
 
 <h2 id="worker-heading">Deliver results on the UI thread</h2>
-<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/BackgroundWorkForm.cs">BackgroundWorkForm</a>, Start reads the limit and failure option on the UI thread. The worker receives an immutable <code>WorkInput</code> and a <code>UiPostHandle</code> from <code>window.Posts</code>. It posts a callback after calculation, including on cancellation or failure.</p>
-<pre><code class="language-csharp">_ = posts.TryPost(() =&gt; ApplyOutcome(formIdentity, request, outcome));</code></pre>
-<p>Suppose request A finishes after the user starts B. The callback for A checks the current request and returns without changing B’s status. Closing the form cancels the current request. If posting fails, the worker still releases its resources without touching a control. See <a href="recipes.html#background-heading">background work</a> for the surrounding steps.</p>
+<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/BackgroundWorkForm.cs">BackgroundWorkForm</a>, Start reads the limit and failure option on the UI thread. The worker receives an immutable <code>WorkInput</code> and a <code>UiPostHandle</code> from <code>window.Posts</code>. It posts success and failure outcomes; cancellation returns from the worker because the UI already reported it when retiring the request.</p>
+<pre><code class="language-csharp">_ = posts.TryPost(() =&gt; ApplyOutcome(request, outcome));</code></pre>
+<p>Suppose request A finishes and queues its result just before the user starts B. The callback for A checks the current request and returns without changing B’s status. Closing the form retires the current request before cancelling it. If posting is refused after close, the worker still releases its resources without touching a control. See <a href="recipes.html#background-heading">background work</a> for the surrounding steps.</p>
     </article></main>
     <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>

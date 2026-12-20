@@ -7,11 +7,9 @@ namespace Gubb.BackgroundWork.Consumer;
 
 internal sealed class BackgroundWorkForm : UiForm
 {
-    private readonly object _formIdentity = new();
     private UiPostHandle? _posts;
     private WorkRequest? _currentRequest;
     private long _nextRequestId;
-    private bool _closed;
 
     internal BackgroundWorkForm()
         : base("Gubb.BackgroundWork.Consumer.BackgroundWork.gubb",
@@ -29,11 +27,7 @@ internal sealed class BackgroundWorkForm : UiForm
         Label status = GetControl<Label>("status");
         start.Click += (_, _) => Start(limit, failNext, status);
         cancel.Click += (_, _) => Cancel(status);
-        window.Closed += (_, _) =>
-        {
-            _closed = true;
-            RetireCurrent();
-        };
+        window.Closed += (_, _) => RetireCurrent();
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }
@@ -55,7 +49,7 @@ internal sealed class BackgroundWorkForm : UiForm
         status.Text = $"Working on request {request.Id}…";
 
         UiPostHandle posts = _posts ?? throw new InvalidOperationException("The window post handle is not available.");
-        _ = RunWorkerAsync(_formIdentity, request, input, posts);
+        _ = RunWorkerAsync(request, input, posts);
     }
 
     private void Cancel(Label status)
@@ -77,7 +71,7 @@ internal sealed class BackgroundWorkForm : UiForm
         request?.Retire();
     }
 
-    private async Task RunWorkerAsync(object formIdentity, WorkRequest request, WorkInput input, UiPostHandle posts)
+    private async Task RunWorkerAsync(WorkRequest request, WorkInput input, UiPostHandle posts)
     {
         WorkOutcome outcome;
         try
@@ -89,7 +83,7 @@ internal sealed class BackgroundWorkForm : UiForm
             }
             catch (OperationCanceledException) when (request.Token.IsCancellationRequested)
             {
-                outcome = WorkOutcome.Cancelled();
+                return;
             }
             catch (DeliberateWorkException error)
             {
@@ -100,7 +94,7 @@ internal sealed class BackgroundWorkForm : UiForm
                 outcome = WorkOutcome.Failure($"Work failed: {error.GetType().Name}: {error.Message}");
             }
 
-            _ = posts.TryPost(() => ApplyOutcome(formIdentity, request, outcome));
+            _ = posts.TryPost(() => ApplyOutcome(request, outcome));
         }
         catch (Exception error)
         {
@@ -113,18 +107,12 @@ internal sealed class BackgroundWorkForm : UiForm
         }
     }
 
-    private void ApplyOutcome(object formIdentity, WorkRequest request, WorkOutcome outcome)
+    private void ApplyOutcome(WorkRequest request, WorkOutcome outcome)
     {
-        if (_closed || !ReferenceEquals(_formIdentity, formIdentity) || !ReferenceEquals(_currentRequest, request))
-            return;
+        if (!ReferenceEquals(_currentRequest, request)) return;
 
         _currentRequest = null;
         Label status = GetControl<Label>("status");
-        if (outcome.IsCancelled)
-        {
-            status.Text = "Cancelled. The last successful result is unchanged.";
-            return;
-        }
         if (outcome.Error is not null)
         {
             status.Text = outcome.Error;
@@ -159,11 +147,10 @@ internal sealed class BackgroundWorkForm : UiForm
 
     private readonly record struct WorkInput(int Limit, bool Fail);
 
-    private readonly record struct WorkOutcome(long Sum, string? Error, bool IsCancelled)
+    private readonly record struct WorkOutcome(long Sum, string? Error)
     {
-        internal static WorkOutcome Success(long sum) => new(sum, null, false);
-        internal static WorkOutcome Failure(string error) => new(0, error, false);
-        internal static WorkOutcome Cancelled() => new(0, null, true);
+        internal static WorkOutcome Success(long sum) => new(sum, null);
+        internal static WorkOutcome Failure(string error) => new(0, error);
     }
 
     private sealed class DeliberateWorkException(string message) : Exception(message) { }
@@ -173,10 +160,8 @@ internal sealed class BackgroundWorkForm : UiForm
         private readonly object _gate = new();
         private readonly CancellationTokenSource _cancellation = new();
         private readonly CancellationToken _token;
-        private bool _retired;
         private bool _workerFinished;
-        private bool _disposed;
-        private int _activeCancellationCalls;
+        private bool _cancellationCallActive;
 
         internal WorkRequest(long id)
         {
@@ -192,11 +177,9 @@ internal sealed class BackgroundWorkForm : UiForm
             CancellationTokenSource? cancellation = null;
             lock (_gate)
             {
-                if (_retired) return;
-                _retired = true;
-                if (!_disposed && !_workerFinished)
+                if (!_workerFinished)
                 {
-                    _activeCancellationCalls++;
+                    _cancellationCallActive = true;
                     cancellation = _cancellation;
                 }
             }
@@ -207,7 +190,7 @@ internal sealed class BackgroundWorkForm : UiForm
             {
                 lock (_gate)
                 {
-                    _activeCancellationCalls--;
+                    _cancellationCallActive = false;
                     DisposeWhenWorkerFinished();
                 }
             }
@@ -224,8 +207,7 @@ internal sealed class BackgroundWorkForm : UiForm
 
         private void DisposeWhenWorkerFinished()
         {
-            if (!_workerFinished || _activeCancellationCalls != 0 || _disposed) return;
-            _disposed = true;
+            if (!_workerFinished || _cancellationCallActive) return;
             _cancellation.Dispose();
         }
     }

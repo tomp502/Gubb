@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Threading;
 using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Controls;
@@ -93,7 +94,7 @@ public sealed class PackageSampleFormAcceptanceTests
     }
 
     [Test]
-    public void Background_work_sample_posts_success_failure_and_cancelled_results_to_its_form()
+    public void Background_work_sample_posts_current_success_and_failure_and_retires_cancelled_work()
     {
         Assembly assembly = CompileSample("GubbBackgroundWorkConsumerSample", "BackgroundWork.Consumer",
             ["BackgroundWorkForm.cs"], [("BackgroundWork.html", "Gubb.BackgroundWork.Consumer.BackgroundWork.gubb")]);
@@ -141,35 +142,47 @@ public sealed class PackageSampleFormAcceptanceTests
             Assert.That(result.Text, Is.EqualTo("Last successful result: 1"));
 
             failNext.IsChecked = false;
-            limit.Text = "20";
+            limit.Text = "1";
             start.DispatchClick();
+            object queuedSuccess = ReadField(form, "_currentRequest")!;
+            WaitForWorkerCompletion(queuedSuccess);
+
             limit.Text = "2";
             start.DispatchClick();
             Assert.That(status.Text, Is.EqualTo("Working on request 4…"));
-            int drained = 0;
-            for (int attempt = 0; drained < 2 && attempt < 3; attempt++) drained += pumpPosted();
-            Assert.That(drained, Is.EqualTo(2), "Both replaced and current work results must be posted and drained.");
+            Assert.That(pumpPosted(), Is.EqualTo(1), "The completed request was queued before its replacement.");
+            Assert.That(status.Text, Is.EqualTo("Working on request 4…"),
+                "A queued result for the retired request must not change its successor's status.");
+            Assert.That(pumpPosted(), Is.EqualTo(1), "The replacement request posts its own successful result.");
             Assert.That(status.Text, Is.EqualTo("Request 4 completed."));
             Assert.That(result.Text, Is.EqualTo("Last successful result: 3"),
                 "The replaced request must not overwrite the replacement result.");
 
             limit.Text = "20";
             start.DispatchClick();
+            object cancelledRequest = ReadField(form, "_currentRequest")!;
             cancel.DispatchClick();
             Assert.That(status.Text, Is.EqualTo("Cancelled. The last successful result is unchanged."));
-            pumpPosted();
-            Assert.That(status.Text, Is.EqualTo("Cancelled. The last successful result is unchanged."),
-                "A retired worker result must not overwrite the cancellation status.");
             Assert.That(result.Text, Is.EqualTo("Last successful result: 3"));
+            WaitForWorkerCompletion(cancelledRequest);
+            AssertCancellationSourceDisposed(cancelledRequest);
+
+            limit.Text = "1";
+            start.DispatchClick();
+            Assert.That(pumpPosted(), Is.EqualTo(1), "Only the current success is posted after cancellation.");
+            Assert.That(status.Text, Is.EqualTo("Request 6 completed."));
+            Assert.That(result.Text, Is.EqualTo("Last successful result: 1"));
 
             limit.Text = "20";
             start.DispatchClick();
+            object closingRequest = ReadField(form, "_currentRequest")!;
             window.RequestClose();
             Assert.That(ReadField(form, "_currentRequest"), Is.Null,
                 "Closing the form must release its current request reference.");
-            Assert.That(ReadField(form, "_closed"), Is.EqualTo(true));
             Assert.That(posts.TryPost(static () => { }), Is.False,
                 "A closed window must reject later worker posts.");
+            WaitForWorkerCompletion(closingRequest);
+            AssertCancellationSourceDisposed(closingRequest);
         });
     }
 
@@ -218,6 +231,24 @@ public sealed class PackageSampleFormAcceptanceTests
 
     private static object? ReadField(object instance, string name) =>
         instance.GetType().GetField(name, InstanceMembers)!.GetValue(instance);
+
+    private static void WaitForWorkerCompletion(object request)
+    {
+        bool finished = SpinWait.SpinUntil(() => ReadRequestFlag(request, "_workerFinished"), TimeSpan.FromSeconds(5));
+        Assert.That(finished, Is.True, "The background worker should release its request resources promptly.");
+    }
+
+    private static bool ReadRequestFlag(object request, string name)
+    {
+        object gate = ReadField(request, "_gate")!;
+        lock (gate) return (bool)ReadField(request, name)!;
+    }
+
+    private static void AssertCancellationSourceDisposed(object request)
+    {
+        var cancellation = (CancellationTokenSource)ReadField(request, "_cancellation")!;
+        Assert.Throws<ObjectDisposedException>(() => _ = cancellation.Token);
+    }
 
     private static UiInstance StatusContent(UiWindow window) =>
         window.Content.Root.Children.OfType<UiInstance>().Single();

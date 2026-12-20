@@ -56,6 +56,40 @@ public sealed class JobsDeskRetainedViewContractTests
     }
 
     [Test]
+    public void DirectGridWritesUseTheSameQuantityAndPriceRulesAsEditedValues()
+    {
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        QuoteLine line = drafts[0].Lines[0];
+        decimal initialTotal = drafts[0].Total;
+
+        Run(drafts, window =>
+        {
+            DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
+            Label total = Find<Label>(window.Content.Root, "quote-total");
+
+            grid.SetCellText(0, 1, "0");
+            grid.SetCellText(0, 2, "12.345");
+            Assert.Multiple(() =>
+            {
+                Assert.That(line.Quantity, Is.EqualTo(2));
+                Assert.That(line.UnitPrice, Is.EqualTo(12.50m));
+                Assert.That(drafts[0].Total, Is.EqualTo(initialTotal));
+                Assert.That(total.Text, Is.EqualTo(QuoteDraft.FormatAmount(initialTotal)));
+            });
+
+            grid.SetCellText(0, 1, "3.000");
+            grid.SetCellText(0, 2, "10.250");
+            Assert.Multiple(() =>
+            {
+                Assert.That(line.Quantity, Is.EqualTo(3));
+                Assert.That(line.UnitPrice, Is.EqualTo(10.25m));
+                Assert.That(drafts[0].Total, Is.EqualTo(70.70m));
+                Assert.That(total.Text, Is.EqualTo("£70.70"));
+            });
+        });
+    }
+
+    [Test]
     public void PriceValidationAndCompiledAddRemoveActionsKeepModelGridAndTotalInStep()
     {
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
@@ -145,24 +179,31 @@ public sealed class JobsDeskRetainedViewContractTests
             Assert.That(total.Text, Is.EqualTo("£60.45"));
             Assert.That(draft.Total, Is.EqualTo(60.45m));
 
-            Assert.That(grid.SelectCell(2, 0), Is.True);
+            EventHandler<DataGridCellChangedEventArgs> changeSelectionDuringCommit = (_, args) =>
+            {
+                if (args.Row == 0 && args.Column == 1) Assert.That(grid.SelectCell(2, 0), Is.True);
+            };
+            grid.CellChanged += changeSelectionDuringCommit;
+            Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+            grid.GetFocusCellEditor(0, 1)!.Text = "4";
             removeLine.DispatchClick();
+            grid.CellChanged -= changeSelectionDuringCommit;
             Assert.That(draft.Lines.Count, Is.EqualTo(2));
             Assert.That(grid.RowCount, Is.EqualTo(2));
             Assert.That(ReferenceEquals(draft.Lines[0], firstLine), Is.True);
             Assert.That(ReferenceEquals(draft.Lines[1], secondLine), Is.True);
             Assert.That(firstLine.Description, Is.EqualTo("Call-out"));
-            Assert.That(firstLine.Quantity, Is.EqualTo(2));
+            Assert.That(firstLine.Quantity, Is.EqualTo(4));
             Assert.That(firstLine.UnitPrice, Is.EqualTo(10.25m));
             Assert.That(secondLine.Description, Is.EqualTo("Parts"));
             Assert.That(secondLine.Quantity, Is.EqualTo(5));
             Assert.That(secondLine.UnitPrice, Is.EqualTo(7.99m));
-            Assert.That(grid.GetCellText(0, 3), Is.EqualTo("£20.50"));
+            Assert.That(grid.GetCellText(0, 3), Is.EqualTo("£41.00"));
             Assert.That(grid.GetCellText(1, 3), Is.EqualTo("£39.95"));
             Assert.That(grid.IsCellReadOnly(0, 3), Is.True);
             Assert.That(grid.IsCellReadOnly(1, 3), Is.True);
-            Assert.That(total.Text, Is.EqualTo("£60.45"));
-            Assert.That(draft.Total, Is.EqualTo(60.45m));
+            Assert.That(total.Text, Is.EqualTo("£80.95"));
+            Assert.That(draft.Total, Is.EqualTo(80.95m));
         });
     }
 
@@ -175,6 +216,12 @@ public sealed class JobsDeskRetainedViewContractTests
             DropDownList customer = Find<DropDownList>(window.Content.Root, "customer");
             DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
             Label total = Find<Label>(window.Content.Root, "quote-total");
+            Button addLine = Find<Button>(window.Content.Root, "add-line");
+            Button removeLine = Find<Button>(window.Content.Root, "remove-line");
+
+            Assert.That(removeLine.IsEnabled, Is.False, "Remove starts disabled without a selected line.");
+            Assert.That(grid.SelectCell(0, 0), Is.True);
+            Assert.That(removeLine.IsEnabled, Is.True);
             customer.SelectedIndex = 1;
 
             Assert.Multiple(() =>
@@ -183,7 +230,19 @@ public sealed class JobsDeskRetainedViewContractTests
                 Assert.That(grid.RowCount, Is.EqualTo(drafts[1].Lines.Count));
                 Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Site visit"));
                 Assert.That(total.Text, Is.EqualTo(QuoteDraft.FormatAmount(drafts[1].Total)));
+                Assert.That(removeLine.IsEnabled, Is.False, "Changing the customer clears the old grid selection.");
             });
+
+            addLine.DispatchClick();
+            Assert.That(removeLine.IsEnabled, Is.False, "Adding a row does not invent a grid selection.");
+            while (grid.RowCount > 0)
+            {
+                if (grid.SelectedCell is null) Assert.That(grid.SelectCell(0, 0), Is.True);
+                Assert.That(removeLine.IsEnabled, Is.True);
+                removeLine.DispatchClick();
+            }
+
+            Assert.That(removeLine.IsEnabled, Is.False, "Removing the final line disables Remove.");
         });
     }
 

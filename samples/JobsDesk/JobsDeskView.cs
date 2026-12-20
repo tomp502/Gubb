@@ -15,9 +15,9 @@ internal sealed class JobsDeskView : UiForm
     private const int ColumnCount = 4;
     private readonly IReadOnlyList<QuoteDraft> _drafts;
     private DropDownList _customer = null!;
+    private Button _removeLine = null!;
     private Label _total = null!;
     private Label _empty = null!;
-    private Label _validationMessage = null!;
     private DataGrid _grid = null!;
     private QuoteDraft _draft = null!;
 
@@ -40,9 +40,9 @@ internal sealed class JobsDeskView : UiForm
     protected override void OnLoad(UiWindow window)
     {
         _customer = GetControl<DropDownList>("customer");
+        _removeLine = GetControl<Button>("remove-line");
         _empty = GetControl<Label>("empty-state");
         _total = GetControl<Label>("quote-total");
-        _validationMessage = GetControl<Label>("validation-message");
         _grid = GetControl<DataGrid>("line-grid");
 
         if (!_customer.ReplaceOptions(_drafts.Select(draft =>
@@ -50,6 +50,7 @@ internal sealed class JobsDeskView : UiForm
             throw new InvalidOperationException("The Jobs Desk customer options changed while being initialised.");
 
         _grid.CommitOnCellClick = true;
+        _grid.SelectionChanged += (_, _) => UpdateRemoveEnabled();
         _customer.SelectionChanged += (_, args) =>
         {
             if (args.NewValue is null || args.NewValue == _draft.Customer.Id) return;
@@ -73,24 +74,20 @@ internal sealed class JobsDeskView : UiForm
         _grid.AddRow(ToCells(line));
         SetAmountReadOnly(_grid.RowCount - 1);
         UpdateEmptyState();
-        ClearMessage();
         UpdateSummary();
+        UpdateRemoveEnabled();
     }
 
     private void RemoveSelectedLine()
     {
-        if (_grid.SelectedCell is not (int row, _) || (uint)row >= (uint)_draft.Lines.Count)
-        {
-            ShowSelectionCue();
-            return;
-        }
-        ClearMessage();
         if (!_grid.TryCommitEdit()) return;
+
+        if (_grid.SelectedCell is not (int row, _) || (uint)row >= (uint)_draft.Lines.Count) return;
+
         QuoteLine line = _draft.Lines[row];
         _draft.RemoveLine(line);
         _grid.RemoveRow(row);
         UpdateEmptyState();
-        ClearMessage();
         UpdateSummary();
     }
 
@@ -98,7 +95,6 @@ internal sealed class JobsDeskView : UiForm
     {
         _draft = draft;
         PopulateGrid(draft);
-        ClearMessage();
         UpdateSummary();
         UpdateEmptyState();
     }
@@ -107,6 +103,7 @@ internal sealed class JobsDeskView : UiForm
     {
         _grid.SetRows(draft.Lines.Select(ToCells));
         for (int row = 0; row < draft.Lines.Count; row++) SetAmountReadOnly(row);
+        UpdateRemoveEnabled();
     }
 
     private void SetAmountReadOnly(int row) => _grid.SetCellReadOnly(row, AmountColumn, true);
@@ -129,21 +126,13 @@ internal sealed class JobsDeskView : UiForm
             return;
         }
 
-        if (args.Column == AmountColumn)
-        {
-            args.Reject("Line amounts are calculated from quantity and unit price.");
-            return;
-        }
-
-        if (args.Column == QuantityColumn &&
-            (!TryParseQuantity(args.DraftText, out decimal quantity) || quantity < 1 || quantity > 10_000))
+        if (args.Column == QuantityColumn && !TryParseQuantity(args.DraftText, out _))
         {
             args.Reject("Use a whole quantity from 1 to 10,000.");
             return;
         }
 
-        if (args.Column == UnitPriceColumn &&
-            (SignificantFractionDigits(args.DraftText) > 2 || !TryParseDecimal(args.DraftText, out decimal price) || price < 0 || price > 1_000_000))
+        if (args.Column == UnitPriceColumn && !TryParsePrice(args.DraftText, out _))
             args.Reject("Use a price from £0.00 to £1,000,000.00 with up to two decimal places.");
     }
 
@@ -157,11 +146,11 @@ internal sealed class JobsDeskView : UiForm
                 line.Description = args.NewText;
                 break;
             case QuantityColumn:
-                if (!TryParseQuantity(args.NewText, out decimal quantity) || quantity < 1 || quantity > 10_000) return;
-                line.Quantity = (int)quantity;
+                if (!TryParseQuantity(args.NewText, out int quantity)) return;
+                line.Quantity = quantity;
                 break;
             case UnitPriceColumn:
-                if (SignificantFractionDigits(args.NewText) > 2 || !TryParseDecimal(args.NewText, out decimal price) || price < 0 || price > 1_000_000) return;
+                if (!TryParsePrice(args.NewText, out decimal price)) return;
                 line.UnitPrice = price;
                 break;
             default:
@@ -169,7 +158,6 @@ internal sealed class JobsDeskView : UiForm
         }
 
         _grid.SetCellText(args.Row, AmountColumn, QuoteDraft.FormatAmount(line.Amount));
-        ClearMessage();
         UpdateSummary();
     }
 
@@ -209,10 +197,26 @@ internal sealed class JobsDeskView : UiForm
         return end - point - 1;
     }
 
-    private static bool TryParseQuantity(string text, out decimal value)
+    private static bool TryParseQuantity(string text, out int value)
     {
         value = 0;
-        return SignificantFractionDigits(text) == 0 && TryParseDecimal(text, out value);
+        if (SignificantFractionDigits(text) != 0) return false;
+        if (!TryParseDecimal(text, out decimal parsed)) return false;
+        if (parsed < 1 || parsed > 10_000) return false;
+
+        value = (int)parsed;
+        return true;
+    }
+
+    private static bool TryParsePrice(string text, out decimal value)
+    {
+        value = 0;
+        if (SignificantFractionDigits(text) > 2) return false;
+        if (!TryParseDecimal(text, out decimal parsed)) return false;
+        if (parsed < 0 || parsed > 1_000_000) return false;
+
+        value = parsed;
+        return true;
     }
 
     private void UpdateEmptyState()
@@ -222,17 +226,8 @@ internal sealed class JobsDeskView : UiForm
         _grid.LocalStyle.Set(LayoutProperties.Display, empty ? LayoutDisplay.None : LayoutDisplay.Block);
     }
 
-    private void ShowSelectionCue()
-    {
-        _validationMessage.Text = "Select a line to remove.";
-        _validationMessage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-    }
-
-    private void ClearMessage()
-    {
-        _validationMessage.Text = string.Empty;
-        _validationMessage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
-    }
+    private void UpdateRemoveEnabled() => _removeLine.IsEnabled =
+        _grid.SelectedCell is { } selection && (uint)selection.Row < (uint)_draft.Lines.Count;
 
     private void UpdateSummary() => _total.Text = QuoteDraft.FormatAmount(_draft.Total);
 }

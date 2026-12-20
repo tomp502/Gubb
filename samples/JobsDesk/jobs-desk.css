@@ -82,13 +82,6 @@
   min-width: 88px;
   flex-shrink: 0;
 }
-#validation-message {
-  display: none;
-  width: 150px;
-  min-width: 150px;
-  flex-shrink: 0;
-  color: #aa1414;
-}
 #total-group {
   display: flex;
   flex-direction: row;
@@ -120,11 +113,5 @@
     height: 104px;
     min-height: 104px;
     flex-basis: 104px;
-  }
-  #validation-message {
-    width: auto;
-    flex-grow: 1;
-    flex-basis: 0px;
-    min-width: 0px;
   }
 }
