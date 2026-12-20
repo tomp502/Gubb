@@ -55,6 +55,190 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task ExternalCompilerChecksImportedInputsAndKeepsPreviousOutputWhenTheToolFails()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string tool = Path.Combine(root, "Form compiler.dll");
+        string input = Path.Combine(root, "Test form.ui");
+        string output = Path.Combine(root, "obj", "form.gubb");
+        string imported = Path.Combine(root, "shared.css");
+        File.WriteAllText(imported, "div { height: 22px; }");
+        File.WriteAllText(Path.Combine(root, "form.css"), "@import 'shared.css';");
+        using (var stream = File.Create(input))
+            CompiledUiCodec.Write(stream, new CompiledUiDescription([new CompiledNodeDefinition("element", tag: "div")]));
+
+        // Copy a known binary so this check exercises the tool protocol independently of any form language.
+        var fixture = CSharpSyntaxTree.ParseText("""
+            using System;
+            using System.IO;
+            if (args.Length != 4 || args[1] != "--output" || args[3] != "--no-source-map") return 2;
+            Console.WriteLine(args[2]);
+            File.Copy(args[0], args[2]);
+            if (new FileInfo(args[0]).Length != 0) return 0;
+            Console.Error.WriteLine("The test form is empty.");
+            return 7;
+            """);
+        var compilation = CSharpCompilation.Create("FormCompiler", [fixture], TrustedPlatformReferences(),
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var emit = compilation.Emit(tool);
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+        File.WriteAllText(Path.ChangeExtension(tool, ".runtimeconfig.json"), """
+            {"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}
+            """);
+
+        string[] options = ["--compiler", tool, "--style-sheet", "form.css"];
+        string[] command = ["compile-html", input, output, "--project-root", root, "--no-source-map", .. options];
+        string project = Path.Combine(root, "External.proj");
+        string targets = Path.Combine(FindRepositoryRoot(), "samples", "Gubb.Starter", "Gubb.Starter.Build.targets");
+        string buildTool = Path.Combine(AppContext.BaseDirectory, "Gubb.Build.dll");
+        File.WriteAllText(project, $"""
+            <Project>
+              <PropertyGroup>
+                <IntermediateOutputPath>obj/</IntermediateOutputPath>
+                <GubbBuildCommand>dotnet &quot;{Xml(buildTool)}&quot;</GubbBuildCommand>
+              </PropertyGroup>
+              <ItemGroup>
+                <GubbFormCompiler Include=".UI" ToolPath="Form compiler.dll" />
+                <GubbStarterForm Include="Test form.ui" OutputFile="form.gubb"
+                                 ResourceName="Test.form.gubb" StyleSheet="form.css" />
+              </ItemGroup>
+              <Import Project="{Xml(targets)}" />
+              <Target Name="CheckStarterFormValidation" DependsOnTargets="CompileStarterForms" />
+            </Project>
+            """);
+        ProcessResult good = await RunMsbuildAsync(project);
+        Assert.That(good.ExitCode, Is.Zero, good.Output);
+        byte[] previous = File.ReadAllBytes(output);
+        using (var stream = new MemoryStream(previous))
+            Assert.That(CompiledUiCodec.Read(stream).Rules, Has.Count.EqualTo(1));
+
+        CliResult alias = await InvokeEntryPointAsync("Gubb.Build", ["preflight-html", "--project-root", root,
+            "--intermediate-root", root, "--form", input, imported, .. options]);
+        Assert.That(alias.StandardError, Does.Contain("aliases linked or imported stylesheet"));
+        Assert.That(alias.ExitCode, Is.Not.Zero);
+
+        File.WriteAllText(input, "invalid");
+        CliResult invalid = await InvokeEntryPointAsync("Gubb.Build", command);
+        Assert.That(invalid.ExitCode, Is.Not.Zero);
+        Assert.That(invalid.StandardError, Does.Contain("Invalid output from form compiler"));
+        Assert.That(File.Exists(invalid.StandardOutput.Trim()), Is.False);
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(previous));
+
+        File.WriteAllText(input, string.Empty);
+        CliResult failed = await InvokeEntryPointAsync("Gubb.Build", command);
+        Assert.That(failed.ExitCode, Is.Not.Zero);
+        Assert.That(failed.StandardError, Does.Contain("The test form is empty.").And.Contain("code 7"));
+        Assert.That(File.Exists(failed.StandardOutput.Trim()), Is.False);
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(previous));
+    }
+
+    [Test]
+    public async Task ReportingExternalCompilerGeneratesBindingsFromTheCompiledRootAndRejectsBadReportedInputs()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string input = Path.Combine(root, "form.ui");
+        string tool = Path.Combine(root, "Reporting compiler.dll");
+        string output = Path.Combine(root, "obj", "form.gubb");
+        string helper = Path.Combine(root, "obj", "FormBindings.g.cs");
+        string sourceInput = Path.Combine(root, "parts", "form-source.ui");
+        string unreportedSourceInput = Path.Combine(root, "unreported.ui");
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(sourceInput)!);
+        File.WriteAllText(sourceInput, "source details");
+        File.WriteAllText(unreportedSourceInput, "not reported");
+        using (var stream = File.Create(input))
+            CompiledUiCodec.Write(stream, new CompiledUiDescription(
+            [
+                new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+                new CompiledNodeDefinition("element", id: "shipping", content: [CompiledContent.Child(3)], isInstanceBoundary: true),
+                new CompiledNodeDefinition("textbox", id: "name"),
+                new CompiledNodeDefinition("textbox", id: "postcode")
+            ]));
+
+        var fixture = CSharpSyntaxTree.ParseText("""
+            using System.IO;
+            if (args.Length != 8 || args[1] != "--output" || args[3] != "--no-source-map" ||
+                args[4] != "--project-root" || args[6] != "--build-result") return 2;
+            File.Copy(args[0], args[2]);
+            File.WriteAllText(args[7], File.ReadAllText(Path.ChangeExtension(args[0], ".result.json")));
+            return 0;
+            """);
+        var compilation = CSharpCompilation.Create("ReportingFormCompiler", [fixture], TrustedPlatformReferences(),
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var emit = compilation.Emit(tool);
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+        File.WriteAllText(Path.ChangeExtension(tool, ".runtimeconfig.json"),
+            """{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}""");
+        const string validResult = """
+            {"inputs":["parts/form-source.ui"],"bindings":{"modelType":"Samples.FormModel","source":{"file":"form.ui","line":1,"column":1},"declarations":[{"targetId":"name","slot":"value","propertyName":"Name","mode":"two-way","source":{"file":"parts\\form-source.ui","line":1,"column":1}}],"placements":[{"instanceId":"shipping","modelMember":"ShippingAddress","selectorSource":{"file":"form.ui","line":2,"column":4},"modelType":"Samples.AddressModel","modelSource":{"file":"parts/form-source.ui","line":1,"column":3},"declarations":[{"targetId":"postcode","slot":"value","propertyName":"Postcode","mode":"two-way","source":{"file":"parts/form-source.ui","line":2,"column":5}}]}]}}
+            """;
+        string resultPath = Path.ChangeExtension(input, ".result.json");
+        File.WriteAllText(resultPath, validResult);
+        string[] command = ["compile-html", input, output, "--bindings", "Example.FormBindings", helper,
+            "--compiler", tool, "--reports-build-result", "--project-root", root, "--no-source-map"];
+
+        CliResult compiled = await InvokeEntryPointAsync("Gubb.Build", command);
+        Assert.That(compiled.ExitCode, Is.Zero, compiled.StandardError);
+        Assert.That(File.Exists(output), Is.True);
+        string generated = File.ReadAllText(helper);
+        Assert.That(generated, Does.Contain("UiBinding.BindText"));
+        Assert.That(generated, Does.Contain("AttachPartial_shipping"));
+        Assert.That(generated, Does.Contain(Path.GetFullPath(input).Replace('\\', '/')));
+
+        byte[] previousForm = File.ReadAllBytes(output);
+        byte[] previousHelper = File.ReadAllBytes(helper);
+        File.WriteAllText(resultPath, validResult.Replace("\"inputs\":[\"parts/form-source.ui\"]",
+            "\"inputs\":[\"../outside.txt\"]", StringComparison.Ordinal));
+        CliResult invalid = await InvokeEntryPointAsync("Gubb.Build", command);
+        Assert.That(invalid.ExitCode, Is.Not.Zero);
+        Assert.That(invalid.StandardError, Does.Contain("relative paths"));
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(previousForm));
+        Assert.That(File.ReadAllBytes(helper), Is.EqualTo(previousHelper));
+
+        string outsidePlacementSource = validResult.Replace("\"parts/form-source.ui\",\"line\":1,\"column\":3", "\"unreported.ui\",\"line\":1,\"column\":3", StringComparison.Ordinal);
+        File.WriteAllText(resultPath, outsidePlacementSource);
+        CliResult invalidPlacementSource = await InvokeEntryPointAsync("Gubb.Build", command);
+        Assert.That(invalidPlacementSource.ExitCode, Is.Not.Zero);
+        Assert.That(invalidPlacementSource.StandardError, Does.Contain("primary form or a reported input"));
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(previousForm));
+        Assert.That(File.ReadAllBytes(helper), Is.EqualTo(previousHelper));
+
+        File.WriteAllText(resultPath, "{\"inputs\":[],\"unknown\":true}");
+        CliResult malformed = await InvokeEntryPointAsync("Gubb.Build", command);
+        Assert.That(malformed.ExitCode, Is.Not.Zero);
+        Assert.That(malformed.StandardError, Does.Contain("Unknown or duplicate form build result field"));
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(previousForm));
+        Assert.That(File.ReadAllBytes(helper), Is.EqualTo(previousHelper));
+
+        File.WriteAllText(resultPath, validResult);
+        string project = Path.Combine(root, "Reporting.proj");
+        string targets = Path.Combine(FindRepositoryRoot(), "samples", "Gubb.Starter", "Gubb.Starter.Build.targets");
+        string buildTool = Path.Combine(AppContext.BaseDirectory, "Gubb.Build.dll");
+        File.WriteAllText(project, $"""
+            <Project>
+              <PropertyGroup>
+                <IntermediateOutputPath>obj/Release/net10.0/</IntermediateOutputPath>
+                <GubbBuildCommand>dotnet &quot;{Xml(buildTool)}&quot;</GubbBuildCommand>
+              </PropertyGroup>
+              <ItemGroup>
+                <GubbFormCompiler Include=".ui" ToolPath="Reporting compiler.dll" ReportsBuildResult="true" />
+                <GubbStarterForm Include="form.ui" OutputFile="form.gubb" ResourceName="Reporting.form.gubb"
+                                 BindingClass="Example.FormBindings" />
+              </ItemGroup>
+              <Import Project="{Xml(targets)}" />
+              <Target Name="CheckStarterFormValidation" DependsOnTargets="CompileStarterForms" />
+            </Project>
+            """);
+        ProcessResult msbuild = await RunMsbuildAsync(project);
+        Assert.That(msbuild.ExitCode, Is.Zero, msbuild.Output);
+        Assert.That(File.Exists(Path.Combine(root, "obj", "Release", "net10.0", "form.gubb")), Is.True);
+        Assert.That(File.ReadAllText(Path.Combine(root, "obj", "Release", "net10.0", "form.bindings.g.cs")),
+            Does.Contain("UiBinding.BindText"));
+    }
+
+    [Test]
     public async Task BuildPreflightReportsInputOutputAliasWithoutWritingFiles()
     {
         using var temporary = new TemporaryDirectory();
@@ -436,9 +620,18 @@ public sealed class HeadlessToolCliTests
         string css = Path.Combine(styles, "form.css");
         string png = Path.Combine(assets, "mark.png");
         string output = Path.Combine(temporary.Path, "obj", "form.gubb");
+        string fragment = Path.Combine(forms, "fields.xaml");
+        string helper = Path.Combine(temporary.Path, "obj", "form.g.cs");
+        const string fields = """
+            <Panel xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Model="Samples.Fields">
+              <TextBox x:Name="query" BindValue="Query" />
+            </Panel>
+            """;
+        File.WriteAllText(fragment, fields);
         File.WriteAllText(xaml, """
-            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Css="../styles/form.css">
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Css="../styles/form.css" x:Name="form" Model="Samples.Form">
               <Button x:Name="action" Text="Save" Width="160" />
+              <Include x:Name="fields" Source="fields.xaml" BindModel="Fields" />
             </View>
             """);
         File.WriteAllText(css, "#action { width: 120px; -gubb-button-artwork-image: url(\"../assets/mark.png\"); }");
@@ -449,7 +642,7 @@ public sealed class HeadlessToolCliTests
         async Task<byte[]> Compile()
         {
             CliResult result = await InvokeEntryPointAsync("Gubb.Build", "compile-html", xaml, output,
-                "--no-source-map", "--project-root", temporary.Path);
+                "--no-source-map", "--project-root", temporary.Path, "--bindings", "Samples.Bindings", helper);
             Assert.That(result.ExitCode, Is.EqualTo(0), result.StandardError);
             Assert.That(result.StandardError, Is.Empty);
             return File.ReadAllBytes(output);
@@ -483,9 +676,24 @@ public sealed class HeadlessToolCliTests
         AssertCompiledWidth(afterPngEdit, 130);
         AssertArtworkPayload(afterPngEdit, secondPng);
 
+        byte[] lastHelper = File.ReadAllBytes(helper);
+        CliResult alias = await InvokeEntryPointAsync("Gubb.Build", "compile-html", xaml, output,
+            "--project-root", temporary.Path, "--bindings", "Samples.Bindings", fragment);
+        Assert.That(alias.ExitCode, Is.EqualTo(2));
+        Assert.That(File.ReadAllText(fragment), Is.EqualTo(fields));
+
+        File.WriteAllText(fragment, fields.Replace("Query", "Invalid.Property"));
+        CliResult invalid = await InvokeEntryPointAsync("Gubb.Build", "preflight-html", "--project-root", temporary.Path,
+            "--intermediate-root", Path.GetDirectoryName(output)!, "--form", xaml, output, "--bindings", "Samples.Bindings", helper);
+        Assert.That(invalid.ExitCode, Is.EqualTo(1));
+        Assert.That(invalid.StandardError, Does.Contain("fields.xaml(2,"));
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(afterPngEdit));
+        Assert.That(File.ReadAllBytes(helper), Is.EqualTo(lastHelper));
+
+        File.WriteAllText(fragment, fields);
         File.WriteAllText(css, "#action { width: nope; }");
         CliResult malformed = await InvokeEntryPointAsync("Gubb.Build", "compile-html", xaml, output,
-            "--no-source-map", "--project-root", temporary.Path);
+            "--no-source-map", "--project-root", temporary.Path, "--bindings", "Samples.Bindings", helper);
         Assert.That(malformed.ExitCode, Is.EqualTo(1));
         Assert.That(malformed.StandardError, Does.Contain("form.css"));
         Assert.That(File.ReadAllBytes(output), Is.EqualTo(afterPngEdit),
@@ -1007,9 +1215,12 @@ public sealed class HeadlessToolCliTests
             string css = Path.Combine(project, asset.Css);
             string checkedIn = Path.Combine(project, asset.Compiled);
             string generated = Path.Combine(temporary.Path, asset.Project + "-" + asset.Compiled);
-            CliResult compile = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, generated, "--no-source-map",
+            string[] appearance = asset.Html == "calculator.html"
+                ? ["--css", "samples/Calculator/calculator-appearance.css", Path.Combine(project, "calculator-appearance.css")]
+                : [];
+            CliResult compile = await InvokeEntryPointAsync("Gubb.Build", ["compile-html", html, generated, "--no-source-map",
                 "--document-id", "samples/" + asset.Project + "/" + asset.Html,
-                "--css", "samples/" + asset.Project + "/" + asset.Css, css);
+                "--css", "samples/" + asset.Project + "/" + asset.Css, css, .. appearance]);
 
             Assert.That(compile.ExitCode, Is.EqualTo(0), $"{asset.Project}/{asset.Html}: {compile.StandardError}");
             byte[] expected = File.ReadAllBytes(checkedIn);

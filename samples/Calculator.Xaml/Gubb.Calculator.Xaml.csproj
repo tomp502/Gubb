@@ -20,6 +20,7 @@
   <ItemGroup>
     <GubbStarterForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" />
     <None Include="../Calculator/calculator.xaml" Link="calculator.xaml" />
+    <None Include="../Calculator/calculator-appearance.css" Link="calculator-appearance.css" />
     <None Include="../Calculator/calculator.css" Link="calculator.css" />
     <ProjectReference Include="../Calculator/Gubb.Calculator.csproj" SetTargetFramework="TargetFramework=$(TargetFramework)" />
   </ItemGroup>

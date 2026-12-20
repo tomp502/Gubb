@@ -1,0 +1,12 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Class="search-demo" Css="SearchFieldForm.css">
+  <Label x:Name="heading" Text="Reusable SearchField" />
+  <Panel Tag="p">Shipping</Panel>
+  <Component x:Name="shipping-search" Class="search-field--shipping" Key="example.search-field" />
+  <Panel Tag="p">Orders</Panel>
+  <Component x:Name="orders-search" Class="search-field--orders" Key="example.search-field" />
+  <Panel Class="indicator-row">
+    <Component x:Name="indicator" Key="example.indicator-button" />
+    <Label x:Name="indicator-state" Text="Indicator is off" />
+  </Panel>
+  <Label x:Name="result" Text="Submit either search, or use its Previous and Next buttons." />
+</View>

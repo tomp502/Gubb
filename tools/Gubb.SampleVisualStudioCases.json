@@ -48,14 +48,14 @@
         "line": 29,
         "function": "Run",
         "text": "if (!TrySelectOptions(args, authoredUiName, out string? rendererSelection, out UiFrameMode? selectedFrame, out bool useCSharpUi, out string? argumentError))",
-        "sha256": "81776cb59dea5eeb930def044b80696779d3fca68501cb99609a939d8bc3b366"
+        "sha256": "3615fb38ce31f8135308f319f8c78fb5252d549abf4be6645ab41cf2bc1c1ad1"
       },
       "ready": {
         "source": "samples/Calculator/Program.cs",
-        "line": 116,
-        "function": "Main",
+        "line": 117,
+        "function": "Run",
         "text": "Console.WriteLine($\"Calculator starting theme: {ThemeName(ReadAppearanceIndex(root, instrumentStyleSheet))}\");",
-        "sha256": "81776cb59dea5eeb930def044b80696779d3fca68501cb99609a939d8bc3b366"
+        "sha256": "3615fb38ce31f8135308f319f8c78fb5252d549abf4be6645ab41cf2bc1c1ad1"
       },
       "windows": {
         "extraProfiles": [],
@@ -519,12 +519,12 @@
         "line": 13,
         "function": "OnLoad",
         "text": "IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>(\"quote-fields\");",
-        "sha256": "8203ab706dbb3b80126f76f2ae25898a5b2f7dd2ca01adad83c9032cf40b5d8a"
+        "sha256": "03fd50349a891e208e680a3a8179cbfcdf88a49ae0d4e3dcd53b3f8053cc95e5"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "8203ab706dbb3b80126f76f2ae25898a5b2f7dd2ca01adad83c9032cf40b5d8a",
-        "line": 39,
+        "sha256": "03fd50349a891e208e680a3a8179cbfcdf88a49ae0d4e3dcd53b3f8053cc95e5",
+        "line": 43,
         "source": "samples/QuoteForm.Direct/Program.cs",
         "available": true,
         "text": "if (testing is not null) Own(testing);"
@@ -584,15 +584,15 @@
       "kind": "single-window",
       "start": {
         "source": "samples/QuoteForm.Mvvm/Program.cs",
-        "line": 63,
+        "line": 13,
         "function": "OnLoad",
         "text": "var viewModel = new QuoteViewModel();",
-        "sha256": "6917dd5fe81688885f2564930db888ebc70962218b10afdb677b626c8166092e"
+        "sha256": "B16523B1B7F6265DC3A80E6CCE45458586FBC25329EDECF48A2762A5119E06C5"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "6917dd5fe81688885f2564930db888ebc70962218b10afdb677b626c8166092e",
-        "line": 74,
+        "sha256": "B16523B1B7F6265DC3A80E6CCE45458586FBC25329EDECF48A2762A5119E06C5",
+        "line": 24,
         "source": "samples/QuoteForm.Mvvm/Program.cs",
         "available": true,
         "text": "if (testing is not null) Own(testing);"
@@ -654,15 +654,15 @@
       "kind": "single-window",
       "start": {
         "source": "samples/ShippingBilling.Binding/ShippingBillingForm.cs",
-        "line": 73,
+        "line": 20,
         "function": "OnLoad",
         "text": "var shipping = new AddressModel(\"SW1A 2AA\");",
-        "sha256": "352c7a0df43894f33515758c18fc4d7afb69c9d241416548f65c92c7dc06c714"
+        "sha256": "348535caf228ac433a62f44557df136db12b6142e6596a585964dc18b9079772"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "352c7a0df43894f33515758c18fc4d7afb69c9d241416548f65c92c7dc06c714",
-        "line": 123,
+        "sha256": "348535caf228ac433a62f44557df136db12b6142e6596a585964dc18b9079772",
+        "line": 70,
         "source": "samples/ShippingBilling.Binding/ShippingBillingForm.cs",
         "available": true,
         "text": "IDisposable? testing = GubbTestHost.ConnectIfRequested(window);"

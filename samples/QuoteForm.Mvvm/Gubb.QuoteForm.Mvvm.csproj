@@ -14,6 +14,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GubbQuoteFormEntry>QuoteForm.Mvvm.html</GubbQuoteFormEntry>
+    <GubbQuoteFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">QuoteForm.Mvvm.xaml</GubbQuoteFormEntry>
     <GubbQuoteFormBindingClass>Gubb.QuoteForm.Mvvm.QuoteFormBindings</GubbQuoteFormBindingClass>
     <GubbQuoteFormDirectory Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Mvvm.html')">$(MSBuildThisFileDirectory)..\Shared\QuoteForm\</GubbQuoteFormDirectory>
     <GubbQuoteFormDirectory Condition="'$(GubbQuoteFormDirectory)' == ''">$(MSBuildThisFileDirectory)Forms\</GubbQuoteFormDirectory>
@@ -30,6 +31,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/QuoteForm/QuotePricing.cs" Link="QuotePricing.cs" Condition="'$(GubbPackageVersion)' == ''" />
+    <Compile Include="../Shared/QuoteForm/QuoteViewModel.cs" Link="QuoteViewModel.cs" Condition="'$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbQuotePlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbQuotePlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbQuotePlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />

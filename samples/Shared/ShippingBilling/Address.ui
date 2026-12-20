@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Address</class>
+ <widget class="QWidget" name="address">
+  <property name="gubbClass"><string>address-form</string></property>
+  <property name="gubbModelType"><string>ShippingBilling.Binding.AddressModel</string></property>
+  <layout class="QGridLayout" name="addressGrid">
+   <property name="leftMargin"><number>12</number></property>
+   <property name="topMargin"><number>12</number></property>
+   <property name="rightMargin"><number>12</number></property>
+   <property name="bottomMargin"><number>12</number></property>
+   <property name="horizontalSpacing"><number>8</number></property>
+   <property name="verticalSpacing"><number>8</number></property>
+   <item row="0" column="0">
+    <widget class="QLabel" name="postcodeLabel">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="text"><string>Postcode</string></property>
+     <property name="buddy"><cstring>postcode</cstring></property>
+    </widget>
+   </item>
+   <item row="0" column="1">
+    <widget class="QLineEdit" name="postcode">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="text"><string>SW1A 2AA</string></property>
+     <property name="gubbBindValue"><string>Postcode</string></property>
+     <property name="gubbBindMode"><string>two-way</string></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <tabstops><tabstop>postcode</tabstop></tabstops>
+ <resources/>
+ <connections/>
+</ui>

@@ -1,6 +1,6 @@
 <Project>
   <!-- The SDK imports this file after project properties and before target framework inference. -->
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(PackAsTool)' != 'true'">
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(PackAsTool)' != 'true' and '$(GubbBuildTool)' != 'true'">
     <_GubbDefaultRuntimeIdentifier Condition="'$(GubbNativePlatform)' == 'Wayland' or '$(GubbPlatform)' == 'Wayland' or '$(GubbStarterPlatform)' == 'Wayland' or '$(GubbQuotePlatform)' == 'Wayland' or '$(GubbSearchFieldPlatform)' == 'Wayland' or '$(GubbBindingPlatform)' == 'Wayland' or '$(GubbBackgroundPlatform)' == 'Wayland'">linux-x64</_GubbDefaultRuntimeIdentifier>
     <_GubbDefaultRuntimeIdentifier Condition="'$(_GubbDefaultRuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT'">win-x64</_GubbDefaultRuntimeIdentifier>
   </PropertyGroup>

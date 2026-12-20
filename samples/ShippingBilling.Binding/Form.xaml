@@ -1,0 +1,25 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="order" Class="order-form" Css="Form.css" Model="ShippingBilling.Binding.OrderModel">
+  <Label x:Name="title" Class="order-title" Text="Shipping and billing" />
+  <Panel Tag="p" Class="binding-explanation">XAML binds both addresses. The summary is one-way.</Panel>
+  <Label x:Name="summary" Class="summary" BindText="Summary" Text="Address summary appears here." />
+  <Panel Class="addresses">
+    <Panel Tag="section" Class="address-section">
+      <Label x:Name="shipping-title" Class="section-title" Text="Shipping" />
+      <Include x:Name="shipping" Source="Address.xaml" BindModel="ShippingAddress" />
+    </Panel>
+    <Panel Tag="section" Class="address-section">
+      <Label x:Name="billing-title" Class="section-title" Text="Billing" />
+      <Include x:Name="billing" Source="Address.xaml" BindModel="BillingAddress" />
+    </Panel>
+  </Panel>
+  <Button x:Name="update-billing" Text="Set billing from C#" />
+  <Button x:Name="close" Text="Close" />
+  <Button x:Name="replace-order" Text="Replace order model" />
+  <Panel Tag="section" Class="manual-comparison">
+    <Label x:Name="manual-title" Class="section-title" Text="Manual C# binding comparison" />
+    <Panel Tag="p">Uses <Panel Tag="code">UiBinding.BindText</Panel> in C#.</Panel>
+    <Label x:Name="manual-label" For="manual-postcode" Text="Manual postcode" />
+    <TextBox x:Name="manual-postcode" />
+  </Panel>
+</View>

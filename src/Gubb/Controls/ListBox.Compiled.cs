@@ -116,6 +116,9 @@ public partial class ListBox
 
 internal sealed class ListBoxCompiledModel
 {
+    internal const int MaximumItems = 256;
+    internal const int MaximumModelBytes = 1024 * 1024;
+
     internal IReadOnlyList<string> Items { get; }
     internal int? SelectedIndex { get; }
 
@@ -147,7 +150,7 @@ internal sealed class ListBoxCompiledModel
         if (json is null) throw new InvalidDataException("The ListBox model must be a string.");
         try
         {
-            if (!IsWellFormedUtf16(json) || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
+            if (!IsWellFormedUtf16(json) || Encoding.UTF8.GetByteCount(json) > MaximumModelBytes)
                 throw new InvalidDataException("The ListBox model exceeds the String limit or contains invalid UTF-16.");
             using JsonDocument document = JsonDocument.Parse(json,
                 new JsonDocumentOptions { AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow, MaxDepth = 4 });
@@ -160,7 +163,7 @@ internal sealed class ListBoxCompiledModel
             var items = new List<string>();
             foreach (JsonElement item in itemsElement.EnumerateArray())
             {
-                if (items.Count == 256 || item.ValueKind != JsonValueKind.String)
+                if (items.Count == MaximumItems || item.ValueKind != JsonValueKind.String)
                     throw new InvalidDataException("The ListBox model contains too many items or a non-string item.");
                 string text = item.GetString()!;
                 if (!IsValidText(text)) throw new InvalidDataException("The ListBox model contains invalid item text.");

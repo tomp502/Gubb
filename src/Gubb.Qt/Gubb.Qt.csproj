@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Gubb.Html/Gubb.Html.csproj" Condition="'$(GubbCompilerSdkVersion)' == ''" />
+    <PackageReference Include="Gubb.FormCompiler.Sdk" VersionOverride="$(GubbCompilerSdkVersion)"
+                      Condition="'$(GubbCompilerSdkVersion)' != '' and '$(ManagePackageVersionsCentrally)' == 'true'" />
+    <PackageReference Include="Gubb.FormCompiler.Sdk" Version="$(GubbCompilerSdkVersion)"
+                      Condition="'$(GubbCompilerSdkVersion)' != '' and '$(ManagePackageVersionsCentrally)' != 'true'" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,707 @@
+using System.Globalization;
+using System.Text;
+using System.Xml;
+using System.Xml.Linq;
+using Gubb.Compilation;
+using Gubb.Html;
+using Gubb.Styling;
+
+namespace Gubb.Qt;
+
+/// <summary>Compiles a bounded Qt Widgets Designer grid and one level of included grids to a Gubb form.</summary>
+public static class QtUiCompiler
+{
+    private const int MaximumIncludedFiles = 32;
+    /// <summary>Reads a Qt 4.0 UI document without taking ownership of the stream.</summary>
+    /// <param name="input">XML containing one QWidget with a QGridLayout.</param>
+    /// <param name="file">The source path to retain in the optional source map.</param>
+    /// <param name="includeSourceMap">Whether to retain locations for the loader.</param>
+    /// <exception cref="XmlException">Malformed XML or unsupported Designer content.</exception>
+    public static CompiledUiDescription Compile(Stream input, string file, bool includeSourceMap = true)
+        => CompileForBuild(input, file, projectRoot: null, includeSourceMap: includeSourceMap).Description;
+
+    /// <summary>Compiles a Qt Designer form and reports its project inputs and binding declarations.</summary>
+    public static (CompiledUiDescription Description, FormBuildResult BuildResult) CompileForBuild(
+        Stream input, string file, string? projectRoot, bool includeSourceMap = true)
+    {
+        if (projectRoot is not null) ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
+        string? fullProjectRoot = projectRoot is null ? null : Path.GetFullPath(projectRoot);
+        return CompileCore(input, file, includeSourceMap, fullProjectRoot, NewIncludeCache(),
+            new ImageReadContext(fullProjectRoot, file));
+    }
+
+    private static (CompiledUiDescription Description, FormBuildResult BuildResult) CompileCore(
+        Stream input, string file, bool includeSourceMap, string? projectRoot,
+        Dictionary<string, (CompiledUiDescription Description, FormBuildResult BuildResult)> includeCache,
+        ImageReadContext imageReader, int includeDepth = 0)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentException.ThrowIfNullOrWhiteSpace(file);
+        if (projectRoot is not null) ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
+        using var reader = XmlReader.Create(input, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = 256_000
+        });
+        XElement ui = XElement.Load(reader, LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace);
+        if (ui.Name != "ui" || (string?)ui.Attribute("version") != "4.0")
+            throw Error(ui, "Expected a Qt Designer <ui version=\"4.0\"> document.");
+        Check(ui, ["version"], ["class", "widget", "tabstops", "resources", "connections"]);
+        Text(One(ui, "class"));
+        foreach (string name in new[] { "resources", "connections" })
+            if (Optional(ui, name) is { } empty) Check(empty, [], []);
+
+        XElement root = One(ui, "widget");
+        Check(root, ["class", "name"], ["property", "layout"]);
+        RequireClass(root, "QWidget");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        string rootName = ObjectName(root, names);
+        var properties = Properties(root, "geometry", "gubbClass", "gubbModelType");
+        properties.TryGetValue("gubbModelType", out XElement? modelType);
+        if (properties.TryGetValue("geometry", out var rect))
+        {
+            // Geometry sizes the Designer preview. The application owns the running window.
+            Check(rect, [], ["x", "y", "width", "height"]);
+            foreach (string part in new[] { "x", "y", "width", "height" })
+                Number(One(rect, part), part is "x" or "y" ? int.MinValue : 1);
+        }
+
+        XElement layout = One(root, "layout");
+        Check(layout, ["class", "name"], ["item", "property"]);
+        RequireClass(layout, "QGridLayout");
+        ObjectName(layout, names);
+        var items = layout.Elements("item")
+            .Select(item => ReadItem(item, names, file, projectRoot, includeCache, imageReader, includeDepth)).ToArray();
+        if (items.Length is 0 or > 128)
+            throw Error(layout, "A grid must have between 1 and 128 items.");
+
+        var visual = items.OrderBy(item => item.Row).ThenBy(item => item.Column).ToArray();
+        ResolveBuddies(items);
+        int columns = visual.Max(item => item.Column + item.Span);
+        var css = GridCss(layout, rootName, columns, items.Any(item => item.Included is not null));
+        int nextCell = 0;
+        for (int i = 0; i < visual.Length; i++)
+        {
+            Item item = visual[i];
+            if (item.Row * columns + item.Column != nextCell)
+                throw Error(item.Source, "The grid must fill each row without gaps or overlapping items.");
+            nextCell += item.Span;
+            string selector = items.Any(candidate => candidate.Included is not null)
+                ? $":where(div#{rootName}) > :where(#{item.Node.Id})"
+                : $":where(#{item.Node.Id})";
+            css.AppendLine(CultureInfo.InvariantCulture,
+                $"{selector} {{ order: {i}; grid-column: {item.Column + 1} / span {item.Span}; width: auto; height: auto; }}");
+        }
+        if (nextCell % columns != 0)
+            throw Error(visual[^1].Source, "The final row of the grid is incomplete.");
+
+        // Gubb traverses children in logical order. CSS order above only changes grid placement.
+        if (Optional(ui, "tabstops") is { } stops) ApplyTabOrder(stops, items);
+        var content = Enumerable.Range(1, items.Length).Select(CompiledContent.Child).ToArray();
+        var container = new CompiledNodeDefinition("element", rootName, "div", Classes(properties), content: content);
+        List<CompiledSourceLocation>? locations = includeSourceMap ? [] : null;
+        locations?.Add(Location(root, CompiledSourceRecordKind.Node, 0, file));
+        for (int i = 0; i < items.Length; i++)
+        {
+            locations?.Add(Location(items[i].Widget, CompiledSourceRecordKind.Node, i + 1, file));
+            if (items[i].Click is { } click)
+                locations?.Add(Location(click, CompiledSourceRecordKind.EventBinding, i + 1, file));
+        }
+
+        var nodes = new List<CompiledNodeDefinition> { container };
+        nodes.AddRange(items.Select(item => item.Node));
+        var rules = new List<CompiledStyleRule>();
+        for (int itemIndex = 0; itemIndex < items.Length; itemIndex++)
+        {
+            Item item = items[itemIndex];
+            if (item.Included is not { } included) continue;
+            int itemNodeIndex = itemIndex + 1;
+            var childRoot = included.Nodes[included.RootNodeIndex];
+            int ruleOffset = rules.Count;
+            var indexMap = new int[included.Nodes.Count];
+            indexMap[included.RootNodeIndex] = itemNodeIndex;
+            for (int childIndex = 0; childIndex < included.Nodes.Count; childIndex++)
+            {
+                if (childIndex == included.RootNodeIndex) continue;
+                indexMap[childIndex] = nodes.Count;
+                nodes.Add(null!);
+            }
+            for (int childIndex = 0; childIndex < included.Nodes.Count; childIndex++)
+            {
+                CompiledNodeDefinition child = included.Nodes[childIndex];
+                var nodeContent = child.Content.Select(value => value is CompiledContent.Node reference
+                    ? CompiledContent.Child(indexMap[reference.Index]) : value).ToArray();
+                if (childIndex == included.RootNodeIndex)
+                {
+                    nodes[itemNodeIndex] = new CompiledNodeDefinition(child.Kind, item.Node.Id, child.Tag,
+                        child.Classes.Concat(item.Node.Classes).Distinct(StringComparer.Ordinal).ToArray(), child.Properties,
+                        child.InlineStyle, nodeContent, child.Events, isInstanceBoundary: true);
+                }
+                else
+                {
+                    nodes[indexMap[childIndex]] = new CompiledNodeDefinition(child.Kind, child.Id, child.Tag, child.Classes,
+                        child.Properties, child.InlineStyle, nodeContent, child.Events, child.IsInstanceBoundary);
+                }
+            }
+            foreach (CompiledStyleRule rule in included.Rules)
+                rules.Add(ScopeRule(rule, rootName, item.Node.Id!, childRoot.Id!));
+            if (locations is not null && included.SourceMap is { } childMap)
+                locations.AddRange(childMap.Locations
+                    .Where(location => location.Kind != CompiledSourceRecordKind.Node || location.OwnerIndex != included.RootNodeIndex)
+                    .Select(location => location with
+                    {
+                        OwnerIndex = location.Kind is CompiledSourceRecordKind.Rule or CompiledSourceRecordKind.RuleDeclaration
+                            ? ruleOffset + location.OwnerIndex
+                            : indexMap[location.OwnerIndex]
+                    }));
+        }
+        var form = new CompiledUiDescription(nodes, rules,
+            sourceMap: locations is null ? null : new CompiledSourceMap(locations));
+        form = GubbCssCompiler.Append(form, css.ToString(), file + ".grid.css");
+        string sourceFile = projectRoot is null
+            ? Path.GetFileName(file)
+            : Path.GetRelativePath(projectRoot, Path.GetFullPath(Path.IsPathRooted(file) ? file : Path.Combine(projectRoot, file)))
+                .Replace(Path.DirectorySeparatorChar, '/');
+        FormBindings? bindings = CreateBindings(modelType, items, sourceFile);
+        var inputs = items.Where(item => item.IncludedFile is not null).Select(item => item.IncludedFile!)
+            .Concat(items.Where(item => item.Included is not null).SelectMany(item => item.IncludedInputs))
+            .Concat(items.Where(item => item.ImageInput is not null).Select(item => item.ImageInput!))
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
+        var result = new FormBuildResult(inputs, bindings);
+        try
+        {
+            result.Validate(form);
+        }
+        catch (HtmlCompilationException error)
+        {
+            string location = $"({error.Line},{error.Column}): ";
+            int messageStart = error.Message.IndexOf(location, StringComparison.Ordinal);
+            string message = messageStart < 0 ? error.Message : error.Message[(messageStart + location.Length)..];
+            throw new XmlException(message, error, error.Line, error.Column);
+        }
+        return (form, result);
+    }
+
+    private sealed record Item(XElement Source, XElement Widget, int Row, int Column, int Span,
+        CompiledNodeDefinition Node, XElement? Click, string? Buddy, XElement? BuddySource,
+        IReadOnlyList<(string Slot, string Property, string Mode, XElement Source)> Bindings,
+        CompiledUiDescription? Included = null, FormBindings? IncludedBindings = null,
+        XElement? ModelMember = null, string? IncludedFile = null,
+        IReadOnlyList<string>? InputFiles = null, string? ImageInput = null)
+    {
+        public IReadOnlyList<string> IncludedInputs => InputFiles ?? [];
+    }
+
+    private static Dictionary<string, (CompiledUiDescription Description, FormBuildResult BuildResult)> NewIncludeCache()
+        => new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    private sealed class ImageReadContext(string? projectRoot, string primaryFile)
+    {
+        private FormImageReader? _reader;
+
+        public (string Input, CompiledPropertyValue Property) ReadPng(string containingFile, string reference)
+        {
+            if (projectRoot is null)
+                throw new InvalidDataException("QLabel pixmap requires a project root.");
+
+            _reader ??= new FormImageReader(projectRoot, primaryFile);
+            return _reader.ReadPng(containingFile, reference);
+        }
+    }
+
+    private static Item ReadInclude(XElement item, XElement widget, string name, int row, int column, int span,
+        string file, string? projectRoot,
+        Dictionary<string, (CompiledUiDescription Description, FormBuildResult BuildResult)> includeCache,
+        ImageReadContext imageReader, int includeDepth)
+    {
+        if (includeDepth != 0)
+            throw Error(widget, "A .ui file cannot include another .ui file.");
+
+        var properties = Properties(widget, "sizePolicy", "gubbClass", "gubbSource", "gubbBindModel");
+        XElement source = properties.GetValueOrDefault("gubbSource")!;
+        if (string.IsNullOrWhiteSpace(source.Value))
+            throw Error(source, "gubbSource requires a non-blank relative .ui path.");
+        if (projectRoot is null)
+            throw Error(source, "gubbSource requires a project root.");
+
+        XElement policy = properties.GetValueOrDefault("sizePolicy")
+            ?? throw Error(widget, $"Set the size policy of '{name}' to Expanding in both directions.");
+        Check(policy, ["hsizetype", "vsizetype"], ["horstretch", "verstretch"]);
+        if (Required(policy, "hsizetype").Value != "Expanding" || Required(policy, "vsizetype").Value != "Expanding")
+            throw Error(policy, "Grid items must use Expanding in both directions.");
+        foreach (string part in new[] { "horstretch", "verstretch" })
+            if (Optional(policy, part) is { } stretch) Number(stretch, 0, 0);
+
+        string childPath;
+        try
+        {
+            childPath = FormCompilerInputs.ResolveInputPath(projectRoot, file, source.Value);
+        }
+        catch (FileNotFoundException error)
+        {
+            var location = (IXmlLineInfo)source;
+            throw new HtmlCompilationException(file, Math.Max(location.LineNumber, 1),
+                Math.Max(location.LinePosition, 1), $"Included file '{error.FileName ?? source.Value}' could not be read. {error.Message}");
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException or IOException)
+        {
+            throw Error(source, error.Message);
+        }
+        string childRelative = Path.GetRelativePath(projectRoot, childPath).Replace(Path.DirectorySeparatorChar, '/');
+        if (!includeCache.TryGetValue(childPath, out var child))
+        {
+            if (includeCache.Count >= MaximumIncludedFiles)
+                throw Error(source, $"A form may include at most {MaximumIncludedFiles} distinct .ui files.");
+            try
+            {
+                using var stream = File.OpenRead(childPath);
+                child = CompileCore(stream, childPath, includeSourceMap: true, projectRoot, includeCache, imageReader, includeDepth + 1);
+                includeCache.Add(childPath, child);
+            }
+            catch (XmlException error)
+            {
+                throw new HtmlCompilationException(childPath, Math.Max(error.LineNumber, 1), Math.Max(error.LinePosition, 1),
+                    error.Message.Split(Environment.NewLine, 2)[0]);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                var location = (IXmlLineInfo)source;
+                throw new HtmlCompilationException(file, Math.Max(location.LineNumber, 1),
+                    Math.Max(location.LinePosition, 1), $"Included file '{childPath}' could not be read. {error.Message}");
+            }
+        }
+
+        XElement? modelMember = properties.GetValueOrDefault("gubbBindModel");
+        if (modelMember is not null && string.IsNullOrWhiteSpace(modelMember.Value))
+            throw Error(modelMember, "gubbBindModel requires a non-blank model member name.");
+        if (modelMember is not null && child.BuildResult.Bindings is null)
+            throw Error(modelMember, "gubbBindModel requires gubbModelType and at least one binding declaration in the included form.");
+
+        var node = new CompiledNodeDefinition("element", name, "div", Classes(properties), isInstanceBoundary: true);
+        return new Item(item, widget, row, column, span, node, null, null, null, [], child.Description,
+            child.BuildResult.Bindings, modelMember, childRelative, InputFiles: child.BuildResult.Inputs);
+    }
+
+    private static Item ReadItem(XElement item, HashSet<string> names, string file, string? projectRoot,
+        Dictionary<string, (CompiledUiDescription Description, FormBuildResult BuildResult)> includeCache,
+        ImageReadContext imageReader, int includeDepth)
+    {
+        Check(item, ["row", "column", "rowspan", "colspan"], ["widget"]);
+        if (item.Attribute("rowspan") is { } rowSpan && Number(rowSpan, 1) != 1)
+            throw Error(rowSpan, "QGridLayout row spans are unsupported.");
+        int row = Number(Required(item, "row"), 0, 127);
+        int column = Number(Required(item, "column"), 0, 127);
+        int span = item.Attribute("colspan") is { } value ? Number(value, 1, 128 - column) : 1;
+
+        XElement widget = One(item, "widget");
+        Check(widget, ["class", "name"], widget.Attribute("class")?.Value == "QListWidget"
+            ? ["property", "item"]
+            : ["property"]);
+        string name = ObjectName(widget, names);
+        string widgetClass = Required(widget, "class").Value;
+        if (widgetClass == "QWidget" && widget.Elements("property").Any(property => (string?)property.Attribute("name") == "gubbSource"))
+            return ReadInclude(item, widget, name, row, column, span, file, projectRoot, includeCache, imageReader, includeDepth);
+        string kind = widgetClass switch
+        {
+            "QLabel" => "label",
+            "QPushButton" => "button",
+            "QLineEdit" => "textbox",
+            "QCheckBox" => "checkbox",
+            "QListWidget" => "listbox",
+            var other => throw Error(widget, $"Unsupported grid widget '{other}'. Expected QLabel, QPushButton, QLineEdit, QCheckBox or QListWidget.")
+        };
+        string[] allowedProperties = kind switch
+        {
+            "label" => ["text", "buddy", "pixmap", "scaledContents", "gubbClass", "sizePolicy", "gubbBindText", "gubbBindMode"],
+            "listbox" => ["currentRow", "selectionMode", "sortingEnabled", "gubbClass", "sizePolicy"],
+            "button" => ["text", "gubbClass", "gubbClick", "sizePolicy"],
+            "textbox" => ["text", "gubbClass", "sizePolicy", "gubbBindValue", "gubbBindMode"],
+            "checkbox" => ["text", "checked", "tristate", "gubbClass", "sizePolicy", "gubbBindChecked", "gubbBindMode"],
+            _ => throw new InvalidOperationException($"No property list for '{kind}'.")
+        };
+        var properties = Properties(widget, allowedProperties);
+        if (!properties.TryGetValue("sizePolicy", out var policy))
+            throw Error(widget, $"Set the size policy of '{name}' to Expanding in both directions.");
+        Check(policy, ["hsizetype", "vsizetype"], ["horstretch", "verstretch"]);
+        if (Required(policy, "hsizetype").Value != "Expanding" || Required(policy, "vsizetype").Value != "Expanding")
+            throw Error(policy, "Grid items must use Expanding in both directions.");
+        foreach (string part in new[] { "horstretch", "verstretch" })
+            if (Optional(policy, part) is { } stretch) Number(stretch, 0, 0);
+
+        if (kind == "listbox")
+        {
+            if (properties.TryGetValue("sortingEnabled", out XElement? sortingEnabled) && Boolean(sortingEnabled))
+                throw Error(sortingEnabled, "QListWidget sorting is unsupported.");
+            if (properties.TryGetValue("selectionMode", out XElement? selectionMode) &&
+                Text(selectionMode) is not ("SingleSelection" or "QAbstractItemView::SingleSelection" or
+                    "QAbstractItemView::SelectionMode::SingleSelection"))
+                throw Error(selectionMode, "QListWidget selectionMode must be SingleSelection.");
+
+            var labels = new List<string>();
+            foreach (XElement listItem in widget.Elements("item"))
+            {
+                Check(listItem, [], ["property"]);
+                Dictionary<string, XElement> itemProperties = Properties(listItem, "text");
+                if (!itemProperties.TryGetValue("text", out XElement? itemText))
+                    throw Error(listItem, "Each QListWidget item requires a text string property.");
+                labels.Add(itemText.Value);
+            }
+
+            int? selectedIndex = null;
+            if (properties.TryGetValue("currentRow", out XElement? currentRow))
+            {
+                int rowIndex = Number(currentRow, -1, labels.Count - 1);
+                if (rowIndex >= 0) selectedIndex = rowIndex;
+            }
+
+            CompiledPropertyValue model;
+            try
+            {
+                model = FormControlModels.ListBox(labels, selectedIndex);
+            }
+            catch (InvalidDataException error)
+            {
+                throw Error(widget, error.Message);
+            }
+
+            var listNode = new CompiledNodeDefinition("listbox", name, "ul", Classes(properties), properties: [model]);
+            return new Item(item, widget, row, column, span, listNode, null, null, null, []);
+        }
+
+        properties.TryGetValue("text", out var text);
+        XElement? pixmap = properties.GetValueOrDefault("pixmap");
+        bool isPixmap = kind == "label" && pixmap is not null;
+        if (isPixmap)
+        {
+            if (text is not null && text.Value.Length != 0)
+                throw Error(text, "Pixmap QLabel text must be absent or empty.");
+            if (properties.TryGetValue("buddy", out XElement? buddyForImage))
+                throw Error(buddyForImage, "Pixmap QLabel buddy is unsupported.");
+            if (properties.TryGetValue("gubbBindText", out XElement? bindingForImage))
+                throw Error(bindingForImage, "Pixmap QLabel text binding is unsupported.");
+            if (!properties.TryGetValue("scaledContents", out XElement? scaledContents) || !Boolean(scaledContents))
+                throw Error(properties.GetValueOrDefault("scaledContents") ?? widget, "Pixmap QLabel requires scaledContents=true.");
+        }
+        else if (kind == "label" && properties.TryGetValue("scaledContents", out XElement? scaledWithoutImage))
+            throw Error(scaledWithoutImage, "scaledContents is supported only for a pixmap QLabel.");
+        if (kind is "label" or "button" && text is null && !isPixmap)
+            throw Error(widget, $"Widget '{name}' needs an explicit text property.");
+        if (text is not null && (text.Value.Length > 4096 || text.Value.Any(char.IsControl)))
+            throw Error(text, "Expected plain single-line text up to 4096 characters.");
+        if (kind == "textbox" && text is not null && !IsValidTextBoxText(text.Value))
+            throw Error(text, "QLineEdit text must contain well-formed UTF-16 without control characters or Unicode line separators.");
+        // AutoText can interpret a tag or an HTML escape. Gubb draws a literal label.
+        if (kind == "label" && !isPixmap && (text!.Value.Contains('<') || text.Value.Contains("&lt;", StringComparison.OrdinalIgnoreCase)))
+            throw Error(text, "QLabel text that could select rich text is unsupported.");
+        if (kind == "label" && !isPixmap && text!.Value.Contains('&'))
+            throw Error(text, "QLabel mnemonic captions are unsupported.");
+        if (kind == "button" && text!.Value.Contains('&'))
+            throw Error(text, "QPushButton mnemonics and escaped ampersands are unsupported.");
+        if (kind == "checkbox" && text is { Value.Length: > 0 })
+            throw Error(text, "QCheckBox captions are unsupported; use an adjacent QLabel buddy with an empty checkbox caption.");
+        if (kind == "checkbox" && properties.TryGetValue("tristate", out var tristate) && Boolean(tristate))
+            throw Error(tristate, "QCheckBox tristate is unsupported.");
+        properties.TryGetValue("gubbClick", out var click);
+        if (click is not null && (kind != "button" || string.IsNullOrWhiteSpace(click.Value)))
+            throw Error(click, "gubbClick requires a non-blank handler key on a QPushButton.");
+        var nodeProperties = new List<CompiledPropertyValue>();
+        if (kind == "textbox" && text is not null) nodeProperties.Add(new("text", CompiledValue.From(text.Value)));
+        if (kind == "checkbox" && properties.TryGetValue("checked", out var checkedValue))
+            nodeProperties.Add(new("is-checked", CompiledValue.From(Boolean(checkedValue))));
+        if (kind == "label" && !isPixmap && properties.TryGetValue("buddy", out var buddyValue))
+            nodeProperties.Add(new("label-for", CompiledValue.From(buddyValue.Value)));
+        string? imageInput = null;
+        if (isPixmap)
+        {
+            try
+            {
+                (imageInput, CompiledPropertyValue property) = imageReader.ReadPng(file, pixmap!.Value);
+                nodeProperties.Add(property);
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                throw Error(pixmap!, error.Message);
+            }
+        }
+        if (isPixmap) kind = "image";
+        string tag = kind == "image" ? "img" : kind is "textbox" or "checkbox" ? "input" : kind;
+        var node = new CompiledNodeDefinition(kind, name, tag, Classes(properties), properties: nodeProperties,
+            content: isPixmap || text is null || kind is "textbox" or "checkbox" ? [] : [CompiledContent.TextRun(text.Value)],
+            events: click is null ? [] : [new CompiledEventBinding("Click", click.Value)]);
+        string? buddy = properties.TryGetValue("buddy", out var buddyProperty) ? buddyProperty.Value : null;
+        XElement? buddySource = properties.GetValueOrDefault("buddy");
+        var bindings = new List<(string Slot, string Property, string Mode, XElement Source)>();
+        string? bindingKey = kind switch
+        {
+            "label" => "gubbBindText",
+            "textbox" => "gubbBindValue",
+            "checkbox" => "gubbBindChecked",
+            _ => null
+        };
+        XElement? binding = bindingKey is null ? null : properties.GetValueOrDefault(bindingKey);
+        XElement? mode = properties.GetValueOrDefault("gubbBindMode");
+        if (binding is null && mode is not null)
+            throw Error(mode, "gubbBindMode requires a binding property on this widget.");
+        if (binding is not null)
+        {
+            if (string.IsNullOrWhiteSpace(binding.Value))
+                throw Error(binding, $"{bindingKey} requires a non-blank model property name.");
+            string bindingMode = mode?.Value ?? "one-way";
+            if (bindingMode is not ("one-way" or "two-way"))
+                throw Error(mode ?? binding, "gubbBindMode must be 'one-way' or 'two-way'.");
+            if (kind == "label" && bindingMode != "one-way")
+                throw Error(mode ?? binding, "A label text binding must be one-way.");
+            bindings.Add((kind == "label" ? "text" : kind == "checkbox" ? "checked" : "value",
+                binding.Value, bindingMode, binding));
+        }
+        return new Item(item, widget, row, column, span, node, click, buddy, buddySource, bindings, ImageInput: imageInput);
+    }
+
+    private static FormBindings? CreateBindings(XElement? modelType, Item[] items, string sourceFile)
+    {
+        bool hasDeclarations = items.Any(item => item.Bindings.Count != 0 || item.ModelMember is not null);
+        if (modelType is null && !hasDeclarations) return null;
+        if (modelType is null)
+        {
+            Item item = items.First(item => item.ModelMember is not null || item.Bindings.Count != 0);
+            XObject source = item.ModelMember ?? item.Bindings[0].Source;
+            throw Error(source, "Binding properties require gubbModelType on the root QWidget.");
+        }
+        if (string.IsNullOrWhiteSpace(modelType.Value))
+            throw Error(modelType, "gubbModelType requires a qualified C# model type.");
+
+        FormSourceLocation Source(XElement element)
+        {
+            var line = (IXmlLineInfo)element;
+            return new FormSourceLocation(sourceFile.Replace(Path.DirectorySeparatorChar, '/'), line.LineNumber, line.LinePosition);
+        }
+        var placements = new List<FormBindingPlacement>();
+        foreach (Item item in items.Where(item => item.ModelMember is not null))
+        {
+            FormBindings child = item.IncludedBindings!;
+            placements.Add(new FormBindingPlacement(item.Node.Id!, item.ModelMember!.Value, Source(item.ModelMember),
+                child.ModelType, child.Source, child.Declarations));
+        }
+        return new FormBindings(modelType.Value, Source(modelType), items.SelectMany(item => item.Bindings.Select(binding =>
+            new FormBinding(item.Node.Id!, binding.Slot, binding.Property, binding.Mode, Source(binding.Source)))).ToArray())
+        { Placements = placements };
+    }
+
+    private static CompiledStyleRule ScopeRule(CompiledStyleRule rule, string rootId, string placementId, string childRootId)
+    {
+        string source = rule.DiagnosticSelectorText
+            ?? throw new InvalidDataException("A compiled Qt grid rule has no selector text to scope.");
+        string scoped = string.Join(", ", SplitSelectorList(source).Select(branch =>
+        {
+            string childRootSelector = $"#{childRootId})";
+            if (branch.Contains(childRootSelector, StringComparison.Ordinal))
+            {
+                string rewritten = branch.Replace(childRootSelector, $"#{placementId})", StringComparison.Ordinal);
+                return $":where(#{rootId}) > {rewritten}";
+            }
+
+            return $":where(#{rootId}) > :where(#{placementId}) > {branch}";
+        }));
+        var selector = Selector.Parse(scoped);
+        return rule.ViewportRanges is { } ranges
+            ? CompiledStyleRule.ForViewport(selector, rule.Declarations, ranges, scoped)
+            : new CompiledStyleRule(selector, rule.Declarations, scoped, rule.MinWidth);
+    }
+
+    private static IReadOnlyList<string> SplitSelectorList(string source)
+    {
+        var branches = new List<string>();
+        int depth = 0;
+        int start = 0;
+        for (int index = 0; index < source.Length; index++)
+        {
+            if (source[index] == '(') depth++;
+            if (source[index] == ')') depth--;
+            if (source[index] == ',' && depth == 0)
+            {
+                branches.Add(source[start..index].Trim());
+                start = index + 1;
+            }
+        }
+        branches.Add(source[start..].Trim());
+        return branches;
+    }
+
+    private static void ResolveBuddies(Item[] items)
+    {
+        var fields = items.Where(item => item.Node.Kind is "textbox" or "checkbox")
+            .Select(item => item.Node.Id!).ToHashSet(StringComparer.Ordinal);
+        foreach (Item item in items.Where(item => item.Buddy is not null))
+            if (!fields.Contains(item.Buddy!))
+                throw Error(item.BuddySource!, $"QLabel buddy '{item.Buddy}' must name a QLineEdit or QCheckBox in this grid.");
+    }
+
+    private static void ApplyTabOrder(XElement stops, Item[] items)
+    {
+        Check(stops, [], ["tabstop"]);
+        var focusStops = items.Where(item => item.Node.Kind is "button" or "textbox" or "checkbox" or "listbox")
+            .ToDictionary(item => item.Node.Id!);
+        var ordered = new Queue<Item>();
+        foreach (var stop in stops.Elements())
+        {
+            string name = Text(stop);
+            if (!focusStops.Remove(name, out Item? button))
+                throw Error(stop, $"Tab stop '{name}' must name a QPushButton, QLineEdit, QCheckBox or QListWidget exactly once.");
+            ordered.Enqueue(button);
+        }
+        if (focusStops.Count != 0)
+            throw Error(stops, "List every QPushButton, QLineEdit, QCheckBox and QListWidget in the Tab order or omit tabstops.");
+        for (int i = 0; i < items.Length; i++)
+            if (items[i].Node.Kind is "button" or "textbox" or "checkbox" or "listbox") items[i] = ordered.Dequeue();
+    }
+
+    private static StringBuilder GridCss(XElement layout, string rootName, int columns, bool hasIncludes)
+    {
+        var props = Properties(layout, "leftMargin", "topMargin", "rightMargin", "bottomMargin",
+            "spacing", "horizontalSpacing", "verticalSpacing");
+        int Pixels(string key, int fallback = 0) => props.TryGetValue(key, out var value) ? Number(value, 0) : fallback;
+        if (props.ContainsKey("spacing") && (props.ContainsKey("horizontalSpacing") || props.ContainsKey("verticalSpacing")))
+            throw Error(layout, "Choose spacing or separate horizontalSpacing and verticalSpacing.");
+        int gap = Pixels("spacing");
+        string tracks = string.Join(' ', Enumerable.Repeat("minmax(0, 1fr)", columns));
+        var css = new StringBuilder();
+        css.AppendLine(CultureInfo.InvariantCulture,
+            $":where({(hasIncludes ? "div" : string.Empty)}#{rootName}) {{ display: grid; grid-template-columns: {tracks}; align-content: stretch; width: auto; height: 100%; box-sizing: border-box;");
+        css.AppendLine(CultureInfo.InvariantCulture,
+            $"padding: {Pixels("topMargin")}px {Pixels("rightMargin")}px {Pixels("bottomMargin")}px {Pixels("leftMargin")}px;");
+        css.AppendLine(CultureInfo.InvariantCulture,
+            $"gap: {Pixels("verticalSpacing", gap)}px {Pixels("horizontalSpacing", gap)}px; }}");
+        return css;
+    }
+
+    private static Dictionary<string, XElement> Properties(XElement owner, params string[] allowed)
+    {
+        var result = new Dictionary<string, XElement>(StringComparer.Ordinal);
+        foreach (var property in owner.Elements("property"))
+        {
+            string name = Required(property, "name").Value;
+            if (!allowed.Contains(name)) throw Error(property, $"Unsupported {owner.Attribute("class")?.Value} property '{name}'.");
+            string type = name switch
+            {
+                "geometry" => "rect",
+                "sizePolicy" => "sizepolicy",
+                "pixmap" => "pixmap",
+                "text" or "gubbClass" or "gubbClick" or "gubbModelType" or "gubbSource" or "gubbBindModel" or
+                    "gubbBindValue" or "gubbBindChecked" or "gubbBindText" or "gubbBindMode" => "string",
+                "buddy" => "cstring",
+                "checked" or "tristate" or "scaledContents" or "sortingEnabled" => "bool",
+                "selectionMode" => "enum",
+                _ => "number"
+            };
+            Check(property, ["name", "stdset"], [type]);
+            XElement value = One(property, type);
+            if (!result.TryAdd(name, value)) throw Error(property, $"Duplicate property '{name}'.");
+            if (type is "string" or "cstring") Text(value, "notr");
+            else if (type == "enum") Text(value);
+            else if (type == "pixmap") Text(value);
+        }
+        return result;
+    }
+
+    private static bool Boolean(XElement source)
+    {
+        string value = Text(source);
+        return value switch
+        {
+            "true" or "1" => true,
+            "false" or "0" => false,
+            _ => throw Error(source, "Expected true or false.")
+        };
+    }
+
+    private static bool IsValidTextBoxText(string value)
+    {
+        for (int index = 0; index < value.Length; index++)
+        {
+            char character = value[index];
+            if (char.IsControl(character) || character is '\u2028' or '\u2029') return false;
+            if (char.IsHighSurrogate(character))
+            {
+                if (++index >= value.Length || !char.IsLowSurrogate(value[index])) return false;
+            }
+            else if (char.IsLowSurrogate(character))
+                return false;
+        }
+        return true;
+    }
+
+    private static string[] Classes(Dictionary<string, XElement> properties)
+    {
+        if (!properties.TryGetValue("gubbClass", out var value)) return [];
+        return value.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    private static string ObjectName(XElement source, HashSet<string> names)
+    {
+        string name = Required(source, "name").Value;
+        if (name.Length is 0 or > 128 || !(char.IsAsciiLetter(name[0]) || name[0] == '_') ||
+            name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))
+            throw Error(source, "Use an object name of up to 128 ASCII letters, digits or underscores, starting with a letter or underscore.");
+        if (!names.Add(name)) throw Error(source, $"Duplicate object name '{name}'.");
+        return name;
+    }
+
+    private static void RequireClass(XElement source, string expected)
+    {
+        if (Required(source, "class").Value != expected) throw Error(source, $"Expected {expected}.");
+    }
+
+    private static XAttribute Required(XElement source, string name) =>
+        source.Attribute(name) ?? throw Error(source, $"Missing '{name}' on <{source.Name}>.");
+
+    private static XElement One(XElement source, string name) =>
+        Optional(source, name) ?? throw Error(source, $"Missing <{name}> on <{source.Name}>.");
+
+    private static XElement? Optional(XElement source, string name)
+    {
+        var matches = source.Elements(name).Take(2).ToArray();
+        if (matches.Length > 1) throw Error(matches[1], $"Duplicate <{name}>.");
+        return matches.FirstOrDefault();
+    }
+
+    private static string Text(XElement source, params string[] attributes)
+    {
+        Check(source, attributes, [], allowText: true);
+        return source.Value;
+    }
+
+    private static int Number(XObject source, int minimum, int maximum = int.MaxValue)
+    {
+        string text = source is XElement element ? Text(element) : ((XAttribute)source).Value;
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ||
+            value < minimum || value > maximum)
+            throw Error(source, $"Expected an integer from {minimum} to {maximum}.");
+        return value;
+    }
+
+    private static void Check(XElement source, string[] attributes, string[] children, bool allowText = false)
+    {
+        foreach (var attribute in source.Attributes())
+            if (!attributes.Contains(attribute.Name.ToString()))
+                throw Error(attribute, $"Unsupported attribute '{attribute.Name}' on <{source.Name}>.");
+        foreach (var child in source.Elements())
+            if (!children.Contains(child.Name.ToString()))
+                throw Error(child, $"Unsupported <{child.Name}> on <{source.Name}>.");
+        if (!allowText && source.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+            throw Error(source, $"Unexpected text in <{source.Name}>.");
+    }
+
+    private static XmlException Error(XObject source, string message)
+    {
+        var line = (IXmlLineInfo)source;
+        return new XmlException(message, null, line.LineNumber, line.LinePosition);
+    }
+
+    private static CompiledSourceLocation Location(XElement source, CompiledSourceRecordKind kind, int owner, string file)
+    {
+        var line = (IXmlLineInfo)source;
+        return new CompiledSourceLocation(kind, owner, 0, file, line.LineNumber, line.LinePosition);
+    }
+}

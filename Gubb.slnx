@@ -27,6 +27,9 @@
     <Project Path="src/Gubb.Html/Gubb.Html.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
+    <Project Path="src/Gubb.Qt/Gubb.Qt.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="Debug" />
+    </Project>
     <Project Path="src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
@@ -62,6 +65,9 @@
     <Project Path="tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
+    <Project Path="tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
     <Project Path="tools/Gubb.UiPilot.Runner/Gubb.UiPilot.Runner.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
@@ -75,6 +81,9 @@
     <BuildType Name="WaylandDebug" />
   </Configurations>
   <Folder Name="/samples/">
+    <Project Path="samples/Calculator.Qt/Gubb.Calculator.Qt.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
     <Project Path="samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj">
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
@@ -109,6 +118,7 @@
     <Project Path="samples/Paint/Gubb.Paint.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
+    <Project Path="samples/PictureChooser.Qt/Gubb.PictureChooser.Qt.csproj" />
     <Project Path="samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
@@ -116,6 +126,9 @@
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
     <Project Path="samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
+    <Project Path="samples/QuoteForm.Qt/Gubb.QuoteForm.Qt.csproj">
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
     <Project Path="samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj">
@@ -128,6 +141,9 @@
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
     <Project Path="samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
+    <Project Path="samples/ShippingBilling.Qt/Gubb.ShippingBilling.Qt.csproj">
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
   </Folder>

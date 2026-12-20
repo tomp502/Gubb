@@ -10,7 +10,7 @@
     </PropertyGroup>
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(_GubbSearchFieldConsumerOutput)'))" />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="$(_GubbSearchFieldConsumerCompiler) compile-html &quot;$(MSBuildProjectDirectory)/SearchFieldForm.html&quot; &quot;$(_GubbSearchFieldConsumerOutput)&quot; --project-root &quot;$(MSBuildProjectDirectory)&quot;" />
+          Command="$(_GubbSearchFieldConsumerCompiler) compile-html &quot;$(MSBuildProjectDirectory)/$(GubbSearchFieldFormEntry)&quot; &quot;$(_GubbSearchFieldConsumerOutput)&quot; --project-root &quot;$(MSBuildProjectDirectory)&quot;" />
     <ItemGroup>
       <EmbeddedResource Include="$(_GubbSearchFieldConsumerOutput)" LogicalName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" />
     </ItemGroup>

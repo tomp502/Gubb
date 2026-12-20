@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT')">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <OutputType Condition="'$(TargetFramework)' == 'net10.0-windows'">WinExe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GubbPackageVersion)' == ''">
+    <_GubbStarterFormAuthoringRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../Shared'))/</_GubbStarterFormAuthoringRoot>
+    <GubbQtCompilerPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../tools/Gubb.Qt.Compiler/bin/$(Configuration)/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
+    <GubbForm Include="PictureChooser/PictureChooser.ui" OutputFile="PictureChooser.gubb"
+               ResourceName="Gubb.PictureChooser.Qt.PictureChooser.gubb" StyleSheet="PictureChooser.css"
+               Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbStarterForm Include="PictureChooser/PictureChooser.ui" OutputFile="PictureChooser.gubb"
+                     ResourceName="Gubb.PictureChooser.Qt.PictureChooser.gubb" StyleSheet="PictureChooser.css"
+                     Condition="'$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"
+                      Condition="'$(GubbPackageVersion)' == ''" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' == ''" />
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0-windows' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Qt.Compiler" Version="[$(GubbPackageVersion)]" PrivateAssets="all" Condition="'$(GubbPackageVersion)' != ''" />
+  </ItemGroup>
+
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
+  <Import Project="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.targets" Condition="'$(GubbPackageVersion)' == ''" />
+</Project>

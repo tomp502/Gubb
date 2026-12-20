@@ -9,6 +9,8 @@
     <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Wayland'">net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <RootNamespace>Gubb.SearchField.Consumer</RootNamespace>
+    <GubbSearchFieldFormEntry>SearchFieldForm.html</GubbSearchFieldFormEntry>
+    <GubbSearchFieldFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">SearchFieldForm.xaml</GubbSearchFieldFormEntry>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
@@ -32,7 +34,7 @@
     <PackageReference Include="Gubb.SearchField" Version="[$(GubbSearchFieldLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbSearchFieldLibraryVersion)' != ''" />
     <PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbCustomControlsLibraryVersion)' != ''" />
     <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbForm Include="SearchFieldForm.html" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>
   <Import Project="SearchField.Consumer.Build.targets" Condition="'$(GubbPackageVersion)' == ''" />
 

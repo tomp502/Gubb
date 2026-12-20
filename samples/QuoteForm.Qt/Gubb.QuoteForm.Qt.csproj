@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbQuotePlatform Condition="$(Configuration) == 'WaylandDebug'">Wayland</GubbQuotePlatform>
+    <RuntimeIdentifier Condition="$(Configuration) == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <GubbQuotePlatform Condition="'$(GubbQuotePlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbQuotePlatform>
+    <GubbQuotePlatform Condition="'$(GubbQuotePlatform)' == ''">Wayland</GubbQuotePlatform>
+    <TargetFramework Condition="$(GubbQuotePlatform) == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="$(GubbQuotePlatform) == 'Wayland'">net10.0</TargetFramework>
+    <OutputType Condition="$(TargetFramework) == 'net10.0-windows'">WinExe</OutputType>
+    <OutputType Condition="$(TargetFramework) == 'net10.0'">Exe</OutputType>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Gubb.QuoteForm.Qt</RootNamespace>
+    <GubbQuoteFormDirectory Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Qt.ui')">$(MSBuildThisFileDirectory)..\Shared\QuoteForm\</GubbQuoteFormDirectory>
+    <GubbQuoteFormDirectory Condition="'$(GubbQuoteFormDirectory)' == ''">$(MSBuildThisFileDirectory)Forms\</GubbQuoteFormDirectory>
+    <GubbQuoteFormEntry Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Qt.ui')">QuoteForm.Qt.ui</GubbQuoteFormEntry>
+    <GubbQuoteFormEntry Condition="'$(GubbQuoteFormEntry)' == ''">Forms/QuoteForm.Qt.ui</GubbQuoteFormEntry>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Qt.ui')">0.8.1</GubbPackageVersion>
+    <_GubbStarterFormAuthoringRoot Condition="'$(GubbPackageVersion)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '../Shared/QuoteForm'))/</_GubbStarterFormAuthoringRoot>
+    <GubbQtCompilerPath Condition="'$(GubbPackageVersion)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../tools/Gubb.Qt.Compiler/bin/$(Configuration)/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
+    <GubbForm Include="$(GubbQuoteFormEntry)" OutputFile="QuoteForm.gubb" ResourceName="Gubb.QuoteForm.Qt.QuoteForm.gubb"
+              BindingClass="Gubb.QuoteForm.Qt.QuoteFormBindings" StyleSheet="QuoteForm.css" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbStarterForm Include="QuoteForm.Qt.ui" OutputFile="QuoteForm.gubb" ResourceName="Gubb.QuoteForm.Qt.QuoteForm.gubb"
+                     BindingClass="Gubb.QuoteForm.Qt.QuoteFormBindings" StyleSheet="QuoteForm.css" Condition="'$(GubbPackageVersion)' == ''" />
+    <Compile Include="../Shared/QuoteForm/QuotePricing.cs" Link="QuotePricing.cs" Condition="'$(GubbPackageVersion)' == ''" />
+    <Compile Include="../Shared/QuoteForm/QuoteViewModel.cs" Link="QuoteViewModel.cs" Condition="'$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbQuotePlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbQuotePlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"
+                      Condition="'$(GubbPackageVersion)' == ''" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbQuotePlatform;GubbPackageVersion" />
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbQuotePlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbQuotePlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Qt.Compiler" Version="[$(GubbPackageVersion)]" PrivateAssets="all" Condition="'$(GubbPackageVersion)' != ''" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
+  <Import Project="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.targets" Condition="'$(GubbPackageVersion)' == ''" />
+</Project>

@@ -224,6 +224,40 @@ public sealed class CssAndPartialSourceConformanceTests
     }
 
     [Test]
+    public void Bound_partial_ids_must_differ_from_the_form_id_but_fields_are_local_to_each_placement()
+    {
+        using var project = new TemporaryProject();
+        project.Write("address.html", """
+            <div data-gubb-model="Samples.Address">
+              <input id="postcode" type="text" data-gubb-bind-value="Postcode">
+            </div>
+            """);
+        const string source = """
+            <div id="form" data-gubb-model="Samples.Order">
+              <div id="shipping" data-gubb-include="address.html" data-gubb-bind-model="Shipping"></div>
+              <div id="billing" data-gubb-include="address.html" data-gubb-bind-model="Billing"></div>
+            </div>
+            """;
+        string path = project.Write("order.html", source);
+        HtmlBindingPlan? plan = null;
+        var result = HtmlUiCompiler.CompileWithRelativeCss(source, path, includeSourceMap: false,
+            projectRoot: project.Root, bindings: observed => plan = observed);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(result.Description);
+        Assert.That(plan!.Partials.Select(partial => partial.RootId), Is.EqualTo(new[] { "shipping", "billing" }));
+        foreach (var partial in plan.Partials)
+        {
+            UiInstance scope = prepared.Instance.FindAll<UiInstance>(partial.RootId).Single();
+            Assert.That(scope.Find<TextBox>(partial.Declarations.Single().TargetId), Is.Not.Null);
+        }
+
+        string collision = source.Replace("id=\"billing\"", "id=\"form\"");
+        var error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.CompileWithRelativeCss(collision, path, includeSourceMap: false, projectRoot: project.Root))!;
+        Assert.That((error.File, error.Line, error.Column), Is.EqualTo((path, 3, 8)));
+        Assert.That(error.Message, Does.Contain("duplicates the form root id"));
+    }
+
+    [Test]
     public void Nested_partial_placements_keep_caller_identity_and_partial_source_locations()
     {
         using var project = new TemporaryProject();

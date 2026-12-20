@@ -12,13 +12,17 @@ internal sealed class QuoteForm : UiForm
     {
         IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>("quote-fields");
         if (scopes.Count != 1)
-            throw new InvalidOperationException($"Expected exactly one quote-fields partial instance, found {scopes.Count}.");
+            throw new InvalidOperationException($"Expected exactly one quote-fields instance, found {scopes.Count}.");
         UiInstance fields = scopes[0];
-        TextBox quantity = fields.Find<TextBox>("quantity") ?? throw new InvalidOperationException("The quote quantity field is missing.");
-        CheckBox giftWrap = fields.Find<CheckBox>("gift-wrap") ?? throw new InvalidOperationException("The gift-wrap choice is missing.");
-        Label total = fields.Find<Label>("total") ?? throw new InvalidOperationException("The quote total is missing.");
-        Label validation = fields.Find<Label>("validation") ?? throw new InvalidOperationException("The quote validation label is missing.");
-        Button reset = fields.Find<Button>("reset") ?? throw new InvalidOperationException("The quote Reset button is missing.");
+
+        T FindField<T>(string id, string description) where T : UiElement =>
+            fields.Find<T>(id) ?? throw new InvalidOperationException($"The {description} is missing.");
+
+        TextBox quantity = FindField<TextBox>("quantity", "quote quantity field");
+        CheckBox giftWrap = FindField<CheckBox>("gift-wrap", "gift-wrap choice");
+        Label total = FindField<Label>("total", "quote total");
+        Label validation = FindField<Label>("validation", "quote validation label");
+        Button reset = FindField<Button>("reset", "quote Reset button");
 
         void Refresh()
         {

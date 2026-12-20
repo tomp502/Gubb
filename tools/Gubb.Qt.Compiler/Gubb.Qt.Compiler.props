@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <GubbQtCompilerPath>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '../tools/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and '$(OS)' == 'Windows_NT')">net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <OutputType Condition="'$(TargetFramework)' == 'net10.0-windows'">WinExe</OutputType>
+    <StartupObject>Gubb.Calculator.QtProgram</StartupObject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <CalculatorFiles Condition="'$(GubbPackageVersion)' == ''">../Calculator/</CalculatorFiles>
+    <ApplicationManifest Condition="'$(TargetFramework)' == 'net10.0-windows'">$(CalculatorFiles)app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GubbPackageVersion)' == ''">
+    <_GubbStarterFormAuthoringRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../Calculator'))</_GubbStarterFormAuthoringRoot>
+    <GubbQtCompilerPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../tools/Gubb.Qt.Compiler/bin/$(Configuration)/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(CalculatorFiles)calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" />
+    <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" />
+    <GubbForm Include="calculator.ui" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Qt.calculator.gubb" StyleSheet="calculator-appearance.css" />
+    <GubbForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GubbPackageVersion)' == ''">
+    <Compile Include="../Calculator/Program.cs;../Calculator/CalculatorState.cs" Link="%(Filename)%(Extension)" />
+    <None Include="../Calculator/calculator.ui;../Calculator/calculator-appearance.css;../Calculator/calculator-instrument.html;../Calculator/calculator-instrument.css" Link="%(Filename)%(Extension)" />
+    <GubbStarterForm Include="@(GubbForm)" />
+    <ProjectReference Include="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj" ReferenceOutputAssembly="false" Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
+    <ProjectReference Include="../../src/Gubb.Shortcuts/Gubb.Shortcuts.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
+  <Import Project="../../tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.targets" Condition="'$(GubbPackageVersion)' == ''" />
+
+  <ItemGroup Condition="'$(GubbPackageVersion)' != ''">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Gubb.Qt.Compiler" Version="[$(GubbPackageVersion)]" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

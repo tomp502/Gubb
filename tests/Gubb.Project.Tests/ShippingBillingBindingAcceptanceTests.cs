@@ -5662,7 +5662,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 typeof(HtmlUiCompiler).Assembly.Location, typeof(RgbColor).Assembly.Location })
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         MetadataReference[] references = referencePaths.Select(path => MetadataReference.CreateFromFile(path)).ToArray();
-        var trees = new[] { CSharpSyntaxTree.ParseText(globals), CSharpSyntaxTree.ParseText(generated), CSharpSyntaxTree.ParseText(formSource) };
+        string modelsSource = File.ReadAllText(Path.Combine(sampleDirectory, "ShippingBillingModels.cs"));
+        var trees = new[] { CSharpSyntaxTree.ParseText(globals), CSharpSyntaxTree.ParseText(generated),
+            CSharpSyntaxTree.ParseText(modelsSource), CSharpSyntaxTree.ParseText(formSource) };
         CSharpCompilation compilation = CSharpCompilation.Create("ShippingBillingSample_" + Guid.NewGuid().ToString("N"), trees,
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));

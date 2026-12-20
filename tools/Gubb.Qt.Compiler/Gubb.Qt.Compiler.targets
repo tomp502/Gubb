@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <_GubbQtFormAuthoringRoot>$(_GubbStarterFormAuthoringRoot)</_GubbQtFormAuthoringRoot>
+    <_GubbQtFormAuthoringRoot Condition="'$(_GubbQtFormAuthoringRoot)' == ''">$(MSBuildProjectDirectory)</_GubbQtFormAuthoringRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <UpToDateCheckInput Include="$(_GubbQtFormAuthoringRoot)/**/*.ui"
+                        Exclude="$(_GubbQtFormAuthoringRoot)/bin/**;$(_GubbQtFormAuthoringRoot)/obj/**;$(_GubbQtFormAuthoringRoot)/**/bin/**;$(_GubbQtFormAuthoringRoot)/**/obj/**;$(_GubbQtFormAuthoringRoot)/**/.git/**;$(_GubbQtFormAuthoringRoot)/**/.vs/**;$(_GubbQtFormAuthoringRoot)/**/intermediate/**;$(_GubbQtFormAuthoringRoot)/**/output/**" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>PictureChooser</class>
+ <widget class="QWidget" name="pictureChooser">
+  <property name="gubbClass"><string>picture-chooser</string></property>
+  <layout class="QGridLayout" name="pictureGrid">
+   <property name="leftMargin"><number>20</number></property>
+   <property name="topMargin"><number>20</number></property>
+   <property name="rightMargin"><number>20</number></property>
+   <property name="bottomMargin"><number>20</number></property>
+   <property name="horizontalSpacing"><number>12</number></property>
+   <property name="verticalSpacing"><number>12</number></property>
+   <item row="0" column="0" colspan="2">
+    <widget class="QLabel" name="title">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="text"><string>Choose a picture</string></property>
+    </widget>
+   </item>
+   <item row="1" column="0">
+    <widget class="QListWidget" name="pictures">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <item><property name="text"><string>Landscape</string></property></item>
+     <item><property name="text"><string>Portrait</string></property></item>
+     <item><property name="text"><string>None</string></property></item>
+     <property name="currentRow"><number>0</number></property>
+    </widget>
+   </item>
+   <item row="1" column="1">
+    <widget class="QLabel" name="preview">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="pixmap"><pixmap>../Assets/RasterA.png</pixmap></property>
+     <property name="scaledContents"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item row="2" column="0" colspan="2">
+    <widget class="QLabel" name="status">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="text"><string>128 × 80 px</string></property>
+    </widget>
+   </item>
+   <item row="3" column="0">
+    <widget class="QLabel" name="landscapeThumbnail">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="pixmap"><pixmap>../Assets/RasterA.png</pixmap></property>
+     <property name="scaledContents"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item row="3" column="1">
+    <widget class="QLabel" name="portraitThumbnail">
+     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+     <property name="pixmap"><pixmap>../Assets/RasterB.png</pixmap></property>
+     <property name="scaledContents"><bool>true</bool></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

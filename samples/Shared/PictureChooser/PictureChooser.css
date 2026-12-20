@@ -1,0 +1,6 @@
+.picture-chooser { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.picture-chooser #title { font-size: 22px; }
+.picture-chooser #pictures { width: 180px; min-height: 0; }
+.picture-chooser #preview { width: 100%; min-width: 0; min-height: 0; }
+.picture-chooser #status { height: 24px; }
+.picture-chooser #landscapeThumbnail, .picture-chooser #portraitThumbnail { width: 128px; height: 80px; }

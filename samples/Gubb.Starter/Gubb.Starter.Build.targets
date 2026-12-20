@@ -7,6 +7,7 @@
 
   <UsingTask TaskName="ValidateGubbStarterForms" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
+      <Compilers ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
       <Forms ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
       <IntermediateOutputPath ParameterType="System.String" Required="true" />
       <IntermediateRoot ParameterType="System.String" Required="true" />
@@ -36,6 +37,32 @@
             value.Skip(1).All(character => Char.IsLetterOrDigit(character) || character == '_');
         Func<string, bool> validBindingClass = value =>
             !String.IsNullOrWhiteSpace(value) && value.Split('.').All(validIdentifier);
+        var tools = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var reportingCompilers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var compiler in Compilers ?? new ITaskItem[0])
+        {
+            var extension = compiler.ItemSpec;
+            var tool = compiler.GetMetadata("ToolPath");
+            if (extension.Length < 2 || extension[0] != '.' ||
+                !extension.Skip(1).All(c => Char.IsLetterOrDigit(c) || c == '-' || c == '_'))
+                errors.Add("GubbFormCompiler Include must be one extension such as .ui. Check '" + extension + "'.");
+            else if (String.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase) ||
+                     String.Equals(extension, ".xaml", StringComparison.OrdinalIgnoreCase))
+                errors.Add("GubbFormCompiler cannot replace the built-in compiler for '" + extension + "'.");
+            else if (tools.ContainsKey(extension))
+                errors.Add("Duplicate GubbFormCompiler registration for '" + extension + "'.");
+            else if (String.IsNullOrWhiteSpace(tool) || !String.Equals(Path.GetExtension(tool), ".dll", StringComparison.OrdinalIgnoreCase))
+                errors.Add("GubbFormCompiler for '" + extension + "' requires a ToolPath to a .NET tool DLL.");
+            else
+            {
+                tools.Add(extension, tool);
+                var reports = compiler.GetMetadata("ReportsBuildResult");
+                if (reports.Length != 0 && !String.Equals(reports, "true", StringComparison.OrdinalIgnoreCase) && !String.Equals(reports, "false", StringComparison.OrdinalIgnoreCase))
+                    errors.Add("ReportsBuildResult must be 'true' or 'false' for compiler '" + extension + "'.");
+                if (String.Equals(reports, "true", StringComparison.OrdinalIgnoreCase)) reportingCompilers.Add(extension);
+            }
+        }
+
         var intermediateRoot = IntermediateRoot;
         if (String.IsNullOrWhiteSpace(IntermediateOutputPath))
             errors.Add("IntermediateOutputPath is blank; GubbStarterForm outputs cannot be resolved.");
@@ -59,6 +86,15 @@
             var inputPath = form.GetMetadata("InputPath");
             var outputPath = form.GetMetadata("OutputPath");
             var bindingClass = form.GetMetadata("BindingClass");
+            var styleSheet = form.GetMetadata("StyleSheet");
+            var extension = Path.GetExtension(inputPath);
+            var external = tools.ContainsKey(extension);
+            var reportsBuildResult = external && reportingCompilers.Contains(extension);
+            if (external && bindingClass.Length != 0 && !reportsBuildResult)
+                errors.Add("External form compilers do not support BindingClass for '" + identity + "'.");
+            if (!external && styleSheet.Length != 0)
+                errors.Add("StyleSheet requires a registered external GubbFormCompiler for '" + identity + "'.");
+
             var bindingPath = String.IsNullOrWhiteSpace(bindingClass)
                 ? String.Empty
                 : Path.Combine(Path.GetDirectoryName(outputPath) ?? String.Empty,
@@ -177,9 +213,21 @@
             item.SetMetadata("OutputPath", outputPaths[i]);
             item.SetMetadata("OutputDirectory", outputDirectories[i]);
             item.SetMetadata("BindingOutputPath", bindingPaths[i]);
-            item.SetMetadata("PreflightArgs", "--form \"" + inputPaths[i] + "\" \"" + outputPaths[i] + "\"" +
-                (bindingPaths[i].Length == 0 ? String.Empty : " --bindings \"" + bindingClasses[i] + "\" \"" + bindingPaths[i] + "\""));
-            item.SetMetadata("CompilerBindingArgs", bindingPaths[i].Length == 0 ? String.Empty : "--bindings \"" + bindingClasses[i] + "\" \"" + bindingPaths[i] + "\"");
+            var options = String.Empty;
+            if (bindingPaths[i].Length != 0)
+                options = " --bindings \"" + bindingClasses[i] + "\" \"" + bindingPaths[i] + "\"";
+            string tool;
+            if (tools.TryGetValue(Path.GetExtension(inputPaths[i]), out tool))
+            {
+                options += " --compiler \"" + tool + "\"";
+                if (reportingCompilers.Contains(Path.GetExtension(inputPaths[i])))
+                    options += " --reports-build-result";
+                var styleSheet = item.GetMetadata("StyleSheet");
+                if (styleSheet.Length != 0)
+                    options += " --style-sheet \"" + styleSheet + "\"";
+            }
+            item.SetMetadata("PreflightArgs", "--form \"" + inputPaths[i] + "\" \"" + outputPaths[i] + "\"" + options);
+            item.SetMetadata("CompilerArgs", options);
             validated.Add(item);
             if (bindingPaths[i].Length != 0) bound.Add(item);
         }
@@ -188,6 +236,10 @@
       ]]></Code>
     </Task>
   </UsingTask>
+
+  <ItemGroup>
+    <UpToDateCheckInput Include="@(GubbFormCompiler->'%(ToolPath)')" />
+  </ItemGroup>
 
   <Target Name="CompileStarterForms" BeforeTargets="AssignTargetPaths"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(GubbStarterForm)' != '' or ('$(GubbFormsPackageIntegration)' == 'true' and '@(GubbForm)' != ''))">
@@ -198,7 +250,7 @@
       </GubbStarterForm>
     </ItemGroup>
 
-    <ValidateGubbStarterForms Forms="@(GubbStarterForm)"
+    <ValidateGubbStarterForms Forms="@(GubbStarterForm)" Compilers="@(GubbFormCompiler)"
                               IntermediateOutputPath="$(IntermediateOutputPath)"
                               IntermediateRoot="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))">
       <Output TaskParameter="ValidatedForms" ItemName="_GubbStarterFormValidated" />
@@ -210,7 +262,7 @@
 
     <MakeDir Directories="@(_GubbStarterFormValidated->'%(OutputDirectory)')" />
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="$(GubbBuildCommand) compile-html &quot;%(_GubbStarterFormValidated.InputPath)&quot; &quot;%(_GubbStarterFormValidated.OutputPath)&quot; --no-source-map --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; %(_GubbStarterFormValidated.CompilerBindingArgs)" />
+          Command="$(GubbBuildCommand) compile-html &quot;%(_GubbStarterFormValidated.InputPath)&quot; &quot;%(_GubbStarterFormValidated.OutputPath)&quot; --no-source-map --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; %(_GubbStarterFormValidated.CompilerArgs)" />
 
     <ItemGroup>
       <EmbeddedResource Include="@(_GubbStarterFormValidated->'%(OutputPath)')">

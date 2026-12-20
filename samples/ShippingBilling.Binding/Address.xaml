@@ -1,0 +1,4 @@
+<Panel xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Model="ShippingBilling.Binding.AddressModel">
+  <Label x:Name="postcode-label" For="postcode" Text="Postcode" />
+  <TextBox x:Name="postcode" BindValue="Postcode" BindMode="two-way" />
+</Panel>

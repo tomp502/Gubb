@@ -80,6 +80,7 @@ internal static class Program
             {
                 calculatorStyleSheet = CompiledUiLoader.LoadStyleSheet(description);
                 unattachedCSharpInstance = CreateCSharpUi(handlers);
+                unattachedCSharpInstance.Id = description.Nodes[description.RootNodeIndex].Id;
                 calculatorInstance = unattachedCSharpInstance;
             }
             else
@@ -213,7 +214,12 @@ internal static class Program
         {
             if (i + 1 >= args.Length || args[i] is not ("--renderer" or "--frame" or "--ui"))
             {
-                string executableName = authoredUiName == "xaml" ? "Gubb.Calculator.Xaml" : "Gubb.Calculator";
+                string executableName = authoredUiName switch
+                {
+                    "xaml" => "Gubb.Calculator.Xaml",
+                    "qt" => "Gubb.Calculator.Qt",
+                    _ => "Gubb.Calculator"
+                };
                 error = $"Usage: {executableName} [--ui {authoredUiName}|csharp] [--renderer gdi|vulkan] [--frame native|gubb|frameless].";
                 return false;
             }

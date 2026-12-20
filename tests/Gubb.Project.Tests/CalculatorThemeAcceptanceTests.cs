@@ -31,6 +31,8 @@ public sealed class CalculatorThemeAcceptanceTests
     [TestCase("csharp", "Dark")]
     [TestCase("xaml", "Light")]
     [TestCase("xaml", "Dark")]
+    [TestCase("qt", "Light")]
+    [TestCase("qt", "Dark")]
     public void Calculator_startup_follows_system_appearance_and_keeps_label_and_button_text_readable(string ui, string appearance)
     {
         using var fixture = CalculatorFixture.Open(ui, appearance == "Dark" ? UiSystemAppearance.Dark : UiSystemAppearance.Light);
@@ -46,6 +48,8 @@ public sealed class CalculatorThemeAcceptanceTests
     [TestCase("csharp", "Dark")]
     [TestCase("xaml", "Light")]
     [TestCase("xaml", "Dark")]
+    [TestCase("qt", "Light")]
+    [TestCase("qt", "Dark")]
     public void Registered_F6_cycles_all_five_appearances_and_preserves_the_live_calculation(string ui, string appearance)
     {
         using var fixture = CalculatorFixture.Open(ui, appearance == "Dark" ? UiSystemAppearance.Dark : UiSystemAppearance.Light);
@@ -97,8 +101,9 @@ public sealed class CalculatorThemeAcceptanceTests
         Assert.That(Contrast(RgbColor.White, RgbColor.White), Is.EqualTo(1).Within(.001));
     }
 
-    [Test]
-    public void Xaml_and_html_calculators_keep_the_same_controls_layout_drawing_and_input()
+    [TestCase("xaml")]
+    [TestCase("qt")]
+    public void Authored_calculators_match_html_controls_layout_drawing_and_input(string ui)
     {
         (string Id, string Kind, string Caption, string? Handler)[] expected =
         [
@@ -119,41 +124,41 @@ public sealed class CalculatorThemeAcceptanceTests
         foreach ((string _, StyleSheet theme) in ThemeCases)
         {
             using var html = CalculatorFixture.Open("html", UiSystemAppearance.Light, width, height);
-            using var xaml = CalculatorFixture.Open("xaml", UiSystemAppearance.Light, width, height);
+            using var candidate = CalculatorFixture.Open(ui, UiSystemAppearance.Light, width, height);
             AssertCalculatorDefinition(html, expected);
-            AssertCalculatorDefinition(xaml, expected);
+            AssertCalculatorDefinition(candidate, expected);
             html.Root.SetThemeStyleSheets([theme]);
-            xaml.Root.SetThemeStyleSheets([theme]);
+            candidate.Root.SetThemeStyleSheets([theme]);
             PaintFresh(html.Window, html.Captures);
-            PaintFresh(xaml.Window, xaml.Captures);
+            PaintFresh(candidate.Window, candidate.Captures);
 
             UiElement[] htmlElements = html.OrderedElements();
-            UiElement[] xamlElements = xaml.OrderedElements();
+            UiElement[] candidateElements = candidate.OrderedElements();
             Assert.That(htmlElements.Select(element => element.Id ?? "$root"), Is.EqualTo(expected.Select(item => item.Id).Prepend("$root")));
-            Assert.That(xamlElements.Select(element => element.Id ?? "$root"), Is.EqualTo(expected.Select(item => item.Id).Prepend("$root")));
+            Assert.That(candidateElements.Select(element => element.Id), Is.EqualTo(expected.Select(item => item.Id).Prepend(ui == "qt" ? "Calculator" : null)));
             for (int index = 0; index < htmlElements.Length; index++)
             {
-                UiElement htmlElement = htmlElements[index], xamlElement = xamlElements[index];
+                UiElement htmlElement = htmlElements[index], candidateElement = candidateElements[index];
                 Assert.That(html.Root.TryGetLayoutBounds(htmlElement, out var htmlBox), Is.True, $"HTML #{htmlElement.Id} has completed bounds.");
-                Assert.That(xaml.Root.TryGetLayoutBounds(xamlElement, out var xamlBox), Is.True, $"XAML #{xamlElement.Id} has completed bounds.");
+                Assert.That(candidate.Root.TryGetLayoutBounds(candidateElement, out var candidateBox), Is.True, $"{ui} #{candidateElement.Id} has completed bounds.");
                 Assert.That(htmlBox.BorderBox.Width, Is.GreaterThan(0));
                 Assert.That(htmlBox.BorderBox.Height, Is.GreaterThan(0));
-                Assert.That(xamlBox, Is.EqualTo(htmlBox), $"XAML bounds differ for #{htmlElement.Id ?? "calculator"} at {width}x{height}.");
+                Assert.That(candidateBox, Is.EqualTo(htmlBox), $"{ui} bounds differ for #{htmlElement.Id ?? "calculator"} at {width}x{height}.");
                 bool htmlCaptured = html.Captures.TryGet(htmlElement, out CapturedVisual htmlVisual);
-                bool xamlCaptured = xaml.Captures.TryGet(xamlElement, out CapturedVisual xamlVisual);
-                Assert.That(xamlCaptured, Is.EqualTo(htmlCaptured),
+                bool candidateCaptured = candidate.Captures.TryGet(candidateElement, out CapturedVisual candidateVisual);
+                Assert.That(candidateCaptured, Is.EqualTo(htmlCaptured),
                     $"Capture presence differs for #{htmlElement.Id ?? "calculator"} in {theme} at {width}x{height}.");
                 if (index > 0)
                     Assert.That(htmlCaptured, Is.True, $"The Calculator leaf #{htmlElement.Id} must have a captured visual.");
                 if (htmlCaptured)
-                    Assert.That(xamlVisual, Is.EqualTo(htmlVisual),
+                    Assert.That(candidateVisual, Is.EqualTo(htmlVisual),
                         $"Captured text, drawing, decoration, clip or geometry differs for #{htmlElement.Id ?? "calculator"} in {theme} at {width}x{height}.");
             }
         }
 
         using var htmlInput = CalculatorFixture.Open("html", UiSystemAppearance.Light);
-        using var xamlInput = CalculatorFixture.Open("xaml", UiSystemAppearance.Light);
-        foreach (CalculatorFixture fixture in new[] { htmlInput, xamlInput })
+        using var candidateInput = CalculatorFixture.Open(ui, UiSystemAppearance.Light);
+        foreach (CalculatorFixture fixture in new[] { htmlInput, candidateInput })
         {
             PaintFresh(fixture.Window, fixture.Captures);
             Assert.That(fixture.Display.Text, Is.EqualTo("0"));
@@ -161,8 +166,8 @@ public sealed class CalculatorThemeAcceptanceTests
             Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(44d));
         }
         Click(htmlInput, "digit7");
-        Click(xamlInput, "digit7");
-        foreach (CalculatorFixture fixture in new[] { htmlInput, xamlInput })
+        Click(candidateInput, "digit7");
+        foreach (CalculatorFixture fixture in new[] { htmlInput, candidateInput })
         {
             Assert.That(fixture.Display.Text, Is.EqualTo("7"));
             Assert.That(fixture.Window.DispatchCharacterShortcut('+', UiKeyModifiers.None, repeat: false), Is.True);
@@ -171,7 +176,7 @@ public sealed class CalculatorThemeAcceptanceTests
             Assert.That(fixture.Display.Text, Is.EqualTo("12"));
         }
 
-        foreach (CalculatorFixture fixture in new[] { htmlInput, xamlInput })
+        foreach (CalculatorFixture fixture in new[] { htmlInput, candidateInput })
         {
             foreach (char digit in "12345678901234567")
                 Assert.That(fixture.Window.DispatchCharacterShortcut(digit, UiKeyModifiers.None, repeat: false), Is.True);
@@ -192,7 +197,7 @@ public sealed class CalculatorThemeAcceptanceTests
     private static void AssertCalculatorDefinition(CalculatorFixture fixture,
         IReadOnlyList<(string Id, string Kind, string Caption, string? Handler)> expected)
     {
-        CompiledNodeDefinition[] identified = fixture.Description.Nodes.Where(node => node.Id is not null).ToArray();
+        CompiledNodeDefinition[] identified = fixture.Description.Nodes.Where((node, index) => index != fixture.Description.RootNodeIndex).ToArray();
         Assert.That(identified, Has.Length.EqualTo(expected.Count));
         Assert.That(identified.Select(node => node.Id), Is.EqualTo(expected.Select(item => item.Id)));
         Assert.That(identified.Select(node => node.Kind), Is.EqualTo(expected.Select(item => item.Kind)));
@@ -426,8 +431,13 @@ public sealed class CalculatorThemeAcceptanceTests
         private CalculatorFixture(string ui, UiSystemAppearance appearance, int width, int height)
         {
             Assembly calculatorAssembly = typeof(CalculatorState).Assembly;
-            Assembly formAssembly = ui == "xaml" ? Assembly.Load("Gubb.Calculator.Xaml") : calculatorAssembly;
-            string resourceName = ui == "xaml" ? "Gubb.Calculator.Xaml.calculator.gubb" : "Gubb.Calculator.calculator.gubb";
+            Assembly formAssembly = ui switch
+            {
+                "xaml" => Assembly.Load("Gubb.Calculator.Xaml"),
+                "qt" => Assembly.Load("Gubb.Calculator.Qt"),
+                _ => calculatorAssembly
+            };
+            string resourceName = formAssembly.GetName().Name + ".calculator.gubb";
             using Stream resource = formAssembly.GetManifestResourceStream(resourceName)
                 ?? throw new InvalidOperationException("Missing embedded compiled Calculator UI.");
             Assert.That(resource.Length, Is.GreaterThan(0), "Calculator compiled UI bytes must be present in its sample assembly.");
@@ -459,7 +469,7 @@ public sealed class CalculatorThemeAcceptanceTests
             display = Display;
             InvokeVoid("RefreshDisplay", State, Display);
             Buttons = FindControls<Button>(instance).ToArray();
-            Assert.That(Buttons, Has.Count.EqualTo(19), "Both authoring routes must materialise all compiled Calculator controls.");
+            Assert.That(Buttons, Has.Count.EqualTo(19), "Each authoring route must materialise all compiled Calculator controls.");
             var rendering = new UiRendering(new HeadlessRenderFactory(_captures));
             _context = new UiContext(new HeadlessNativeContext(appearance, width, height), rendering, new UiContextOptions(UiExitMode.Explicit));
             Window = _context.OpenWindow(UiContent.Automatic(_root), new UiWindowOptions("Calculator acceptance", width, height));

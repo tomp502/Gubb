@@ -24,6 +24,42 @@ public sealed class CompiledStyleProvenanceTests
         }
         """;
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Appended_form_css_keeps_rule_indices_and_uses_the_ordinary_cascade(bool mapped)
+    {
+        var form = new CompiledUiDescription([new CompiledNodeDefinition("element", "target", "div")],
+            sourceMap: mapped ? new CompiledSourceMap([]) : null);
+        var defaults = GubbCssCompiler.Append(form, "div { height: 10px; }", "defaults.css");
+        var compiled = GubbCssCompiler.Append(defaults, "div {\n height: 20px;\n}", "app.css");
+
+        Assert.That(defaults.Rules, Has.Count.EqualTo(1));
+        Assert.That(compiled.Rules, Has.Count.EqualTo(2));
+        if (mapped)
+        {
+            var locations = compiled.SourceMap!.Locations;
+            Assert.That(locations.Single(location => location.Kind == CompiledSourceRecordKind.Rule &&
+                location.OwnerIndex == 0).File, Is.EqualTo("defaults.css"));
+            Assert.That(locations.Single(location => location.Kind == CompiledSourceRecordKind.Rule &&
+                location.OwnerIndex == 1).File, Is.EqualTo("app.css"));
+            Assert.That(locations.Single(location => location.Kind == CompiledSourceRecordKind.RuleDeclaration &&
+                location.OwnerIndex == 1), Is.EqualTo(new CompiledSourceLocation(
+                    CompiledSourceRecordKind.RuleDeclaration, 1, 0, "app.css", 2, 2)));
+        }
+        else
+        {
+            Assert.That(compiled.SourceMap, Is.Null);
+        }
+
+        using var root = new UiRoot();
+        var target = new UiElement { Tag = "div" };
+        root.AddChild(target);
+        root.SetStyleSheets([CompiledUiLoader.LoadStyleSheet(compiled)]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Height), Is.EqualTo(LayoutLength.Pixels(20)));
+    }
+
     public enum DeclarationLocations { Duplicate, Absent, Unmapped }
 
     [TestCase(DeclarationLocations.Duplicate, false)]

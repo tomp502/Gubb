@@ -17,6 +17,164 @@ public sealed class HtmlBindingPlanConformanceTests
         """;
 
     [Test]
+    public void Public_build_result_round_trips_and_uses_the_compiled_root_for_binding_validation()
+    {
+        CompiledUiDescription description = HtmlUiCompiler.Compile(Sample, "form.html", includeSourceMap: false);
+        var bindings = new FormBindings("Samples.FormModel", new FormSourceLocation("form.html", 1, 1),
+        [
+            new FormBinding("caption", "text", "Title", "one-way", new FormSourceLocation("form.html", 2, 3)),
+            new FormBinding("name", "value", "Name", "two-way", new FormSourceLocation("form.html", 3, 3)),
+            new FormBinding("active", "checked", "Active", "two-way", new FormSourceLocation("form.html", 4, 3))
+        ]);
+        var result = new FormBuildResult(["parts/form-palette.json"], bindings);
+        using var stream = new MemoryStream();
+        result.Write(stream, description);
+        stream.Position = 0;
+
+        FormBuildResult read = FormBuildResult.Read(stream);
+        Assert.That(read.Inputs, Is.EqualTo(new[] { "parts/form-palette.json" }));
+        Assert.That(read.Bindings!.GenerateCSharp(description, "Example.FormBindings"), Does.Contain("UiBinding.BindText"));
+        Assert.That(read.Bindings.GenerateCSharp(description, "Example.FormBindings", Path.Combine(Path.GetTempPath(), "forms")),
+            Does.Contain(Path.Combine(Path.GetTempPath(), "forms", "form.html").Replace('\\', '/')));
+        Assert.Throws<HtmlCompilationException>(() => new FormBindings("Samples.FormModel", bindings.Source,
+            [new FormBinding("name", "checked", "Name", "two-way", bindings.Source)]).GenerateCSharp(description, "Example.FormBindings"));
+    }
+
+    [Test]
+    public void Public_build_result_validation_rejects_cyclic_and_out_of_range_trees_and_blank_target_ids()
+    {
+        var cycle = new CompiledUiDescription(
+            [new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(0)])]);
+        Assert.Throws<InvalidDataException>(() => new FormBuildResult([]).Validate(cycle));
+
+        var invalidChild = new CompiledUiDescription(
+            [new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1)])]);
+        Assert.Throws<InvalidDataException>(() => new FormBuildResult([]).Validate(invalidChild));
+
+        CompiledUiDescription textbox = HtmlUiCompiler.Compile(
+            "<div id=\"form\"><input id=\"name\" type=\"text\" /></div>", "form.html", includeSourceMap: false);
+        var blankTarget = new FormBuildResult([], new FormBindings("Samples.FormModel", new FormSourceLocation("form.html", 1, 1),
+            [new FormBinding("", "value", "Name", "two-way", new FormSourceLocation("form.html", 1, 1))]));
+        Assert.Throws<HtmlCompilationException>(() => blankTarget.Validate(textbox));
+    }
+
+    [Test]
+    public void Public_build_result_lowers_placed_model_bindings_into_the_existing_partial_helper()
+    {
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("element", id: "shipping", content: [CompiledContent.Child(2)], isInstanceBoundary: true),
+            new CompiledNodeDefinition("textbox", id: "postcode")
+        ]);
+        var bindings = new FormBindings("Samples.FormModel", new FormSourceLocation("form.html", 1, 1), [])
+        {
+            Placements =
+            [
+                new FormBindingPlacement("shipping", "ShippingAddress", new FormSourceLocation("form.html", 2, 4),
+                    "Samples.AddressModel", new FormSourceLocation("parts/address.html", 1, 20),
+                    [new FormBinding("postcode", "value", "Postcode", "two-way", new FormSourceLocation("parts/address.html", 2, 5))])
+            ]
+        };
+        var result = new FormBuildResult(["parts/address.html"], bindings);
+        using var stream = new MemoryStream();
+        result.Write(stream, description);
+        stream.Position = 0;
+
+        FormBuildResult read = FormBuildResult.Read(stream);
+        string generated = read.Bindings!.GenerateCSharp(description, "Example.FormBindings");
+
+        Assert.That(read.Bindings.Placements, Has.Count.EqualTo(1));
+        Assert.That(generated, Does.Contain("AttachPartial_shipping"));
+        Assert.That(generated, Does.Contain("ShippingAddress"));
+        Assert.That(generated, Does.Contain("Postcode"));
+        Assert.That(generated, Does.Contain("parts/address.html"));
+    }
+
+    [Test]
+    public void Public_build_result_rejects_nested_or_ambiguous_instance_placements()
+    {
+        static FormBuildResult Placement(string instanceId) => new([], new FormBindings("Samples.FormModel",
+            new FormSourceLocation("form.html", 1, 1), [])
+        {
+            Placements = [new FormBindingPlacement(instanceId, "Address", new FormSourceLocation("form.html", 2, 1),
+                "Samples.AddressModel", new FormSourceLocation("parts/address.html", 1, 1), [])]
+        });
+
+        var nested = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("element", id: "outer", content: [CompiledContent.Child(2)], isInstanceBoundary: true),
+            new CompiledNodeDefinition("element", id: "nested", isInstanceBoundary: true)
+        ]);
+        Assert.Throws<HtmlCompilationException>(() => Placement("nested").Validate(nested));
+
+        var ambiguous = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("element", id: "shipping", isInstanceBoundary: true),
+            new CompiledNodeDefinition("element", id: "shipping", isInstanceBoundary: true)
+        ]);
+        Assert.Throws<HtmlCompilationException>(() => Placement("shipping").Validate(ambiguous));
+
+        var rootCollision = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", id: "shipping", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("element", id: "shipping", isInstanceBoundary: true)
+        ]);
+        Assert.Throws<HtmlCompilationException>(() => Placement("shipping").Validate(rootCollision));
+
+        var otherScopeFieldCollision = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1), CompiledContent.Child(3)]),
+            new CompiledNodeDefinition("element", id: "shipping", content: [CompiledContent.Child(2)], isInstanceBoundary: true),
+            new CompiledNodeDefinition("textbox", id: "postcode"),
+            new CompiledNodeDefinition("element", id: "billing", content: [CompiledContent.Child(4)], isInstanceBoundary: true),
+            new CompiledNodeDefinition("textbox", id: "shipping")
+        ]);
+        Assert.DoesNotThrow(() => Placement("shipping").Validate(otherScopeFieldCollision));
+    }
+
+    [Test]
+    public void Public_compiler_input_path_resolves_from_the_containing_file_and_rejects_escaping_paths()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-form-input-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "parts"));
+            string containing = Path.Combine(directory.FullName, "form.ui");
+            string referenced = Path.Combine(directory.FullName, "parts", "address.html");
+            File.WriteAllText(containing, "form");
+            File.WriteAllText(referenced, "part");
+
+            Assert.That(FormCompilerInputs.ResolveInputPath(directory.FullName, containing, "parts/address.html"), Is.EqualTo(referenced));
+            Assert.Throws<InvalidDataException>(() => FormCompilerInputs.ResolveInputPath(directory.FullName, containing, "../outside.html"));
+            Assert.Throws<InvalidDataException>(() => FormCompilerInputs.ResolveInputPath(directory.FullName, containing,
+                Path.Combine(directory.FullName, "parts", "address.html")));
+            Assert.Throws<InvalidDataException>(() => FormCompilerInputs.ResolveInputPath(directory.FullName, containing, "C:address.ui"));
+            Assert.Throws<InvalidDataException>(() => FormCompilerInputs.ResolveInputPath(directory.FullName, containing, "C:\\parts\\address.ui"));
+            Assert.Throws<InvalidDataException>(() => FormCompilerInputs.ResolveInputPath(directory.FullName, containing, "C:/parts/address.ui"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Build_result_json_accepts_omitted_placements_and_rejects_null_or_unknown_placement_fields()
+    {
+        const string root = "{\"inputs\":[],\"bindings\":{\"modelType\":\"Samples.FormModel\",\"source\":{\"file\":\"form.html\",\"line\":1,\"column\":1},\"declarations\":[]}}";
+        using var omitted = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(root));
+        Assert.That(FormBuildResult.Read(omitted).Bindings!.Placements, Is.Empty);
+
+        string nullPlacements = root.Replace("\"declarations\":[]", "\"declarations\":[],\"placements\":null", StringComparison.Ordinal);
+        using var nullStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(nullPlacements));
+        Assert.Throws<InvalidDataException>(() => FormBuildResult.Read(nullStream));
+
+        string unknownField = root.Replace("\"declarations\":[]", "\"declarations\":[],\"placements\":[],\"extra\":true", StringComparison.Ordinal);
+        using var unknownStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(unknownField));
+        Assert.Throws<InvalidDataException>(() => FormBuildResult.Read(unknownStream));
+    }
+
+    [Test]
     public void Binding_plan_is_lowered_after_valid_parse_without_a_source_map()
     {
         HtmlBindingPlan? captured = null;

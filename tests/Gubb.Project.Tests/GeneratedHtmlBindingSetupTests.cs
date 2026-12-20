@@ -242,10 +242,11 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assert.That(billing.Find<Label>("city")!.Text, Is.EqualTo("London"));
     }
 
-    [Test]
-    public void Replaceable_generated_attachment_replaces_partial_and_root_models_independently()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Replaceable_generated_attachment_replaces_partial_and_root_models_independently(bool xaml)
     {
-        using PreparedUi prepared = PrepareShippingBilling(out string generated);
+        using PreparedUi prepared = PrepareShippingBilling(out string generated, xaml);
         UiInstance form = prepared.Instance;
         GeneratedWitness witness = CompileGenerated(generated);
         using IDisposable attachment = AttachReplaceable(witness, form);
@@ -276,6 +277,10 @@ public sealed class GeneratedHtmlBindingSetupTests
         SetProperty(billingModel, "Postcode", "B1");
         Assert.That(shippingBox.Text, Is.EqualTo("S2"));
         Assert.That(billingBox.Text, Is.EqualTo("B1"));
+
+        // The authored root ID matches the generated group key for the shipping placement.
+        SetProperty(witness.Model, "RootPostcode", "after shipping changed");
+        Assert.That(rootBox.Text, Is.EqualTo("after shipping changed"));
 
         object replacementRoot = Activator.CreateInstance(witness.Model.GetType())!;
         MethodInfo replaceModel = attachment.GetType().GetMethod("TryReplaceModel",
@@ -422,18 +427,70 @@ public sealed class GeneratedHtmlBindingSetupTests
         return Prepare(html, out generated);
     }
 
-    private static PreparedUi PrepareShippingBilling(out string generated)
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Missing_properties_report_the_authored_binding_line_for_every_generated_access(bool xaml)
+    {
+        using PreparedUi prepared = PrepareShippingBilling(out string generated, xaml);
+        string model = ModelSource.Replace("Postcode", "Renamed", StringComparison.Ordinal);
+        var compilation = CreateCompilation(generated, model);
+        Diagnostic[] errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.That(errors, Is.Not.Empty);
+        Assert.That(errors.Select(error => error.Id), Is.All.EqualTo("CS1061"));
+
+        string root = xaml ? "order.xaml" : "order.html";
+        string fragment = xaml ? "address.xaml" : "address.html";
+        int expectedLine = xaml ? 2 : 1;
+        var files = new HashSet<string>();
+        foreach (Diagnostic error in errors)
+        {
+            FileLinePositionSpan location = error.Location.GetMappedLineSpan();
+            string file = Path.GetFileName(location.Path);
+            files.Add(file);
+            string property = error.Location.SourceTree!.GetText().ToString(error.Location.SourceSpan);
+            Assert.That(file, Is.EqualTo(property == "RootPostcode" ? root : fragment), error.ToString());
+            Assert.That(location.StartLinePosition.Line + 1, Is.EqualTo(expectedLine), error.ToString());
+        }
+        Assert.That(files, Is.EquivalentTo(new[] { root, fragment }));
+    }
+
+    private static PreparedUi PrepareShippingBilling(out string generated, bool xaml = false)
     {
         using var directory = new TemporaryDirectory();
         string partialDir = Path.Combine(directory.Path, "parts");
         Directory.CreateDirectory(partialDir);
-        string mainPath = Path.Combine(directory.Path, "order.html");
-        File.WriteAllText(Path.Combine(partialDir, "address.html"), "<div data-gubb-model=\"Samples.Address\"><input id=\"postcode\" type=\"text\" data-gubb-bind-value=\"Postcode\" data-gubb-bind-mode=\"two-way\" /></div>");
-        const string html = "<div id=\"form\" data-gubb-model=\"Samples.RootModel\"><input id=\"root-postcode\" type=\"text\" data-gubb-bind-value=\"RootPostcode\" data-gubb-bind-mode=\"two-way\" /><div id=\"shipping\" data-gubb-include=\"parts/address.html\" data-gubb-bind-model=\"ShippingAddress\"></div><div id=\"billing\" data-gubb-include=\"parts/address.html\" data-gubb-bind-model=\"BillingAddress\"></div></div>";
-        File.WriteAllText(mainPath, html);
         HtmlBindingPlan? plan = null;
-        CompiledUiDescription description = HtmlUiCompiler.CompileWithRelativeCss(html, mainPath, includeSourceMap: true,
-            projectRoot: directory.Path, bindings: observed => plan = observed).Description;
+        CompiledUiDescription description;
+        if (xaml)
+        {
+            string mainPath = Path.Combine(directory.Path, "order.xaml");
+            File.WriteAllText(mainPath, """
+                <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="partial:shipping" Model="Samples.RootModel">
+                  <TextBox x:Name="root-postcode" BindValue="RootPostcode" BindMode="two-way" />
+                  <Include x:Name="shipping" Source="parts/address.xaml" BindModel="ShippingAddress" />
+                  <Include x:Name="billing" Source="parts/address.xaml" BindModel="BillingAddress" />
+                </View>
+                """);
+            File.WriteAllText(Path.Combine(partialDir, "address.xaml"), """
+                <Panel xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Model="Samples.Address">
+                  <TextBox x:Name="postcode" BindValue="Postcode" BindMode="two-way" />
+                </Panel>
+                """);
+            description = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(mainPath, "order.xaml", includeSourceMap: false,
+                projectRoot: directory.Path, bindings: observed => plan = observed).Description;
+            Assert.That(plan!.Partials[0].SelectorLine, Is.EqualTo(3));
+            Assert.That(plan.Partials[0].Declarations.Single().File, Does.EndWith("address.xaml"));
+            Assert.That(plan.Partials[0].Declarations.Single().Line, Is.EqualTo(2));
+        }
+        else
+        {
+            string mainPath = Path.Combine(directory.Path, "order.html");
+            File.WriteAllText(Path.Combine(partialDir, "address.html"), "<div data-gubb-model=\"Samples.Address\"><input id=\"postcode\" type=\"text\" data-gubb-bind-value=\"Postcode\" data-gubb-bind-mode=\"two-way\" /></div>");
+            const string html = "<div id=\"partial:shipping\" data-gubb-model=\"Samples.RootModel\"><input id=\"root-postcode\" type=\"text\" data-gubb-bind-value=\"RootPostcode\" data-gubb-bind-mode=\"two-way\" /><div id=\"shipping\" data-gubb-include=\"parts/address.html\" data-gubb-bind-model=\"ShippingAddress\"></div><div id=\"billing\" data-gubb-include=\"parts/address.html\" data-gubb-bind-model=\"BillingAddress\"></div></div>";
+            File.WriteAllText(mainPath, html);
+            description = HtmlUiCompiler.CompileWithRelativeCss(html, mainPath, includeSourceMap: true,
+                projectRoot: directory.Path, bindings: observed => plan = observed).Description;
+        }
         generated = plan!.GenerateCSharp("Samples.Bindings");
         return CompiledUiLoader.Prepare(description);
     }
@@ -446,16 +503,21 @@ public sealed class GeneratedHtmlBindingSetupTests
         return CompiledUiLoader.Prepare(description);
     }
 
-    private static GeneratedWitness CompileGenerated(string generated, string? modelSource = null)
+    private static CSharpCompilation CreateCompilation(string generated, string modelSource)
     {
         string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         IEnumerable<MetadataReference> references = trusted.Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path))
             .Concat(new[] { typeof(UiInstance).Assembly.Location, typeof(HtmlUiCompiler).Assembly.Location }
                 .Select(path => MetadataReference.CreateFromFile(path)));
-        CSharpCompilation compilation = CSharpCompilation.Create("GeneratedBindingWitness_" + Guid.NewGuid().ToString("N"),
-            [CSharpSyntaxTree.ParseText(modelSource ?? ModelSource), CSharpSyntaxTree.ParseText(generated)], references,
+        return CSharpCompilation.Create("GeneratedBindingWitness_" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText(modelSource), CSharpSyntaxTree.ParseText(generated)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+    }
+
+    private static GeneratedWitness CompileGenerated(string generated)
+    {
+        CSharpCompilation compilation = CreateCompilation(generated, ModelSource);
         using var image = new MemoryStream();
         Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image);
         Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));

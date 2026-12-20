@@ -1,0 +1,4 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="quote-form" Class="quote-form" Css="QuoteForm.css">
+  <Include x:Name="quote-fields" Source="QuoteFields.Mvvm.xaml" />
+</View>

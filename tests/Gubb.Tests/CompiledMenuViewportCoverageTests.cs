@@ -86,16 +86,28 @@ public sealed class CompiledMenuViewportCoverageTests
     {
         var description = new CompiledUiDescription(
         [
-            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
             new CompiledNodeDefinition("calendar", id: "calendar", tag: "div",
                 properties: [new CompiledPropertyValue("model", CompiledValue.From(
-                    "{\"displayMonth\":\"2025-03-01\",\"selectedDate\":\"2025-03-07\"}"))])
+                    "{\"displayMonth\":\"2025-03-01\",\"selectedDate\":\"2025-03-07\"}"))]),
+            new CompiledNodeDefinition("calendar", id: "february", tag: "div",
+                properties: [new CompiledPropertyValue("model", CompiledValue.From(
+                    "{\"displayMonth\":\"2025-02-01\",\"selectedDate\":\"2025-01-31\"}"))])
         ]);
 
         using PreparedUi prepared = CompiledUiLoader.Prepare(RoundTrip(description));
-        Gubb.Controls.Calendar calendar = UiNode.EnumerateAllElements(prepared.Instance).OfType<Gubb.Controls.Calendar>().Single();
+        Calendar calendar = prepared.Instance.Find<Calendar>("calendar")!;
         Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2025, 3, 1)));
         Assert.That(calendar.SelectedDate, Is.EqualTo(new DateOnly(2025, 3, 7)));
+        Assert.That(calendar.CandidateDate, Is.EqualTo(calendar.SelectedDate));
+
+        Calendar february = prepared.Instance.Find<Calendar>("february")!;
+        Assert.That(february.DisplayMonth, Is.EqualTo(new DateOnly(2025, 2, 1)));
+        Assert.That(february.SelectedDate, Is.EqualTo(new DateOnly(2025, 1, 31)));
+        Assert.That(february.CandidateDate, Is.EqualTo(new DateOnly(2025, 2, 28)));
+        Assert.That(february.TryGetCandidateDay(out Button? candidate), Is.True);
+        Assert.That(candidate!.IsTabStop, Is.True);
+        Assert.That(candidate.Classes, Does.Not.Contain("calendar-day-selected"));
     }
 
     [TestCase(true)]
@@ -113,6 +125,7 @@ public sealed class CompiledMenuViewportCoverageTests
         DateOnly selectedDate = new(2025, 3, 7);
         Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2025, 3, 1)));
         Assert.That(calendar.SelectedDate, Is.EqualTo(hasSelection ? selectedDate : null));
+        Assert.That(calendar.CandidateDate, Is.EqualTo(hasSelection ? selectedDate : calendar.DisplayMonth));
         Assert.That(calendar.TryGetVisibleDay(selectedDate, out Button? selectedDay), Is.True);
         Assert.That(selectedDay!.Classes.Contains("calendar-day-selected"), Is.EqualTo(hasSelection));
         Assert.That(calendar.TryGetVisibleDay(new DateOnly(2025, 3, 8), out Button? neighborDay), Is.True);

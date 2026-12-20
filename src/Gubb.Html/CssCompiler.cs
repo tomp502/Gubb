@@ -79,7 +79,8 @@ internal sealed class CssCompiler
     internal void AppendImplicitRule(Selector selector, string selectorText, IReadOnlyList<CompiledStyleValue> declarations,
         int ruleOffset, IReadOnlyList<int> declarationOffsets, string sourceText, string sourceFile)
     {
-        if (declarations.Count != declarationOffsets.Count) throw new ArgumentException("Each implicit declaration requires a source location.", nameof(declarationOffsets));
+        if (locations is not null && declarations.Count != declarationOffsets.Count)
+            throw new ArgumentException("Each implicit declaration requires a source location.", nameof(declarationOffsets));
         if (++sourceRuleCount > MaxSourceRules) Fail(ruleOffset, "The document exceeds 256 CSS source rules.");
         if (rules.Count >= MaxRules) Fail(ruleOffset, "The document exceeds 256 style rules.");
         int index = rules.Count;
@@ -97,8 +98,11 @@ internal sealed class CssCompiler
         finally { activeSource = oldSource; activeFile = oldFile; }
     }
 
-    internal void ParseStyleSources(IReadOnlyList<StyleSource> styles)
+    internal void ParseStyleSources(IReadOnlyList<StyleSource> styles, IReadOnlyList<CompiledStyleRule>? precedingRules = null)
     {
+        // Start at the existing rule count so new source locations identify the combined sheet.
+        if (precedingRules is not null) rules.AddRange(precedingRules);
+
         long topLevelCssUnits = 0;
         foreach (InlineStyleSource style in styles.OfType<InlineStyleSource>()) topLevelCssUnits += style.Text.Length;
         if (topLevelCssUnits > 2_048_000)

@@ -379,7 +379,7 @@ public static class HtmlUiCompiler
             if (string.IsNullOrWhiteSpace(GetNullable(root, "id")))
                 FailAt(root, modelAttribute.Offset, "data-gubb-model is only valid on a named form root.");
             string modelType = modelAttribute.Value;
-            if (!ValidQualifiedType(modelType)) FailAt(root, modelAttribute.Offset, "data-gubb-model must be a qualified C# model type.");
+            if (!HtmlBindingPlan.IsQualifiedType(modelType)) FailAt(root, modelAttribute.Offset, "data-gubb-model must be a qualified C# model type.");
             List<HtmlBindingPlan.Declaration> ParseTargets(IEnumerable<Element> targets)
             {
                 var parsed = new List<HtmlBindingPlan.Declaration>();
@@ -399,7 +399,7 @@ public static class HtmlUiCompiler
                         FailAt(element, attribute.Offset, "A bound target requires a non-blank id.");
                     string mode = element.Attributes.TryGetValue("data-gubb-bind-mode", out Attribute? modeAttribute) ? modeAttribute.Value : "one-way";
                     if (mode is not ("one-way" or "two-way")) FailAt(element, modeAttribute!.Offset, "data-gubb-bind-mode must be exactly \"one-way\" or \"two-way\".");
-                    if (!ValidIdentifier(attribute.Value)) FailAt(element, attribute.Offset, "A binding value must be a single C# property identifier.");
+                    if (!HtmlBindingPlan.IsIdentifier(attribute.Value)) FailAt(element, attribute.Offset, "A binding value must be a single C# property identifier.");
                     string kind = element.Name switch
                     {
                         "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" when name == "data-gubb-bind-text" => "label",
@@ -426,10 +426,10 @@ public static class HtmlUiCompiler
                 element.Attributes.ContainsKey("data-gubb-bind-model")))
             {
                 Attribute selector = placement.Attributes["data-gubb-bind-model"];
-                if (!ValidIdentifier(selector.Value)) FailAtAttribute(placement, selector, "data-gubb-bind-model must name one parent model property.");
+                if (!HtmlBindingPlan.IsIdentifier(selector.Value)) FailAtAttribute(placement, selector, "data-gubb-bind-model must name one parent model property.");
                 if (!placement.Attributes.TryGetValue("data-gubb-model", out Attribute? childModel))
                     FailAtAttribute(placement, selector, "An opted-in partial must declare data-gubb-model on its root.");
-                if (!ValidQualifiedType(childModel!.Value)) FailAt(placement, childModel.Offset, "The partial root data-gubb-model must be a qualified C# model type.");
+                if (!HtmlBindingPlan.IsQualifiedType(childModel!.Value)) FailAt(placement, childModel.Offset, "The partial root data-gubb-model must be a qualified C# model type.");
                 Element[] localTargets = DescendantsAndAuxiliary(placement).Skip(1).ToArray();
                 foreach (Element element in localTargets)
                 {
@@ -472,15 +472,6 @@ public static class HtmlUiCompiler
             return next is '=' or ' ' or '\t' or '\r' or '\n' or '\f' or '/' or '>';
         }
 
-        static bool ValidIdentifier(string value) => value.Length > 0 && IdentifierStart(value[0]) && value.Skip(1).All(IdentifierPart);
-        static bool IdentifierStart(char c) => c == '_' || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.UppercaseLetter or System.Globalization.UnicodeCategory.LowercaseLetter or System.Globalization.UnicodeCategory.TitlecaseLetter or System.Globalization.UnicodeCategory.ModifierLetter or System.Globalization.UnicodeCategory.OtherLetter or System.Globalization.UnicodeCategory.LetterNumber;
-        static bool IdentifierPart(char c) => IdentifierStart(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark or System.Globalization.UnicodeCategory.DecimalDigitNumber or System.Globalization.UnicodeCategory.ConnectorPunctuation or System.Globalization.UnicodeCategory.Format;
-        static bool ValidQualifiedType(string value)
-        {
-            string candidate = value.StartsWith("global::", StringComparison.Ordinal) ? value[8..] : value;
-            string[] parts = candidate.Split('.');
-            return parts.Length > 0 && parts.All(ValidIdentifier);
-        }
         string SourceFile(Element element) => element.Origin?.File ?? file;
         void FailAtAttribute(Element element, Attribute attribute, string message)
         {
@@ -574,6 +565,8 @@ public static class HtmlUiCompiler
                 string id = reference.Attributes["id"].Value;
                 if (string.IsNullOrWhiteSpace(id) || !seenIds.Add(id))
                     Fail(reference.Attributes["id"].Offset, "Each HTML partial placement requires a unique non-blank id.");
+                if (reference.Attributes.ContainsKey("data-gubb-bind-model") && id == GetNullable(root, "id"))
+                    Fail(reference.Attributes["id"].TokenOffset, $"Bound HTML partial placement id '{id}' duplicates the form root id.");
                 string requested = reference.Attributes["data-gubb-include"].Value;
                 if (reference.Attributes["data-gubb-include"].HasEntities || requested.Length == 0 || requested.Contains('\\') || requested.StartsWith('/') ||
                     requested.Contains(':') || requested.Contains('?') || requested.Contains('#') ||
@@ -1858,11 +1851,7 @@ public static class HtmlUiCompiler
             }
             if (listBoxModel is not null)
             {
-                string model = JsonSerializer.Serialize(new
-                {
-                    items = listBoxModel.items,
-                    selectedIndex = listBoxModel.selectedIndex
-                });
+                string model = FormControlModels.WriteListBoxModel(listBoxModel.items, listBoxModel.selectedIndex);
                 if (System.Text.Encoding.UTF8.GetByteCount(model) > 1024 * 1024)
                     Fail(e.Offset, "ListBox model exceeds the compiled String byte limit.");
                 properties.Add(new("model", CompiledValue.From(model)));

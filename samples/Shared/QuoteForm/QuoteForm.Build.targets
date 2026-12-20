@@ -12,7 +12,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <UpToDateCheckInput Include="$(GubbQuoteFormDirectory)$(GubbQuoteFormEntry);$(GubbQuoteFormDirectory)QuoteFields.html;$(GubbQuoteFormDirectory)QuoteForm.css" />
+    <UpToDateCheckInput Include="$(GubbQuoteFormDirectory)$(GubbQuoteFormEntry);$(GubbQuoteFormDirectory)QuoteForm.css" />
+    <UpToDateCheckInput Include="$(GubbQuoteFormDirectory)QuoteFields.html" Condition="'$([System.IO.Path]::GetExtension($(GubbQuoteFormEntry)))' == '.html'" />
+    <UpToDateCheckInput Include="$(GubbQuoteFormDirectory)QuoteFields.Mvvm.xaml" Condition="'$([System.IO.Path]::GetExtension($(GubbQuoteFormEntry)))' == '.xaml'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbPackageVersion)' == ''">

@@ -45,7 +45,7 @@ if (args.Length > 0 && args[0] == "generate-raster-expectations")
 
 if (args.Length > 0 && args[0] == "preflight-html")
 {
-    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> --form <input.html|input.xaml> <output.gubb> [--bindings <fully-qualified-helper-class> <output.g.cs>] [--form ...]";
+    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> --form <input> <output.gubb> [--bindings <fully-qualified-helper-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>]] [--form ...]";
     if (args.Length < 8 || args[1] != "--project-root" || args[3] != "--intermediate-root")
     {
         Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(usage));
@@ -73,14 +73,47 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 bindingPath = Path.GetFullPath(args[index + 2]);
                 index += 3;
             }
+            string? compiler = null;
+            string? styleSheet = null;
+            bool preflightReportsBuildResult = false;
+            if (index < args.Length && args[index] == "--compiler")
+            {
+                if (++index >= args.Length) throw new ArgumentException(usage);
+                compiler = args[index++];
+                if (index < args.Length && args[index] == "--reports-build-result") { preflightReportsBuildResult = true; index++; }
+                if (index < args.Length && args[index] == "--style-sheet")
+                {
+                    if (++index >= args.Length) throw new ArgumentException(usage);
+                    styleSheet = args[index++];
+                }
+                if (bindingClass is not null && !preflightReportsBuildResult)
+                    throw new ArgumentException("External form compilers do not support BindingClass.");
+            }
+
+            string? toolPath = null;
             HtmlBindingPlan? bindingPlan = null;
             IReadOnlyList<RelativeImageInput> discoveredImageInputs = [];
             string extension = Path.GetExtension(declaredInput);
             string inputPath;
             CompiledUiDescription formDescription;
             IReadOnlyList<RelativeCssInput> discoveredCssInputs;
+            IReadOnlyList<string> externalInputs = [];
             IReadOnlyList<RelativeHtmlPartialInput> discoveredHtmlPartials;
-            if (extension.Equals(".html", StringComparison.OrdinalIgnoreCase))
+            IReadOnlyList<RelativeFragmentInput> discoveredXamlFragments = [];
+            string language = extension.Equals(".xaml", StringComparison.OrdinalIgnoreCase) ? "XAML" : "HTML";
+            if (compiler is not null)
+            {
+                language = "external form";
+                (formDescription, inputPath, toolPath, var sources, _, var externalPlan, var reportedInputs) = ExternalFormCompiler.Compile(
+                    declaredInput, preflightProjectRoot, compiler, styleSheet, includeSourceMap: false,
+                    preflightReportsBuildResult);
+                externalInputs = reportedInputs;
+                bindingPlan = externalPlan;
+                discoveredCssInputs = sources.Inputs;
+                discoveredImageInputs = sources.Images;
+                discoveredHtmlPartials = [];
+            }
+            else if (extension.Equals(".html", StringComparison.OrdinalIgnoreCase))
             {
                 inputPath = RelativeCssSource.ValidateProjectRootAndHtml(preflightProjectRoot, declaredInput);
                 (formDescription, discoveredCssInputs, discoveredHtmlPartials) = HtmlUiCompiler.CompileRelativeHtmlFile(inputPath,
@@ -89,15 +122,14 @@ if (args.Length > 0 && args[0] == "preflight-html")
             }
             else if (extension.Equals(".xaml", StringComparison.OrdinalIgnoreCase))
             {
-                if (bindingPath is not null)
-                    throw new InvalidOperationException($"GubbStarterForm Identity='{declaredInput}' is XAML; generated binding-helper support is available for HTML input only.");
                 string rawInputPath = Path.IsPathRooted(declaredInput)
                     ? declaredInput : Path.Combine(preflightProjectRoot, declaredInput);
                 inputPath = RelativeCssSource.ValidateProjectRootAndHtml(preflightProjectRoot, rawInputPath);
                 try
                 {
                     (formDescription, discoveredCssInputs, discoveredImageInputs) = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(
-                        inputPath, $"XAML source '{declaredInput}'", includeSourceMap: false, projectRoot: preflightProjectRoot);
+                        inputPath, $"XAML source '{declaredInput}'", includeSourceMap: false, projectRoot: preflightProjectRoot,
+                        fragmentsRead: inputs => discoveredXamlFragments = inputs, bindings: plan => bindingPlan = plan);
                 }
                 catch (System.Xml.XmlException error)
                 {
@@ -109,14 +141,14 @@ if (args.Length > 0 && args[0] == "preflight-html")
             {
                 string candidateInputPath = Path.GetFullPath(Path.IsPathRooted(declaredInput)
                     ? declaredInput : Path.Combine(preflightProjectRoot, declaredInput));
-                throw new InvalidOperationException($"Unsupported GubbStarterForm input '{candidateInputPath}'. Supported extensions are .html and .xaml.");
+                throw new InvalidOperationException($"Unsupported GubbStarterForm input '{candidateInputPath}'. Register a GubbFormCompiler for this extension or use .html or .xaml.");
             }
             if (bindingPlan is not null && bindingPath is null)
-                throw new InvalidOperationException($"Form '{declaredInput}' declares an HTML binding model but has no BindingClass. Add BindingClass=\"MyApp.FormBindings\" to its GubbForm item, or its GubbStarterForm item when using the source build targets.");
+                throw new InvalidOperationException($"Form '{declaredInput}' declares an {language} binding model but has no BindingClass. Add BindingClass=\"MyApp.FormBindings\" to its GubbForm item, or its GubbStarterForm item when using the source build targets.");
             if (bindingPlan is null && bindingPath is not null)
-                throw new InvalidOperationException($"Form '{declaredInput}' has a BindingClass but no HTML binding model; remove BindingClass from its GubbForm or GubbStarterForm item.");
+                throw new InvalidOperationException($"Form '{declaredInput}' has a BindingClass but no {language} binding model; remove BindingClass from its GubbForm or GubbStarterForm item.");
             if (bindingPlan is not null)
-                _ = bindingPlan.GenerateCSharp(bindingClass!);
+                bindingPlan.ValidateBindingClass(bindingClass!);
             try
             {
                 CompiledUiCodec.Write(Stream.Null, formDescription);
@@ -127,12 +159,14 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 return 1;
             }
 
-            var inputs = new List<(string Path, string Kind)> { (inputPath, "HTML source") };
+            var inputs = new List<(string Path, string Kind)> { (inputPath, $"{language} source") };
+            if (toolPath is not null) inputs.Add((toolPath, "form compiler"));
             inputs.AddRange(discoveredCssInputs.Select(input => (input.Path, "linked or imported stylesheet")));
             inputs.AddRange(discoveredHtmlPartials.Select(input => (input.Path, "HTML partial")));
+            inputs.AddRange(discoveredXamlFragments.Select(input => (input.Path, input.Role)));
             inputs.AddRange(discoveredImageInputs.Select(input => (input.Path, "image asset")));
-            forms.Add((declaredInput, outputPath, bindingClass, bindingPath, inputs,
-                discoveredCssInputs.Count > 0 || discoveredHtmlPartials.Count > 0 || discoveredImageInputs.Count > 0));
+            inputs.AddRange(externalInputs.Select(path => (path, "external form compiler input")));
+            forms.Add((declaredInput, outputPath, bindingClass, bindingPath, inputs, inputs.Count > 1));
         }
 
         var conflicts = new List<string>();
@@ -205,7 +239,7 @@ if (args.Length > 0 && args[0] == "preflight-html")
 
 if (args.Length < 3 || args[0] != "compile-html")
 {
-    Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input.html|input.xaml> <output.gubb> [--no-source-map] [--expectation <output.cs>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
+    Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input> <output.gubb> [--bindings <fully-qualified-helper-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>]] [--no-source-map] [--expectation <output.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
     return 2;
 }
 
@@ -215,10 +249,16 @@ string? bindingClassName = null;
 string? bindingOutputPath = null;
 string? documentIdentity = null;
 string? projectRoot = null;
+string? compilerPath = null;
+string? styleSheetPath = null;
+bool reportsBuildResult = false;
 var cssInputs = new List<(string Identity, string Path)>();
 for (int index = 3; index < args.Length; index++)
 {
     if (args[index] == "--no-source-map") includeSourceMap = false;
+    else if (args[index] == "--compiler" && index + 1 < args.Length && compilerPath is null) compilerPath = args[++index];
+    else if (args[index] == "--style-sheet" && index + 1 < args.Length && styleSheetPath is null) styleSheetPath = args[++index];
+    else if (args[index] == "--reports-build-result" && !reportsBuildResult) reportsBuildResult = true;
     else if (args[index] == "--expectation" && index + 1 < args.Length && expectationPath is null)
     {
         expectationPath = args[++index];
@@ -234,7 +274,7 @@ for (int index = 3; index < args.Length; index++)
     else if (args[index] == "--css" && index + 2 < args.Length) cssInputs.Add((args[++index], args[++index]));
     else
     {
-        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input.html|input.xaml> <output.gubb> [--no-source-map] [--expectation <output.cs>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
+        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input> <output.gubb> [--bindings <fully-qualified-helper-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>]] [--no-source-map] [--expectation <output.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
         return 2;
     }
 }
@@ -250,10 +290,15 @@ try
     string inputExtension = Path.GetExtension(args[1]);
     bool isHtml = inputExtension.Equals(".html", StringComparison.OrdinalIgnoreCase);
     bool isXaml = inputExtension.Equals(".xaml", StringComparison.OrdinalIgnoreCase);
-    if (!isHtml && !isXaml)
-        throw new InvalidOperationException($"Unsupported Gubb form input '{Path.GetFullPath(args[1])}'. Supported extensions are .html and .xaml.");
-    if (isXaml && (expectationPath is not null || bindingClassName is not null || documentIdentity is not null || cssInputs.Count > 0))
-        throw new InvalidOperationException($"XAML input '{args[1]}' does not support --expectation, --bindings, --document-id or --css; use the root Css attribute for a relative stylesheet.");
+    if (styleSheetPath is not null && compilerPath is null)
+        throw new ArgumentException("--style-sheet requires --compiler.");
+    if (reportsBuildResult && compilerPath is null) throw new ArgumentException("--reports-build-result requires --compiler.");
+    if (compilerPath is not null && (expectationPath is not null || documentIdentity is not null || cssInputs.Count > 0 || (bindingClassName is not null && !reportsBuildResult)))
+        throw new ArgumentException("External form compilers support --bindings only with --reports-build-result; --expectation, --document-id and --css are not supported.");
+    if (!isHtml && !isXaml && compilerPath is null)
+        throw new InvalidOperationException($"Unsupported Gubb form input '{Path.GetFullPath(args[1])}'. Register a GubbFormCompiler for this extension or use .html or .xaml.");
+    if (isXaml && (expectationPath is not null || documentIdentity is not null || cssInputs.Count > 0))
+        throw new InvalidOperationException($"XAML input '{args[1]}' does not support --expectation, --document-id or --css; use the root Css attribute for a relative stylesheet.");
     if (fullProjectRoot is not null && (documentIdentity is not null || cssInputs.Count > 0))
         throw new ArgumentException("--project-root cannot be combined with --document-id or --css.");
     if (cssInputs.Count > 0 && documentIdentity is null) throw new ArgumentException("--css requires --document-id.");
@@ -261,10 +306,20 @@ try
     foreach (var cssInput in resolvedCssPaths) diagnosticPaths[cssInput.Identity] = cssInput.Path;
     CompiledUiDescription description;
     HtmlBindingPlan? bindingPlan = null;
+    IReadOnlyList<string> externalReportedInputs = [];
     IReadOnlyList<RelativeCssInput> actualInputs;
     IReadOnlyList<RelativeHtmlPartialInput> actualHtmlPartials;
+    IReadOnlyList<RelativeFragmentInput> actualXamlFragments = [];
     IReadOnlyList<RelativeImageInput> actualImageInputs = [];
-    if (isXaml)
+    if (compilerPath is not null)
+    {
+        (description, inputPath, compilerPath, var sources, _, bindingPlan, externalReportedInputs) = ExternalFormCompiler.Compile(
+            args[1], fullProjectRoot, compilerPath, styleSheetPath, includeSourceMap, reportsBuildResult);
+        actualInputs = sources.Inputs;
+        actualImageInputs = sources.Images;
+        actualHtmlPartials = [];
+    }
+    else if (isXaml)
     {
         string rawInputPath = fullProjectRoot is null
             ? args[1]
@@ -275,7 +330,8 @@ try
         try
         {
             (description, actualInputs, actualImageInputs) = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(
-                inputPath, "XAML source", includeSourceMap, fullProjectRoot);
+                inputPath, "XAML source", includeSourceMap, fullProjectRoot,
+                fragmentsRead: inputs => actualXamlFragments = inputs, bindings: plan => bindingPlan = plan);
         }
         catch (System.Xml.XmlException error)
         {
@@ -303,13 +359,15 @@ try
         actualInputs = [];
         actualHtmlPartials = [];
     }
-    string[] allInputs = [inputPath, .. (documentIdentity is null
-        ? actualInputs.Select(x => x.Path).Concat(actualHtmlPartials.Select(x => x.Path)).Concat(actualImageInputs.Select(x => x.Path))
-        : resolvedCssPaths.Select(x => x.Path))];
+    string[] allInputs = [inputPath, .. (compilerPath is null ? Array.Empty<string>() : [compilerPath]), .. (documentIdentity is null
+        ? actualInputs.Select(x => x.Path).Concat(actualHtmlPartials.Select(x => x.Path))
+            .Concat(actualXamlFragments.Select(x => x.Path)).Concat(actualImageInputs.Select(x => x.Path))
+        : resolvedCssPaths.Select(x => x.Path)), .. externalReportedInputs];
+    string bindingLanguage = compilerPath is null ? (isXaml ? "XAML" : "HTML") : $"external form '{args[1]}'";
     if (bindingPlan is not null && fullBindingPath is null)
-        throw new InvalidOperationException("HTML declares a binding model and requires --bindings <fully-qualified-helper-class> <output.g.cs>.");
+        throw new InvalidOperationException($"{bindingLanguage} declares a binding model and requires --bindings <fully-qualified-helper-class> <output.g.cs>.");
     if (bindingPlan is null && fullBindingPath is not null)
-        throw new InvalidOperationException("HTML does not declare a binding model; remove --bindings.");
+        throw new InvalidOperationException($"{bindingLanguage} does not declare a binding model; remove --bindings.");
     var outputList = new List<string> { outputPath };
     if (fullExpectationPath is not null) outputList.Add(fullExpectationPath);
     if (fullBindingPath is not null) outputList.Add(fullBindingPath);
@@ -329,11 +387,10 @@ try
     foreach (string output in outputs)
     if (FilePathIdentity.PathsAliasAny(output, allInputs))
     {
-        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Every output must differ from all HTML, XAML, CSS, partial and image input paths."));
+        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Every output must differ from all HTML, XAML, CSS, partial, image, external form and compiler input paths."));
         return 2;
     }
-    if (!OperatingSystem.IsWindows() && documentIdentity is null &&
-        (actualInputs.Count > 0 || actualHtmlPartials.Count > 0 || actualImageInputs.Count > 0))
+    if (!OperatingSystem.IsWindows() && documentIdentity is null && allInputs.Length > 1)
     {
         foreach (string output in outputs) RejectLinkedParent(output);
     }
@@ -355,7 +412,10 @@ try
             staged.Add((Stage(fullExpectationPath, System.Text.Encoding.UTF8.GetBytes(expectation)), fullExpectationPath));
         }
         if (fullBindingPath is not null)
-            staged.Add((Stage(fullBindingPath, System.Text.Encoding.UTF8.GetBytes(bindingPlan!.GenerateCSharp(bindingClassName!))), fullBindingPath));
+        {
+            string generatedBindings = bindingPlan!.GenerateCSharp(bindingClassName!);
+            staged.Add((Stage(fullBindingPath, System.Text.Encoding.UTF8.GetBytes(generatedBindings)), fullBindingPath));
+        }
         CommitStaged(staged);
     }
     finally

@@ -8,6 +8,7 @@ internal sealed record RelativeCssDraft(string Text, bool HasUtf8Bom);
 
 internal sealed record RelativeCssInput(string Identity, string Path, string Text, byte[]? BaselineSha256,
     bool IsValidUtf8, bool HasUtf8Bom, bool IsSuppliedDraft);
+internal sealed record RelativeFragmentInput(string Identity, string Path, string Text, string Role);
 internal sealed record RelativeHtmlPartialInput(string Identity, string Path, string Text);
 internal enum RelativeImageFormat { Png, Svg }
 internal sealed record RelativeImageInput(string Identity, string Path, string Payload, int SourceByteCount, RelativeImageFormat Format);
@@ -16,7 +17,7 @@ internal sealed class RelativeCssSource
 {
     internal const string InputByteLimitMessage = "HTML and relative CSS inputs exceed the 4 MiB total input limit.";
     private const int MaximumCssInputs = 32;
-    private const int MaximumHtmlPartials = 32;
+    private const int MaximumFragments = 32;
     private const int MaximumSourceCharacters = HtmlUiCompiler.MaximumSourceCharacters;
     private const int MaximumTotalCharacters = 1_024_000;
 
@@ -27,9 +28,8 @@ internal sealed class RelativeCssSource
     private readonly bool _requireDrafts;
     private readonly List<RelativeCssInput> _inputs = [];
     private readonly ReadOnlyCollection<RelativeCssInput> _inputView;
-    private Dictionary<string, RelativeHtmlPartialInput>? _partialsByIdentity;
-    private List<RelativeHtmlPartialInput>? _partials;
-    private ReadOnlyCollection<RelativeHtmlPartialInput>? _partialView;
+    private readonly Dictionary<string, RelativeFragmentInput> _fragmentsByIdentity;
+    private List<RelativeFragmentInput>? _fragments;
     private readonly Dictionary<string, RelativeImageInput> _imageByIdentity;
     private readonly List<RelativeImageInput> _images = [];
     private readonly ReadOnlyCollection<RelativeImageInput> _imageView;
@@ -68,6 +68,7 @@ internal sealed class RelativeCssSource
         _reader = reader ?? new CssCatalogueFileReader(Encoding.UTF8.GetByteCount(source), InputByteLimitMessage);
         _captureProvenance = captureProvenance;
         _byIdentity = new Dictionary<string, RelativeCssInput>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        _fragmentsByIdentity = new Dictionary<string, RelativeFragmentInput>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         _imageByIdentity = new Dictionary<string, RelativeImageInput>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         _inputView = _inputs.AsReadOnly();
         _imageView = _images.AsReadOnly();
@@ -77,7 +78,11 @@ internal sealed class RelativeCssSource
     internal bool ProjectRootMode => _projectRoot is not null;
 
     internal IReadOnlyList<RelativeCssInput> Inputs => _inputView;
-    internal IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials => _partialView is { } view ? view : Array.Empty<RelativeHtmlPartialInput>();
+    internal IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials => Array.AsReadOnly((_fragments ?? [])
+        .Where(fragment => fragment.Role == "HTML partial")
+        .Select(fragment => new RelativeHtmlPartialInput(fragment.Identity, fragment.Path, fragment.Text)).ToArray());
+    internal IReadOnlyList<RelativeFragmentInput> XamlFragments => Array.AsReadOnly((_fragments ?? [])
+        .Where(fragment => fragment.Role == "XAML fragment").ToArray());
     internal IReadOnlyList<RelativeImageInput> Images => _imageView;
 
     internal RelativeImageInput ReadImageReference(string containingFile, string requested)
@@ -254,23 +259,39 @@ internal sealed class RelativeCssSource
 
     internal RelativeHtmlPartialInput ReadHtmlPartialReference(string containingFile, string requested)
     {
-        if (_projectRoot is null) throw new InvalidDataException("HTML partials require an explicit project root.");
-        string path = ResolveProjectReference(containingFile, requested, "HTML partial");
-        if (_partialsByIdentity is not null && _partialsByIdentity.TryGetValue(path, out RelativeHtmlPartialInput? cached)) return cached;
-        if ((_partials?.Count ?? 0) >= MaximumHtmlPartials) throw new InvalidDataException("HTML partials exceed 32 distinct files.");
-        RejectProjectDependency(path, requested, allowMissingFinalSegment: false, role: "HTML partial");
-        if (string.Equals(path, HtmlPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            throw new InvalidDataException($"HTML partial '{requested}' resolves to the calling HTML file.");
-        string text = _reader.ReadStrictUtf8(path, $"HTML partial '{requested}'");
-        if (text.Length > MaximumSourceCharacters) throw new InvalidDataException($"HTML partial '{requested}' exceeds 256,000 characters.");
+        RelativeFragmentInput input = ReadFragmentReference(containingFile, requested, "HTML partial");
+        return new(input.Identity, input.Path, input.Text);
+    }
+
+    internal RelativeFragmentInput ReadXamlFragmentReference(string containingFile, string requested)
+        => ReadFragmentReference(containingFile, requested, "XAML fragment");
+
+    private RelativeFragmentInput ReadFragmentReference(string containingFile, string requested, string role)
+    {
+        if (_projectRoot is null) throw new InvalidDataException($"{role}s require an explicit project root.");
+        string path = ResolveProjectReference(containingFile, requested, role);
+        if (_fragmentsByIdentity.TryGetValue(path, out RelativeFragmentInput? cached)) return cached;
+        if ((_fragments?.Count ?? 0) >= MaximumFragments)
+            throw new InvalidDataException(role == "HTML partial" ? "HTML partials exceed 32 distinct files." : "XAML fragments exceed 32 distinct files.");
+        RejectProjectDependency(path, requested, allowMissingFinalSegment: false, role);
+        StringComparison pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(path, HtmlPath, pathComparison))
+            throw new InvalidDataException(role == "HTML partial"
+                ? $"HTML partial '{requested}' resolves to the calling HTML file."
+                : $"XAML fragment '{requested}' resolves to the calling XAML file.");
+        if (string.Equals(path, containingFile, pathComparison))
+            throw new InvalidDataException($"{role} '{requested}' resolves to its calling file.");
+        string text = _reader.ReadStrictUtf8(path, $"{role} '{requested}'");
+        if (text.Length > MaximumSourceCharacters) throw new InvalidDataException($"{role} '{requested}' exceeds 256,000 characters.");
         long totalCharacters = checked(_totalCharacters + text.Length);
         if (totalCharacters > MaximumTotalCharacters)
-            throw new InvalidDataException($"HTML, CSS and HTML partial inputs exceed 1,024,000 characters at '{requested}'.");
-        var input = new RelativeHtmlPartialInput(path, path, text);
+            throw new InvalidDataException(role == "HTML partial"
+                ? $"HTML, CSS and HTML partial inputs exceed 1,024,000 characters at '{requested}'."
+                : $"XAML, CSS and XAML fragment inputs exceed 1,024,000 characters at '{requested}'.");
+        var input = new RelativeFragmentInput(path, path, text, role);
         _totalCharacters = totalCharacters;
-        (_partialsByIdentity ??= new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)).Add(path, input);
-        (_partials ??= []).Add(input);
-        _partialView ??= _partials.AsReadOnly();
+        _fragmentsByIdentity.TryAdd(path, input);
+        (_fragments ??= []).Add(input);
         return input;
     }
 

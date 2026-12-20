@@ -20,11 +20,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
 
     internal string GenerateCSharp(string bindingClass)
     {
-        string[] classParts = bindingClass.Split('.');
-        if (classParts.Length == 0 || classParts.Any(part => !IsIdentifier(part))) throw new ArgumentException("A qualified C# class name is required.", nameof(bindingClass));
-        string className = EscapeIdentifier(classParts[^1]);
-        if (className == "Attach") throw new ArgumentException("The generated helper class name 'Attach' conflicts with its required Attach method.", nameof(bindingClass));
-        string classNamespace = classParts.Length > 1 ? string.Join('.', classParts[..^1].Select(EscapeIdentifier)) : "";
+        (string className, string classNamespace) = GetBindingClassParts(bindingClass);
         string modelTypeName = ModelType.StartsWith("global::", StringComparison.Ordinal) ? ModelType[8..] : ModelType;
         string modelType = "global::" + string.Join('.', modelTypeName.Split('.').Select(EscapeIdentifier));
         var generatedNames = new HashSet<string>(StringComparer.Ordinal) { className };
@@ -340,6 +336,15 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             b.AppendLine("        return null;");
             b.AppendLine("    }");
         }
+        void AppendPropertyStatement(Declaration declaration, string statement)
+        {
+            // Map both generated lambdas to the authored binding, including the setter on two-way bindings.
+            AppendLineDirective(b, declaration.Line, declaration.Column, declaration.Column + declaration.PropertyName.Length,
+                declaration.File, statement.Length);
+            b.AppendLine(statement);
+            b.AppendLine("            #line default");
+        }
+
         void AppendAttachMethod(bool withDraftOptions)
         {
             AppendLineDirective(b, ModelLine, ModelColumn, ModelColumn + Math.Max(1, ModelType.Length), ModelFile);
@@ -427,7 +432,6 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             {
                 if (scopeValidation is not null) b.Append("            ").AppendLine(scopeValidation);
                 b.Append("            ").Append(ensureTargetName).Append("(").Append(scopeExpression).Append(", ").Append(target).Append(", ").Append(targetCapture).Append(", ").Append(Literal(declaration.TargetId)).AppendLine(");");
-                AppendLineDirective(b, declaration.Line, declaration.Column, declaration.Column + Math.Max(1, declaration.PropertyName.Length), declaration.File);
                 string scopeGeneration = "scopeGeneration_" + SafeIdentifier(target);
                 string ownerCurrent = "() => owner is null || (owner.IsCurrent(generation, " + Literal(group) + ", " + scopeGeneration + ") && (!" + setupFlagName + " || (" + scopeCurrentExpression + ")))";
                 b.Append("            long ").Append(scopeGeneration).Append(" = owner is null ? 0 : owner.ScopeGeneration(").Append(Literal(group)).AppendLine(");");
@@ -440,21 +444,22 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                     b.Append("            global::Gubb.Controls.UiTextDraftBinding? ").Append(draftVar).Append(" = null;");
                     b.Append(" if (options.").Append(policyMember).Append(" is { } ").Append(policyVar).AppendLine(")");
                     b.AppendLine("            {");
-                    b.Append("                ").Append(draftVar).Append(" = global::Gubb.Controls.UiBinding.BindDraftTextOwned(").Append(target).Append(", ").Append(model).Append(", ").Append(Literal(declaration.PropertyName)).Append(", m => m.").Append(property).Append(", (m, v) => m.").Append(property).Append(" = v, ").Append(policyVar).Append(", ").Append(ownerCurrent).AppendLine(", onFault);");
+                    AppendPropertyStatement(declaration,
+                        $"                {draftVar} = global::Gubb.Controls.UiBinding.BindDraftTextOwned({target}, {model}, {Literal(declaration.PropertyName)}, m => m.{property}, (m, v) => m.{property} = v, {policyVar}, {ownerCurrent}, onFault);");
                     b.AppendLine("            }");
                     b.Append("            if (").Append(draftVar).Append(" is not null) state.Add(").Append(Literal(group)).Append(", ").Append(draftVar).Append(", ").Append(Literal(policyMember)).AppendLine(");");
-                    b.Append("            else state.Add(").Append(Literal(group)).Append(", ").Append(BindingExpression(declaration, target, model, ownerCurrent, "onFault")).AppendLine(");");
+                    b.AppendLine("            else");
                 }
-                else b.Append("            state.Add(").Append(Literal(group)).Append(", ").Append(BindingExpression(declaration, target, model, ownerCurrent, "onFault")).AppendLine(");");
+                string expression = BindingExpression(declaration, target, model, ownerCurrent, "onFault");
+                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {expression});");
                 b.AppendLine("            owner?.EnsureCurrent(generation);");
                 b.Append("            ").Append(ensureTargetName).Append("(").Append(scopeExpression).Append(", ").Append(target).Append(", ").Append(targetCapture).Append(", ").Append(Literal(declaration.TargetId)).AppendLine(");");
                 if (scopeValidation is not null) b.Append("            ").AppendLine(scopeValidation);
-                b.AppendLine("            #line default");
             }
 
             for (int i = 0; i < Declarations.Count; i++)
                 AppendBinding(Declarations[i], RootId, "target_" + i, "model", "form", "targetCapture_" + i, null,
-                    "targetCapture_" + i + ".IsCurrent(form, target_" + i + ")", RootId);
+                    "targetCapture_" + i + ".IsCurrent(form, target_" + i + ")", "root");
             for (int p = 0; p < Partials.Count; p++)
             for (int i = 0; i < Partials[p].Declarations.Count; i++)
                 AppendBinding(Partials[p].Declarations[i], Partials[p].RootId, "partialTarget_" + p + "_" + i,
@@ -521,7 +526,6 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 Declaration declaration = partial.Declarations[i];
                 string target = "target_" + i, capture = "targetCapture_" + i;
                 b.Append("            ").Append(ensureTargetName).Append("(scope, ").Append(target).Append(", ").Append(capture).Append(", ").Append(Literal(declaration.TargetId)).Append("); owner.EnsureCurrent(generation, ").Append(Literal(group)).AppendLine(", scopeGeneration);");
-                AppendLineDirective(b, declaration.Line, declaration.Column, declaration.Column + Math.Max(1, declaration.PropertyName.Length), declaration.File);
                 var draft = draftDeclarations.FirstOrDefault(value => value.ScopeRoot == partial.RootId && value.Declaration.TargetId == declaration.TargetId);
                 string ownerCurrent = "() => owner.IsCurrent(generation, " + Literal(group) + ", scopeGeneration) && (!" + setupFlagName + " || (" + isScopeCurrentName + "(form, scopes, scopeCapture) && " + capture + ".IsCurrent(scope, " + target + ")))";
                 if (draft.Member is not null && draftDeclarations.Count != 0)
@@ -530,13 +534,14 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                     string property = EscapeIdentifier(declaration.PropertyName);
                     b.Append("            if (options?.").Append(draft.Member).Append(" is { } ").Append(policy).AppendLine(")");
                     b.AppendLine("            {");
-                    b.Append("                var draft = global::Gubb.Controls.UiBinding.BindDraftTextOwned(").Append(target).Append(", model, ").Append(Literal(declaration.PropertyName)).Append(", m => m.").Append(property).Append(", (m, v) => m.").Append(property).Append(" = v, ").Append(policy).Append(", ").Append(ownerCurrent).AppendLine(", onFault);");
+                    AppendPropertyStatement(declaration,
+                        $"                var draft = global::Gubb.Controls.UiBinding.BindDraftTextOwned({target}, model, {Literal(declaration.PropertyName)}, m => m.{property}, (m, v) => m.{property} = v, {policy}, {ownerCurrent}, onFault);");
                     b.Append("                state.Add(").Append(Literal(group)).Append(", draft, ").Append(Literal(draft.Member)).AppendLine(");");
                     b.AppendLine("            }");
-                    b.Append("            else state.Add(").Append(Literal(group)).Append(", ").Append(BindingExpression(declaration, target, "model", ownerCurrent, "onFault")).AppendLine(");");
+                    b.AppendLine("            else");
                 }
-                else b.Append("            state.Add(").Append(Literal(group)).Append(", ").Append(BindingExpression(declaration, target, "model", ownerCurrent, "onFault")).AppendLine(");");
-                b.AppendLine("            #line default");
+                string expression = BindingExpression(declaration, target, "model", ownerCurrent, "onFault");
+                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {expression});");
                 b.Append("            ").Append(ensureScopeName).Append("(form, scopes, scopeCapture, ").Append(Literal(partial.RootId)).Append("); owner.EnsureCurrent(generation, ").Append(Literal(group)).AppendLine(", scopeGeneration);");
                 b.Append("            ").Append(ensureTargetName).Append("(scope, ").Append(target).Append(", ").Append(capture).Append(", ").Append(Literal(declaration.TargetId)).AppendLine(");");
             }
@@ -553,15 +558,43 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         return b.ToString();
     }
 
-    private static bool IsIdentifier(string value) => value.Length > 0 && IdentifierStart(value[0]) && value.Skip(1).All(IdentifierPart);
+    internal void ValidateBindingClass(string bindingClass) => _ = GetBindingClassParts(bindingClass);
+
+    private static (string ClassName, string Namespace) GetBindingClassParts(string bindingClass)
+    {
+        string[] classParts = bindingClass.Split('.');
+        if (classParts.Length == 0 || classParts.Any(part => !IsIdentifier(part)))
+            throw new ArgumentException("A qualified C# class name is required.", nameof(bindingClass));
+        string className = EscapeIdentifier(classParts[^1]);
+        if (className == "Attach")
+            throw new ArgumentException("The generated helper class name 'Attach' conflicts with its required Attach method.", nameof(bindingClass));
+        string classNamespace = classParts.Length > 1 ? string.Join('.', classParts[..^1].Select(EscapeIdentifier)) : "";
+        return (className, classNamespace);
+    }
+
+    internal static bool IsQualifiedType(string value)
+    {
+        string candidate = value.StartsWith("global::", StringComparison.Ordinal) ? value[8..] : value;
+        return candidate.Split('.').All(IsIdentifier);
+    }
+
+    internal static bool IsIdentifier(string value) => value.Length > 0 && IdentifierStart(value[0]) && value.Skip(1).All(IdentifierPart);
     private static string UniqueName(string candidate, HashSet<string> used)
     {
         string name = candidate;
         for (int suffix = 2; !used.Add(name); suffix++) name = candidate + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return name;
     }
-    private static void AppendLineDirective(StringBuilder builder, int line, int startColumn, int endColumn, string file) =>
-        builder.Append("            #line (").Append(line).Append(',').Append(startColumn).Append(")-(").Append(line).Append(',').Append(Math.Max(startColumn + 1, endColumn)).Append(") \"").Append(DirectiveFile(file)).AppendLine("\"");
+    private static void AppendLineDirective(StringBuilder builder, int line, int startColumn, int endColumn,
+        string file, int? characterOffset = null)
+    {
+        builder.Append("            #line (").Append(line).Append(',').Append(startColumn)
+            .Append(")-(").Append(line).Append(',').Append(Math.Max(startColumn + 1, endColumn)).Append(") ");
+        if (characterOffset is int offset)
+            builder.Append(Math.Min(offset, 65_535)).Append(' ');
+        builder.Append('"').Append(DirectiveFile(file)).AppendLine("\"");
+    }
+
     private static string DirectiveFile(string file)
     {
         bool windowsPath = OperatingSystem.IsWindows() || file.Length >= 3 && char.IsAsciiLetter(file[0]) && file[1] == ':' && file[2] is '\\' or '/';

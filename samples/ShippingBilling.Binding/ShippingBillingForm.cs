@@ -1,61 +1,8 @@
-using System.ComponentModel;
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Ui;
 
 namespace ShippingBilling.Binding;
-
-internal sealed class AddressModel(string postcode) : INotifyPropertyChanged
-{
-    private string _postcode = postcode;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public string Postcode
-    {
-        get => _postcode;
-        set { if (_postcode == value) return; _postcode = value; Notify(); }
-    }
-
-    private void Notify([System.Runtime.CompilerServices.CallerMemberName] string? propertyName = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-}
-
-internal sealed class OrderModel : INotifyPropertyChanged, IDisposable
-{
-    internal OrderModel(AddressModel shippingAddress, AddressModel billingAddress)
-    {
-        ShippingAddress = shippingAddress;
-        BillingAddress = billingAddress;
-        ShippingAddress.PropertyChanged += OnAddressChanged;
-        BillingAddress.PropertyChanged += OnAddressChanged;
-    }
-
-    public AddressModel ShippingAddress { get; private set; }
-    public AddressModel BillingAddress { get; private set; }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public string Summary => $"Shipping: {ShippingAddress.Postcode}    Billing: {BillingAddress.Postcode}";
-
-    internal void ReplaceBillingAddress(AddressModel replacement)
-    {
-        ArgumentNullException.ThrowIfNull(replacement);
-        BillingAddress.PropertyChanged -= OnAddressChanged;
-        BillingAddress = replacement;
-        BillingAddress.PropertyChanged += OnAddressChanged;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
-    }
-
-    public void Dispose()
-    {
-        ShippingAddress.PropertyChanged -= OnAddressChanged;
-        BillingAddress.PropertyChanged -= OnAddressChanged;
-    }
-
-    private void OnAddressChanged(object? sender, PropertyChangedEventArgs args) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
-}
 
 internal sealed class ShippingBillingForm : UiForm
 {
