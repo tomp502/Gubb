@@ -1,6 +1,7 @@
 name: Windows project tests
 
 on:
+  workflow_call:
   push:
     branches: [main]
   pull_request:
@@ -11,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: windows-project-tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

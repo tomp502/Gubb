@@ -1,0 +1,167 @@
+name: SDK release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable SDK version (x.y.z)
+        required: true
+        type: string
+      draft:
+        description: Create a draft release after verification
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    uses: ./.github/workflows/core-tests.yml
+
+  windows:
+    uses: ./.github/workflows/windows-tests.yml
+
+  pack:
+    needs: [core, windows]
+    runs-on: windows-latest
+    outputs:
+      zip_sha256: ${{ steps.build.outputs.zip_sha256 }}
+    env:
+      SDK_VERSION: ${{ inputs.version }}
+      SOURCE_COMMIT: ${{ github.sha }}
+      MAKE_DRAFT: ${{ inputs.draft }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          if ($env:SDK_VERSION -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z') {
+            throw 'Version must be stable x.y.z.'
+          }
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $sdkVersion = '1.4.350.0'
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk-windows-X64-1.4.350.0.exe'
+          $sdkRoot = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$sdkVersion/windows/vulkansdk-windows-X64-$sdkVersion.exe" -OutFile $installer
+          $arguments = @('--root', ('"' + $sdkRoot + '"'), '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1')
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer failed: $($process.ExitCode)." }
+          $glslc = Join-Path $sdkRoot 'Bin/glslc.exe'
+          if (-not (Test-Path -LiteralPath $glslc)) { throw "Expected shader compiler was not installed: $glslc" }
+          "VULKAN_SDK=$sdkRoot" >> $env:GITHUB_ENV
+          "$sdkRoot/Bin" >> $env:GITHUB_PATH
+      - name: Build verified SDK
+        id: build
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'sdk-feed'
+          ./tools/Make-NewNuGet.ps1 -Version $env:SDK_VERSION -SourceCommit $env:SOURCE_COMMIT -FeedRoot $feed
+          $output = Join-Path $env:RUNNER_TEMP 'sdk-assets'
+          $arguments = @{
+            FeedRoot = $feed
+            OutputDirectory = $output
+            Version = $env:SDK_VERSION
+            Commit = $env:SOURCE_COMMIT
+          }
+          if ($env:MAKE_DRAFT -ceq 'true') { $arguments.Draft = $true }
+          ./tools/New-SdkReleaseAssets.ps1 @arguments
+          $manifest = Get-Content (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json
+          "zip_sha256=$($manifest.Sha256)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-assets-${{ github.run_id }}
+          path: ${{ runner.temp }}/sdk-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-consumer:
+    needs: pack
+    runs-on: ubuntu-latest
+    env:
+      SDK_VERSION: ${{ inputs.version }}
+      SOURCE_COMMIT: ${{ github.sha }}
+      EXPECTED_ZIP_SHA256: ${{ needs.pack.outputs.zip_sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-assets-${{ github.run_id }}
+          path: ${{ runner.temp }}/sdk-assets
+      - name: Verify release asset checksum
+        shell: pwsh
+        run: |
+          $manifest = Get-Content (Join-Path $env:RUNNER_TEMP 'sdk-assets/manifest.json') -Raw | ConvertFrom-Json
+          if ($manifest.Version -cne $env:SDK_VERSION -or $manifest.SourceCommit -ine $env:SOURCE_COMMIT) { throw 'Manifest version or source commit mismatch.' }
+          if ($manifest.Sha256 -ine $env:EXPECTED_ZIP_SHA256) { throw 'Manifest archive hash differs from Windows pack job.' }
+          $zip = Join-Path (Join-Path $env:RUNNER_TEMP 'sdk-assets') $manifest.Archive
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ($actual -ine $manifest.Sha256) { throw 'SDK ZIP checksum mismatch.' }
+          ./tools/Test-SdkReleaseLinux.ps1 -SdkZip $zip -Version $env:SDK_VERSION -Commit $env:SOURCE_COMMIT
+
+  draft:
+    if: ${{ inputs.draft }}
+    needs: [core, windows, pack, linux-consumer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: sdk-release-v${{ inputs.version }}
+      cancel-in-progress: false
+    env:
+      SDK_VERSION: ${{ inputs.version }}
+      SOURCE_COMMIT: ${{ github.sha }}
+      EXPECTED_ZIP_SHA256: ${{ needs.pack.outputs.zip_sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-assets-${{ github.run_id }}
+          path: ${{ runner.temp }}/sdk-assets
+      - name: Check release name is unused
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v${SDK_VERSION}"
+          releases=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" --jq '.[].tag_name')
+          if printf '%s\n' "$releases" | grep -Fxq "$tag"; then echo "Release $tag already exists." >&2; exit 1; fi
+          refs=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if printf '%s\n' "$refs" | grep -Fxq "refs/tags/$tag"; then echo "Tag $tag already exists." >&2; exit 1; fi
+          manifest="$RUNNER_TEMP/sdk-assets/manifest.json"
+          zip="$RUNNER_TEMP/sdk-assets/Gubb-SDK-${SDK_VERSION}.zip"
+          test -f "$manifest" && test -f "$zip"
+          jq -e --arg version "$SDK_VERSION" --arg commit "$SOURCE_COMMIT" --arg hash "$EXPECTED_ZIP_SHA256" '.Version == $version and .SourceCommit == $commit and (.Sha256 | ascii_downcase) == ($hash | ascii_downcase)' "$manifest" >/dev/null
+          actual=$(sha256sum "$zip" | cut -d' ' -f1)
+          test "${actual,,}" = "${EXPECTED_ZIP_SHA256,,}"
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/sdk-assets"
+          gh release create "v${SDK_VERSION}" \
+            "$assets/Gubb-SDK-${SDK_VERSION}.zip" \
+            "$assets/manifest.json" \
+            "$assets/SHA256SUMS.txt" \
+            --draft --target "$SOURCE_COMMIT" \
+            --title "Gubb ${SDK_VERSION}" \
+            --notes-file "$assets/release-notes.md"

@@ -5,30 +5,34 @@ Builds and verifies a local Gubb SDK package set and optional SDK ZIP.
 .DESCRIPTION
 Requires PowerShell 7.4 or later on Windows, the .NET 10 SDK selected by
 global.json, Git, and Vulkan SDK glslc. NuGet.org is used for dependencies.
-The builder packages local main at startup. Commit or merge the intended
-source to local main before running it.
+The builder packages local main by default. Use -SourceCommit to select an
+exact commit instead.
 
-Use -Version 0.8.1 for the public SDK ZIP. Use a fresh, short -FeedRoot
+Use a stable -Version such as 0.8.2 for the public SDK ZIP. Use a fresh, short -FeedRoot
 directory outside the repository. The builder writes packages, receipts and
 the SDK ZIP there. It does not upload anything.
 
 .EXAMPLE
-./tools/Make-NewNuGet.ps1 -Version 0.8.1 -FeedRoot ../GubbRelease
+./tools/Make-NewNuGet.ps1 -Version 0.8.2 -FeedRoot ../GubbRelease
 
 Builds the public SDK from local main and writes the packages and SDK ZIP to
 the external GubbRelease directory.
 
 .PARAMETER Version
-Package version, including 0.8.1 for the public SDK ZIP.
+Package version. Stable x.y.z versions also produce the versioned SDK ZIP.
 
 .PARAMETER FeedRoot
 Output directory for local packages, receipts and SDK ZIP. Defaults to the
 GubbNuGet directory beside the checkout.
+
+.PARAMETER SourceCommit
+Local Git commit or ref to package. Defaults to refs/heads/main.
 #>
 [CmdletBinding()]
 param(
     [string] $Version,
-    [string] $FeedRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\GubbNuGet'))
+    [string] $FeedRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\GubbNuGet')),
+    [string] $SourceCommit = 'refs/heads/main'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,8 +58,7 @@ $cachePath = Join-Path $scratchPath 'nuget-packages'
 $httpCachePath = Join-Path $scratchPath 'nuget-http-cache'
 $verificationPath = Join-Path $scratchPath 'verification'
 $nugetConfigPath = Join-Path $scratchPath 'NuGet.Config'
-$stableSdkVersion = '0.8.1'
-$sdkZipPath = Join-Path $feedRootPath "Gubb-SDK-$stableSdkVersion.zip"
+$sdkZipPath = $null
 $publishedArchives = [System.Collections.Generic.List[object]]::new()
 $rollbackIssues = [System.Collections.Generic.List[string]]::new()
 $worktreeAdded = $false
@@ -207,16 +210,17 @@ function Test-ScratchWithinStaging {
 try {
     if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) { throw "Source root not found: $sourceRoot" }
     # Capture main once; all package builds and proof inputs use this immutable commit.
-    $sourceCommit = Invoke-Git -Arguments @('rev-parse', '--verify', 'refs/heads/main^{commit}')
-    if ($sourceCommit -notmatch '^[0-9a-f]{40,64}$') { throw "Could not resolve local refs/heads/main to a commit: $sourceCommit" }
+    $sourceCommit = Invoke-Git -Arguments @('rev-parse', '--verify', '--end-of-options', "$SourceCommit^{commit}")
+    if ($sourceCommit -notmatch '^[0-9a-f]{40,64}$') { throw "Could not resolve source commit '$SourceCommit': $sourceCommit" }
 
-    $isStableSdk = $Version -ceq $stableSdkVersion
     if ($Version) {
-        if (-not $isStableSdk -and $Version -cnotmatch $versionPattern) { throw "Version must be 0.8.1 or canonical 0.1.0-dev.<series>.<revision>: $Version" }
+        if ($Version -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z' -and $Version -cnotmatch $versionPattern) { throw "Version must be a stable x.y.z or canonical 0.1.0-dev.<series>.<revision>: $Version" }
+        $isStableSdk = $Version -cnotmatch '-'
     } else {
         $Version = Get-NextVersion -PackageDirectory $packagesPath
         $isStableSdk = $false
     }
+    $sdkZipPath = Join-Path $feedRootPath "Gubb-SDK-$Version.zip"
     $candidateFeed = if ($isStableSdk) { Join-Path $scratchPath 'kit/packages' } else { Join-Path $scratchPath 'candidate' }
     Assert-NoTargetCollision -PackageDirectory $packagesPath -TargetVersion $Version
     if ($isStableSdk -and (Test-Path -LiteralPath $sdkZipPath)) { throw "SDK archive path is already occupied; no SDK files were published: $sdkZipPath" }
@@ -261,7 +265,11 @@ try {
                 $kitStarter = Join-Path $kitRoot 'starter'
                 New-Item -ItemType Directory -Path $kitStarter | Out-Null
                 New-GubbPreparedStarter -SourceRoot $worktreePath -Destination $kitStarter -Version $Version | Out-Null
-                Copy-Item -LiteralPath (Join-Path $worktreePath 'tools/SDK-README.md') -Destination (Join-Path $kitRoot 'README.md')
+                $sdkReadme = Get-Content -LiteralPath (Join-Path $worktreePath 'tools/SDK-README.md') -Raw
+                $versionMatch = [regex]::Match($sdkReadme, '(?m)^# Gubb SDK ([0-9]+\.[0-9]+\.[0-9]+)\r?$')
+                if (-not $versionMatch.Success) { throw 'SDK README is missing its stable version heading.' }
+                $sdkReadme = $sdkReadme.Replace($versionMatch.Groups[1].Value, $Version)
+                Set-Content -LiteralPath (Join-Path $kitRoot 'README.md') -Value $sdkReadme -NoNewline
                 Copy-Item -LiteralPath (Join-Path $worktreePath 'LICENSE') -Destination $kitRoot
                 Copy-Item -LiteralPath (Join-Path $worktreePath 'THIRD-PARTY-NOTICES.txt') -Destination $kitRoot
                 foreach ($noticeRoot in @('src/Gubb.Assets/THIRD-PARTY-NOTICES', 'src/Gubb.Html/THIRD-PARTY-NOTICES', 'src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES')) {
