@@ -14,38 +14,29 @@
   gap: 8px;
   width: 536px;
 }
-#tool-row { height: 38px; }
-#pencil, #eraser { width: 92px; height: 36px; }
+#pencil, #eraser { width: 92px; }
 #selection {
   display: block;
   width: 536px;
-  height: 26px;
   margin-top: 10px;
   margin-bottom: 8px;
-  font-size: 15px;
 }
 #brush-row {
-  height: 36px;
   margin-bottom: 14px;
 }
-#brush-width-label { width: 120px; height: 34px; }
+#brush-width-label { width: 120px; }
 #brush-width {
-  box-sizing: content-box;
   width: 180px;
-  height: 34px;
   min-width: 0px;
-  padding: 0px;
-  border-width: 0px;
-  border-style: none;
-  background-color: transparent;
-  box-shadow: none;
-  appearance: auto;
 }
-#clear { width: 84px; height: 34px; }
-#save-bmp { width: 92px; height: 34px; }
+#clear { width: 84px; }
+#save-bmp { width: 92px; }
 #palette {
-  height: 36px;
   margin-bottom: 16px;
+}
+#palette > .paint-swatch {
+  width: 68px;
+  min-width: 68px;
 }
 #canvas-frame {
   display: block;
@@ -73,6 +64,5 @@
 #status {
   display: block;
   width: 536px;
-  height: 24px;
   margin-top: 14px;
 }

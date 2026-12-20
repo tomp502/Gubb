@@ -1,100 +1,69 @@
 using System.Globalization;
-using System.Reflection;
-using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Hosting;
 using Gubb.Layout;
-using Gubb.Styling;
-using Gubb.Themes;
 using Gubb.Ui;
 
 namespace Gubb.JobsDesk;
 
-internal sealed class JobsDeskView : IDisposable
+internal sealed class JobsDeskView : UiForm
 {
     private const int DescriptionColumn = 0;
     private const int QuantityColumn = 1;
     private const int UnitPriceColumn = 2;
     private const int AmountColumn = 3;
     private const int ColumnCount = 4;
-    private const double MinimumViewportHeight = 1;
-    private readonly UiRoot _root = new();
-    private readonly PreparedUi _prepared;
-    private readonly DropDownList _customer;
-    private readonly UiElement _lineSlot;
-    private readonly Label _total;
-    private readonly Label _empty;
-    private readonly Label _validationMessage;
-    private readonly DataGrid _grid;
-    private QuoteDraft _draft;
+    private readonly IReadOnlyList<QuoteDraft> _drafts;
+    private DropDownList _customer = null!;
+    private Label _total = null!;
+    private Label _empty = null!;
+    private Label _validationMessage = null!;
+    private DataGrid _grid = null!;
+    private QuoteDraft _draft = null!;
 
     internal JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
+        : base("Gubb.JobsDesk.jobs-desk.gubb", new UiWindowOptions("Jobs Desk", 800, 550))
     {
         ArgumentNullException.ThrowIfNull(drafts);
         if (drafts.Count == 0) throw new ArgumentException("At least one quote draft is required.", nameof(drafts));
+        _drafts = drafts;
         _draft = drafts[0];
-        PreparedUi? prepared = null;
-        try
-        {
-            using Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gubb.JobsDesk.jobs-desk.gubb")
-                ?? throw new InvalidOperationException("The embedded compiled Jobs Desk UI resource is missing.");
-            CompiledUiDescription description = CompiledUiCodec.Read(stream);
-            prepared = CompiledUiLoader.PrepareForRoot(_root, description,
-                new Dictionary<string, EventHandler>(StringComparer.Ordinal)
-                {
-                    ["add-line"] = (_, _) => AddLine(),
-                    ["remove-line"] = (_, _) => RemoveSelectedLine()
-                });
-            _prepared = prepared;
-            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
-            _root.SetStyleSheets([prepared.StyleSheet]);
-            _root.AddChild(prepared.Instance);
-
-            UiInstance ui = prepared.Instance;
-            _customer = ui.Find<DropDownList>("customer")
-                ?? throw new InvalidOperationException("The authored Jobs Desk customer picker is missing.");
-            if (!_customer.ReplaceOptions(drafts.Select(draft =>
-                    new DropDownOption(draft.Customer.Name, draft.Customer.Id)), 0))
-                throw new InvalidOperationException("The Jobs Desk customer options changed while being initialised.");
-            _lineSlot = ui.Find<UiElement>("line-slot")
-                ?? throw new InvalidOperationException("The authored Jobs Desk line viewport slot is missing.");
-            _empty = ui.Find<Label>("empty-state")
-                ?? throw new InvalidOperationException("The authored Jobs Desk empty-state label is missing.");
-            _total = ui.Find<Label>("quote-total")
-                ?? throw new InvalidOperationException("The authored Jobs Desk total label is missing.");
-            _validationMessage = ui.Find<Label>("validation-message")
-                ?? throw new InvalidOperationException("The authored Jobs Desk validation message is missing.");
-            _grid = ui.Find<DataGrid>("line-grid")
-                ?? throw new InvalidOperationException("The authored Jobs Desk data grid is missing.");
-            _grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-            _grid.CommitOnCellClick = true;
-            _customer.SelectionChanged += (_, args) =>
-            {
-                if (args.NewValue is null || args.NewValue == _draft.Customer.Id) return;
-                QuoteDraft? selected = drafts.FirstOrDefault(draft => draft.Customer.Id == args.NewValue);
-                if (selected is not null) ShowDraft(selected);
-            };
-            _grid.CellValidating += (_, args) => ValidateCell(args);
-            _grid.CellChanged += (_, args) => ApplyCellChange(args);
-            PopulateGrid(_draft);
-            UpdateEmptyState();
-            UpdateSummary();
-        }
-        catch
-        {
-            try { _root.Dispose(); }
-            finally { prepared?.Dispose(); }
-            throw;
-        }
     }
 
-    internal UiRoot Root => _root;
+    protected override IReadOnlyDictionary<string, EventHandler> GetEventHandlers() =>
+        new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        {
+            ["add-line"] = (_, _) => AddLine(),
+            ["remove-line"] = (_, _) => RemoveSelectedLine()
+        };
 
-    internal void MeasureViewportHeight()
+    protected override void OnLoad(UiWindow window)
     {
-        if (!_root.TryGetLayoutBounds(_lineSlot, out LayoutBox box)) return;
-        double height = box.ContentBox.Height;
-        if (!double.IsFinite(height)) return;
-        _grid.SetAllocatedHeight(Math.Max(MinimumViewportHeight, height));
+        _customer = GetControl<DropDownList>("customer");
+        _empty = GetControl<Label>("empty-state");
+        _total = GetControl<Label>("quote-total");
+        _validationMessage = GetControl<Label>("validation-message");
+        _grid = GetControl<DataGrid>("line-grid");
+
+        if (!_customer.ReplaceOptions(_drafts.Select(draft =>
+                new DropDownOption(draft.Customer.Name, draft.Customer.Id)), 0))
+            throw new InvalidOperationException("The Jobs Desk customer options changed while being initialised.");
+
+        _grid.CommitOnCellClick = true;
+        _customer.SelectionChanged += (_, args) =>
+        {
+            if (args.NewValue is null || args.NewValue == _draft.Customer.Id) return;
+            QuoteDraft? selected = _drafts.FirstOrDefault(draft => draft.Customer.Id == args.NewValue);
+            if (selected is not null) ShowDraft(selected);
+        };
+        _grid.CellValidating += (_, args) => ValidateCell(args);
+        _grid.CellChanged += (_, args) => ApplyCellChange(args);
+        PopulateGrid(_draft);
+        UpdateEmptyState();
+        UpdateSummary();
+
+        IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
+        if (testing is not null) Own(testing);
     }
 
     private void AddLine()
@@ -266,6 +235,4 @@ internal sealed class JobsDeskView : IDisposable
     }
 
     private void UpdateSummary() => _total.Text = QuoteDraft.FormatAmount(_draft.Total);
-
-    public void Dispose() => _root.Dispose();
 }

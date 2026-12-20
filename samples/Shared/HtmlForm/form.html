@@ -1,10 +1,10 @@
 <style>
-  :where(#app), :where(#app) > *, :where(#panels), :where(#panels) *, :where(#paragraph), :where(#paragraph) *, :where(#change), :where(#progress-row), :where(#progress-row) > *, :where(#status) { display: block; box-sizing: content-box; width: auto; height: auto; }
   #app { padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; }
+  #app > label { display: block; }
   #heading { font-size: 22px; height: 30px; margin-bottom: 8px; }
   #layout { display: flex; flex-direction: column; height: 430px; width: 100%; max-width: 960px; box-sizing: border-box; gap: 8px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px; border-left-style: solid; border-right-style: solid; border-top-style: solid; border-bottom-style: solid; }
   #panels { display: flex; flex-direction: row; gap: 12px; flex-basis: 214px; flex-grow: 1; flex-shrink: 1; min-height: 194px; }
-  .panel { display: flex; flex-direction: column; gap: 6px; flex-basis: 0px; flex-grow: 1; flex-shrink: 1; min-width: 0px; min-height: 0px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px; border-left-style: solid; border-right-style: solid; border-top-style: solid; border-bottom-style: solid; }
+  .panel { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; flex-basis: 0px; flex-grow: 1; flex-shrink: 1; min-width: 0px; min-height: 0px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px; border-left-style: solid; border-right-style: solid; border-top-style: solid; border-bottom-style: solid; }
   .panel-title { font-size: 14px; flex-shrink: 0; min-height: 0px; }
   .row { display: flex; flex-direction: row; align-items: center; gap: 6px; height: 42px; flex-basis: 42px; flex-shrink: 0; min-height: 0px; }
   .progress-row { display: flex; flex-direction: row; align-items: center; gap: 6px; height: 32px; flex-basis: 32px; flex-shrink: 0; min-height: 0px; }
@@ -59,7 +59,7 @@
         </select>
         <label id="selection-echo" class="echo">Selection changes appear here.</label>
         <div id="natural-column-demo" class="natural-column-demo">
-          <label id="echo" class="echo">Read keeps this instance's value separate.</label>
+          <label id="echo" class="echo">Read shows this instance's value.</label>
           <label id="natural-column-detail" class="echo">This column keeps its children's natural height.</label>
         </div>
       </div>
@@ -86,10 +86,10 @@
           <option value="ember">Ember</option>
         </select>
         <label id="selection-echo" class="echo">Selection changes appear here.</label>
-        <label id="echo" class="echo">Read keeps this instance's value separate.</label>
+        <label id="echo" class="echo">Read shows this instance's value.</label>
       </div>
     </div>
-    <div id="paragraph">One measured paragraph has <span id="outer-span" class="warm">two <span id="inner-span" class="cool">nested colour</span> spans</span> and <span id="last-span" class="cool">another span</span>. Resize to wrap this text.</div>
+    <div id="paragraph">One measured paragraph has <span id="outer-span" class="warm">two <span id="inner-span" class="cool">nested colour</span> spans</span> and <span id="last-span" class="cool">another span</span>. Use the horizontal scrollbar to read the full line, then change the layout to wrap it.</div>
     <button id="change" onclick="change-layout">Change font, width and alignment / restore authored values</button>
     <div id="progress-row" class="progress-row">
       <label id="progress-label" class="progress-label">Progress</label>

@@ -46,14 +46,43 @@ public sealed class ListViewSnapshotAcceptanceTests
     public void NarrowLaidOutListViewCanResizeAtItsVisibleDividerAndScrollHorizontally()
     {
         using var root = new UiRoot();
-        var view = new ListView([new ListViewColumn("Name", 70), new ListViewColumn("Value", 100)]);
-        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+        var view = new ListView([new ListViewColumn("Name", 70), new ListViewColumn("Value", 100)]) { Id = "resizable-list" };
         view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
         var item = new ListViewItem(["Alpha", "one"]);
         view.AddItem(item);
         root.AddChild(view);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+
+        var wideViewport = new LogicalBounds(0, 0, 360, 200);
+        coordinator.Update(wideViewport);
+        Assert.That(view.TryGetEffectiveStyle(LayoutProperties.Width, out EffectiveStyle<LayoutLength> defaultWidth), Is.True);
+        Assert.That(defaultWidth.Value, Is.EqualTo(LayoutLength.Percentage(100)));
+        Assert.That(defaultWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+        Assert.That(root.TryGetLayoutBounds(view, out LayoutBox defaultLayout), Is.True);
+        Assert.That(defaultLayout.BorderBox.Width, Is.EqualTo(wideViewport.Width));
+
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#resizable-list", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(92))))
+        ])]);
         coordinator.Update(Viewport);
+        Assert.That(view.TryGetEffectiveStyle(LayoutProperties.Width, out EffectiveStyle<LayoutLength> authoredWidth), Is.True);
+        Assert.That(authoredWidth.Value, Is.EqualTo(LayoutLength.Pixels(92)));
+        Assert.That(authoredWidth.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(root.TryGetLayoutBounds(view, out LayoutBox authoredLayout), Is.True);
+        Assert.That(authoredLayout.BorderBox.Width, Is.EqualTo(92));
+
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(128));
+        coordinator.Update(wideViewport);
+        Assert.That(root.TryGetLayoutBounds(view, out LayoutBox localLayout), Is.True);
+        Assert.That(localLayout.BorderBox.Width, Is.EqualTo(128));
+        Assert.That(view.LocalStyle.Clear(LayoutProperties.Width), Is.True);
+        coordinator.Update(Viewport);
+        Assert.That(view.TryGetEffectiveStyle(LayoutProperties.Width, out authoredWidth), Is.True);
+        Assert.That(authoredWidth.Value, Is.EqualTo(LayoutLength.Pixels(92)));
+        Assert.That(authoredWidth.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(root.TryGetLayoutBounds(view, out authoredLayout), Is.True);
+        Assert.That(authoredLayout.BorderBox.Width, Is.EqualTo(92));
 
         Assert.That(coordinator.TryGetDisplayPlacement(view.Header, out LogicalBounds header, out _, requireEnabled: false), Is.True);
         double dividerX = header.X + view.CurrentColumnWidths[0];

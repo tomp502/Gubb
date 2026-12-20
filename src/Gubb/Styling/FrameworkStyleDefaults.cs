@@ -20,6 +20,7 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> ControlFontSize = Read("control-font-size", StyleProperties.FontSize);
     internal static readonly StyleDeclaration<RgbColor> DataGridValidationForeground = Read("data-grid-validation-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<LayoutLength> DataGridWidth = Read("data-grid-width", LayoutProperties.Width);
+    internal static readonly StyleDeclaration<LayoutLength> ListViewWidth = Read("listview-width", LayoutProperties.Width);
     internal static readonly StyleDeclaration<LayoutLength> DataGridRowHeight = Read("data-grid-row-height", StyleProperties.DataGridRowHeight);
     internal static readonly StyleDeclaration<LayoutLength> DataGridHeaderHeight = Read("data-grid-header-height", StyleProperties.DataGridHeaderHeight);
     internal static readonly StyleDeclaration<LayoutLength> DataGridScrollBarThickness = Read("data-grid-scrollbar-thickness", StyleProperties.DataGridScrollBarThickness);

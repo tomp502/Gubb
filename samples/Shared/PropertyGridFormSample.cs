@@ -8,6 +8,7 @@ namespace Gubb.Playground;
 
 internal sealed class PropertyGridFormSample : IDisposable
 {
+    private const double ActionRowHeight = 40;
     private readonly UiRoot _root = new();
     private readonly PropertyGrid _grid;
     private readonly Label _eventReadout = new() { Text = "Resize the window to change the available grid height." };
@@ -113,9 +114,9 @@ internal sealed class PropertyGridFormSample : IDisposable
         actions.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         actions.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
         actions.LocalStyle.Set(LayoutProperties.Gap, 8d);
-        actions.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
-        actions.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(40));
-        actions.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(40));
+        actions.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(ActionRowHeight));
+        actions.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(ActionRowHeight));
+        actions.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(ActionRowHeight));
         actions.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         SetFixedHeight(_applyValues, 38);
         _applyValues.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
@@ -170,7 +171,7 @@ internal sealed class PropertyGridFormSample : IDisposable
         void UpdateAllocatedHeight(object? sender, EventArgs args)
         {
             if (window.Geometry is not { } geometry) return;
-            double fixedVerticalChrome = 34 + 24 + 40 + (_testProof ? 48 : 0) + (_testProof ? 7 : 3) * 8 + 2 * 16;
+            double fixedVerticalChrome = 34 + 24 + ActionRowHeight + (_testProof ? 48 : 0) + (_testProof ? 7 : 3) * 8 + 2 * 16;
             double height = Math.Max(32, geometry.ContentBounds.Height - fixedVerticalChrome);
             _grid.SetAllocatedHeight(height);
             _grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));

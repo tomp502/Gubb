@@ -15,6 +15,9 @@
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>Gubb.Project.Tests</_Parameter1>
     </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>Gubb.UiPilot.Runner</_Parameter1>
+    </AssemblyAttribute>
     <EmbeddedResource Include="HtmlEntities.json" />
     <ProjectReference Include="..\Gubb\Gubb.csproj" />
     <None Update="THIRD-PARTY-NOTICES/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

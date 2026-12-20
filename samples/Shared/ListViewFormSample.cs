@@ -25,7 +25,6 @@ internal sealed class ListViewFormSample : IDisposable
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
             var list = Find<ListView>("listview");
-            list.LocalStyle.Clear(LayoutProperties.Width);
             list.CheckBoxes = true;
             list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(210));
             var selection = Find<Label>("list-view-selection");

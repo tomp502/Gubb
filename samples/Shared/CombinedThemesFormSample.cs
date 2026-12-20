@@ -60,13 +60,11 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private readonly ScrollPanel _demoScroll;
     private readonly Dictionary<string, UiElement> _pages = new(StringComparer.Ordinal);
     private PreparedUi? _preparedControlsLifetime;
-    private readonly StyleSheet _layoutSheet;
     private CombinedThemesDialogSample? _openChild;
     private bool _applyingTheme;
     private readonly bool _messageBoxTestProof;
     private readonly bool _captionThemeSwitchTestProof;
     private bool _closing;
-    private bool _openRequested;
     private int _themeIndex = 1;
     private int _clicks;
     private UiWindow? _messageDialogOwner;
@@ -83,7 +81,8 @@ internal sealed class CombinedThemesFormSample : IDisposable
 
     internal void ToggleTabsExpanded()
     {
-        SelectControl("expander");
+        if (_search.Text.Length != 0) _search.Text = string.Empty;
+        _navigator.SelectedNode = _navigator.FindNode("expander");
         _layoutExpander.IsExpanded = !_layoutExpander.IsExpanded;
     }
 
@@ -100,7 +99,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
             if (_themeIndex < 0) throw new InvalidOperationException("The combined theme gallery does not include Windows XP Blue.");
         }
         CompiledUiDescription description = LoadDescription();
-        _layoutSheet = LoadLayout(description);
         Root.AddClass("gubb-surface");
         Menu = new ContextMenuFormSample(Root, includeEditorViews: false);
         var preparedControls = PrepareAuthoredControls(description);
@@ -120,9 +118,9 @@ internal sealed class CombinedThemesFormSample : IDisposable
         _layoutExpander = preparedControls.Expander;
         _demoScroll = preparedControls.DemoScroll;
         foreach (var page in preparedControls.Pages) _pages.Add(page.Key, page.Value);
-        BuildTree(_layoutSheet);
+        BuildTree();
         Root.SetThemeStyleSheets([_themes[_themeIndex].Sheet]);
-        Root.SetStyleSheets([_layoutSheet]);
+        Root.SetStyleSheets([_preparedControlsLifetime!.StyleSheet]);
         _themeSelect.SelectedIndex = _themeIndex;
         _themeSelect.SelectionChanged += (_, args) => SetTheme(args.NewIndex);
         _search.TextChanged += (_, _) => RebuildControlTree();
@@ -162,13 +160,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private void UpdateAppearanceReadout()
     {
         if (!Root.IsDisposed) _themeReadout.Text = $"Theme: {_themes[_themeIndex].Name}";
-    }
-
-    internal bool TakeOpenRequest()
-    {
-        bool requested = _openRequested;
-        _openRequested = false;
-        return requested;
     }
 
     internal CombinedThemesDialogSample CreateDialog()
@@ -251,8 +242,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
 
     private void RequestOpen()
     {
-        if (OpenRequested is null) _openRequested = true;
-        else OpenRequested.Invoke();
+        OpenRequested?.Invoke();
     }
 
     private void ShowMenusPage()
@@ -335,11 +325,11 @@ internal sealed class CombinedThemesFormSample : IDisposable
         _preparedControlsLifetime = null;
     }
 
-    private void BuildTree(StyleSheet layoutSheet)
+    private void BuildTree()
     {
         try
         {
-            BuildTreeCore(layoutSheet);
+            BuildTreeCore();
         }
         catch (Exception failure)
         {
@@ -361,7 +351,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         }
     }
 
-    private void BuildTreeCore(StyleSheet layoutSheet)
+    private void BuildTreeCore()
     {
         foreach (UiElement menuChild in new UiElement[] { (UiElement)Menu.Status, Menu.Target, Menu.Restore })
             Root.RemoveChild(menuChild);
@@ -494,14 +484,11 @@ internal sealed class CombinedThemesFormSample : IDisposable
         UpdateSwatchReadout();
         colourField.Editor.TextChanged += (_, _) => UpdateSwatchReadout();
 
-        UiElement fileBrowserSlot = instance.Find<UiElement>("gallery-file-browser")
-            ?? throw new InvalidDataException("The FileBrowser starter slot is missing.");
-        if (fileBrowserSlot.Parent is not UiElement parent || !parent.RemoveChild(fileBrowserSlot))
-            throw new InvalidDataException("The FileBrowser starter slot could not be replaced.");
-        fileBrowserSlot.Dispose();
+        UiElement fileBrowserFrame = instance.Find<UiElement>("gallery-file-browser-frame")
+            ?? throw new InvalidDataException("The FileBrowser frame is missing.");
         var fileBrowser = new UiFileBrowser(AppContext.BaseDirectory) { Id = "gallery-file-browser" };
         fileBrowser.AddClass("combined-gallery-browser-frame");
-        parent.AddChild(fileBrowser);
+        fileBrowserFrame.AddChild(fileBrowser);
     }
 
     private sealed class GalleryBindingModel : INotifyPropertyChanged
@@ -548,9 +535,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
         return CompiledUiCodec.Read(stream);
     }
 
-    private static StyleSheet LoadLayout(CompiledUiDescription description) =>
-        CompiledUiLoader.LoadStyleSheet(description, CompiledUiRegistry.CreateDefault());
-
     private static Exception Combine(Exception? accumulated, Exception next) =>
         accumulated is null ? next : new AggregateException(accumulated, next);
 
@@ -570,6 +554,9 @@ internal sealed class CombinedThemesFormSample : IDisposable
                 "Gubb is a native GUI toolkit with HTML and CSS authoring."),
             ["counter"] = (_, _) => _counter.Caption = $"Clicks: {++_clicks}",
             ["gallery-split-save"] = (_, _) => SetSplitButtonStatus("Save"),
+            ["gallery-toolbar-refresh"] = (_, _) => SetStatus("Preview toolbar: Refreshed."),
+            ["gallery-toolbar-open"] = (_, _) => SetStatus("Preview toolbar: Open selected."),
+            ["gallery-toolbar-save"] = (_, _) => SetStatus("Preview toolbar: Saved."),
             ["disable-scroll"] = (_, _) =>
             {
                 bool enabled = !_demoScroll.Viewport.IsEnabled;
@@ -586,17 +573,16 @@ internal sealed class CombinedThemesFormSample : IDisposable
                     readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
             }
         };
-        var preparedDescription = new CompiledUiDescription(description.Nodes, [], description.RootNodeIndex);
         PreparedUi? prepared = null;
         try
         {
-            prepared = CompiledUiLoader.PrepareForRoot(Root, preparedDescription, handlers);
+            prepared = CompiledUiLoader.PrepareForRoot(Root, description, handlers);
             UiInstance instance = prepared.Instance;
             galleryInstance = instance;
             ToolBar toolbar = Required<ToolBar>(instance, "combined-toolbar");
             ScrollPanel scrollPanel = Required<ScrollPanel>(instance, "combined-scroll-panel");
             _ = Required<UiElement>(instance, "combined-preview");
-            TabView tabs = Required<TabView>(instance, "combined-tabs");
+            Required<TabView>(instance, "combined-tabs");
             Expander expander = Required<Expander>(instance, "gallery-expander");
             expander.HeaderButton.Id = "gallery-expander-header";
             Button openDialog = Required<Button>(instance, "open-dialog-button");
@@ -613,14 +599,12 @@ internal sealed class CombinedThemesFormSample : IDisposable
             TextBox search = Required<TextBox>(instance, "gallery-control-search");
             TreeView navigator = Required<TreeView>(instance, "gallery-control-tree");
             navigator.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            scrollPanel.UseAllocatedHeight();
+            TreeView previewTree = Required<TreeView>(instance, "gallery-tree");
+            previewTree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
             DropDownList themeSelect = Required<DropDownList>(instance, "gallery-theme-select");
             ScrollPanel demoScroll = Required<ScrollPanel>(instance, "gallery-scroll");
             demoScroll.VerticalScrollBar.Id = "gallery-scroll-bar";
-            if (tabs.PageCount != 2 || toolbar.Children.OfType<Button>().Count() != 2)
-                throw new InvalidDataException("The authored Gallery must retain its two TabView pages and two direct header actions.");
-            if (Required<ListBox>(instance, "gallery-list-box").Tag != "ul")
-                throw new InvalidDataException("The showcase ListBox must retain its authored ul item grammar.");
+            Required<ListBox>(instance, "gallery-list-box");
             Required<TextEditor>(instance, "gallery-editor-highlighted").Highlighting =
                 TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp, TextEditorHighlightingPalette.Dark);
             var pages = GalleryEntries.ToDictionary(entry => entry.Key,
@@ -672,17 +656,15 @@ internal sealed class CombinedThemesDialogSample : IDisposable
     {
         _owner = owner;
         CompiledUiDescription description = LoadDialogDescription();
-        StyleSheet dialogStyles = CompiledUiLoader.LoadStyleSheet(description, CompiledUiRegistry.CreateDefault());
         PreparedUi? prepared = null;
         try
         {
-            prepared = CompiledUiLoader.PrepareForRoot(Root,
-                new CompiledUiDescription(description.Nodes, [], description.RootNodeIndex));
+            prepared = CompiledUiLoader.PrepareForRoot(Root, description);
             UiInstance instance = prepared.Instance;
             _text = Required<TextBox>(instance, "gallery-dialog-text");
             _accept = Required<Button>(instance, "gallery-dialog-accept");
             _cancel = Required<Button>(instance, "gallery-dialog-cancel");
-            Root.SetStyleSheets([dialogStyles]);
+            Root.SetStyleSheets([prepared.StyleSheet]);
             Root.SetThemeStyleSheets([initialTheme]);
             Root.AddChild(instance);
             _prepared = prepared;

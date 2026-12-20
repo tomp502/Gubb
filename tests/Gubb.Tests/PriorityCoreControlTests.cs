@@ -453,8 +453,8 @@ public sealed class PriorityCoreControlTests
             [new DataGridColumn("First", 120), new DataGridColumn("Second", 120)],
             Enumerable.Range(0, 40).Select(row => (IReadOnlyList<string>)[$"a{row}", $"b{row}"]));
 
-        Assert.That(grid.TestingCellDisplayCount, Is.EqualTo(grid.TestingRealisedRowCount * 2));
-        Assert.That(grid.TestingRealisedRowCount, Is.LessThan(40));
+        Assert.That(grid.TestingRealisedRowCount, Is.Zero);
+        Assert.That(grid.TestingCellDisplayCount, Is.Zero);
         Assert.That(grid.TestingRealisedCellControlCount, Is.EqualTo(grid.TestingCellDisplayCount));
         Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
         Assert.That(grid.SelectCell(12, 1, beginEdit: true), Is.True);
@@ -471,16 +471,32 @@ public sealed class PriorityCoreControlTests
     [TestCase(1)]
     [TestCase(10_000)]
     [TestCase(100_000)]
-    public void DataGrid_realises_only_the_initial_viewport_rows(int rowCount)
+    public void DataGrid_waits_for_a_committed_allocation_before_realising_viewport_rows(int rowCount)
     {
+        var root = new UiRoot();
+        var column = new UiElement { Tag = "div" };
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(600));
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(320));
         var grid = new DataGrid([new DataGridColumn("Value", 120)],
             Enumerable.Range(0, rowCount).Select(row => (IReadOnlyList<string>)[row.ToString()]));
+        column.AddChild(grid);
+        root.AddChild(column);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
 
         Assert.That(grid.RowCount, Is.EqualTo(rowCount));
-        Assert.That(grid.TestingRealisedRowCount, Is.EqualTo(Math.Min(rowCount, 9)));
+        Assert.That(grid.TestingRealisedRowCount, Is.Zero);
         Assert.That(grid.TestingRealisedCellControlCount, Is.EqualTo(grid.TestingCellDisplayCount));
         Assert.That(grid.TestingCellDisplayCount, Is.EqualTo(grid.TestingRealisedRowCount));
         Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
+
+        coordinator.Update(new LogicalBounds(0, 0, 600, 320));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(grid, out LogicalBounds bounds, out _), Is.True);
+        Assert.That(bounds.Height, Is.EqualTo(254).Within(0.01));
+        Assert.That(grid.TestingRealisedRowCount, Is.EqualTo(Math.Min(rowCount, 9)));
     }
 
     [Test]

@@ -12,6 +12,9 @@ internal sealed class TabsThemesFormSample : IDisposable
     private readonly PreparedUi _prepared;
     private readonly TabView _tabs;
     private readonly Button _themeButton;
+    private readonly Button _selectOtherPage;
+    private readonly Button _setHeaderOverride;
+    private readonly Button _clearHeaderOverride;
     private readonly Label _themeState;
     private readonly (string Name, StyleSheet Sheet)[] _themes;
     private int _themeIndex = 0;
@@ -50,17 +53,27 @@ internal sealed class TabsThemesFormSample : IDisposable
             _root.AddChild(_prepared.Instance);
             _tabs = _prepared.Instance.Find<TabView>("tabs-theme-view")
                 ?? throw new InvalidOperationException("The authored Tabs themes TabView is missing.");
-            _tabs.PageCloseRequested += (_, args) => _tabs.RemovePage(args.Page);
+            _tabs.PageCloseRequested += (_, args) =>
+            {
+                if (!_tabs.RemovePage(args.Page)) return;
+
+                try { args.Page.Dispose(); }
+                finally { UpdatePageActionAvailability(); }
+            };
 
             _themeButton = _prepared.Instance.Find<Button>("tabs-theme-cycle")
                 ?? throw new InvalidOperationException("The authored theme cycle button is missing.");
             _themeButton.Click += (_, _) => SelectNextTheme();
-            (_prepared.Instance.Find<Button>("tabs-select-other-page")
-                ?? throw new InvalidOperationException("The authored select page button is missing.")).Click += (_, _) => SelectOtherPage();
-            (_prepared.Instance.Find<Button>("tabs-set-header-override")
-                ?? throw new InvalidOperationException("The authored header override button is missing.")).Click += (_, _) => SetHeaderOverride();
-            (_prepared.Instance.Find<Button>("tabs-clear-header-override")
-                ?? throw new InvalidOperationException("The authored clear header override button is missing.")).Click += (_, _) => ClearHeaderOverride();
+            _selectOtherPage = _prepared.Instance.Find<Button>("tabs-select-other-page")
+                ?? throw new InvalidOperationException("The authored select page button is missing.");
+            _selectOtherPage.Click += (_, _) => SelectOtherPage();
+            _setHeaderOverride = _prepared.Instance.Find<Button>("tabs-set-header-override")
+                ?? throw new InvalidOperationException("The authored header override button is missing.");
+            _setHeaderOverride.Click += (_, _) => SetHeaderOverride();
+            _clearHeaderOverride = _prepared.Instance.Find<Button>("tabs-clear-header-override")
+                ?? throw new InvalidOperationException("The authored clear header override button is missing.");
+            _clearHeaderOverride.Click += (_, _) => ClearHeaderOverride();
+            UpdatePageActionAvailability();
             _themeState = _prepared.Instance.Find<Label>("tabs-theme-state")
                 ?? throw new InvalidOperationException("The authored theme state label is missing.");
             SelectTheme();
@@ -101,6 +114,14 @@ internal sealed class TabsThemesFormSample : IDisposable
         Slider slider = scope.Find<Slider>($"{prefix}-slider") ?? throw new InvalidOperationException("The authored page slider is missing.");
         string pageName = prefix == "tabs-general-preferences" ? "First page" : "Second page";
         state.Text = $"{pageName} button clicked; slider {slider.Value}";
+    }
+
+    private void UpdatePageActionAvailability()
+    {
+        bool hasAtLeastTwoPages = _tabs.PageCount >= 2;
+        _selectOtherPage.IsEnabled = hasAtLeastTwoPages;
+        _setHeaderOverride.IsEnabled = hasAtLeastTwoPages;
+        _clearHeaderOverride.IsEnabled = hasAtLeastTwoPages;
     }
 
     private void SetHeaderOverride()

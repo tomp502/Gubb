@@ -11,18 +11,13 @@ internal sealed class PriceTable
     private const double PriceWidth = 112;
     private const double HeaderHeight = 32;
     private const double ScrollBarGutter = 14;
-    private readonly ScrollPanel _scroll = new(240);
+    private readonly ScrollPanel _scroll = new();
     private readonly UiElement _content = new() { Tag = "div" };
-    private readonly UiElement _bodySlot = new() { Tag = "div" };
     private readonly List<PriceRow> _rows = [];
     internal UiElement Root { get; } = new();
-    internal UiElement BodySlot => _bodySlot;
 
     internal PriceTable()
     {
-        Root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-        Root.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
-        Root.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         var header = Row();
         header.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         header.LocalStyle.Set(LayoutProperties.PaddingRight, ScrollBarGutter);
@@ -32,25 +27,15 @@ internal sealed class PriceTable
         AddPriceCell(header, "Price 3");
         Root.AddChild(header);
         _scroll.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        _scroll.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        _scroll.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        _scroll.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         _scroll.VerticalScrollBar.IsTabStop = false;
         _scroll.Content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-        _bodySlot.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        _bodySlot.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-        _bodySlot.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
-        _bodySlot.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
-        _bodySlot.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         _content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         _scroll.Content.AddChild(_content);
-        _bodySlot.AddChild(_scroll);
-        Root.AddChild(_bodySlot);
-    }
-
-    internal void SetViewportHeight(double? contentHeight)
-    {
-        if (contentHeight is not { } value || !double.IsFinite(value)) return;
-        double viewportHeight = Math.Max(1, value);
-        if (_scroll.ViewportHeight != viewportHeight) _scroll.ViewportHeight = viewportHeight;
+        Root.AddChild(_scroll);
     }
 
     internal void SetRows(IReadOnlyList<IReadOnlyList<string>> rows)

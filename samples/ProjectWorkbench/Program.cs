@@ -195,6 +195,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
             UiInstance ui = _prepared.Instance;
             _tree = ui.Find<TreeView>("tree")
                 ?? throw new InvalidOperationException("The authored TreeView is missing.");
+            _tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
             _editor = ui.Find<TextEditor>("editor")
                 ?? throw new InvalidOperationException("The authored text editor is missing.");
             _fixture = ui.Find<Label>("fixture")
@@ -294,17 +295,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         _findShortcut = Hotkeys.Register(window, new KeyChord(Hotkey.F, KeyModifiers.Control), OpenFind);
         _findNextShortcut = Hotkeys.Register(window, new KeyChord(Hotkey.F3, KeyModifiers.None), FindNextShortcut);
         _findPreviousShortcut = Hotkeys.Register(window, new KeyChord(Hotkey.F3, KeyModifiers.Shift), FindPreviousShortcut);
-        window.GeometryChanged += (_, _) => UpdateTreeViewportHeight();
-        UpdateTreeViewportHeight();
         window.Closed += (_, _) => CancelFolderLoad();
-    }
-
-    private void UpdateTreeViewportHeight()
-    {
-        if (!_root.TryGetLayoutBounds(_tree, out LayoutBox box)) return;
-        LayoutLength height = LayoutLength.Pixels(box.ContentBox.Height);
-        if (_tree.ViewportStyle.TryGet(LayoutProperties.Height, out LayoutLength current) && current == height) return;
-        _tree.ViewportStyle.Set(LayoutProperties.Height, height);
     }
 
     private void OpenFolder()

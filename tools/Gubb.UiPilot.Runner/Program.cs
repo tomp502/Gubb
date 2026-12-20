@@ -185,10 +185,12 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         return UsageError("The property-grid-form case requires the opted-in --property-grid-form --test-proof fixture.");
     if (caseName == "collections-acceptance" && childArguments is not ["--collections-acceptance"])
         return UsageError("The collections-acceptance case requires -- --collections-acceptance.");
-    if (caseName == "calculator-theme" && childArguments.Length != 0 && !IsLinuxCalculatorUiRoute(childArguments))
-        return UsageError("The Linux calculator-theme case accepts no child arguments or --frame gubb with optional --ui html|csharp; the sample selects its Vulkan renderer.");
-    if (caseName == "calculator-xp-caption" && !IsLinuxCalculatorUiRoute(childArguments))
-        return UsageError("The Linux calculator-xp-caption case requires --frame gubb, with optional --ui html|csharp; the native Wayland renderer is selected by the sample.");
+    if (caseName == "calculator-theme" &&
+        !IsWaylandCalculatorUiRoute(runnerArguments[2], childArguments, allowEmpty: true))
+        return UsageError("The Linux calculator-theme case accepts no child arguments or --frame gubb with an optional matching --ui html|xaml|csharp selection; the sample selects the Vulkan renderer.");
+    if (caseName == "calculator-xp-caption" &&
+        !IsWaylandCalculatorUiRoute(runnerArguments[2], childArguments, allowEmpty: false))
+        return UsageError("The Linux calculator-xp-caption case requires --frame gubb, with an optional matching --ui html|xaml|csharp selection; the sample selects the Vulkan renderer.");
     if (caseName == "gallery-themes" && childArguments is not ["--combined-themes"])
         return UsageError("The gallery-themes case requires -- --combined-themes.");
     if (caseName == "combined-gallery" && childArguments is not ["--combined-themes"])
@@ -474,8 +476,11 @@ else if (runnerArguments is [_, "--app", var executable])
     if (caseName == "button-space" && childArguments is not ["--button-semantics"])
         return UsageError("The button-space case requires the opted-in --button-semantics fixture.");
 
-    if ((caseName is "calculator-theme" or "calculator-xp-caption") && !IsCalculatorUiRoute(childArguments))
-        return UsageError($"The {caseName} case accepts no child arguments or --ui html|csharp --renderer gdi|vulkan --frame gubb.");
+    if (caseName == "calculator-theme" && childArguments.Length != 0 &&
+        !IsWindowsCalculatorUiRoute(executable, childArguments))
+        return UsageError("The calculator-theme case requires --renderer gdi|vulkan --frame gubb with an optional matching --ui html|xaml|csharp selection.");
+    if (caseName == "calculator-xp-caption" && !IsWindowsCalculatorUiRoute(executable, childArguments))
+        return UsageError($"The {caseName} case requires --renderer gdi|vulkan --frame gubb with an optional matching --ui html|xaml|csharp selection.");
 
     if (caseName == "calendar-date" && childArguments is not ["--html-form", "--date-picker-proof"])
         return UsageError("The calendar-date case requires the opted-in --html-form --date-picker-proof fixture.");
@@ -545,7 +550,7 @@ else if (runnerArguments is [_, "--app", var executable])
          ["--status-bar-band-form", "--min", "both", "--resize-proof-headroom"] or
          ["--status-bar-band-form", "--min", "both", "--resize-proof-headroom", "--renderer", "gdi"] or
          ["--status-bar-band-form", "--min", "both", "--resize-proof-headroom", "--renderer", "vulkan"]))
-        return UsageError("The status-bar-band case requires --status-bar-band-form --min both [--renderer vulkan|gdi] [--resize-proof-headroom].");
+        return UsageError("The status-bar-band case requires --status-bar-band-form --min both [--resize-proof-headroom] [--renderer vulkan|gdi].");
 
     if (caseName == "counter")
     {
@@ -800,7 +805,12 @@ else if (runnerArguments is [_, "--app", var executable])
     }
     else if (caseName == "status-bar-band" && childArguments.Contains("--resize-proof-headroom", StringComparer.Ordinal))
     {
-        var options = new GubbTestOptions { Arguments = childArguments, AllowInitialCaptionClick = true };
+        var options = new GubbTestOptions
+        {
+            Arguments = childArguments,
+            PlaceInPrimaryLeftThird = placeInPrimaryLeftThird,
+            AllowInitialCaptionClick = true
+        };
         run = async token =>
         {
             GubbTestReceipt receipt = await GubbTest.RunAsync(executable, StatusBarBandCase.RunLifecycleAsync, options, token);
@@ -1147,13 +1157,52 @@ static bool IsCalculatorUiRoute(string[] arguments)
         string value = arguments[i + 1];
         switch (arguments[i])
         {
-            case "--ui" when ui is null && value is ("html" or "csharp"): ui = value; break;
+            case "--ui" when ui is null && value is ("html" or "xaml" or "csharp"): ui = value; break;
             case "--renderer" when renderer is null && value is ("gdi" or "vulkan"): renderer = value; break;
             case "--frame" when frame is null && value == "gubb": frame = value; break;
             default: return false;
         }
     }
     return renderer is not null && frame is not null;
+}
+
+static bool IsWaylandCalculatorUiRoute(string executable, string[] arguments, bool allowEmpty)
+{
+    if (arguments is ["--frame", "gubb"])
+        return true;
+    if (allowEmpty && arguments.Length == 0)
+        return true;
+
+    if (arguments is not ["--ui", var selectedUi, "--frame", "gubb"])
+        return false;
+
+    if (selectedUi == "csharp")
+        return true;
+
+    return selectedUi == GetCalculatorAuthoredUi(executable);
+}
+
+static bool IsWindowsCalculatorUiRoute(string executable, string[] arguments)
+{
+    if (arguments.Length == 0 || !IsCalculatorUiRoute(arguments))
+        return false;
+
+    int uiIndex = Array.IndexOf(arguments, "--ui");
+    if (uiIndex < 0 || arguments[uiIndex + 1] == "csharp")
+        return true;
+
+    return arguments[uiIndex + 1] == GetCalculatorAuthoredUi(executable);
+}
+
+static string GetCalculatorAuthoredUi(string executable)
+{
+    string executableName = Path.GetFileName(executable);
+    if (executableName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        executableName = Path.GetFileNameWithoutExtension(executableName);
+
+    return executableName.EndsWith("Calculator.Xaml", StringComparison.OrdinalIgnoreCase)
+        ? "xaml"
+        : "html";
 }
 
 static string GetCalculatorRenderer(string[] arguments)
@@ -1215,9 +1264,6 @@ static async Task<(double DisplayLeft, double DisplayTop, double DisplayWidth, d
 }
 
 static bool IsAbsoluteLinuxPath(string path) => path.StartsWith('/') && !path.Contains('\0');
-
-static bool IsLinuxCalculatorUiRoute(string[] childArguments) => childArguments is
-    (["--frame", "gubb"] or ["--ui", "html", "--frame", "gubb"] or ["--ui", "csharp", "--frame", "gubb"]);
 
 static string? ValidateSharedArguments(string caseName, string[] childArguments)
 {

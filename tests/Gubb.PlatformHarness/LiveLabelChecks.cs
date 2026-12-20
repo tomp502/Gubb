@@ -21,7 +21,7 @@ internal static class LiveLabelChecks
     private const uint WmPaint = 0x000F;
     private const uint WmQuit = 0x0012;
     private const uint White = 0x00FFFFFF;
-    private const uint Black = 0;
+    private const uint ControlledBackground = 0x00342414;
     private const uint SwMinimize = 6;
     private const uint SwRestore = 9;
     private const int NullRegion = 1;
@@ -60,7 +60,12 @@ internal static class LiveLabelChecks
     {
         CheckFailedCreationDoesNotLeaveQuitMessage();
 
-        var label = new Label { Text = "Initial live label" };
+        var label = new Label
+        {
+            Text = "Initial live label",
+            Foreground = RgbColor.White
+        };
+        label.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(20, 36, 52, 255));
         int paintCount = 0;
         int paintDepth = 0;
         int maximumPaintDepth = 0;
@@ -89,7 +94,8 @@ internal static class LiveLabelChecks
             nint handle = window.Handle;
             Require(handle != 0 && window.IsNativeWindow, "The live-label window was not created.");
             Require(snapshots.Count == 1 && snapshots[0].Text == "Initial live label", "Create did not capture and paint the initial label snapshot.");
-            Require(HasPixel(handle, White), "The initial live label did not paint white pixels.");
+            Require(HasPixel(handle, ControlledBackground), "The label fixture did not paint its controlled background.");
+            Require(RightmostInkPixel(handle, White) >= 0, "The initial live label did not paint white glyph pixels in its label bounds.");
 
             // Font settings invalidate asynchronously; the next paint captures their current values.
             int before = paintCount;
@@ -104,7 +110,8 @@ internal static class LiveLabelChecks
             Require(paintCount == before + 1 && snapshots[^1].Text.Length == 24, "The pending long-text update did not paint once with the latest snapshot.");
             Require(snapshots[^1].FontFamily == "Arial" && snapshots[^1].FontSize == 30, "The live font configuration was not captured in the next snapshot.");
             Require(HasPixel(handle, 0x001020FF), "The updated foreground color was not visible in the client pixels.");
-            int longRight = RightmostNonBlackPixel(handle);
+            Require(HasPixel(handle, ControlledBackground), "The label background did not remain visible behind the updated text.");
+            int longRight = RightmostInkPixel(handle, 0x001020FF);
             Require(longRight >= 150, "The long label did not paint across the expected client region.");
 
             before = paintCount;
@@ -114,14 +121,16 @@ internal static class LiveLabelChecks
             Require(GetUpdateRect(handle, 0, false), "Assigning equal text or foreground cleared a real pending update.");
             Update(window, handle);
             Require(paintCount == before + 1 && snapshots[^1].Text == "I", "The short-text update did not use a fresh snapshot.");
-            int shortRight = RightmostNonBlackPixel(handle);
+            Require(HasPixel(handle, ControlledBackground), "The controlled background was not restored around the shorter text.");
+            int shortRight = RightmostInkPixel(handle, 0x001020FF);
             Require(shortRight >= 0 && shortRight < longRight, "The short label did not erase the old long-text pixels.");
 
             before = paintCount;
             label.Text = string.Empty;
             Update(window, handle);
             Require(paintCount == before + 1 && snapshots[^1].Text.Length == 0, "The empty-text update did not use a fresh snapshot.");
-            Require(RightmostNonBlackPixel(handle) < 0, "Clearing the label left pixels from its previous text.");
+            Require(HasPixel(handle, ControlledBackground), "Clearing the text did not leave the controlled background visible.");
+            Require(RightmostInkPixel(handle, 0x001020FF) < 0, "Clearing the label left old foreground pixels in its label bounds.");
 
             before = paintCount;
             label.Text = string.Empty;
@@ -358,12 +367,13 @@ internal static class LiveLabelChecks
         return ScanPixels(window, (_, _, color) => color == expected).Matched;
     }
 
-    private static int RightmostNonBlackPixel(nint window)
+    private static int RightmostInkPixel(nint window, uint expectedColor)
     {
-        return ScanPixels(window, (_, _, _) => false, findRightmostNonBlack: true).RightmostNonBlack;
+        PixelScanResult scan = ScanPixels(window, (_, _, color) => IsNearColour(color, expectedColor), findRightmostMatch: true);
+        return scan.RightmostMatch;
     }
 
-    private static PixelScanResult ScanPixels(nint window, Func<int, int, uint, bool> match, bool findRightmostNonBlack = false)
+    private static PixelScanResult ScanPixels(nint window, Func<int, int, uint, bool> match, bool findRightmostMatch = false)
     {
         if (!GetClientRect(window, out Rect client))
         {
@@ -376,14 +386,17 @@ internal static class LiveLabelChecks
             dpi = 96;
         }
 
-        int inset = (24 * (int)dpi + 48) / 96;
-        int bottom = Math.Min(client.Bottom, inset + (64 * (int)dpi + 48) / 96);
+        int scale = (int)dpi;
+        int left = (24 * scale + 48) / 96;
+        int top = left;
+        int right = Math.Min(client.Right, (776 * scale + 48) / 96);
+        int bottom = Math.Min(client.Bottom, (476 * scale + 48) / 96);
         string? unavailableClip = null;
         for (int attempt = 0; attempt < ClipScanAttempts; attempt++)
         {
             try
             {
-                return ScanPixelsOnce(window, client, dpi, inset, bottom, match, findRightmostNonBlack);
+                return ScanPixelsOnce(window, client, dpi, left, top, right, bottom, match, findRightmostMatch);
             }
             catch (ClientClipUnavailableException exception)
             {
@@ -400,8 +413,9 @@ internal static class LiveLabelChecks
             $"the desktop clip remained unavailable. Last observation: {unavailableClip}");
     }
 
-    private static PixelScanResult ScanPixelsOnce(nint window, Rect client, uint dpi, int inset, int bottom,
-        Func<int, int, uint, bool> match, bool findRightmostNonBlack)
+    private static PixelScanResult ScanPixelsOnce(nint window, Rect client, uint dpi, int left, int top,
+        int right, int bottom,
+        Func<int, int, uint, bool> match, bool findRightmostMatch)
     {
         nint dc = GetDC(window);
         if (dc == 0)
@@ -412,10 +426,10 @@ internal static class LiveLabelChecks
         try
         {
             bool matched = false;
-            int rightmostNonBlack = -1;
-            for (int y = inset - 3; y < bottom; y++)
+            int rightmostMatch = -1;
+            for (int y = top; y < bottom; y++)
             {
-                for (int x = inset - 3; x < client.Right - inset; x++)
+                for (int x = left; x < right; x++)
                 {
                     uint color = GetPixel(dc, x, y);
                     if (color == uint.MaxValue)
@@ -443,23 +457,19 @@ internal static class LiveLabelChecks
                             $"GetPixel failed in live-label checks; {diagnostic}.");
                     }
 
-                    if (color != Black)
-                    {
-                        rightmostNonBlack = Math.Max(rightmostNonBlack, x);
-                    }
-
                     if (match(x, y, color))
                     {
                         matched = true;
-                        if (!findRightmostNonBlack)
+                        rightmostMatch = Math.Max(rightmostMatch, x);
+                        if (!findRightmostMatch)
                         {
-                            return new PixelScanResult(true, rightmostNonBlack);
+                            return new PixelScanResult(true, rightmostMatch);
                         }
                     }
                 }
             }
 
-            return new PixelScanResult(matched, rightmostNonBlack);
+            return new PixelScanResult(matched, rightmostMatch);
         }
         finally
         {
@@ -467,7 +477,15 @@ internal static class LiveLabelChecks
         }
     }
 
-    private readonly record struct PixelScanResult(bool Matched, int RightmostNonBlack);
+    private static bool IsNearColour(uint actual, uint expected)
+    {
+        const int tolerance = 32;
+        return Math.Abs((int)(actual & 0xFF) - (int)(expected & 0xFF)) <= tolerance &&
+            Math.Abs((int)((actual >> 8) & 0xFF) - (int)((expected >> 8) & 0xFF)) <= tolerance &&
+            Math.Abs((int)((actual >> 16) & 0xFF) - (int)((expected >> 16) & 0xFF)) <= tolerance;
+    }
+
+    private readonly record struct PixelScanResult(bool Matched, int RightmostMatch);
 
     private sealed class ClientClipUnavailableException(string message) : Exception(message) { }
 

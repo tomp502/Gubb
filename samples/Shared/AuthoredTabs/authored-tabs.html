@@ -1,17 +1,11 @@
 <style>
-  * { box-sizing: border-box; }
-  #app { display: flex; flex-direction: column; gap: 12px; width: 100%; height: 454px; flex-basis: 454px; min-height: 454px; padding: 12px; }
+  #app { display: flex; flex-direction: column; gap: 12px; width: 100%; height: 454px; flex-basis: 454px; min-height: 454px; padding: 12px; box-sizing: border-box; }
   #settings { width: 680px; height: 430px; flex-basis: 430px; min-height: 430px; }
   #settings > .gubb-tab-header-row { display: flex; flex-direction: row; height: 42px; flex-basis: 42px; min-height: 42px; }
   #settings > .gubb-tab-page-container { flex-grow: 1; flex-basis: 360px; min-height: 0px; }
-  .page-body, .page-body > * { display: block; }
-  .tab-header { width: 160px; height: 42px; border-top-width: 3px; border-right-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-top-style: solid; border-right-style: solid; border-bottom-style: solid; border-left-style: solid; }
-  .page-body { height: 100%; padding: 12px; }
-  .page-title { height: 28px; font-size: 18px; }
-  .field { width: 460px; height: 42px; }
-  .status { width: 460px; height: 32px; }
-  .slider { width: 180px; height: 28px; min-height: 28px; }
-  .update { width: 180px; height: 40px; }
+  .page-body { display: block; height: 100%; padding: 12px; box-sizing: border-box; }
+  .page-body > * { display: block; }
+  .page-title, .field, .status, .slider, .update { margin-bottom: 4px; }
   #tree-slot { display: flex; flex-direction: column; gap: 8px; width: 420px; height: 356px; flex-basis: 356px; min-height: 0px; }
   #list-detail-slot { display: flex; flex-direction: column; gap: 8px; width: 640px; height: 356px; flex-basis: 356px; min-height: 0px; }
   #records-list { width: 100%; height: 240px; flex-basis: 240px; min-width: 0px; min-height: 0px; }

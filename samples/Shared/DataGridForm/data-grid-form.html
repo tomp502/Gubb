@@ -1,13 +1,10 @@
 <style>
-  * { display: block; box-sizing: border-box; }
-  #data-grid-form { display: flex; flex-direction: column; gap: 4px; width: 100%; height: 100%; min-height: 0px; padding: 8px; }
+  #data-grid-form { box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; width: 100%; height: 100%; min-height: 0px; padding: 8px; }
   #data-grid-heading { height: 30px; flex-basis: 30px; flex-shrink: 0; font-size: 24px; }
   #data-grid-instructions { height: 36px; flex-basis: 36px; flex-shrink: 0; font-size: 14px; }
   #data-grid-row-actions, #data-grid-edit-actions { display: flex; flex-direction: row; gap: 8px; height: 36px; min-height: 36px; flex-basis: 36px; flex-shrink: 0; }
-  #data-grid-row-actions > button, #data-grid-edit-actions > button, #data-grid-commit-on-click-label { height: 32px; flex-shrink: 0; }
-  #data-grid-commit-on-click { height: 20px; width: 20px; flex-shrink: 0; }
   #data-grid-status, #data-grid-selection-status { height: 36px; flex-basis: 36px; flex-shrink: 0; font-size: 14px; }
-  #data-grid { display: block; width: 600px; height: 240px; flex-basis: 240px; flex-shrink: 0; }
+  #data-grid { display: block; width: 600px; height: 240px; min-height: 0px; flex-basis: 240px; flex-shrink: 0; }
 </style>
 <div id="data-grid-form">
   <label id="data-grid-heading">Basic editable DataGrid</label>

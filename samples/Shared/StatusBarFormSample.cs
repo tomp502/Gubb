@@ -32,12 +32,6 @@ internal sealed class StatusBarFormSample : IDisposable
             IReadOnlyList<StatusBarPanel> panels = statusBar.Panels;
             _updateText = Find<Button>("status-bar-update");
             _resize = Find<Button>("status-bar-resize");
-            statusBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-            statusBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
-            statusBar.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(28));
-            statusBar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-            statusBar.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-
 
             _updateText.Click += (_, _) =>
             {

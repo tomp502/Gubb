@@ -77,7 +77,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             ExpectedActionText: "Record ; read 0 UTF-16 code units:"),
         new("--css-transitions-form", "Gubb.Playground.Shared.CssTransitionsFormSample", false, 800, 500, "#save-action", "Saved"),
         new("--tabs-themes", "TabsThemesFormSample", false, 800, 500, "#tabs-theme-cycle", "Gubb Dark", ActionChangesTheme: true, Frame: UiFrameMode.GubbDrawn),
-        new("--tabs-reference", "StockTabsReferenceSample", false, 500, 360,
+        new("--tabs-reference", "StockTabsReferenceSample", false, 800, 500,
             SelectTabIndexForCapture: 1, ExpectedSelectedTabContent: "Application appearance", Frame: UiFrameMode.GubbDrawn),
     ];
 

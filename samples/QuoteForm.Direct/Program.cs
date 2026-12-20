@@ -33,7 +33,6 @@ internal sealed class QuoteForm : UiForm
         {
             quantity.Text = "1";
             giftWrap.IsChecked = false;
-            Refresh();
         };
         Refresh();
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);

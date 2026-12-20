@@ -650,7 +650,7 @@ public static class CompiledUiLoader
             {
                 var definition = description.Nodes[i];
                 var panel = (ScrollPanel)created[i]!;
-                double height = (double)definition.Properties.Single(property => property.Key == "viewport-height").Value.Value!;
+                double? height = ReadScrollPanelHeight(definition);
                 UiElement expectedParent = ExpectedParent(i) ?? throw new InvalidDataException("A compiled ScrollPanel requires an authored parent.");
                 UiNode[] expectedChildren = definition.Content.Cast<CompiledContent.Node>().Select(child => created[child.Index]!).ToArray();
                 UiElement contentRoot = panel.Content;
@@ -920,9 +920,9 @@ public static class CompiledUiLoader
             }
             else if (definition.Kind == "scrollpanel")
             {
-                double height = (double)definition.Properties.Single(property => property.Key == "viewport-height").Value.Value!;
+                double? height = ReadScrollPanelHeight(definition);
                 UiElement returned = kind.BuiltInScrollPanel && kind.DerivedFactory is null
-                    ? new ScrollPanel(height)
+                    ? height is double fixedHeight ? new ScrollPanel(fixedHeight) : new ScrollPanel()
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
                         new CompiledControlConstructionData.ScrollPanel(height))) ?? throw new InvalidOperationException("Kind 'scrollpanel' returned null.");
                 if (returned is not ScrollPanel scrollPanel)
@@ -935,7 +935,7 @@ public static class CompiledUiLoader
                 if (!kind.Matches(returned) || !scrollPanel.HasCompiledScaffold(scrollPanelCapture, height, requireFresh: true))
                 {
                     TryDisposeRejectedFactoryReturn(scrollPanel);
-                    throw new InvalidOperationException("The reserved 'scrollpanel' kind must create a fresh ScrollPanel with its original fixed-height scaffold and defaults.");
+                    throw new InvalidOperationException("The reserved 'scrollpanel' kind must create a fresh ScrollPanel with its compiled sizing and owned scaffold.");
                 }
                 scrollPanelParts[nodeIndex] = scrollPanelCapture;
                 candidate = scrollPanel;
@@ -1473,6 +1473,11 @@ public static class CompiledUiLoader
         "scrollbar" => "gubb-scrollbar",
         _ => null
     };
+
+    private static double? ReadScrollPanelHeight(CompiledNodeDefinition definition) =>
+        definition.Properties.Count == 0
+            ? null
+            : (double)definition.Properties.Single(property => property.Key == "viewport-height").Value.Value!;
 
     private static void VerifyLoadedComboBox(ComboBox combo, CompiledNodeDefinition definition, UiElement expectedParent)
     {

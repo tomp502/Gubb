@@ -1208,11 +1208,12 @@ public static class HtmlUiCompiler
                 if (depth == 0) Fail(scrollPanelAttribute!.Offset, "A ScrollPanel must be a nested div, not the root.");
                 if (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(scrollPanelAttribute!.Offset, "A ScrollPanel cannot be a direct TabView page or an instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ScrollPanel requires a non-blank id.");
-                if (!e.Attributes.TryGetValue("data-gubb-viewport-height", out var heightAttribute))
-                    Fail(e.Offset, "A ScrollPanel requires data-gubb-viewport-height.");
-                if (!double.TryParse(heightAttribute!.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double height) || !double.IsFinite(height) || height <= 0)
-                    Fail(heightAttribute!.Offset, "A ScrollPanel requires a finite positive data-gubb-viewport-height Number.");
-                scrollPanelHeight = height;
+                if (e.Attributes.TryGetValue("data-gubb-viewport-height", out var heightAttribute))
+                {
+                    if (!double.TryParse(heightAttribute.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double height) || !double.IsFinite(height) || height <= 0)
+                        Fail(heightAttribute.Offset, "A ScrollPanel data-gubb-viewport-height must be a finite positive Number.");
+                    scrollPanelHeight = height;
+                }
             }
             if (isListView && (tag != "div" || listViewAttribute!.Value != "true"))
                 Fail(listViewAttribute!.Offset, "data-gubb-listview is supported only on div elements and must be exactly \"true\".");
@@ -1771,7 +1772,8 @@ public static class HtmlUiCompiler
             if (imagePayload is not null) properties.Add(new("png-base64", CompiledValue.From(imagePayload)));
             if (buttonIconKey is not null) properties.Add(new(buttonIconKey, CompiledValue.From(buttonIconPayload!)));
             if (labelIconKey is not null) properties.Add(new(labelIconKey, CompiledValue.From(labelIconPayload!)));
-            if (isScrollPanel) properties.Add(new("viewport-height", CompiledValue.From(scrollPanelHeight!.Value)));
+            if (isScrollPanel && scrollPanelHeight is double viewportHeight)
+                properties.Add(new("viewport-height", CompiledValue.From(viewportHeight)));
             if (isScrollBar)
             {
                 properties.Add(new("viewport-id", CompiledValue.From(scrollBarTarget!)));

@@ -26,21 +26,12 @@
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  height: 28px;
-  flex-basis: 28px;
+  height: 36px;
   min-height: 28px;
+  flex-basis: 36px;
   flex-shrink: 0;
 }
 
-#indicator {
-  box-sizing: border-box;
-  width: 36px;
-  height: 28px;
-  min-width: 36px;
-  min-height: 28px;
-  flex-basis: 28px;
-  flex-shrink: 0;
-  background-color: #29343e;
-  border-color: #506073;
-  color: #56d395;
-}
+#indicator:enabled { background-color: #29343e; border-color: #506073; color: #56d395; }
+#indicator:hover:enabled { background-color: #394957; }
+#indicator:active:enabled { background-color: #1d2730; }

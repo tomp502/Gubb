@@ -91,6 +91,7 @@ internal static class TabsThemesCase
 
         GubbTestTabActionSnapshot initial = await tabs.ReadStateAsync(token);
         RequireClosePages(initial, pages, 0, "initial tabs");
+        await RequirePageActionsEnabledAsync(window, true, token);
         await RequireTextAsync(firstField, "First page: type here", token);
         await window.ById("tabs-theme-state").ExpectTextAsync("Gubb Light", token);
         await firstField.ClickAsync(token);
@@ -105,6 +106,7 @@ internal static class TabsThemesCase
         pages = pages.Where(page => page.Id != "tabs-build-configuration").ToArray();
         GubbTestTabActionSnapshot afterInactiveClose = await tabs.ReadStateAsync(token);
         RequireClosePages(afterInactiveClose, pages, 0, "inactive second-page close");
+        await RequirePageActionsEnabledAsync(window, pages.Length >= 2, token);
         await RequireTextAsync(firstField, EditedValue, token);
 
         while (pages.Length > 0)
@@ -120,6 +122,7 @@ internal static class TabsThemesCase
             pages = pages[1..];
             GubbTestTabActionSnapshot afterClose = await tabs.ReadStateAsync(token);
             RequireClosePages(afterClose, pages, pages.Length == 0 ? null : 0, "selected-page close");
+            await RequirePageActionsEnabledAsync(window, pages.Length >= 2, token);
             if (pages.Any(page => page.Id == "tabs-general-preferences"))
                 await RequireTextAsync(firstField, EditedValue, token);
         }
@@ -127,6 +130,17 @@ internal static class TabsThemesCase
         // A refused action terminates the driver session, so check this saved locator last.
         markFinalRefusal();
         await tabs.RequestCloseAsync(removedSecond, token);
+    }
+
+    private static async Task RequirePageActionsEnabledAsync(GubbTestWindow window, bool expected, CancellationToken token)
+    {
+        foreach (string id in new[] { "tabs-select-other-page", "tabs-set-header-override", "tabs-clear-header-override" })
+        {
+            GubbTestControlState state = await window.ById(id).ReadStateAsync(token);
+            if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "Button" || state.Enabled != expected)
+                throw new InvalidOperationException(
+                    $"Tab action '{id}' should be {(expected ? "enabled" : "disabled")} for the current page count; observed {state}.");
+        }
     }
 
     private static bool IsExpectedStaleClose(GubbTestReceipt receipt, bool reachedFinalRefusal, Exception error)

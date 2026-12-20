@@ -21,10 +21,7 @@
 .dashboard-title {
   display: block;
   width: 260px;
-  height: 40px;
   min-width: 0;
-  min-height: 0;
-  font-size: 22px;
 }
 
 .motion-marker-slot,
@@ -38,9 +35,7 @@
 
 .benchmark-panel-button {
   width: 220px;
-  height: 36px;
   min-width: 0;
-  min-height: 0;
 }
 
 .debug-row {
@@ -58,23 +53,17 @@
 .debug-label {
   display: block;
   width: 70px;
-  height: 34px;
   min-width: 0;
-  min-height: 0;
 }
 
 .timing-monitor-button {
   width: 150px;
-  height: 34px;
   min-width: 0;
-  min-height: 0;
 }
 
 .debug-pause-button {
   width: 190px;
-  height: 34px;
   min-width: 0;
-  min-height: 0;
 }
 
 .typing-row {
@@ -93,14 +82,11 @@
 .typing-label {
   display: block;
   width: 110px;
-  height: 34px;
   min-width: 0;
-  min-height: 0;
 }
 
 .typing-check {
   width: 360px;
-  height: 34px;
 }
 
 #price-table {
@@ -117,8 +103,6 @@
 .dashboard-status {
   display: block;
   width: auto;
-  height: 26px;
-  min-height: 0;
   margin-left: 20px;
   margin-right: 20px;
 }

@@ -153,7 +153,7 @@ internal static class CompiledControlConstructionData
 {
     internal sealed record RadioButton(RadioButtonGroup Group, string Key);
     internal sealed record ComboBox(string[] Items, string Text, bool SuggestionsEnabled);
-    internal sealed record ScrollPanel(double ViewportHeight);
+    internal sealed record ScrollPanel(double? ViewportHeight);
     internal sealed record DatePicker(DateOnly SelectedDate, bool Masked);
     internal sealed record TimePicker(TimeOnly SelectedTime, bool Masked);
     internal sealed record ScrollBar(ScrollViewport Viewport, ScrollBarOrientation Orientation);

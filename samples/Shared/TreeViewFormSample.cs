@@ -27,10 +27,6 @@ internal sealed class TreeViewFormSample : IDisposable
             Root.AddChild(_prepared.Instance);
 
             var tree = Find<TreeView>("tree-view-control");
-            tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(210));
-            tree.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(210));
-            tree.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(210));
-            tree.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
             tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(210));
             var checkMode = Find<CheckBox>("tree-view-check-mode");
             var checkModeCaption = Find<Label>("tree-view-check-mode-caption");

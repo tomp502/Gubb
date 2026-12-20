@@ -14,7 +14,6 @@ internal sealed class DashboardView : IDisposable
     private readonly UiRoot _root = new();
     private readonly PreparedUi _prepared;
     private readonly PriceTable _table = new();
-    private readonly TextBox _typing;
     private readonly Label _status;
     private readonly MotionMarker _marker = new();
     private readonly Button _benchmarkPanel;
@@ -47,17 +46,10 @@ internal sealed class DashboardView : IDisposable
             _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
-            _typing = ui.Find<TextBox>("typing")
-                ?? throw new InvalidOperationException("The authored dashboard typing check is missing.");
             _status = ui.Find<Label>("status")
                 ?? throw new InvalidOperationException("The authored dashboard status label is missing.");
             _benchmarkPanel = ui.Find<Button>("benchmark-panel")
                 ?? throw new InvalidOperationException("The authored dashboard benchmark button is missing.");
-            _ = ui.Find<Button>("timing-monitor")
-                ?? throw new InvalidOperationException("The authored dashboard timing monitor button is missing.");
-            _ = ui.Find<Button>("debug-pause")
-                ?? throw new InvalidOperationException("The authored dashboard debug pause button is missing.");
-
             UiElement debugRow = ui.Find<UiElement>("debug-row")
                 ?? throw new InvalidOperationException("The authored dashboard debug row is missing.");
             debugRow.LocalStyle.Set(LayoutProperties.Display, showTimingMonitorControls ? LayoutDisplay.Flex : LayoutDisplay.None);
@@ -101,11 +93,6 @@ internal sealed class DashboardView : IDisposable
     internal void SetRows(IReadOnlyList<IReadOnlyList<string>> rows) => _table.SetRows(rows);
     internal void SetPrice(int row, int column, string text) => _table.SetPrice(row, column, text);
     internal void SetPriceFlash(int row, int column, RgbaColor? tint) => _table.SetPriceFlash(row, column, tint);
-    internal void MeasureViewportHeight()
-    {
-        if (_root.TryGetLayoutBounds(_table.BodySlot, out LayoutBox bodyBox))
-            _table.SetViewportHeight(bodyBox.ContentBox.Height);
-    }
     internal void SetStatus(string text) => _status.Text = text;
     internal void SetBenchmarkPanelOpen(bool isOpen) =>
         _benchmarkPanel.Caption = isOpen ? "Benchmark Control Panel · open" : "Benchmark Control Panel";

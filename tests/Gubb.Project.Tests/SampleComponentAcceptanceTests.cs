@@ -45,17 +45,17 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(ReadQuery(shipping), Is.EqualTo("ORD-42"));
             Assert.That(ReadQuery(orders), Is.EqualTo("INV-7"));
 
-            DispatchComponentButton(shipping, "_submit");
+            DispatchComponentButton(shipping, "submit");
             Assert.That(result.Text, Is.EqualTo("Shipping search: ORD-42"));
-            DispatchComponentButton(orders, "_submit");
+            DispatchComponentButton(orders, "submit");
             Assert.That(result.Text, Is.EqualTo("Order search: INV-7"));
-            DispatchComponentButton(shipping, "_previous");
+            DispatchComponentButton(shipping, "previous");
             Assert.That(result.Text, Is.EqualTo("Previous shipping result"));
-            DispatchComponentButton(orders, "_previous");
+            DispatchComponentButton(orders, "previous");
             Assert.That(result.Text, Is.EqualTo("Previous order result"));
-            DispatchComponentButton(shipping, "_next");
+            DispatchComponentButton(shipping, "next");
             Assert.That(result.Text, Is.EqualTo("Next shipping result"));
-            DispatchComponentButton(orders, "_next");
+            DispatchComponentButton(orders, "next");
             Assert.That(result.Text, Is.EqualTo("Next order result"));
 
             DispatchCustomActivation(indicator);
@@ -220,10 +220,11 @@ public sealed class SampleComponentAcceptanceTests
     private static void WriteQuery(UiElement component, string value) =>
         component.GetType().GetProperty("Query", BindingFlags.Instance | BindingFlags.Public)!.SetValue(component, value);
 
-    private static void DispatchComponentButton(UiElement component, string fieldName)
+    private static void DispatchComponentButton(UiElement component, string id)
     {
-        Button button = (Button)component.GetType().GetField(fieldName, InstanceMembers)!.GetValue(component)!;
-        button.GetType().GetMethod("DispatchClick", InstanceMembers)!.Invoke(button, null);
+        UiInstance contents = component.Children.OfType<UiInstance>().Single();
+        Button button = contents.Find<Button>(id) ?? throw new AssertionException($"SearchField is missing button '{id}'.");
+        button.DispatchClick();
     }
 
     private static void DispatchCustomActivation(UiElement component)

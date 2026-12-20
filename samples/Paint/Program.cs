@@ -207,14 +207,6 @@ internal sealed class PaintApplication : IDisposable
             _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
-            _ = ui.Find<Button>("pencil")
-                ?? throw new InvalidOperationException("The authored Paint Pencil button is missing.");
-            _ = ui.Find<Button>("eraser")
-                ?? throw new InvalidOperationException("The authored Paint Eraser button is missing.");
-            _ = ui.Find<Button>("clear")
-                ?? throw new InvalidOperationException("The authored Paint Clear button is missing.");
-            _ = ui.Find<Button>("save-bmp")
-                ?? throw new InvalidOperationException("The authored Paint Save BMP button is missing.");
             _selection = ui.Find<Label>("selection")
                 ?? throw new InvalidOperationException("The authored Paint selection label is missing.");
             _status = ui.Find<Label>("status")
@@ -233,7 +225,7 @@ internal sealed class PaintApplication : IDisposable
                 MakeSwatch("Ink", new RgbColor(32, 36, 42)),
                 MakeSwatch("Red", new RgbColor(213, 70, 63)),
                 MakeSwatch("Amber", new RgbColor(235, 161, 57)),
-                MakeSwatch("Green", new RgbColor(54, 148, 104)),
+                MakeSwatch("Green", new RgbColor(54, 148, 104), new RgbColor(32, 36, 42)),
                 MakeSwatch("Blue", new RgbColor(54, 117, 196)),
                 MakeSwatch("Violet", new RgbColor(135, 89, 186))
             ];
@@ -241,7 +233,6 @@ internal sealed class PaintApplication : IDisposable
             _vulkanPalette = _palette.Select(swatch => PaintVulkanDrawing.ToPixel(swatch.Colour)).ToArray();
             foreach (PaletteEntry swatch in _palette)
             {
-                SetSize(swatch.Button, 68, 34);
                 swatch.Button.Click += (_, _) =>
                 {
                     _selectedColour = swatch.Colour;
@@ -310,11 +301,13 @@ internal sealed class PaintApplication : IDisposable
         element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
     }
 
-    private PaletteEntry MakeSwatch(string name, RgbColor colour)
+    private PaletteEntry MakeSwatch(string name, RgbColor colour, RgbColor? labelColour = null)
     {
         var button = new Button(name);
+        button.AddClass("paint-swatch");
         button.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue));
-        button.LocalStyle.Set(StyleProperties.Color, IsLight(colour) ? new RgbColor(32, 36, 42) : new RgbColor(255, 255, 255));
+        button.LocalStyle.Set(StyleProperties.Color,
+            labelColour ?? (IsLight(colour) ? new RgbColor(32, 36, 42) : new RgbColor(255, 255, 255)));
         return new PaletteEntry(name, colour, button);
     }
 

@@ -69,7 +69,7 @@ while (true)
 void Show(SettingsLoadResult current)
 {
     Console.WriteLine($"Load: {current.Outcome}; {current.Diagnostic ?? "no diagnostic"}");
-    if (IsInvalidLoadedPageSize(current)) Console.WriteLine("Application validation: loaded pageSize is outside 1–500; Save is blocked until it is replaced or removed.");
+    if (WouldPreserveInvalidLoadedPageSize(current, pendingOverrides)) Console.WriteLine("Application validation: loaded pageSize is outside 1–500; Save is blocked until it is replaced or removed.");
     foreach (var key in defaults.Keys.Order(StringComparer.Ordinal))
     {
         var fallback = defaults[key];

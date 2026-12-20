@@ -72,7 +72,6 @@ public sealed class ChoicePicker : UiElement
         _window = window ?? throw new ArgumentNullException(nameof(window));
         Tag = "section";
         _anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        _anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         _selection.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         AddChild(_anchor);
         AddChild(_selection);

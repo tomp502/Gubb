@@ -46,8 +46,6 @@ internal sealed class DataGridFormSample
             _status = _prepared.Instance.Find<Label>("data-grid-status") ?? throw new InvalidDataException("The DataGrid status label is missing.");
             _selectionStatus = _prepared.Instance.Find<Label>("data-grid-selection-status") ?? throw new InvalidDataException("The DataGrid selection label is missing.");
             _commitOnClick = _prepared.Instance.Find<CheckBox>("data-grid-commit-on-click") ?? throw new InvalidDataException("The DataGrid commit checkbox is missing.");
-            _grid.LocalStyle.Clear(LayoutProperties.Width);
-            _grid.SetAllocatedHeight(240);
             _grid.SetRows(Enumerable.Range(1, rowCount).Select(index => (IReadOnlyList<string>)[
                 $"Person {index:00}", index % 2 == 0 ? "Research" : "Design", "Edit this cell with the keyboard"]));
             var addRow = Find<Button>("data-grid-add-row");

@@ -14,9 +14,6 @@
 .panel-heading {
   display: block;
   width: auto;
-  height: 28px;
-  min-height: 0;
-  font-size: 18px;
 }
 
 .workload-row,
@@ -37,9 +34,7 @@
 .update-mode-label {
   display: block;
   width: 88px;
-  height: 34px;
   min-width: 0;
-  min-height: 0;
 }
 
 .workload-slot,
@@ -47,9 +42,7 @@
 #workload,
 #update-mode {
   width: 300px;
-  height: 36px;
   min-width: 0;
-  min-height: 0;
 }
 
 .switches-row {
@@ -69,9 +62,7 @@
   flex-direction: row;
   align-items: center;
   gap: 8px;
-  height: 30px;
   min-width: 0;
-  min-height: 0;
 }
 
 .motion-row { width: 108px; }
@@ -79,18 +70,13 @@
 
 .motion-checkbox,
 .flashes-checkbox {
-  width: 20px;
-  height: 20px;
   min-width: 0;
-  min-height: 0;
 }
 
 .motion-label,
 .flashes-label {
   display: block;
-  height: 26px;
   min-width: 0;
-  min-height: 0;
 }
 
 .start-row {
@@ -106,9 +92,7 @@
 
 .start-button {
   width: 112px;
-  height: 36px;
   min-width: 0;
-  min-height: 0;
 }
 
 .panel-status {
@@ -116,7 +100,6 @@
   width: auto;
   height: auto;
   min-width: 0;
-  min-height: 0;
   flex-grow: 1;
   flex-basis: 0px;
 }
@@ -124,8 +107,6 @@
 .receipt-heading {
   display: block;
   width: auto;
-  height: 22px;
-  min-height: 0;
   margin-top: 14px;
 }
 

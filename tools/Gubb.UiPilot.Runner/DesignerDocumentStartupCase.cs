@@ -1,5 +1,7 @@
 using System.Text;
+using Gubb.Html;
 using Gubb.UiPilot;
+
 internal static class DesignerDocumentStartupCase
 {
     internal static bool TryValidateArguments(string executable, string[] arguments, out string? error)
@@ -46,13 +48,11 @@ internal static class DesignerDocumentStartupCase
     {
         string htmlPath = Path.GetFullPath(childArguments[0]);
         string root = Path.GetFullPath(childArguments[2]);
-        string cssPath = Path.Combine(root, "Review.css");
         byte[] originalHtml = await File.ReadAllBytesAsync(htmlPath, token);
-        byte[] originalCss = await File.ReadAllBytesAsync(cssPath, token);
-        string html = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(originalHtml);
-        if (originalHtml.Length == 0 || originalCss.Length == 0 ||
-            !html.Contains("href=\"Review.css\"", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The supplied Designer review HTML/CSS pair was empty or the HTML did not link Review.css.");
+        string html = ReadHtml(originalHtml);
+        if (originalHtml.Length == 0)
+            throw new InvalidDataException("The supplied Designer HTML file was empty.");
+        IReadOnlyDictionary<string, byte[]> originalInputs = ReadLinkedInputBytes(htmlPath, root, html);
         GubbTestWindowGeometry? initial = null;
         GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
         {
@@ -63,10 +63,8 @@ internal static class DesignerDocumentStartupCase
                 throw new InvalidDataException($"Designer reported unsupported renderer '{first.Renderer}'.");
             GubbTestTextState source = await window.ById("designer-source").ReadTextStateAsync(caseToken);
             if (source.Kind != "TextEditor" || string.IsNullOrWhiteSpace(source.Text) ||
-                !source.Text.Contains("id=\"review-title\"", StringComparison.Ordinal) ||
-                !source.Text.Contains("Designer review fixture", StringComparison.Ordinal) ||
-                !source.Text.Contains("id=\"row-buttons\"", StringComparison.Ordinal))
-                throw new InvalidDataException("Designer did not load the supplied review document into designer-source.");
+                !string.Equals(source.Text, html, StringComparison.Ordinal))
+                throw new InvalidDataException("Designer did not load the exact supplied HTML into designer-source.");
             GubbTestElementObservation status = await window.ById("designer-status").ObserveForCaseAsync(caseToken);
             string expectedStatus = $"Saved | preview current - Opened {Path.GetFileName(htmlPath)}.";
             if (status.Kind != "Label" || status.Text != expectedStatus)
@@ -88,9 +86,44 @@ internal static class DesignerDocumentStartupCase
             receipt.ForcedTermination || receipt.CleanupErrors.Count != 0 ||
             receipt.Steps.Any(step => step.AttemptedInputEvents != 0 || step.InsertedInputEvents != 0))
             throw ReceiptFailure("Designer document startup did not retain its Win32 window through zero-input normal owned-process close.", receipt);
-        RequireUnchanged(htmlPath, originalHtml, "Designer document startup changed the HTML file bytes.");
-        RequireUnchanged(cssPath, originalCss, "Designer document startup changed the linked CSS bytes.");
+        try
+        {
+            RequireUnchanged(htmlPath, originalHtml, "Designer document startup changed the HTML file bytes.");
+            foreach ((string path, byte[] originalBytes) in originalInputs)
+                RequireUnchanged(path, originalBytes, $"Designer document startup changed linked input '{Path.GetFileName(path)}'.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            GubbTest.AttachReceipt(error, receipt);
+            throw;
+        }
         return receipt;
+    }
+
+    private static string ReadHtml(byte[] bytes)
+    {
+        string html = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
+        return html.TrimStart('\uFEFF');
+    }
+
+    private static IReadOnlyDictionary<string, byte[]> ReadLinkedInputBytes(string htmlPath, string root, string html)
+    {
+        var images = new List<RelativeImageInput>();
+        var compiled = HtmlUiCompiler.CompileWithRelativeCss(html, htmlPath, includeSourceMap: false,
+            projectRoot: root, imageInputsRead: imageInputs => images.AddRange(imageInputs));
+        var inputs = new Dictionary<string, byte[]>(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal);
+        IEnumerable<string> linkedPaths = compiled.Inputs.Select(input => input.Path)
+            .Concat(compiled.HtmlPartials.Select(partial => partial.Path))
+            .Concat(images.Select(image => image.Path));
+        foreach (string path in linkedPaths)
+        {
+            string fullPath = Path.GetFullPath(path);
+            inputs.TryAdd(fullPath, File.ReadAllBytes(fullPath));
+        }
+
+        return inputs;
     }
     private static void RequirePositiveGeometry(GubbTestWindowGeometry geometry)
     {

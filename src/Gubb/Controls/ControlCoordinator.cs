@@ -11,6 +11,7 @@ internal readonly record struct PointerClickInfo(uint Timestamp, uint TimeLimitM
 
 internal sealed class ControlCoordinator : IDisposable
 {
+    private sealed class LayoutPreparationDeferredException : Exception { }
     private sealed record PointerGestureCapture(Control Owner, long Identity);
     private sealed class PlainTextCacheOwner(PlainTextPreparer? prepareProvider, TextContentMeasurer? measureProvider)
     {
@@ -7489,6 +7490,7 @@ internal sealed class ControlCoordinator : IDisposable
             RefreshMembershipIfNeeded();
             if (!ReconcileDetachedState()) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return false; }
             RefreshActivePath();
+            CapturePreparedLayoutReuseProof();
             foreach (UiElement owner in changedLayoutOwners.ToArray())
             {
                 long attachment = preparedLayoutOwners[owner];
@@ -7548,24 +7550,6 @@ internal sealed class ControlCoordinator : IDisposable
             }
             if (failures is { Count: 1 }) throw failures[0];
             if (failures is { Count: > 1 }) throw new AggregateException(failures);
-        }
-        BlockLayoutResult CalculateCandidateWithLayoutAdjustments()
-        {
-            RefreshMembershipIfNeeded();
-            ClearStagedLayoutCandidateAdjustments();
-            BlockLayoutResult fresh = CalculateBlockLayout(viewport);
-            if (_inputOwner == InputOwner.None)
-            {
-                foreach (UiElement owner in _elements)
-                {
-                    object? token = owner.PrepareLayoutCandidateAdjustment(previousLayout, fresh, _focusedControl,
-                        _activePhysicalPointerOwner, _activePhysicalPointerToken);
-                    if (token is null) continue;
-                    (stagedLayoutCandidateAdjustments ??= []).Add((owner, token));
-                }
-                if (stagedLayoutCandidateAdjustments is { Count: > 0 }) fresh = CalculateBlockLayout(viewport);
-            }
-            return fresh;
         }
         try
         {
@@ -7667,6 +7651,104 @@ internal sealed class ControlCoordinator : IDisposable
             long revision = _modelRevision;
             long changeVersion = _blockChangeVersion;
             UiBenchmarkTrace.InitialInvalidationMarker(_traceIdentity, (int)invalidation);
+
+            bool CompleteAllocatedDataGridLayout(DataGrid grid, double height,
+                long candidateRevision, long candidateChangeVersion)
+            {
+                if (_modelRevision != candidateRevision || _blockChangeVersion != candidateChangeVersion)
+                    throw new LayoutPreparationDeferredException();
+
+                long rootAttachment = _root.AttachmentVersion;
+                long revisionBefore = _modelRevision;
+                long changeVersionBefore = _blockChangeVersion;
+                if (!preparedLayoutOwners.TryGetValue(grid, out long attachment))
+                {
+                    attachment = grid.AttachmentVersion;
+                    EnsureLayoutPreparationOwnerIsCurrent(grid, attachment);
+                    preparedLayoutOwners.Add(grid, attachment);
+                }
+                else
+                {
+                    EnsureLayoutPreparationOwnerIsCurrent(grid, attachment);
+                }
+
+                bool allowStyleReuse = !needsInitialHostedStylePass && grid.HasPendingLayoutStyleReuse &&
+                    _blockInvalidation == UiChangeKind.Layout && HasLayoutPreparationReuseRootState() &&
+                    ReferenceEquals(GetSoleLayoutPreparationOwner(), grid);
+                UiElement? previousOwner = _activeLayoutPreparationOwner;
+                _activeLayoutPreparationOwner = grid;
+                bool layoutChanged;
+                bool rowsChanged;
+                bool expectedChangesOnly;
+                try
+                {
+                    layoutChanged = grid.PrepareAllocatedLayout(height, _focusedControl,
+                        _focusedAttachmentVersion, allowStyleReuse, out expectedChangesOnly, out rowsChanged);
+                }
+                finally
+                {
+                    if (ReferenceEquals(_activeLayoutPreparationOwner, grid))
+                        _activeLayoutPreparationOwner = previousOwner;
+                }
+
+                EnsureLayoutPreparationOwnerIsCurrent(grid, attachment);
+                if (!expectedChangesOnly || rootAttachment != _root.AttachmentVersion)
+                    throw new LayoutPreparationDeferredException();
+
+                if (!layoutChanged)
+                {
+                    if (_modelRevision != revisionBefore || _blockChangeVersion != changeVersionBefore)
+                        throw new LayoutPreparationDeferredException();
+                    return rowsChanged;
+                }
+
+                changedLayoutOwners.Add(grid);
+                bool reconciledLayoutChanged = false;
+                if (!ReconcileChangedLayoutPreparationOwners(ref reconciledLayoutChanged, ref revision,
+                        ref changeVersion, ref invalidation))
+                    throw new LayoutPreparationDeferredException();
+                return true;
+            }
+
+            BlockLayoutResult CalculateCandidateWithLayoutAdjustments()
+            {
+                RefreshMembershipIfNeeded();
+                ClearStagedLayoutCandidateAdjustments();
+                BlockLayoutResult CalculateCurrentCandidate()
+                {
+                    if (_modelRevision != revision)
+                        throw new LayoutPreparationDeferredException();
+
+                    long candidateRevision = _modelRevision;
+                    long candidateChangeVersion = _blockChangeVersion;
+
+                    bool CompleteCurrentGrid(DataGrid grid, double height)
+                    {
+                        bool changed = CompleteAllocatedDataGridLayout(grid, height,
+                            candidateRevision, candidateChangeVersion);
+                        candidateRevision = _modelRevision;
+                        candidateChangeVersion = _blockChangeVersion;
+                        return changed;
+                    }
+
+                    return CalculateBlockLayout(viewport, CompleteCurrentGrid);
+                }
+
+                BlockLayoutResult fresh = CalculateCurrentCandidate();
+                if (_inputOwner == InputOwner.None)
+                {
+                    foreach (UiElement owner in _elements)
+                    {
+                        object? token = owner.PrepareLayoutCandidateAdjustment(previousLayout, fresh, _focusedControl,
+                            _activePhysicalPointerOwner, _activePhysicalPointerToken);
+                        if (token is null) continue;
+                        (stagedLayoutCandidateAdjustments ??= []).Add((owner, token));
+                    }
+                    if (stagedLayoutCandidateAdjustments is { Count: > 0 })
+                        fresh = CalculateCurrentCandidate();
+                }
+                return fresh;
+            }
 
             resolveStyles |= forceFullStyleResolve ||
                 !viewportStylesReusable &&
@@ -7949,6 +8031,12 @@ internal sealed class ControlCoordinator : IDisposable
             UiBenchmarkTrace.LayoutCommitMarker(_traceIdentity,
                 (int)_blockInvalidation, versionGuardPreventedClearing);
         }
+        catch (LayoutPreparationDeferredException)
+        {
+            _ = _presentationTransitions.EndDeferredCapture();
+            RestoreAbandonedLayoutAttempt(force: true);
+            return;
+        }
         catch (Exception error)
         {
             updateFailure = error;
@@ -7985,12 +8073,14 @@ internal sealed class ControlCoordinator : IDisposable
         }
     }
 
-    private BlockLayoutResult CalculateBlockLayout(LogicalBounds viewport)
+    private BlockLayoutResult CalculateBlockLayout(LogicalBounds viewport,
+        Func<DataGrid, double, bool>? completeDataGridLayout = null)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "layout.block.calculate");
         long started = Stopwatch.GetTimestamp();
         try { return BlockLayout.Calculate(_root, viewport, _prepareText, _prepareInline, _measureText,
-            _measureInlineMaxContent, _measureInlineIntrinsic, _prepareEditor, _prepareTextBox);
+            _measureInlineMaxContent, _measureInlineIntrinsic, _prepareEditor, _prepareTextBox,
+            completeDataGridLayout);
         }
         finally
         {

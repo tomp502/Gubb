@@ -49,6 +49,7 @@ internal static class CombinedGalleryCase
         await RequireToggleAsync(window, token);
         await RequireCheckBoxAsync(window, token);
         await RequireRadioButtonsAsync(window, token);
+        await RequireGalleryLabelsAsync(window, token);
         await SpinnerValueCase.RunInputPageAsync(window, SelectControlAsync, token);
         await SelectControlAsync(window, "combo-box", token);
         await SelectComboOptionAsync(window, "Vulkan", 2, token);
@@ -129,6 +130,12 @@ internal static class CombinedGalleryCase
         await RequireElementAsync(window.ById("gallery-status"), "gallery-status", "StatusBar", token);
         await SelectControlAsync(window, "tool-bar", token);
         await RequireElementAsync(window.ById("gallery-toolbar"), "gallery-toolbar", "ToolBar", token);
+        await window.ById("gallery-toolbar-action").ClickAsync(token);
+        await window.ById("combined-status").ExpectTextAsync("Preview toolbar: Refreshed.", token);
+        await window.ById("gallery-toolbar-open").ClickAsync(token);
+        await window.ById("combined-status").ExpectTextAsync("Preview toolbar: Open selected.", token);
+        await window.ById("gallery-toolbar-save").ClickAsync(token);
+        await window.ById("combined-status").ExpectTextAsync("Preview toolbar: Saved.", token);
 
         await SelectControlAsync(window, "binding", token);
         GubbTestElement text = window.ById("gallery-binding-text");
@@ -637,6 +644,43 @@ internal static class CombinedGalleryCase
         await check.ClickAsync(token);
         if (await check.ReadCheckedStateAsync(token))
             throw new InvalidOperationException("The CheckBox click did not clear its checked state.");
+
+        await RequireCheckBoxValueAsync(window, "gallery-check-unchecked", false, false, token);
+        GubbTestElement binarySwitch = window.ById("gallery-check-switch");
+        await RequireCheckBoxValueAsync(window, "gallery-check-switch", true, false, token);
+        await binarySwitch.ClickAsync(token);
+        await RequireCheckBoxValueAsync(window, "gallery-check-switch", false, false, token);
+        await RequireCheckBoxValueAsync(window, "gallery-check", false, false, token);
+        await RequireCheckBoxValueAsync(window, "gallery-check-three-state", true, true, token);
+        await RequireCheckBoxValueAsync(window, "gallery-check-switch-mixed", true, true, token);
+    }
+
+    private static async Task RequireCheckBoxValueAsync(GubbTestWindow window, string id,
+        bool isChecked, bool isIndeterminate, CancellationToken token)
+    {
+        GubbTestControlState state = await window.ById(id).ReadStateAsync(token);
+        if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "CheckBox" ||
+            state.Value is not { } value || value.IsChecked != isChecked || value.IsIndeterminate != isIndeterminate)
+            throw new InvalidOperationException(
+                $"CheckBox '{id}' should report checked={isChecked}, indeterminate={isIndeterminate}; observed {state}.");
+    }
+
+    private static async Task RequireGalleryLabelsAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "label", token);
+        foreach ((string id, string expectedText) in new[]
+        {
+            ("gallery-label-plain", "A plain label"),
+            ("gallery-label-wrapped", "A longer label wraps naturally across several lines when its available width is reduced. This example keeps its natural height."),
+            ("gallery-label-aligned", "Right-aligned label")
+        })
+        {
+            GubbTestElementObservation observed = await window.ById(id).ObserveForCaseAsync(token);
+            if (observed.Kind != "Label" || !observed.Visible || observed.Width is not > 0 ||
+                observed.Height is not > 0 || observed.Text != expectedText)
+                throw new InvalidOperationException(
+                    $"Label '{id}' should be visible with positive bounds and its authored text, observed {observed}.");
+        }
     }
 
     private static async Task RequireRadioButtonsAsync(GubbTestWindow window, CancellationToken token)
@@ -697,7 +741,7 @@ internal static class CombinedGalleryCase
     private static async Task RequireElementAsync(GubbTestElement element, string id, string expectedKind, CancellationToken token)
     {
         GubbTestElementObservation observed = await element.ObserveForCaseAsync(token);
-        if (observed.Kind != expectedKind || !observed.Visible || observed.Width is <= 0 || observed.Height is <= 0)
+        if (observed.Kind != expectedKind || !observed.Visible || observed.Width is not > 0 || observed.Height is not > 0)
             throw new InvalidOperationException($"Element '{id}': expected a visible {expectedKind} with positive bounds, observed {observed}.");
     }
 

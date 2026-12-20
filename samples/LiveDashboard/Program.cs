@@ -84,8 +84,6 @@ internal static class Program
             flashes = priceFlashes;
             var quietFeed = new QuietPriceFeed(view, posts, priceFlashes);
             quiet = quietFeed;
-            window.GeometryChanged += (_, _) => view.MeasureViewportHeight();
-            view.MeasureViewportHeight();
             view.FlashesToggled += enabled => priceFlashes.SetEnabled(enabled);
             view.SetMotionEnabled(false);
             view.SetFlashesEnabled(true);

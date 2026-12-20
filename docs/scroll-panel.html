@@ -103,7 +103,7 @@
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Scroll a long form inside a fixed area</h1>
-<p class="lede">A <code>ScrollPanel</code> gives its content a clipped view and a vertical scroll bar. Put actions that should stay visible outside the panel.</p>
+<p class="lede">A <code>ScrollPanel</code> gives its content a clipped view and a vertical scroll bar. Put actions that should stay visible outside the panel. In a column with a definite height, <code>new ScrollPanel()</code> or an HTML marker without <code>data-gubb-viewport-height</code> takes the height assigned by layout.</p>
 
 <h2>Make the content taller than the view</h2>
 <p>Add the following to a form with room for an 80-pixel viewport. The three field rows need 120 logical pixels altogether.</p>
@@ -132,6 +132,7 @@ for (int n = 1; n &lt;= 8; n++)
     panel.Content.AddChild(field);
 }
 root.AddChild(panel);</code></pre>
+<p>Use <code>new ScrollPanel()</code> instead when a definite-height column assigns the panel's slot. Its <code>ViewportHeight</code> is zero before the first completed layout and reports the committed viewport height afterwards. Assigning a positive value switches it to a fixed pixel viewport.</p>
 <figure><img src="assets/18-gallery-scroll-panel.png" alt="the Control Gallery’s ScrollPanel scrolled to Ready to continue"><figcaption>the Control Gallery’s ScrollPanel scrolled to Ready to continue</figcaption></figure>
 <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ScrollPanel</code> element. Use the HTML form or the C# construction above.</p>
 <h2>Related reading</h2>

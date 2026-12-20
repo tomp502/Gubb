@@ -6,8 +6,13 @@ namespace Gubb.Controls;
 
 public partial class DataGrid
 {
+    private readonly record struct PreparedAllocation(double Height, bool HasAllocation);
     private double _allocatedHeight;
     private double _rowsViewportHeight;
+    private bool _hasLayoutAllocation;
+    private PreparedAllocation? _preparedAllocation;
+    private bool _allocatedLayoutPreparationActive;
+    private bool _allocatedLayoutPreparationValid;
     private ScrollViewport _horizontalViewport = null!;
     private ScrollViewport _rowsViewport = null!;
     private UiElement _scrollContent = null!;
@@ -138,7 +143,7 @@ public partial class DataGrid
 
         AddChild(_viewportFrame);
         AddChild(_horizontalBarFrame);
-        ApplyAllocatedHeight(LayoutMetrics.DefaultAllocatedHeight, ValidationStatusHeight);
+        ApplyAllocatedHeight(LayoutMetrics.DefaultAllocatedHeight, ValidationStatusHeight, updateRows: false);
     }
 
     /// <summary>Sets the grid's total allocated height in logical pixels.</summary>
@@ -152,32 +157,70 @@ public partial class DataGrid
             throw new ArgumentOutOfRangeException(nameof(height), "The allocated height must be finite and non-negative.");
         _allocatedHeightExplicit = true;
         _allocatedHeight = height;
+        _hasLayoutAllocation = true;
+        SetLayoutValue(this, LayoutProperties.Height, LayoutLength.Pixels(height));
+        SetLayoutValue(this, LayoutProperties.MinHeight, LayoutLength.Pixels(height));
         ApplyAllocatedHeight(height, ValidationStatusHeight);
     }
 
     internal override bool ParticipatesInLayoutPreparation => true;
+    internal double NaturalLayoutHeight => LayoutMetrics.DefaultAllocatedHeight;
 
     internal override bool PrepareLayout(Control? focusedControl, long focusedAttachment, bool allowStyleReuse)
     {
         VerifyOwnerThread();
         DataGridLayoutMetrics next = DataGridLayoutMetrics.Capture(this);
-        bool metricsChanged = next != LayoutMetrics || !_layoutMetricsAllocationCurrent;
+        bool metricsChanged = next != LayoutMetrics;
         _preparedRowStyleReuseCandidates = Array.Empty<StyleResolver.StructuralReuseCandidate>();
         _preparedRowStyleReuseEligible = false;
         if (metricsChanged)
         {
             _preparedMetricStyleRegionRequired = true;
             _preparedLayoutMetrics = next == _metrics ? null : next;
-            if (!_allocatedHeightExplicit) _allocatedHeight = next.DefaultAllocatedHeight;
             _lastRealisedRowGeneration = -1;
-            ApplyMetricDerivedLayout(next, focusedControl);
-            if (!_layoutMetricsAllocationCurrent)
-                throw new InvalidOperationException("DataGrid metrics are not current after layout preparation.");
+            _layoutMetricsAllocationCurrent = false;
         }
 
-        bool exactRowsNoOp = PrepareRealisedRowsForLayout(focusedControl, focusedAttachment,
-            allowStyleReuse && !metricsChanged);
-        return metricsChanged || !exactRowsNoOp;
+        return metricsChanged;
+    }
+
+    internal bool PrepareAllocatedLayout(double height, Control? focusedControl, long focusedAttachment,
+        bool allowStyleReuse, out bool expectedChangesOnly, out bool rowsChanged)
+    {
+        VerifyOwnerThread();
+        _preparedAllocation ??= new(_allocatedHeight, _hasLayoutAllocation);
+
+        double previousHeight = _allocatedHeight;
+        bool previousHadAllocation = _hasLayoutAllocation;
+        bool metricsChanged = !_layoutMetricsAllocationCurrent;
+        bool allocationChanged;
+        _allocatedLayoutPreparationActive = true;
+        _allocatedLayoutPreparationValid = true;
+        bool rowsUnchanged;
+        try
+        {
+            if (metricsChanged)
+                ApplyMetricDerivedLayout(LayoutMetrics, focusedControl, updateRows: false, applyAllocation: false);
+
+            if (!_allocatedHeightExplicit) _allocatedHeight = height;
+            allocationChanged = !previousHadAllocation || previousHeight != _allocatedHeight;
+            _hasLayoutAllocation = true;
+            if (metricsChanged || allocationChanged)
+                ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight, updateRows: false);
+            _layoutMetricsAllocationCurrent = true;
+
+            rowsUnchanged = PrepareRealisedRowsForLayout(focusedControl, focusedAttachment,
+                allowStyleReuse && !metricsChanged && !allocationChanged);
+        }
+        finally
+        {
+            _allocatedLayoutPreparationActive = false;
+        }
+
+        expectedChangesOnly = _allocatedLayoutPreparationValid;
+        rowsChanged = !rowsUnchanged;
+        if (allocationChanged) _preparedMetricStyleRegionRequired = true;
+        return metricsChanged || allocationChanged || rowsChanged;
     }
 
     internal override bool HasPendingLayoutStyleReuse => _pendingRowStyleReuse is not null;
@@ -186,7 +229,8 @@ public partial class DataGrid
         new(_preparedMetricStyleRegionRequired ? this : _rowsContainer,
             _preparedRowStyleReuseCandidates, _preparedRowStyleReuseEligible);
 
-    private void ApplyMetricDerivedLayout(DataGridLayoutMetrics metrics, Control? focusedControl)
+    private void ApplyMetricDerivedLayout(DataGridLayoutMetrics metrics, Control? focusedControl,
+        bool updateRows = true, bool applyAllocation = true)
     {
         _layoutMetricsAllocationCurrent = false;
         LayoutLength headerHeight = LayoutLength.Pixels(metrics.HeaderHeight);
@@ -215,8 +259,11 @@ public partial class DataGrid
                 SetLayoutValue(editor, LayoutProperties.MinHeight, rowHeight);
             }
         }
-        ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight, focusedControl);
-        _layoutMetricsAllocationCurrent = true;
+        if (applyAllocation)
+        {
+            ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight, focusedControl, updateRows);
+            _layoutMetricsAllocationCurrent = true;
+        }
     }
 
     internal override void AcceptPreparedLayout()
@@ -226,6 +273,7 @@ public partial class DataGrid
             _metrics = prepared;
             _preparedLayoutMetrics = null;
         }
+        _preparedAllocation = null;
         ClearPreparedRowStyleReuse();
     }
 
@@ -234,11 +282,24 @@ public partial class DataGrid
         _pendingRowStyleReuse = null;
         _activeRowStylePreparation = null;
         ClearPreparedRowStyleReuse();
-        if (!_preparedLayoutMetrics.HasValue && _layoutMetricsAllocationCurrent) return;
+        if (!_preparedLayoutMetrics.HasValue && _preparedAllocation is null && _layoutMetricsAllocationCurrent) return;
+        PreparedAllocation? previousAllocation = _preparedAllocation;
+        _preparedAllocation = null;
         _preparedLayoutMetrics = null;
-        if (!_allocatedHeightExplicit) _allocatedHeight = LayoutMetrics.DefaultAllocatedHeight;
+        if (previousAllocation is { } previous)
+        {
+            _allocatedHeight = previous.Height;
+            _hasLayoutAllocation = previous.HasAllocation;
+        }
+        else if (!_allocatedHeightExplicit)
+        {
+            _allocatedHeight = LayoutMetrics.DefaultAllocatedHeight;
+        }
         _lastRealisedRowGeneration = -1;
-        if (!IsDisposed) ApplyMetricDerivedLayout(_metrics, null);
+        if (IsDisposed) return;
+        ApplyMetricDerivedLayout(_metrics, null);
+        if (previousAllocation is { HasAllocation: false }) _hasLayoutAllocation = false;
+        _ = PrepareRealisedRowsForLayout(null, 0, allowStyleReuse: false);
     }
 
     private void ClearPreparedRowStyleReuse()
@@ -250,7 +311,8 @@ public partial class DataGrid
 
     private void ReapplyAllocatedHeight() => ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight);
 
-    private void ApplyAllocatedHeight(double allocatedHeight, double statusHeight, Control? focusedControl = null)
+    private void ApplyAllocatedHeight(double allocatedHeight, double statusHeight, Control? focusedControl = null,
+        bool updateRows = true)
     {
         double actualStatusHeight = Math.Min(statusHeight, allocatedHeight);
         LayoutLength statusLength = LayoutLength.Pixels(actualStatusHeight);
@@ -271,8 +333,6 @@ public partial class DataGrid
         double headerHeight = showHeader ? LayoutMetrics.HeaderHeight : 0;
         double rowsHeight = Math.Max(0, viewportHeight - headerHeight);
 
-        SetLayoutValue(this, LayoutProperties.Height, LayoutLength.Pixels(allocatedHeight));
-        SetLayoutValue(this, LayoutProperties.MinHeight, LayoutLength.Pixels(allocatedHeight));
         SetLayoutValue(_horizontalScrollBar, LayoutProperties.Height, LayoutLength.Pixels(horizontalBarHeight));
         SetLayoutValue(_header, LayoutProperties.Display, showHeader ? LayoutDisplay.Flex : LayoutDisplay.None);
         SetLayoutValue(_headerGutter, LayoutProperties.Height, LayoutLength.Pixels(headerHeight));
@@ -286,7 +346,7 @@ public partial class DataGrid
         SetLayoutValue(_verticalScrollBar, LayoutProperties.Height, LayoutLength.Pixels(rowsHeight));
         SetLayoutValue(_horizontalBarFrame, LayoutProperties.Height, LayoutLength.Pixels(horizontalBarHeight));
         _rowsViewportHeight = rowsHeight;
-        UpdateRealisedRows(pinnedControl: focusedControl);
+        if (updateRows) UpdateRealisedRows(pinnedControl: focusedControl);
     }
 
     private static void SetLayoutValue<T>(UiElement element, StyleProperty<T> property, T value)

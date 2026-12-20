@@ -107,27 +107,37 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
     {
         const int width = 800, height = 550;
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
-        using var view = new JobsDeskView(drafts);
-        using var host = new ManagedSampleWindow(view.Root, width, height, UiFrameMode.GubbDrawn);
-
-        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-        view.MeasureViewportHeight();
-        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-        UiElement slot = Find<UiElement>(view.Root, "line-slot");
-        DataGrid grid = Find<DataGrid>(view.Root, "line-grid");
-        LayoutBox slotBox = Layout(host.Window, slot);
-        LayoutBox gridBox = Layout(host.Window, grid);
-
-        Assert.Multiple(() =>
+        ShippingBillingBindingAcceptanceTests.RunActualForm(new JobsDeskView(drafts), window =>
         {
-            Assert.That(grid.RowCount, Is.EqualTo(drafts[0].Lines.Count));
-            Assert.That(slotBox.ContentBox.Height, Is.GreaterThan(0));
-            Assert.That(gridBox.BorderBox.Width, Is.GreaterThan(0));
-            Assert.That(gridBox.BorderBox.X, Is.GreaterThanOrEqualTo(0));
-            Assert.That(gridBox.BorderBox.Right, Is.LessThanOrEqualTo(width));
-            Assert.That(gridBox.BorderBox.Bottom, Is.LessThanOrEqualTo(height));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiElement slot = Find<UiElement>(window.Content.Root, "line-slot");
+            DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
+            LayoutBox slotBox = Layout(window, slot);
+            LayoutBox gridBox = Layout(window, grid);
+            ScrollBar verticalBar = UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
+                .Single(bar => bar.Orientation == ScrollBarOrientation.Vertical);
+            ScrollBar horizontalBar = UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
+                .Single(bar => bar.Orientation == ScrollBarOrientation.Horizontal);
+            LayoutBox verticalBarBox = Layout(window, verticalBar);
+            LayoutBox horizontalBarBox = Layout(window, horizontalBar);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(grid.RowCount, Is.EqualTo(drafts[0].Lines.Count));
+                Assert.That(slotBox.ContentBox.Height, Is.GreaterThan(0));
+                Assert.That(gridBox.ContentBox.Height, Is.EqualTo(slotBox.ContentBox.Height));
+                Assert.That(gridBox.ContentBox.Width, Is.EqualTo(slotBox.ContentBox.Width));
+                Assert.That(gridBox.BorderBox.X, Is.GreaterThanOrEqualTo(0));
+                Assert.That(gridBox.BorderBox.Right, Is.LessThanOrEqualTo(width));
+                Assert.That(gridBox.BorderBox.Bottom, Is.LessThanOrEqualTo(height));
+                Assert.That(verticalBar.ViewportLength, Is.GreaterThan(0));
+                Assert.That(verticalBar.ViewportLength, Is.LessThan(slotBox.ContentBox.Height));
+                Assert.That(verticalBarBox.BorderBox.Height, Is.EqualTo(verticalBar.ViewportLength));
+                Assert.That(horizontalBarBox.BorderBox.Width, Is.GreaterThan(0));
+                Assert.That(verticalBarBox.BorderBox.Bottom, Is.LessThanOrEqualTo(gridBox.BorderBox.Bottom));
+                Assert.That(horizontalBarBox.BorderBox.Bottom, Is.LessThanOrEqualTo(gridBox.BorderBox.Bottom));
+            });
         });
-        host.CloseNormally();
     }
 
     [Test]
@@ -141,12 +151,22 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         using var dashboardHost = new ManagedSampleWindow(dashboard.Root, width, height, UiFrameMode.GubbDrawn);
 
         Assert.That(dashboardHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-        dashboard.MeasureViewportHeight();
-        Assert.That(dashboardHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
         UiElement table = Find<UiElement>(dashboard.Root, "price-table");
+        ScrollPanel scrollPanel = UiNode.EnumerateAllElements(dashboard.Root).OfType<ScrollPanel>().Single();
+        UiElement header = table.Children.OfType<UiElement>().First();
         UiElement marker = Find<UiElement>(dashboard.Root, "motion-marker");
+        LayoutBox tableBox = Layout(dashboardHost.Window, table);
+        LayoutBox headerBox = Layout(dashboardHost.Window, header);
+        LayoutBox viewportBox = Layout(dashboardHost.Window, scrollPanel.Viewport);
+        LayoutBox barBox = Layout(dashboardHost.Window, scrollPanel.VerticalScrollBar);
         AssertInside(dashboardHost.Window, table, width, height);
         AssertInside(dashboardHost.Window, marker, width, height);
+        Assert.Multiple(() =>
+        {
+            Assert.That(viewportBox.BorderBox.Y, Is.EqualTo(headerBox.BorderBox.Bottom).Within(0.001));
+            Assert.That(viewportBox.BorderBox.Bottom, Is.EqualTo(tableBox.ContentBox.Bottom).Within(0.001));
+            Assert.That(barBox.BorderBox.Bottom, Is.EqualTo(tableBox.ContentBox.Bottom).Within(0.001));
+        });
         dashboardHost.CloseNormally();
 
         using var panel = new BenchmarkPanelView(DashboardCase.Burst, motion: true, flashes: false,

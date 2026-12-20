@@ -10,12 +10,11 @@ internal sealed class OwnedDialogSample
     private readonly Button open = new("Open dialog");
     private readonly Button read = new("Read owner text");
     private readonly Label status = new() { Text = "Open a dialog, then accept, cancel or close it.", FontSize = 18 };
-    private bool openRequested;
     private int completions;
 
     internal OwnedDialogSample()
     {
-        open.Click += (_, _) => { openRequested = true; OpenRequested?.Invoke(); };
+        open.Click += (_, _) => OpenRequested?.Invoke();
         read.Click += (_, _) => status.Text = ownerText.Text;
         Placements = Layout(new LogicalBounds(0, 0, 800, 500));
     }
@@ -23,7 +22,6 @@ internal sealed class OwnedDialogSample
     internal IReadOnlyList<ControlPlacement> Placements { get; }
     internal event Action? OpenRequested;
     internal Control SpaceTarget => open;
-    internal bool TakeOpenRequest() { bool requested = openRequested; openRequested = false; return requested; }
     internal Dialog CreateDialog() => new();
     internal IReadOnlyList<ControlPlacement> Layout(LogicalBounds viewport) =>
     [

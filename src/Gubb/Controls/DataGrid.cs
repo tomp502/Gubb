@@ -647,6 +647,10 @@ public partial class DataGrid : UiElement
     internal override void ObserveLayoutPreparationChange(UiNode? origin, UiChangeKind kind,
         bool classifiedReentry, bool rootAllowsPendingReuse)
     {
+        if (_allocatedLayoutPreparationActive &&
+            (classifiedReentry || origin is null || !IsOwnedLayoutNode(origin)))
+            _allocatedLayoutPreparationValid = false;
+
         if (_activeRowStylePreparation is { } active)
         {
             if (classifiedReentry || origin is null || !IsRowsRealisationNotification(origin, kind, out UiElement? touchedRow))
@@ -664,6 +668,13 @@ public partial class DataGrid : UiElement
             return;
 
         _pendingRowStyleReuse = CapturePendingRowStyleReuse();
+    }
+
+    private bool IsOwnedLayoutNode(UiNode node)
+    {
+        for (UiNode? current = node; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, this)) return true;
+        return false;
     }
 
     private bool CanCaptureRowStyleReuse() => !IsDisposed && !HasPendingEdit && _draftFocusHandoff is null && !HasDetachingNodeInSubtree() &&
@@ -1233,10 +1244,12 @@ public partial class DataGrid : UiElement
     {
         if (_rows.Count == 0) return false;
         (RowState Row, int Column) selected = _selected ?? (_rows[0], 0);
-        if (IsRowVisible(selected.Row.Index)) return CurrentCellControl(selected.Row, selected.Column) is not null;
+        if (IsRowVisible(selected.Row.Index, allowBeforeLayout: true))
+            return CurrentCellControl(selected.Row, selected.Column) is not null;
         _rowsViewport.ScrollTo(selected.Row.Index * LayoutMetrics.RowHeight);
-        UpdateRealisedRows();
-        return CurrentCellControl(selected.Row, selected.Column) is not null && IsRowVisible(selected.Row.Index);
+        UpdateRealisedRows(allowBeforeLayout: true);
+        return CurrentCellControl(selected.Row, selected.Column) is not null &&
+            IsRowVisible(selected.Row.Index, allowBeforeLayout: true);
     }
     internal bool IsLogicalFocusTargetOffscreen()
     {
@@ -2271,7 +2284,7 @@ public partial class DataGrid : UiElement
         {
             if (!IsRowVisible(row)) _rowsViewport.ScrollTo(row * LayoutMetrics.RowHeight);
             if (!IsSelectionCurrent()) return false;
-            UpdateRealisedRows(refreshTabStops: false, pinnedControl: pinnedControl);
+            UpdateRealisedRows(refreshTabStops: false, pinnedControl: pinnedControl, allowBeforeLayout: true);
             if (!IsSelectionCurrent()) return false;
             RefreshTabStops(selectionRevision);
             if (!IsSelectionCurrent()) return false;
@@ -2600,13 +2613,13 @@ public partial class DataGrid : UiElement
         column < row.Displays.Length && ReferenceEquals(CurrentCellControl(row, column), control) && IsEffectiveTabCell(row, column);
     private bool IsFirstVisibleRow(RowState row)
     {
-        if (_rows.Count == 0 || _rowsViewportHeight <= 0) return false;
+        if (!_hasLayoutAllocation || _rows.Count == 0 || _rowsViewportHeight <= 0) return false;
         int first = Math.Clamp((int)Math.Floor(_rowsViewport.ScrollOffsetForLayout / LayoutMetrics.RowHeight), 0, _rows.Count - 1);
         return row.Index == first;
     }
-    private bool IsRowVisible(int row)
+    private bool IsRowVisible(int row, bool allowBeforeLayout = false)
     {
-        if ((uint)row >= (uint)_rows.Count || _rowsViewportHeight <= 0) return false;
+        if ((uint)row >= (uint)_rows.Count || !_hasLayoutAllocation && !allowBeforeLayout || _rowsViewportHeight <= 0) return false;
         double offset = _rowsViewport.ScrollOffsetForLayout;
         double top = row * LayoutMetrics.RowHeight;
         return top + LayoutMetrics.RowHeight > offset && top < offset + _rowsViewportHeight;
@@ -2799,11 +2812,12 @@ public partial class DataGrid : UiElement
         return new(row.Identity, element, element.AttachmentVersion, element.ChildStructureRevision);
     }
 
-    private RealisedRowRange CalculateRealisedRowRange(double? requestedOffset, Control? pinnedControl)
+    private RealisedRowRange CalculateRealisedRowRange(double? requestedOffset, Control? pinnedControl,
+        bool allowBeforeLayout = false)
     {
         int count = _rows.Count;
         double extent = count * LayoutMetrics.RowHeight;
-        double height = Math.Max(0, _rowsViewportHeight);
+        double height = !_hasLayoutAllocation && !allowBeforeLayout ? 0 : Math.Max(0, _rowsViewportHeight);
         double offset = requestedOffset ?? _rowsViewport.ScrollOffsetForLayout;
         if (!double.IsFinite(offset)) offset = 0;
         offset = Math.Clamp(offset, 0, Math.Max(0, extent - height));
@@ -2848,7 +2862,8 @@ public partial class DataGrid : UiElement
 
     private bool UpdateRealisedRows(double? requestedOffset = null, bool refreshTabStops = true,
         long? expectedKeyedMutationRevision = null, Control? pinnedControl = null,
-        RealisedRowRange? precomputedRange = null, bool allowVisibleFirstTabUpdate = false)
+        RealisedRowRange? precomputedRange = null, bool allowVisibleFirstTabUpdate = false,
+        bool allowBeforeLayout = false)
     {
         long expectedEditGeneration = _editGeneration;
         long expectedRowGeneration = _rowGeneration;
@@ -2859,7 +2874,8 @@ public partial class DataGrid : UiElement
                 _rowGeneration == expectedRowGeneration && AttachmentVersion == expectedAttachment &&
                 ReferenceEquals(_rowsContainer, expectedRowsContainer));
 
-        RealisedRowRange range = precomputedRange ?? CalculateRealisedRowRange(requestedOffset, pinnedControl);
+        RealisedRowRange range = precomputedRange ?? CalculateRealisedRowRange(requestedOffset, pinnedControl,
+            allowBeforeLayout);
         int count = range.Count;
         double extent = range.Extent;
         int visibleFirst = range.VisibleFirst;

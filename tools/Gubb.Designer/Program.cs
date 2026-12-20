@@ -8420,9 +8420,18 @@ internal static partial class Program
                 if (index == description.RootNodeIndex || !string.Equals(node.Tag, "div", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || node.Events.Count != 0 || pageTitle is not null)
                     throw new InvalidDataException("A ScrollPanel requires a nested div with a non-blank id, no instance boundary, events or TabView page placement.");
-                if (node.Properties.Count != 1 || node.Properties[0] is null || node.Properties[0].Key != "viewport-height" ||
-                    node.Properties[0].Value is not { Kind: CompiledValueKind.Number, Value: double height } || !double.IsFinite(height) || height <= 0)
-                    throw new InvalidDataException("A ScrollPanel requires exactly one finite positive Number viewport-height property.");
+                double? height = null;
+                if (node.Properties.Count == 1)
+                {
+                    if (node.Properties[0] is not { Key: "viewport-height", Value: { Kind: CompiledValueKind.Number, Value: double fixedHeight } } ||
+                        !double.IsFinite(fixedHeight) || fixedHeight <= 0)
+                        throw new InvalidDataException("A ScrollPanel viewport-height property must be a finite positive Number.");
+                    height = fixedHeight;
+                }
+                else if (node.Properties.Count != 0)
+                {
+                    throw new InvalidDataException("A ScrollPanel accepts only an optional viewport-height property.");
+                }
                 if (node.Content.Any(item => item is not CompiledContent.Node))
                     throw new InvalidDataException("A ScrollPanel can contain only authored child elements.");
                 string indent = new(' ', depth * 2);
@@ -8436,7 +8445,8 @@ internal static partial class Program
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
                 Attribute("data-gubb-scrollpanel", "true");
-                Attribute("data-gubb-viewport-height", height.ToString("R", CultureInfo.InvariantCulture));
+                if (height is double fixedViewportHeight)
+                    Attribute("data-gubb-viewport-height", fixedViewportHeight.ToString("R", CultureInfo.InvariantCulture));
                 output.Append('>');
                 foreach (var child in node.Content.OfType<CompiledContent.Node>())
                     WriteNode(child.Index, depth + 1, inlineContext: true);

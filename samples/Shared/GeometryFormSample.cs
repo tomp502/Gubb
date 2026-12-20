@@ -1,13 +1,12 @@
 using Gubb.Controls;
 using Gubb.Layout;
-using Gubb.Styling;
 using Gubb.Ui;
 
 namespace Gubb.Playground;
 
 internal sealed class GeometryFormSample
 {
-    private readonly Label report = new() { Foreground = RgbColor.White, FontSize = 16 };
+    private readonly Label report = new() { FontSize = 16 };
     private readonly Button button = new("Clicks: 0");
     private int clicks;
 

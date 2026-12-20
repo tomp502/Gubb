@@ -104,8 +104,6 @@ internal sealed class BenchmarkPanelView : IDisposable
             updateModeLabel.Target = _updateMode;
             _motion.IsChecked = motion;
             _flashes.IsChecked = flashes;
-            _receipt.IsReadOnly = true;
-            _receipt.Placeholder = "No benchmark receipt yet.";
         }
         catch
         {

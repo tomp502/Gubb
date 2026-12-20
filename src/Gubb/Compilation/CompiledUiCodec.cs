@@ -878,10 +878,13 @@ public static class CompiledUiCodec
     {
         if (!registry.Properties.TryGetValue(("scrollpanel", "viewport-height"), out var heightDefinition) || heightDefinition.Kind != CompiledValueKind.Number)
             throw new InvalidDataException("The reserved ScrollPanel viewport-height property must be registered as a Number.");
+        bool validHeight = node.Properties.Count == 0 || node.Properties.Count == 1 &&
+            node.Properties[0] is { Key: "viewport-height", Value: { Kind: CompiledValueKind.Number, Value: double height } } &&
+            double.IsFinite(height) && height > 0;
         if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(node.Id) || node.Properties.Count != 1 || node.Properties[0] is not { Key: "viewport-height", Value: { Kind: CompiledValueKind.Number, Value: double height } } ||
-            !double.IsFinite(height) || height <= 0 || node.Events.Count != 0 || node.Content.Any(content => content is not CompiledContent.Node))
-            throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, one finite positive viewport-height Number, no events or instance boundary, and node-only content.");
+            string.IsNullOrWhiteSpace(node.Id) || !validHeight || node.Events.Count != 0 ||
+            node.Content.Any(content => content is not CompiledContent.Node))
+            throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, an optional finite positive viewport-height Number, no events or instance boundary, and node-only content.");
     }
 
     private static void ValidateScrollViewportNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)

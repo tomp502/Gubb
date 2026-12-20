@@ -579,10 +579,15 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
             Assert.That(window.Coordinator, Is.Not.Null);
             ControlCoordinator coordinator = window.Coordinator!;
+            Assert.That(coordinator.TryGetDisplayPlacement(fileHeader, out LogicalBounds fileBounds,
+                out LogicalBounds fileClip, completedLayoutOnly: true, requireEnabled: false), Is.True);
             Assert.That(coordinator.TryGetDisplayPlacement(editHeader, out LogicalBounds editBounds,
                 out LogicalBounds editClip, completedLayoutOnly: true, requireEnabled: false), Is.True);
+            LogicalBounds visibleFileHeader = fileBounds.Intersect(fileClip);
             LogicalBounds visibleEditHeader = editBounds.Intersect(editClip);
-            Assert.That(visibleEditHeader.Height, Is.GreaterThan(32), "The disabled neighbouring header is visibly taller.");
+            Assert.That(visibleFileHeader.Height, Is.GreaterThan(0), "File has a visible completed header placement.");
+            Assert.That(visibleEditHeader.Height, Is.GreaterThan(visibleFileHeader.Height),
+                "The disabled neighbouring Edit header is visibly taller than File after the same placement and clipping calculation.");
 
             OpenAuthoredHeader(window);
             ContextMenuSession session = (ContextMenuSession)Field(window, "_menuBarSession");

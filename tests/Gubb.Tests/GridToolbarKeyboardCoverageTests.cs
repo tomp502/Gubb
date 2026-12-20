@@ -28,6 +28,74 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_realises_rows_after_its_final_flex_slot_is_allocated()
+    {
+        var root = new UiRoot();
+        var column = new UiElement { Tag = "div" };
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(600));
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(320));
+
+        var sibling = new UiElement { Tag = "div" };
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(96));
+        sibling.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 100).Select(row => (IReadOnlyList<string>)[$"row {row}"]));
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        grid.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+
+        column.AddChild(sibling);
+        column.AddChild(grid);
+        root.AddChild(column);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        LogicalBounds viewport = new(0, 0, 600, 320);
+
+        long initialCalculations = coordinator.FullBlockCalculationCount;
+        coordinator.Update(viewport);
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(initialCalculations + 1));
+        Assert.That(grid.TestingRealisedRowCount, Is.GreaterThan(0));
+        Assert.That(Bounds(grid), Is.EqualTo(new LogicalBounds(0, 0, 600, 320)));
+        Assert.That(Bounds(grid.TestingRowsViewport).Height, Is.EqualTo(274).Within(0.01));
+        Assert.That(Bounds(VerticalBar()).Height, Is.EqualTo(274).Within(0.01));
+        Assert.That(Bounds(HorizontalBar()).Y, Is.EqualTo(306).Within(0.01));
+
+        long fullCalculations = coordinator.FullBlockCalculationCount;
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullCalculations + 1));
+        Assert.That(Bounds(sibling).Height, Is.EqualTo(96).Within(0.01));
+        Assert.That(Bounds(grid), Is.EqualTo(new LogicalBounds(0, 96, 600, 224)));
+        Assert.That(Bounds(grid.TestingRowsViewport).Height, Is.EqualTo(178).Within(0.01));
+        Assert.That(Bounds(VerticalBar()).Height, Is.EqualTo(178).Within(0.01));
+        Assert.That(Bounds(HorizontalBar()).Y, Is.EqualTo(306).Within(0.01));
+        Assert.That(grid.TestingVerticalExtent, Is.EqualTo(3200).Within(0.01));
+        Assert.That(grid.TestingRealisedRowCount, Is.EqualTo(8));
+        Assert.That(grid.TryGetTestingRowElement(5, out UiElement? partialRow, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(partialRow!, out _, out _), Is.True);
+        if (grid.TryGetTestingRowElement(6, out UiElement? clippedRow, out _))
+            Assert.That(coordinator.TryGetDisplayPlacement(clippedRow!, out _, out _), Is.False);
+
+        LogicalBounds Bounds(UiElement element)
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(element, out LogicalBounds bounds, out _), Is.True);
+            return bounds;
+        }
+
+        ScrollBar VerticalBar() => UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
+            .Single(bar => bar.Orientation == ScrollBarOrientation.Vertical);
+
+        ScrollBar HorizontalBar() => UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
+            .Single(bar => bar.Orientation == ScrollBarOrientation.Horizontal);
+    }
+
+    [Test]
     public void DataGrid_same_value_refresh_preserves_draft_until_explicit_commit()
     {
         var (root, grid, coordinator) = CreateGrid(["Value"], ["before"]);

@@ -256,6 +256,14 @@ public static class BlockLayout
         return (border.Horizontal, border.Vertical);
     }
     internal static BlockLayoutResult Calculate(UiRoot root, LogicalBounds viewport, PlainTextPreparer? prepareText, InlineTextPreparer? prepareInline, TextContentMeasurer? measureText = null, InlineTextMaxContentMeasurer? measureInlineMaxContent = null, InlineTextIntrinsicMeasurer? measureInlineIntrinsic = null, TextEditorGeometryPreparer? prepareEditor = null, TextBoxGeometryPreparer? prepareTextBox = null)
+        => Calculate(root, viewport, prepareText, prepareInline, measureText, measureInlineMaxContent,
+            measureInlineIntrinsic, prepareEditor, prepareTextBox, null);
+
+    internal static BlockLayoutResult Calculate(UiRoot root, LogicalBounds viewport, PlainTextPreparer? prepareText,
+        InlineTextPreparer? prepareInline, TextContentMeasurer? measureText,
+        InlineTextMaxContentMeasurer? measureInlineMaxContent, InlineTextIntrinsicMeasurer? measureInlineIntrinsic,
+        TextEditorGeometryPreparer? prepareEditor, TextBoxGeometryPreparer? prepareTextBox,
+        Func<DataGrid, double, bool>? completeDataGridLayout)
     {
         ArgumentNullException.ThrowIfNull(root); root.VerifyOwnerThread(); int count = 0, layoutWork = 0;
         void ChargeLayoutWork(int amount)
@@ -416,8 +424,16 @@ public static class BlockLayout
             }
             foreach (var child in node.InternalChildren) Check(child, depth + 1, omitted);
         }
-        Check(root, 0, ancestorOmitted: false); return new Calculation(new(prepareText, measureText, measureInlineMaxContent,
-            measureInlineIntrinsic, prepareTextBox, prepareInline, prepareEditor), prepareInline, ChargeLayoutWork).Run(root, viewport);
+        void CheckCurrentTree()
+        {
+            count = 0;
+            Check(root, 0, ancestorOmitted: false);
+        }
+
+        Check(root, 0, ancestorOmitted: false);
+        return new Calculation(new(prepareText, measureText, measureInlineMaxContent,
+            measureInlineIntrinsic, prepareTextBox, prepareInline, prepareEditor), prepareInline, ChargeLayoutWork,
+            completeDataGridLayout, CheckCurrentTree).Run(root, viewport);
     }
     internal static void ValidateInlineStyles(UiRoot root)
     {
@@ -590,7 +606,9 @@ public static class BlockLayout
         public int ViolationSign;
         public Node? Node;
     }
-    private sealed class Calculation(ContentMeasurementContext measurement, InlineTextPreparer? prepareInline, Action<int> chargeLayoutWork)
+    private sealed class Calculation(ContentMeasurementContext measurement, InlineTextPreparer? prepareInline,
+        Action<int> chargeLayoutWork, Func<DataGrid, double, bool>? completeDataGridLayout,
+        Action validateMaterialisedTree)
     {
         private bool _chargeIntrinsicWork;
         private double _rootFontSize;
@@ -614,6 +632,7 @@ public static class BlockLayout
         private readonly Dictionary<UiElement, int> _visualOrder = new(ReferenceEqualityComparer.Instance);
         private readonly List<Node> _positionedNodes = [];
         private readonly PaintBucket _ordinaryPaint = new();
+        private bool _completedDataGridLayoutChanged;
         private UiRoot? _root;
         private LogicalBounds _viewport;
         private void ChargeLayoutWork() => chargeLayoutWork(1);
@@ -627,18 +646,27 @@ public static class BlockLayout
             _root = root; _viewport = viewport;
             _rootFontSize = Get(root, StyleProperties.FontSize);
             int visualIndex = 0;
-            AssignVisualOrder(root);
-            AssignListOrdinals(root);
             int sourceIndex = 0;
-            foreach (UiElement element in ParticipatingElements(root))
+            void RebuildTreeOrder()
             {
-                _sourceOrder[element] = sourceIndex++;
-                // A reached pane changing from Auto to paired Visible or Clip needs a committed zero reset.
-                if (!element.HasCommittedAutoOverflow) continue;
-                OverflowMode modeX = Get(element, LayoutProperties.OverflowX), modeY = Get(element, LayoutProperties.OverflowY);
-                if (modeX == OverflowMode.Visible && modeY == OverflowMode.Visible || modeX == OverflowMode.Clip && modeY == OverflowMode.Clip)
-                    _scrollStates[element] = (modeX, 0, 0, 0, modeY, 0, 0, 0);
+                _visualOrder.Clear();
+                _listOrdinals.Clear();
+                _sourceOrder.Clear();
+                visualIndex = 0;
+                AssignVisualOrder(root);
+                AssignListOrdinals(root);
+                sourceIndex = 0;
+                foreach (UiElement element in ParticipatingElements(root))
+                {
+                    _sourceOrder[element] = sourceIndex++;
+                    // A reached pane changing from Auto to paired Visible or Clip needs a committed zero reset.
+                    if (!element.HasCommittedAutoOverflow) continue;
+                    OverflowMode modeX = Get(element, LayoutProperties.OverflowX), modeY = Get(element, LayoutProperties.OverflowY);
+                    if (modeX == OverflowMode.Visible && modeY == OverflowMode.Visible || modeX == OverflowMode.Clip && modeY == OverflowMode.Clip)
+                        _scrollStates[element] = (modeX, 0, 0, 0, modeY, 0, 0, 0);
+                }
             }
+            RebuildTreeOrder();
             if (root.StoredDisplay != LayoutDisplay.None)
             {
                 // UiRoot is the host's initial containing block, not an authored auto-height div.
@@ -651,6 +679,11 @@ public static class BlockLayout
                     request.ContainingBlock.PositionedChildren.Add(positioned);
                     positioned.PositioningAnchor = request.ContainingBlock; _positionedNodes.Add(positioned);
                     QueueAbsoluteChildren(positioned, positioned);
+                }
+                if (_completedDataGridLayoutChanged)
+                {
+                    validateMaterialisedTree();
+                    RebuildTreeOrder();
                 }
                 foreach (var pair in _scrollNodes)
                 {
@@ -1301,6 +1334,8 @@ public static class BlockLayout
             {
                 // The owner selected and appended its final child candidates.
             }
+            else if (element is DataGrid dataGrid && completeDataGridLayout is not null)
+                naturalHeight = dataGrid.NaturalLayoutHeight;
             else if (element is Control control)
             {
                 control.EnsureSupportedWhiteSpace();
@@ -1367,34 +1402,8 @@ public static class BlockLayout
                 node.Inline = new(prepared, source.Owners); naturalHeight = prepared.Text.Height;
             }
             else
-            {
-                bool collapseTop = !boundary && edges.Top == 0;
-                bool collapseBottom = !boundary && !fixedHeight.HasValue && edges.Bottom == 0 &&
-                    (ContentLength(element, LayoutProperties.MinHeight, containingHeight, edges.Vertical, 0) ?? 0) == 0;
-                double cursor = 0, pending = 0; bool atStart = true; var empty = new List<Node>();
-                foreach (var child in BlockChildren(element))
-                {
-                    var next = BuildOwnedHeightChild(element, child, node.Width, fixedHeight, fixedHeight, activeHeightOwner); next.X = next.Margin.Left;
-                    double group = Math.Max(pending, next.TopMargin);
-                    if (atStart && collapseTop) { node.TopMargin = Math.Max(node.TopMargin, group); next.Y = 0; }
-                    else next.Y = Finite(cursor + group);
-                    foreach (var carried in empty) carried.Y = next.Y;
-                    node.Children.Add(next);
-                    if (next.Through)
-                    {
-                        pending = Math.Max(group, next.BottomMargin); empty.Add(next);
-                        if (atStart && collapseTop) node.TopMargin = Math.Max(node.TopMargin, pending);
-                    }
-                    else { cursor = Finite(next.Y + next.BorderHeight); pending = next.BottomMargin; atStart = false; empty.Clear(); }
-                }
-                if (collapseBottom) node.BottomMargin = Math.Max(node.BottomMargin, pending); else cursor = Finite(cursor + pending);
-                foreach (var carried in empty) carried.Y = cursor;
-                naturalHeight = cursor;
-                double usedMin = ContentLength(element, LayoutProperties.MinHeight, containingHeight, edges.Vertical, 0) ?? 0;
-                collapseEmptyBlockAfterIntrinsic = !boundary && edges.Vertical == 0 && usedMin == 0 &&
-                    (!fixedHeight.HasValue || fixedHeight == 0) && node.Children.All(c => c.Through);
-                if (collapseEmptyBlockAfterIntrinsic) naturalHeight = 0;
-            }
+                naturalHeight = BuildBlockChildren(node, containingHeight, fixedHeight, boundary, activeListItem,
+                    activeHeightOwner, out collapseEmptyBlockAfterIntrinsic);
             if (activeListItem && _listOrdinals.TryGetValue(element, out int ordinal))
             {
                 ListStyleType markerType = Get(element, LayoutProperties.ListStyleType);
@@ -1472,8 +1481,71 @@ public static class BlockLayout
             Finite(node.BorderWidth); Finite(node.BorderHeight); return node;
         }
 
+        private double BuildBlockChildren(Node node, double? containingHeight, double? fixedHeight,
+            bool boundary, bool activeListItem, UiElement? activeHeightOwner,
+            out bool collapseEmptyBlockAfterIntrinsic)
+        {
+            UiElement element = node.Element;
+            Edges edges = node.Padding + node.Border;
+            bool collapseTop = !boundary && edges.Top == 0;
+            bool collapseBottom = !boundary && !fixedHeight.HasValue && edges.Bottom == 0 &&
+                (ContentLength(element, LayoutProperties.MinHeight, containingHeight, edges.Vertical, 0) ?? 0) == 0;
+            double cursor = 0, pending = 0;
+            bool atStart = true;
+            var empty = new List<Node>();
+            foreach (UiElement child in BlockChildren(element))
+            {
+                Node next = BuildOwnedHeightChild(element, child, node.Width, fixedHeight, fixedHeight,
+                    activeHeightOwner);
+                next.X = next.Margin.Left;
+                double group = Math.Max(pending, next.TopMargin);
+                if (atStart && collapseTop)
+                {
+                    node.TopMargin = Math.Max(node.TopMargin, group);
+                    next.Y = 0;
+                }
+                else
+                {
+                    next.Y = Finite(cursor + group);
+                }
+
+                foreach (Node carried in empty) carried.Y = next.Y;
+                node.Children.Add(next);
+                if (next.Through)
+                {
+                    pending = Math.Max(group, next.BottomMargin);
+                    empty.Add(next);
+                    if (atStart && collapseTop) node.TopMargin = Math.Max(node.TopMargin, pending);
+                }
+                else
+                {
+                    cursor = Finite(next.Y + next.BorderHeight);
+                    pending = next.BottomMargin;
+                    atStart = false;
+                    empty.Clear();
+                }
+            }
+
+            if (collapseBottom) node.BottomMargin = Math.Max(node.BottomMargin, pending);
+            else cursor = Finite(cursor + pending);
+            foreach (Node carried in empty) carried.Y = cursor;
+
+            double usedMin = ContentLength(element, LayoutProperties.MinHeight, containingHeight, edges.Vertical, 0) ?? 0;
+            collapseEmptyBlockAfterIntrinsic = !boundary && edges.Vertical == 0 && usedMin == 0 &&
+                (!fixedHeight.HasValue || fixedHeight == 0) && node.Children.All(child => child.Through);
+            return collapseEmptyBlockAfterIntrinsic ? 0 : cursor;
+        }
+
         private void QueueAbsoluteChildren(Node node, Node containingBlock)
         {
+            if (node.Element is DataGrid grid && completeDataGridLayout is not null)
+            {
+                bool rowsChanged = completeDataGridLayout(grid, node.Height);
+                _completedDataGridLayoutChanged |= rowsChanged;
+                _ = BuildBlockChildren(node, node.Height, node.Height, boundary: true,
+                    activeListItem: false, activeHeightOwner: null, out _);
+            }
+
             Node candidate = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? containingBlock : node;
             foreach (UiElement child in node.Element.InternalChildren.OfType<UiElement>())
                 if (child.StoredDisplay != LayoutDisplay.None && Get(child, LayoutProperties.Position) == PositionMode.Absolute)
@@ -2994,6 +3066,8 @@ public static class BlockLayout
                 double NaturalMain()
                 {
                     if (row) return boundedRowIntrinsic?.Max ?? Intrinsic(child).Max;
+                    if (child is DataGrid dataGrid && completeDataGridLayout is not null)
+                        return dataGrid.NaturalLayoutHeight;
                     if (!containsIntrinsicContainer.HasValue)
                         containsIntrinsicContainer = naturalRowInColumn
                             ? !boundedRowInColumn && ContainsVisibleIntrinsicDescendantContainer(child)

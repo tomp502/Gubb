@@ -171,7 +171,11 @@ public partial class ListView : UiElement
     internal override string TestingControlKind => "ListView";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
-        if (ReferenceEquals(element, this)) contribution.DiscoverLayoutProperties();
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ListViewWidth);
+        }
         if (!element.IsDisposed && ReferenceEquals(element.Parent, this) && ReferenceEquals(element, _viewport))
         {
             contribution.Add(FrameworkStyleDefaults.ListViewViewportHeight);
@@ -278,7 +282,6 @@ public partial class ListView : UiElement
         _columnWidths = new ListViewColumnWidths(copiedColumns.Select(column => column.Width).ToArray(), width);
         Tag = "list-view";
         LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         _viewport.AddClass("listview-viewport");
         _viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);

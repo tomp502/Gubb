@@ -4,61 +4,73 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-/// <summary>A fixed-height scroll viewport with permanently reserved scrollbar gutters.</summary>
+/// <summary>A scroll viewport with permanently reserved scrollbar gutters.</summary>
 /// <remarks>
 /// Add application children to <see cref="Content"/> and scroll through <see cref="Viewport"/>.
 /// The outer element's inherited scrolling methods address the outer element, which does not overflow.
 /// The composed parts are framework-owned; do not remove, reparent, dispose or replace them.
-/// Changing <see cref="ViewportHeight"/> resizes the viewport; styling the outer height does not.
+/// The default vertical panel uses its layout-assigned height. A numeric constructor or <see cref="ViewportHeight"/>
+/// assignment requests a fixed viewport height; styling the outer height alone does not change that request.
 /// </remarks>
 public partial class ScrollPanel : UiElement
 {
     internal override string TestingControlKind => "ScrollPanel";
     private readonly ScrollPanelGutterMetrics _defaultGutterMetrics;
     private readonly UiElement _content;
-    private readonly UiElement _wrapper;
+    private readonly ScrollPanelWrapper _wrapper;
     private readonly ScrollViewport _viewport;
     private readonly ScrollBar _verticalScrollBar;
     private readonly ScrollBar? _horizontalScrollBar;
-    private bool _usesAllocatedHeight;
-    private double _viewportHeight;
+    private double? _fixedViewportHeight;
     private int _heightRevision;
+
+    /// <summary>Creates a vertical scroll panel whose viewport uses the height assigned by its layout.</summary>
+    /// <remarks>The containing layout must assign a finite definite height. Use a numeric constructor for a fixed viewport.</remarks>
+    public ScrollPanel() : this(null, horizontalScrollBar: false) { }
 
     /// <summary>Creates a scroll panel whose viewport height is the supplied logical-pixel value.</summary>
     /// <param name="viewportHeight">A finite, positive height in logical pixels.</param>
     /// <exception cref="ArgumentOutOfRangeException">The height is not finite or is not positive.</exception>
     public ScrollPanel(double viewportHeight)
-        : this(viewportHeight, horizontalScrollBar: false)
+        : this((double?)viewportHeight, horizontalScrollBar: false)
     {
     }
 
     /// <summary>Initialises a derived scroll panel from viewport data in a compiled control construction.</summary>
     /// <param name="construction">The construction supplied by the compiled-control factory.</param>
     protected ScrollPanel(Gubb.Compilation.CompiledControlConstruction construction)
-        : this(construction.GetData<Gubb.Compilation.CompiledControlConstructionData.ScrollPanel>().ViewportHeight) { }
+        : this(construction.GetData<Gubb.Compilation.CompiledControlConstructionData.ScrollPanel>().ViewportHeight, horizontalScrollBar: false) { }
 
     /// <summary>Creates a scroll panel with an optional permanently reserved horizontal scrollbar gutter.</summary>
     /// <param name="viewportHeight">A finite, positive height in logical pixels.</param>
     /// <param name="horizontalScrollBar">Whether to compose a horizontal scrollbar below the viewport.</param>
     /// <exception cref="ArgumentOutOfRangeException">The height is not finite or is not positive.</exception>
     public ScrollPanel(double viewportHeight, bool horizontalScrollBar)
+        : this((double?)viewportHeight, horizontalScrollBar)
     {
-        if (!double.IsFinite(viewportHeight) || viewportHeight <= 0)
+    }
+
+    private ScrollPanel(double? viewportHeight, bool horizontalScrollBar)
+    {
+        if (viewportHeight is double fixedHeight && (!double.IsFinite(fixedHeight) || fixedHeight <= 0))
             throw new ArgumentOutOfRangeException(nameof(viewportHeight), "The viewport height must be finite and positive.");
 
         _defaultGutterMetrics = FrameworkStyleDefaults.CaptureScrollPanelGutterMetrics();
         _content = new UiElement { Tag = "div" };
-        _wrapper = new UiElement { Tag = "div" };
+        _wrapper = new ScrollPanelWrapper { Tag = "div" };
         _viewport = new ScrollViewport { Tag = "div" };
-        _viewportHeight = viewportHeight;
+        _fixedViewportHeight = viewportHeight;
         _verticalScrollBar = new ScrollBar(_viewport);
         if (horizontalScrollBar) _horizontalScrollBar = new ScrollBar(_viewport, ScrollBarOrientation.Horizontal);
 
         Tag = "div";
-        _viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
+        _viewport.LocalStyle.Set(LayoutProperties.Height, viewportHeight is double height
+            ? LayoutLength.Pixels(height)
+            : LayoutLength.Percentage(100));
         _viewport.LocalStyle.Set(LayoutProperties.OverflowX, horizontalScrollBar ? OverflowMode.Auto : OverflowMode.Visible);
 
-        _verticalScrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
+        if (viewportHeight is double barHeight)
+            _verticalScrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(barHeight));
 
         _viewport.AddChild(_content);
         _wrapper.AddChild(_viewport);
@@ -81,20 +93,20 @@ public partial class ScrollPanel : UiElement
     /// <summary>Gets the optional framework-owned horizontal scrollbar, or <see langword="null"/> in vertical mode.</summary>
     public ScrollBar? HorizontalScrollBar { get { VerifyOwnerThread(); return _horizontalScrollBar; } }
 
-    /// <summary>Gets or sets the finite positive viewport height in logical pixels.</summary>
-    /// <remarks>The two scrollbar gutters remain reserved when present. Completed layout clamps scroll offsets.</remarks>
+    /// <summary>Gets the committed viewport height or sets a finite positive fixed height in logical pixels.</summary>
+    /// <remarks>The parameterless constructor reports zero before its first completed layout. Assignment selects fixed sizing.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The height is not finite or is not positive.</exception>
     public double ViewportHeight
     {
-        get { VerifyOwnerThread(); return _viewportHeight; }
+        get { VerifyOwnerThread(); return _fixedViewportHeight ?? _viewport.ViewportHeight; }
         set
         {
             VerifyOwnerThread();
             if (!double.IsFinite(value) || value <= 0)
                 throw new ArgumentOutOfRangeException(nameof(value), "The viewport height must be finite and positive.");
-            if (_viewportHeight == value) return;
+            if (_fixedViewportHeight == value) return;
 
-            _viewportHeight = value;
+            _fixedViewportHeight = value;
             int revision = unchecked(++_heightRevision);
             _viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(value));
             if (revision != _heightRevision) return;
@@ -139,7 +151,7 @@ public partial class ScrollPanel : UiElement
             value = default;
             return false;
         }
-        if (_usesAllocatedHeight)
+        if (_fixedViewportHeight is not double viewportHeight)
         {
             value = default;
             return false;
@@ -149,31 +161,29 @@ public partial class ScrollPanel : UiElement
             value = default;
             return false;
         }
-        double outerHeight = CalculateOuterHeight(_viewportHeight,
+        double outerHeight = CalculateOuterHeight(viewportHeight,
             _horizontalScrollBar is null ? 0 : GutterMetrics.HorizontalHeight);
         value = LayoutLength.Pixels(outerHeight);
         return true;
     }
 
-    internal void UseAllocatedHeight()
-    {
-        VerifyOwnerThread();
-        if (Parent is null || _horizontalScrollBar is not null || !HasExactVerticalComposition())
-            throw new InvalidOperationException("Allocated height requires an attached vertical ScrollPanel with its owned composition intact.");
-        _usesAllocatedHeight = true;
-    }
-
     internal override UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) =>
-        _usesAllocatedHeight &&
+        _fixedViewportHeight is null &&
         definiteContentHeight is double height && double.IsFinite(height) && height >= 0 &&
         HasExactVerticalComposition()
             ? this
             : null;
 
+    internal bool AllowsAllocatedViewportHeight(UiElement wrapper, UiElement child) =>
+        _fixedViewportHeight is null && OwnsWrapper(wrapper) && OwnsViewport(child) &&
+        HasExactVerticalComposition() &&
+        _viewport.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength height) &&
+        height == LayoutLength.Percentage(100);
+
     internal override bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
         double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
     {
-        if (!_usesAllocatedHeight || !HasExactVerticalComposition())
+        if (_fixedViewportHeight is not null || !HasExactVerticalComposition())
         {
             contentHeight = 0;
             return false;
@@ -273,4 +283,10 @@ public partial class ScrollPanel : UiElement
     internal bool OwnsContent(UiElement element) => ReferenceEquals(element, _content);
     internal bool OwnsVerticalBar(UiElement element) => ReferenceEquals(element, _verticalScrollBar);
     internal bool OwnsHorizontalBar(UiElement element) => ReferenceEquals(element, _horizontalScrollBar);
+
+    private sealed class ScrollPanelWrapper : UiElement
+    {
+        internal override bool AllowsAllocatedViewportHeight(UiElement child) =>
+            Parent is ScrollPanel panel && panel.AllowsAllocatedViewportHeight(this, child);
+    }
 }

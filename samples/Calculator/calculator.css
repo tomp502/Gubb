@@ -20,17 +20,11 @@
       background-color: #f3f5f8;
       color: #14243a;
       border: 1px solid #8b96a5;
-      font-size: 44px;
     }
     button {
       width: auto;
       min-width: 0;
       height: auto;
       min-height: 48px;
-      font-size: 20px;
     }
     #equals { grid-column-start: 3; grid-column-end: span 2; }
-    .calculator #equals:enabled {
-      background-color: #1d4f91;
-      color: white;
-    }

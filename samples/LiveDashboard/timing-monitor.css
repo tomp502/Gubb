@@ -9,11 +9,8 @@
 .timing-line {
   display: block;
   width: auto;
-  height: 32px;
   min-height: 0;
   margin-left: 16px;
   margin-right: 16px;
   margin-top: 4px;
 }
-
-.timing-durations { height: 44px; }
