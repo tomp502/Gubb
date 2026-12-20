@@ -2,6 +2,92 @@ using Gubb.UiPilot;
 
 internal static class CalculatorXpCaptionCase
 {
+    internal static async Task RunNavigationAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement display = window.ById("display");
+        GubbTestWindowGeometry initial = await window.ReadGeometryAsync(token);
+        if (initial.Host != "Win32" || initial.Renderer != "Vulkan" || initial.Frame != "Gubb-drawn")
+            throw new InvalidOperationException($"The Calculator navigation case requires Win32 Vulkan with a Gubb-drawn frame; observed {initial.Host}/{initial.Renderer}/{initial.Frame}.");
+        if (initial.ThemeAppearance is not ("Light" or "Dark") || initial.ContentWidth <= 352)
+            throw new InvalidOperationException($"The Calculator did not start with a supported theme and room to resize above its 320-unit minimum; observed {initial.ThemeAppearance}/{initial.ContentWidth:0.##}.");
+
+        GubbTestElement digit7 = window.ById("digit7");
+        await digit7.ClickAsync(token);
+        await digit7.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.ById("digit8").ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.ById("digit9").ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.ById("multiply").ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.ById("digit4").ExpectFocusedAsync(token);
+
+        await window.ById("digit0").ClickAsync(token);
+        await display.ExpectTextAsync("70", token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.ById("decimal").ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        GubbTestElement equals = window.ById("equals");
+        await equals.ExpectFocusedAsync(token);
+
+        double targetWidth = initial.ContentWidth - 32;
+        if (targetWidth <= 320 || targetWidth >= initial.ContentWidth)
+            throw new InvalidOperationException($"The Calculator resize target {targetWidth:0.##} is not a shrink above its 320-unit minimum.");
+        GubbTestWindowGeometry resized = await window.ResizeRightEdgeAsync(targetWidth, token);
+        double pixelTolerance = 1 / initial.Scale;
+        if (resized.Id != initial.Id || resized.Handle != initial.Handle || resized.Renderer != initial.Renderer ||
+            resized.Frame != initial.Frame || Math.Abs(resized.ContentWidth - targetWidth) > pixelTolerance ||
+            Math.Abs(resized.ContentHeight - initial.ContentHeight) > pixelTolerance)
+            throw new InvalidOperationException($"The Calculator right-edge resize did not keep the same window and height at the requested width; observed {resized.ContentWidth:0.##}x{resized.ContentHeight:0.##}.");
+        await display.ExpectTextAsync("70", token);
+        await equals.ExpectFocusedAsync(token);
+
+        int pressesToInstrument = initial.ThemeAppearance == "Light" ? 2 : 1;
+        for (int press = 0; press < pressesToInstrument; press++)
+            await window.PressAsync(GubbTestKey.F6, token);
+        await display.ExpectTextAsync("70", token);
+        await equals.ExpectFocusedAsync(token);
+        await CaptureInstrumentFillAsync(window, display, resized, token);
+    }
+
+    private static readonly RunnerScreenshotSupport.Rgb InstrumentDisplayFill = new(0x07, 0x10, 0x19);
+
+    private static async Task CaptureInstrumentFillAsync(
+        GubbTestWindow window, GubbTestElement display, GubbTestWindowGeometry expectedGeometry,
+        CancellationToken token)
+    {
+        const double patchSize = 8;
+        GubbTestWindowInfo content = window.WindowInfo
+            ?? throw new InvalidDataException("The Calculator window did not expose its authenticated content offset.");
+        GubbTestElementObservation observed = await display.ObserveForCaseAsync(token);
+        if (!observed.Visible || observed.Left is not { } displayLeft || observed.Top is not { } displayTop ||
+            observed.Width is not { } displayWidth || observed.Height is not { } displayHeight ||
+            displayWidth <= patchSize || displayHeight < patchSize)
+            throw new InvalidDataException("The Calculator display did not publish visible bounds for its background check.");
+
+        double patchTop = displayTop + (displayHeight - patchSize) / 2;
+        double patchLeft = displayLeft + displayWidth * 0.15;
+        if (displayLeft < 0 || displayTop < 0 ||
+            displayLeft + displayWidth > expectedGeometry.ContentWidth + 1 ||
+            displayTop + displayHeight > expectedGeometry.ContentHeight + 1 ||
+            patchLeft < displayLeft || patchLeft + patchSize > displayLeft + displayWidth ||
+            patchTop < displayTop || patchTop + patchSize > displayTop + displayHeight)
+            throw new InvalidDataException("The Calculator display background patch fell outside its observed bounds.");
+
+        await RunnerScreenshotSupport.CaptureUntilAsync(window, expectedGeometry,
+            (currentGeometry, currentScreenshot) =>
+            {
+                if (currentGeometry.ThemeAppearance != "Dark")
+                    return false;
+
+                RunnerScreenshotSupport.PixelPatch patch = RunnerScreenshotSupport.CapturePatch(
+                    currentScreenshot, currentGeometry, content, patchLeft, patchTop, patchSize, patchSize);
+                return patch.IsSolidColour(InstrumentDisplayFill);
+            }, "Dark Instrument display", token);
+    }
+
     internal static async Task RunAsync(GubbTestApp app, int pressesToXp, CancellationToken token,
         bool requireXpCaptionGeometry = false)
     {

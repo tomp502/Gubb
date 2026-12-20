@@ -3,6 +3,83 @@ using Gubb.UiPilot;
 
 internal static class SampleActionsCase
 {
+    internal static async Task RunQuoteAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement quantity = window.ById("quantity");
+        GubbTestElement giftWrap = window.ById("gift-wrap");
+        GubbTestElement total = window.ById("total");
+        GubbTestElement validation = window.ById("validation");
+        GubbTestElement reset = window.ById("reset");
+
+        GubbTestTextState initialQuantity = await quantity.ReadTextStateAsync(token);
+        Require(initialQuantity.Text == "1", "The quote quantity did not start at one.");
+        await total.ExpectTextAsync("Total: £10.00", token);
+        await validation.ExpectTextAsync(string.Empty, token);
+
+        await quantity.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await quantity.TypeTextAsync("2", token);
+        await total.ExpectTextAsync("Total: £20.00", token);
+
+        await giftWrap.ClickAsync(token);
+        await total.ExpectTextAsync("Total: £23.00", token);
+        GubbTestControlState checkedGift = await giftWrap.ReadStateAsync(token);
+        Require(checkedGift.Value?.IsChecked == true, "The quote gift-wrap choice did not become checked.");
+
+        await quantity.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await quantity.TypeTextAsync("2x", token);
+        await validation.ExpectTextAsync("Enter a whole quantity from 1 to 99.", token);
+        await total.ExpectTextAsync(string.Empty, token);
+        GubbTestTextState invalidQuantity = await quantity.ReadTextStateAsync(token);
+        Require(invalidQuantity.Text == "2x", "The quote quantity did not retain its invalid draft.");
+
+        await reset.ClickAsync(token);
+        GubbTestTextState resetQuantity = await quantity.ReadTextStateAsync(token);
+        Require(resetQuantity.Text == "1", "Reset did not restore the quote quantity to one.");
+        await total.ExpectTextAsync("Total: £10.00", token);
+        await validation.ExpectTextAsync(string.Empty, token);
+        GubbTestControlState resetGift = await giftWrap.ReadStateAsync(token);
+        Require(resetGift.Value?.IsChecked == false, "Reset did not clear the quote gift-wrap choice.");
+    }
+
+    internal static async Task RunSearchFieldAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        await window.ById("indicator").ClickAsync(token);
+        await window.ById("indicator-state").ExpectTextAsync("Indicator is on", token);
+
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await SearchAsync(window, "shipping-search", 1, "Shipping search: 7", token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await SearchAsync(window, "orders-search", 2, "Order search: 77", token);
+
+        await window.ById("indicator").ClickAsync(token);
+        await window.ById("indicator-state").ExpectTextAsync("Indicator is off", token);
+    }
+
+    private static async Task SearchAsync(GubbTestWindow window, string fieldId, int digitCount,
+        string submittedText, CancellationToken token)
+    {
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        for (int digit = 0; digit < digitCount; digit++)
+            await window.PressAsync(GubbTestKey.Digit7, token);
+
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.ById("result").ExpectTextAsync(submittedText, token);
+
+        string resultPrefix = fieldId == "shipping-search" ? "shipping" : "order";
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.ById("result").ExpectTextAsync($"Previous {resultPrefix} result", token);
+
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.ById("result").ExpectTextAsync($"Next {resultPrefix} result", token);
+    }
+
     internal static async Task RunPaintAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;

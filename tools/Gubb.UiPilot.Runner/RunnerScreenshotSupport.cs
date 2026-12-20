@@ -91,6 +91,18 @@ internal static class RunnerScreenshotSupport
 
         internal int Width => _pixels.GetLength(0);
         internal int Height => _pixels.GetLength(1);
+        internal bool IsSolidColour(Rgb expected)
+        {
+            const int maximumDistanceSquared = 48;
+            for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+            {
+                if (_pixels[x, y].DistanceSquared(expected) > maximumDistanceSquared)
+                    return false;
+            }
+
+            return true;
+        }
 
         internal int CountChangedPixels(PixelPatch other)
         {
