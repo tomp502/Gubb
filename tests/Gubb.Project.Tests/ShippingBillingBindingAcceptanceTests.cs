@@ -2674,6 +2674,142 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Workbench_file_switch_discard_keeps_draft_when_target_disappears_and_allows_retry()
+    {
+        VerifyWorkbenchFileSwitchAfterTargetRemoval("discard");
+    }
+
+    [Test]
+    public void Workbench_file_switch_save_keeps_draft_when_target_disappears_and_allows_retry()
+    {
+        VerifyWorkbenchFileSwitchAfterTargetRemoval("save");
+    }
+
+    private static void VerifyWorkbenchFileSwitchAfterTargetRemoval(string action)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory($"gubb-workbench-file-retry-{action}-");
+        try
+        {
+            RunWorkbench(directory, owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiInstance instance = FormInstance(owner);
+                TreeView tree = instance.Find<TreeView>("tree")!;
+                TextEditor editor = instance.Find<TextEditor>("editor")!;
+                Label status = instance.Find<Label>("status")!;
+                TreeNode notesNode = tree.Nodes.Single(node => node.Text == "notes.txt");
+                TreeNode overviewNode = tree.Nodes.Single(node => node.Text == "docs").Nodes
+                    .Single(node => node.Text == "overview.txt");
+                string sampleRoot = Path.Combine(directory.FullName, "SampleProject");
+                string notesPath = Path.Combine(sampleRoot, "notes.txt");
+                string overviewPath = Path.Combine(sampleRoot, "docs", "overview.txt");
+                byte[] originalNotesBytes = File.ReadAllBytes(notesPath);
+                const string draft = "Draft retained while the selected file is unavailable.";
+                const string recreatedOverview = "# Recreated overview\n\nThe file can be opened on retry.\n";
+                byte[] expectedSavedNotesBytes = originalNotesBytes.AsSpan().StartsWith(Encoding.UTF8.Preamble)
+                    ? [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(draft)]
+                    : Encoding.UTF8.GetBytes(draft);
+
+                editor.Text = draft;
+                tree.SelectedNode = overviewNode;
+                Assert.That(tree.SelectedNode, Is.SameAs(notesNode),
+                    "The unsaved document stays selected while the switch prompt is queued.");
+
+                TestNativeWindow native = owner.GetOpenNativeWindow<TestNativeWindow>();
+                Assert.That(native.WaitAndDrainPosted(), Is.EqualTo(1),
+                    "Draining the owner post opens the file-switch prompt.");
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+                File.Delete(overviewPath);
+                InvokeWorkbenchPromptAction(owner, action);
+
+                Assert.That(status.Text, Does.StartWith("Could not read docs/overview.txt:"));
+                Assert.That(editor.Text, Is.EqualTo(draft));
+                Assert.That(tree.SelectedNode, Is.SameAs(notesNode));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                Assert.That(File.Exists(overviewPath), Is.False);
+                if (action == "save")
+                {
+                    Assert.That(File.ReadAllBytes(notesPath), Is.EqualTo(expectedSavedNotesBytes),
+                        "Save writes the draft to notes before the missing target is reported.");
+                }
+                else
+                {
+                    Assert.That(File.ReadAllBytes(notesPath), Is.EqualTo(originalNotesBytes),
+                        "Discard does not write the draft when the target cannot be opened.");
+                }
+
+                File.WriteAllText(overviewPath, recreatedOverview, new UTF8Encoding(false));
+                tree.SelectedNode = overviewNode;
+                if (action == "discard")
+                {
+                    Assert.That(tree.SelectedNode, Is.SameAs(notesNode),
+                        "The retained draft requires an ordinary second prompt on retry.");
+                    Assert.That(native.WaitAndDrainPosted(), Is.EqualTo(1));
+                    Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                    InvokeWorkbenchPromptAction(owner, "discard");
+                }
+
+                Assert.That(tree.SelectedNode, Is.SameAs(overviewNode));
+                Assert.That(editor.Text, Is.EqualTo(recreatedOverview));
+                Assert.That(status.Text, Is.EqualTo("Opened docs/overview.txt."));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+                if (action == "discard")
+                {
+                    const string closeDraft = "Keep this second draft after a later close veto.";
+                    editor.Text = closeDraft;
+                    owner.RequestClose();
+                    Assert.That(native.WaitAndDrainPosted(), Is.EqualTo(1));
+                    Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+                    EventHandler<CancelEventArgs> veto = (_, args) => args.Cancel = true;
+                    owner.CloseRequested += veto;
+                    try
+                    {
+                        InvokeWorkbenchPromptAction(owner, "discard");
+                    }
+                    finally
+                    {
+                        owner.CloseRequested -= veto;
+                    }
+
+                    Assert.That(owner.State, Is.EqualTo(UiWindowState.Open));
+                    Assert.That(editor.Text, Is.EqualTo(closeDraft));
+
+                    owner.RequestClose();
+                    Assert.That(native.WaitAndDrainPosted(), Is.EqualTo(1));
+                    Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                    InvokeWorkbenchPromptAction(owner, "save");
+
+                    Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+                    Assert.That(File.ReadAllBytes(overviewPath), Is.EqualTo(Encoding.UTF8.GetBytes(closeDraft)));
+                    return;
+                }
+
+                Close(owner);
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static void InvokeWorkbenchPromptAction(UiWindow owner, string action)
+    {
+        string label = action switch
+        {
+            "save" => "Save",
+            "discard" => "Discard",
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
+        TestingDialogPartLookup lookup = GubbTestHost.ResolvePromptActionForTesting(owner, action, label, null);
+        Assert.That(lookup.Status, Is.EqualTo("ok"));
+        Assert.That(lookup.Control, Is.TypeOf<Button>());
+        Button button = (Button)lookup.Control!;
+        Assert.That(owner.TryInvoke(button), Is.True,
+            $"The current {label} action is invoked through the prompt owner.");
+    }
+
+    [Test]
     public void Workbench_later_close_veto_keeps_a_folder_scan_active()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-workbench-close-veto-scan-");
