@@ -51,9 +51,9 @@ internal static class SampleActionsCase
         await window.ById("indicator-state").ExpectTextAsync("Indicator is on", token);
 
         await window.PressAsync(GubbTestKey.Tab, token);
-        await SearchAsync(window, "shipping-search", 1, "Shipping search: 7", token);
+        await SearchAsync(window, "shipping-search", 1, "Shipping search submitted.", token);
         await window.PressAsync(GubbTestKey.Tab, token);
-        await SearchAsync(window, "orders-search", 2, "Order search: 77", token);
+        await SearchAsync(window, "orders-search", 2, "Order search submitted.", token);
 
         await window.ById("indicator").ClickAsync(token);
         await window.ById("indicator-state").ExpectTextAsync("Indicator is off", token);

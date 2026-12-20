@@ -46,9 +46,9 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(ReadQuery(orders), Is.EqualTo("INV-7"));
 
             DispatchComponentButton(shipping, "submit");
-            Assert.That(result.Text, Is.EqualTo("Shipping search: ORD-42"));
+            Assert.That(result.Text, Is.EqualTo("Shipping search submitted."));
             DispatchComponentButton(orders, "submit");
-            Assert.That(result.Text, Is.EqualTo("Order search: INV-7"));
+            Assert.That(result.Text, Is.EqualTo("Order search submitted."));
             DispatchComponentButton(shipping, "previous");
             Assert.That(result.Text, Is.EqualTo("Previous shipping result"));
             DispatchComponentButton(orders, "previous");

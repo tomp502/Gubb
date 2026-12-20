@@ -10,6 +10,8 @@ internal static class WorkbenchCase
     private const string FileCancelDraftText = "Keep this draft after cancelling the file switch.";
     private const string OverviewSavedText = "Saved overview by Workbench fixture.";
     private const string CloseCancelDraftText = "Keep this draft after cancelling close.";
+    private static readonly string LongQuery = new string('x', 4_096);
+    private static readonly string LongMissingQuery = LongQuery[..^1] + "?";
 
     internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken cancellationToken,
         bool wayland = false)
@@ -101,9 +103,45 @@ internal static class WorkbenchCase
                 GubbTestTextState selection = await editor.ReadTextStateAsync(token);
                 if (selection.Text != SavedText || selection.SelectionStart != 9 || selection.SelectionLength != 9)
                     throw new InvalidOperationException("Workbench Find did not select the exact 'Workbench' match in the typed draft.");
+                await window.ById("status").ExpectTextAsync("Match found.", token);
 
                 await window.ById("find-close").ClickAsync(token);
                 await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await editor.TypeTextAsync(LongQuery[..2_048], token);
+                await editor.TypeTextAsync(LongQuery[2_048..], token);
+                await window.PressChordAsync(GubbTestChord.ControlF, token);
+                GubbTestElement findQuery = window.ById("find-query");
+                await findQuery.TypeTextAsync(LongQuery[..2_048], token);
+                await findQuery.TypeTextAsync(LongQuery[2_048..], token);
+                await window.ById("status").ExpectTextAsync("Match found.", token);
+                GubbTestTextState longMatch = await editor.ReadTextStateAsync(token);
+                if (longMatch.Text != LongQuery || longMatch.SelectionStart != 0 || longMatch.SelectionLength != LongQuery.Length)
+                    throw new InvalidOperationException("Workbench Find did not select the full long query in the editor.");
+                GubbTestTextState submittedQuery = await findQuery.ReadTextStateAsync(token);
+                if (submittedQuery.Text != LongQuery)
+                    throw new InvalidOperationException("Workbench Find did not retain the complete long query in its field.");
+                await window.PressAsync(GubbTestKey.F3, token);
+                await window.ById("status").ExpectTextAsync("Match found.", token);
+                await window.PressChordAsync(GubbTestChord.ShiftF3, token);
+                await window.ById("status").ExpectTextAsync("Match found.", token);
+
+                await findQuery.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await findQuery.TypeTextAsync(LongMissingQuery[..2_048], token);
+                await findQuery.TypeTextAsync(LongMissingQuery[2_048..], token);
+                await window.ById("status").ExpectTextAsync("No match.", token);
+                submittedQuery = await findQuery.ReadTextStateAsync(token);
+                if (submittedQuery.Text != LongMissingQuery)
+                    throw new InvalidOperationException("Workbench Find changed the complete long no-match query.");
+                await window.PressAsync(GubbTestKey.F3, token);
+                await window.ById("status").ExpectTextAsync("No match.", token);
+                await window.PressChordAsync(GubbTestChord.ShiftF3, token);
+                await window.ById("status").ExpectTextAsync("No match.", token);
+                await window.ById("find-close").ClickAsync(token);
+                await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await editor.TypeTextAsync(SavedText, token);
                 await editor.ExpectFocusedAsync(token);
                 byte[] initialBytes = new UTF8Encoding(false, true).GetBytes(InitialText);
                 if (OperatingSystem.IsWindows())
@@ -148,6 +186,24 @@ internal static class WorkbenchCase
                 await editor.ClickAsync(token);
                 await window.PressChordAsync(GubbTestChord.ControlA, token);
                 await editor.TypeTextAsync(DraftText, token);
+                await RequireEditorTextAsync(editor, DraftText, token);
+                GubbTestTextState draftState = await editor.ReadTextStateAsync(token);
+                GubbTestTreeViewLeafLocator currentFile = await window.ReadTreeViewLeafLocatorAsync("tree", ["notes.txt"], token);
+                await window.ClickTreeViewLeafAsync("tree", currentFile, token);
+                await window.PressAsync(GubbTestKey.Down, token);
+                await window.ById("status").ExpectTextAsync("Folder: docs. Choose a file to open it.", token);
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • modified", token);
+                await RequireEditorTextAsync(editor, DraftText, token);
+                await window.PressAsync(GubbTestKey.Up, token);
+                await window.ById("status").ExpectTextAsync("Folder: docs. Choose a file to open it.", token);
+                GubbTestTextState sameFileState = await editor.ReadTextStateAsync(token);
+                if (sameFileState.Text != draftState.Text || sameFileState.SelectionStart != draftState.SelectionStart ||
+                    sameFileState.SelectionLength != draftState.SelectionLength)
+                    throw new InvalidOperationException("Folder and same-file navigation changed the active Workbench draft or selection.");
+                await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlZ, token);
+                await RequireEditorTextAsync(editor, SavedText, token);
+                await window.PressChordAsync(GubbTestChord.ControlY, token);
                 await RequireEditorTextAsync(editor, DraftText, token);
                 await window.ById("revert").ClickAsync(token);
                 await window.ById("status").ExpectTextAsync("Reverted to the loaded snapshot of notes.txt.", token);

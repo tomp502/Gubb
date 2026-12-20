@@ -163,7 +163,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private long _draftRevision;
     private PromptReceipt? _pendingPrompt;
     private PromptReceipt? _closePermit;
-    private string? _closePermitAction;
     private string _lastSampleFile;
 
     internal ProjectWorkbenchView(SampleProject? project, string? fixtureFailure, WorkbenchPreferences preferences,
@@ -568,11 +567,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private void OpenSample()
     {
         if (_folderSnapshot is null || _sampleProject is null || _folderLoad is not null) return;
-        if (IsDirty)
-        {
-            SetStatus("Cannot reopen the sample: save or revert the current sample changes first.");
-            return;
-        }
 
         string sampleFile = ValidateSampleFile(_lastSampleFile);
         SampleDocument notes;
@@ -624,17 +618,13 @@ internal sealed class ProjectWorkbenchView : IDisposable
     internal void OnCloseRequested(System.ComponentModel.CancelEventArgs args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (_closePermit is { Intent: PromptIntent.Close } permit && IsCurrentReceipt(permit) &&
-            (_closePermitAction == "discard" || _closePermitAction == "save" && !IsDirty))
+        if (_closePermit is { Intent: PromptIntent.Close } permit && IsCurrentReceipt(permit))
         {
             _closePermit = null;
-            _closePermitAction = null;
             _pendingPrompt = null;
-            CancelFolderLoad();
             return;
         }
         _closePermit = null;
-        _closePermitAction = null;
         if (IsDirty)
         {
             args.Cancel = true;
@@ -649,24 +639,20 @@ internal sealed class ProjectWorkbenchView : IDisposable
             QueuePrompt(receipt, null);
             return;
         }
-        CancelFolderLoad();
     }
 
     private PromptReceipt CreateReceipt(PromptIntent intent, TreeNode? targetNode = null, string? targetPath = null) => new(
-        intent, _baseline, _draftRevision, _documentGeneration, _window,
-        _folderSnapshot, targetNode, targetPath);
+        intent, _draftRevision, _documentGeneration, _window, _folderSnapshot, targetNode, targetPath);
 
     private bool IsCurrentReceipt(PromptReceipt receipt) =>
         ReferenceEquals(_pendingPrompt, receipt) && IsLiveWindow() &&
-        ReferenceEquals(_window, receipt.Window) && ReferenceEquals(_baseline, receipt.Baseline) &&
+        ReferenceEquals(_window, receipt.Window) &&
         _draftRevision == receipt.DraftRevision && _documentGeneration == receipt.DocumentGeneration &&
         ReferenceEquals(_folderSnapshot, receipt.FolderSnapshot) &&
         (receipt.Intent != PromptIntent.FileSelection ||
             receipt.TargetNode is { } targetNode && receipt.TargetPath is { } targetPath &&
             _filePaths.TryGetValue(targetNode, out string? mappedPath) &&
-            string.Equals(mappedPath, targetPath, StringComparison.Ordinal) &&
-            _nodesByPath.TryGetValue(targetPath, out TreeNode? mappedNode) &&
-            ReferenceEquals(mappedNode, targetNode) && ReferenceEquals(_tree.SelectedNode, GetActiveNode()));
+            string.Equals(mappedPath, targetPath, StringComparison.Ordinal));
 
     private void QueuePrompt(PromptReceipt receipt, string? message)
     {
@@ -676,12 +662,13 @@ internal sealed class ProjectWorkbenchView : IDisposable
         catch (Exception) { }
         if (!queued)
         {
-            if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-            if (ReferenceEquals(_closePermit, receipt))
+            if (!IsCurrentReceipt(receipt))
             {
-                _closePermit = null;
-                _closePermitAction = null;
+                if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
+                if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
+                return;
             }
+            _pendingPrompt = null;
             SetStatus(PromptFallbackStatus(receipt));
         }
     }
@@ -691,7 +678,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         if (!IsCurrentReceipt(receipt))
         {
             if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-            if (ReferenceEquals(_closePermit, receipt)) { _closePermit = null; _closePermitAction = null; }
+            if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
             return;
         }
         IReadOnlyList<UiPromptAction> actions =
@@ -699,13 +686,20 @@ internal sealed class ProjectWorkbenchView : IDisposable
         string promptMessage = message is null
             ? "This document has unsaved changes."
             : $"{message}\n\nChoose Save to retry, Discard to continue without saving, or Cancel to keep editing.";
+        receipt.IsShown = true;
         UiPromptStartResult result = receipt.Window!.TryShowPrompt(
             new UiPromptOptions(promptMessage, actions, "cancel"),
             action => OnPromptCompleted(receipt, action));
         if (result == UiPromptStartResult.Started) return;
-        if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-        _closePermit = null;
-        _closePermitAction = null;
+        receipt.IsShown = false;
+        if (!IsCurrentReceipt(receipt))
+        {
+            if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
+            if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
+            return;
+        }
+        _pendingPrompt = null;
+        if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
         SetStatus(PromptFallbackStatus(receipt));
     }
 
@@ -718,10 +712,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void OnPromptCompleted(PromptReceipt receipt, string action)
     {
+        receipt.IsShown = false;
         if (!IsCurrentReceipt(receipt))
         {
             if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-            if (ReferenceEquals(_closePermit, receipt)) { _closePermit = null; _closePermitAction = null; }
+            if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
             return;
         }
         if (action == "cancel")
@@ -739,7 +734,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
                 QueuePrompt(receipt, failure);
                 return;
             }
-            receipt.Baseline = _baseline;
         }
         else if (action != "discard")
         {
@@ -753,17 +747,18 @@ internal sealed class ProjectWorkbenchView : IDisposable
             return;
         }
 
-        receipt.DraftRevision = _draftRevision;
+        if (action == "save")
+        {
+            _pendingPrompt = null;
+            receipt.Window!.RequestClose();
+            return;
+        }
+
         _closePermit = receipt;
-        _closePermitAction = action;
         try { receipt.Window!.RequestClose(); }
         finally
         {
-            if (ReferenceEquals(_closePermit, receipt))
-            {
-                _closePermit = null;
-                _closePermitAction = null;
-            }
+            if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
             if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
         }
     }
@@ -800,25 +795,33 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private void TreeSelectionChanged(object? sender, TreeViewSelectionChangedEventArgs args)
     {
         if (_restoringSelection) return;
+        if (_pendingPrompt is { Intent: PromptIntent.FileSelection, IsShown: false })
+        {
+            _pendingPrompt = null;
+        }
+
         if (args.NewNode is null)
         {
-            if (IsDirty)
-            {
-                RestoreActiveSelection();
-                SetStatus("Cannot change selection: save or revert the current changes first.");
-            }
+            if (IsDirty) SetStatus("No file selected. The open document remains in the editor.");
             return;
         }
         if (!_filePaths.TryGetValue(args.NewNode, out string? relativePath))
         {
-            if (IsDirty)
-            {
-                RestoreActiveSelection();
-                SetStatus($"Cannot select folder '{args.NewNode.Text}': save or revert the current changes first.");
-            }
-            else SetStatus($"Folder: {args.NewNode.Text}. Choose a file to open it.");
+            SetStatus($"Folder: {args.NewNode.Text}. Choose a file to open it.");
             return;
         }
+
+        if (string.Equals(_baseline?.RelativePath, relativePath, StringComparison.Ordinal)) return;
+
+        if (_pendingPrompt is { Intent: PromptIntent.Close }) return;
+
+        if (_pendingPrompt is { Intent: PromptIntent.FileSelection, IsShown: true })
+        {
+            RestoreActiveSelection();
+            SetStatus("Finish the current unsaved-changes prompt before choosing another file.");
+            return;
+        }
+
         if (IsDirty)
         {
             RestoreActiveSelection();
@@ -905,7 +908,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
         if (ReferenceEquals(_closePermit, receipt))
         {
             _closePermit = null;
-            _closePermitAction = null;
         }
     }
 
@@ -939,13 +941,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void Save()
     {
-        ActiveDocument? activeDocument = _baseline;
-        if (activeDocument?.SampleDocument is not { } document)
-        {
-            SetStatus("Save is available only for the disposable sample fixture.");
-            return;
-        }
-        if (TrySaveDraft(out string failure)) SetStatus($"Saved {document.RelativePath}.");
+        if (TrySaveDraft(out string failure)) SetStatus($"Saved {_baseline!.RelativePath}.");
         else SetStatus(failure);
     }
 
@@ -970,7 +966,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or EncoderFallbackException)
         {
             failure = $"Could not save {document.RelativePath}: {error.Message} Changes remain in the editor.";
-            SetStatus(failure);
             return false;
         }
     }
@@ -1058,11 +1053,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
             match = SearchRangeBackward(text, query, 0, text.Length, boundaries);
         if (match is not int found)
         {
-            SetStatus($"No match for ‘{query}’.");
+            SetStatus("No match.");
             return;
         }
         _editor.Select(found, query.Length);
-        SetStatus($"Found ‘{query}’.");
+        SetStatus("Match found.");
     }
 
     private void Find(int start)
@@ -1082,11 +1077,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
             match = SearchRange(text, query, 0, start, boundaries);
         if (match is not int found)
         {
-            SetStatus($"No match for ‘{query}’.");
+            SetStatus("No match.");
             return;
         }
         _editor.Select(found, query.Length);
-        SetStatus($"Found ‘{query}’.");
+        SetStatus("Match found.");
     }
 
     private static int? SearchRange(string text, string query, int start, int endExclusive, int[] boundaries)
@@ -1162,7 +1157,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private sealed class PromptReceipt(
         PromptIntent intent,
-        ActiveDocument? baseline,
         long draftRevision,
         long documentGeneration,
         UiWindow? window,
@@ -1171,13 +1165,13 @@ internal sealed class ProjectWorkbenchView : IDisposable
         string? targetPath)
     {
         internal PromptIntent Intent { get; } = intent;
-        internal ActiveDocument? Baseline { get; set; } = baseline;
-        internal long DraftRevision { get; set; } = draftRevision;
+        internal long DraftRevision { get; } = draftRevision;
         internal long DocumentGeneration { get; } = documentGeneration;
         internal UiWindow? Window { get; } = window;
         internal ReadOnlyProjectFolderSnapshot? FolderSnapshot { get; } = folderSnapshot;
         internal TreeNode? TargetNode { get; } = targetNode;
         internal string? TargetPath { get; } = targetPath;
+        internal bool IsShown { get; set; }
     }
 
     private static string SafeTreeText(string value)

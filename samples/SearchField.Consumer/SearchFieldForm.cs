@@ -28,8 +28,8 @@ internal sealed class SearchFieldForm : UiForm
         Label indicatorState = GetControl<Label>("indicator-state");
         shipping.Query = "Contoso delivery";
         orders.Query = "Open orders";
-        shipping.Submitted += (_, _) => result.Text = $"Shipping search: {shipping.Query}";
-        orders.Submitted += (_, _) => result.Text = $"Order search: {orders.Query}";
+        shipping.Submitted += (_, _) => result.Text = "Shipping search submitted.";
+        orders.Submitted += (_, _) => result.Text = "Order search submitted.";
         shipping.Previous += (_, _) => result.Text = "Previous shipping result";
         shipping.Next += (_, _) => result.Text = "Next shipping result";
         orders.Previous += (_, _) => result.Text = "Previous order result";

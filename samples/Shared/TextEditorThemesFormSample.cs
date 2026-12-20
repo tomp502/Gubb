@@ -315,7 +315,8 @@ internal sealed class TextEditorThemesFormSample : IDisposable
             {
                 byte[] bytes = saveSnapshot ?? throw new InvalidOperationException("The Save As snapshot is missing.");
                 await Task.Run(() => WriteTextFile(result.Path, bytes, result.OverwriteConfirmed, token), token).ConfigureAwait(false);
-                posts.TryPost(() => CompleteFileOperation(window, cancellation, $"Saved {Path.GetFileName(result.Path)}."));
+                posts.TryPost(() => CompleteFileOperation(window, cancellation,
+                    $"Saved {Path.GetFileName(result.Path)}.", expectedEditorRevision: editorRevision));
             }
         }
         catch (OperationCanceledException)
@@ -383,6 +384,10 @@ internal sealed class TextEditorThemesFormSample : IDisposable
                 try { _editor.ResetDocument(loadedText); }
                 catch (Exception error) { status = $"Open failed: {error.Message}"; }
             }
+        }
+        else if (expectedEditorRevision is long savedRevision && savedRevision != _editorRevision)
+        {
+            status += " The text was edited after saving started.";
         }
         _fileOperationCancellation = null;
         cancellation.Dispose();
