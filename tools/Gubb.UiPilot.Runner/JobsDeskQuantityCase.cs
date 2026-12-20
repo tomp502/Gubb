@@ -35,10 +35,43 @@ internal static class JobsDeskQuantityCase
         await window.PressAsync(GubbTestKey.Enter, token);
         await DataGridCaseAssertions.RequireDraftAsync(grid, quantity, InitialQuantity, InitialQuantity,
             token, "Enter on quantity cell");
+        await window.PressAsync(GubbTestKey.End, token);
+        await DataGridCaseAssertions.RequireDraftAsync(grid, quantity, InitialQuantity, InitialQuantity,
+            token, "End before the quantity pixel baseline");
+
+        GubbTestDataGridState pixelState = await grid.ReadStateAsync(requestedCells, token);
+        GubbTestDataGridGeometry quantityGeometry = ReadCell(pixelState, quantity.Row, quantity.Column).Geometry
+            ?? throw new InvalidDataException("The quantity cell did not expose its committed pixel-check geometry.");
+        GubbTestDataGridGeometry amountGeometry = ReadCell(pixelState, quantity.Row, amountColumn).Geometry
+            ?? throw new InvalidDataException("The Amount cell did not expose its committed control geometry.");
+        GubbTestWindowInfo content = window.WindowInfo
+            ?? throw new InvalidDataException("The Jobs Desk window did not expose its authenticated content offset.");
+        var (windowGeometry, endScreenshot) = await RunnerScreenshotSupport.CaptureStableAsync(window, token);
+        var endPatch = CaptureCellPatch(endScreenshot, windowGeometry, content, quantityGeometry);
+        var amountPatch = CaptureCellPatch(endScreenshot, windowGeometry, content, amountGeometry);
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await DataGridCaseAssertions.RequireDraftAsync(grid, quantity, InitialQuantity, InitialQuantity,
+            token, "Ctrl+A selecting the original quantity");
+        var (_, selectedScreenshot) = await RunnerScreenshotSupport.CaptureUntilAsync(window, windowGeometry,
+            (_, screenshot) => HasSelectionPixels(endPatch,
+                CaptureCellPatch(screenshot, windowGeometry, content, quantityGeometry)),
+            "quantity selection", token);
+        var selectedPatch = CaptureCellPatch(selectedScreenshot, windowGeometry, content, quantityGeometry);
+        var selectedAmountPatch = CaptureCellPatch(selectedScreenshot, windowGeometry, content, amountGeometry);
+        Require(HasSelectionPixels(endPatch, selectedPatch),
+            "The quantity selection pixels did not remain visible in the accepted screenshot.");
+        Require(amountPatch.CountChangedPixels(selectedAmountPatch) == 0,
+            "The unchanged Amount cell pixels changed while the quantity text was selected.");
+
+        await window.PressAsync(GubbTestKey.End, token);
+        await DataGridCaseAssertions.RequireDraftAsync(grid, quantity, InitialQuantity, InitialQuantity,
+            token, "End restoring the quantity draft after pixel selection");
+
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await window.PressAsync(GubbTestKey.Digit7, token);
         await DataGridCaseAssertions.RequireDraftAsync(grid, quantity, UpdatedQuantity, InitialQuantity,
-            token, "Ctrl+A and digit input");
+            token, "the existing digit edit after pixel selection checks");
         await window.PressAsync(GubbTestKey.Enter, token);
 
         GubbTestDataGridState committed = await grid.ReadStateAsync(requestedCells, token);
@@ -53,6 +86,34 @@ internal static class JobsDeskQuantityCase
 
     private static GubbTestDataGridCell ReadCell(GubbTestDataGridState state, int row, int column) =>
         state.Cells.Single(candidate => candidate.Row == row && candidate.Column == column);
+
+    private static RunnerScreenshotSupport.PixelPatch CaptureCellPatch(GubbTestScreenshot screenshot,
+        GubbTestWindowGeometry window, GubbTestWindowInfo content, GubbTestDataGridGeometry cell)
+    {
+        const double inset = 3;
+        double left = cell.ClipLeft + inset;
+        double top = cell.ClipTop + inset;
+        double width = cell.ClipWidth - inset * 2;
+        double height = cell.ClipHeight - inset * 2;
+        if (width <= 0 || height <= 0)
+            throw new InvalidDataException("The visible DataGrid cell is too small for an interior pixel check.");
+
+        return RunnerScreenshotSupport.CapturePatch(screenshot, window, content, left, top, width, height);
+    }
+
+    private static bool HasSelectionPixels(RunnerScreenshotSupport.PixelPatch end,
+        RunnerScreenshotSupport.PixelPatch selected)
+    {
+        int changedPixels = end.CountChangedPixels(selected);
+        var (background, backgroundPixels) = selected.MostCommonChangedColour(end);
+        if (changedPixels < 20 || backgroundPixels < 12)
+            return false;
+
+        // The caret sits at the selection edge; require the glyph evidence inside the fill.
+        int glyphPixels = selected.CountContrastingPixelsWithinChangedColour(end, background, 2,
+            out int glyphColumns, out int glyphRows);
+        return glyphPixels >= 6 && glyphColumns >= 3 && glyphRows >= 4;
+    }
 
     private static void Require(bool condition, string message)
     {

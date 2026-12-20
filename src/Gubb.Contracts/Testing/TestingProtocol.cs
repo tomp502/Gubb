@@ -524,6 +524,8 @@ internal sealed record TestingCalendarDateAdmission(bool Admitted, string? Refus
 
 internal sealed record TestingSliderActionTarget(long Identity, long Attachment, int CurrentValue, int TargetValue)
 {
+    public int? OtherValue { get; init; }
+    public bool LowerThumb { get; init; }
     public bool ContinueCapture { get; init; }
     public double? ExpectedStartX { get; init; }
     public double? ExpectedStartY { get; init; }

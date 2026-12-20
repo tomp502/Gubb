@@ -14,12 +14,33 @@ internal static class SpinnerValueCase
             $"Unexpected initial NumericUpDown state: {initialNumber}.");
 
         await FocusEditorAsync(window, numeric, "gallery-number", token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await window.PressAsync(GubbTestKey.Digit7, token);
+        GubbTestNumericUpDownState draft = await numeric.ReadNumericUpDownStateAsync(token);
+        Require(draft.Value == 4m && draft.EditorFocused,
+            $"Typing a NumericUpDown draft should keep committed value 4 and editor focus: {draft}.");
+
+        await window.PressAsync(GubbTestKey.Escape, token);
+        GubbTestNumericUpDownState cancelledDraft = await numeric.ReadNumericUpDownStateAsync(token);
+        Require(cancelledDraft.Value == 4m && cancelledDraft.EditorFocused,
+            $"Escape should cancel the NumericUpDown draft and keep the editor focused: {cancelledDraft}.");
         await numeric.StepNumericUpDownAsync(GubbTestNumericDirection.Increase, token);
         GubbTestNumericUpDownState increased = await numeric.ReadNumericUpDownStateAsync(token);
         Require(increased.Value == 5m, $"NumericUpDown Up produced value {increased.Value}, expected 5.");
         await numeric.StepNumericUpDownAsync(GubbTestNumericDirection.Decrease, token);
         GubbTestNumericUpDownState restored = await numeric.ReadNumericUpDownStateAsync(token);
         Require(restored.Value == 4m, $"NumericUpDown Down produced value {restored.Value}, expected 4.");
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await window.PressAsync(GubbTestKey.Digit7, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        GubbTestNumericUpDownState committed = await numeric.ReadNumericUpDownStateAsync(token);
+        Require(committed.Value == 7m && committed.EditorFocused,
+            $"Enter should commit the NumericUpDown draft and keep the editor focused: {committed}.");
+        await numeric.StepNumericUpDownAsync(GubbTestNumericDirection.Increase, token);
+        GubbTestNumericUpDownState committedStep = await numeric.ReadNumericUpDownStateAsync(token);
+        Require(committedStep.Value == 8m,
+            $"NumericUpDown Up after committing 7 produced {committedStep.Value}, expected 8.");
 
         await selectControlAsync(window, "domain-up-down", token);
         GubbTestDomainUpDownState initialDomain = await domain.ReadDomainUpDownStateAsync(token);

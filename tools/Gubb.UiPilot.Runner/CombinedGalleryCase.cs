@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Gubb.UiPilot;
 
 internal static class CombinedGalleryCase
@@ -92,6 +93,10 @@ internal static class CombinedGalleryCase
             await SelectControlAsync(window, key, token);
             await RequireElementAsync(window.ById(id), id, kind, token);
         }
+
+        await RunMaskedDateCaseAsync(window, token);
+        await RunMaskedTimeCaseAsync(window, token);
+        await RunColourFieldCaseAsync(window, token);
 
         await SelectControlAsync(window, "tab-view", token);
         await RequireElementAsync(window.ById("combined-tabs"), "combined-tabs", "TabView", token);
@@ -306,6 +311,92 @@ internal static class CombinedGalleryCase
             throw new InvalidOperationException($"The exact '{option}' ComboBox option did not commit at index {expectedIndex}.");
     }
 
+    private static async Task RunMaskedDateCaseAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "date-picker", token);
+        GubbTestElement editor = window.ById("gallery-date-masked-editor");
+        GubbTestCalendarDate picker = window.CalendarDate("gallery-date-masked");
+        DateOnly initialDate = new(2026, 11, 22);
+        DateOnly committedDate = new(2026, 12, 5);
+        GubbTestCalendarDateState initial = await picker.ReadStateAsync(token);
+        if (initial.SelectedDate != initialDate)
+            throw new InvalidOperationException($"The masked DatePicker started at {initial.SelectedDate}, expected {initialDate:yyyy-MM-dd}.");
+        await RequireTextBoxAsync(editor, "2026-11-22", token);
+
+        await editor.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("2026-12-05", token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await RequireTypedTextBoxAsync(editor, "2026-12-05", token);
+        GubbTestCalendarDateState committed = await picker.ReadStateAsync(token);
+        if (committed.SelectedDate != committedDate)
+            throw new InvalidOperationException($"The masked DatePicker committed {committed.SelectedDate}, expected {committedDate:yyyy-MM-dd}.");
+        await window.ById("gallery-date-masked-committed").ExpectTextAsync("Committed date: 2026-12-05", token);
+
+        await editor.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("20261", token);
+        await RequireTypedTextBoxAsync(editor, "2026-1_-__", token);
+        await window.PressAsync(GubbTestKey.Escape, token);
+        await RequireTypedTextBoxAsync(editor, "2026-12-05", token);
+        committed = await picker.ReadStateAsync(token);
+        if (committed.SelectedDate != committedDate)
+            throw new InvalidOperationException("Cancelling an incomplete masked DatePicker edit changed its committed date.");
+        await window.ById("gallery-date-masked-committed").ExpectTextAsync("Committed date: 2026-12-05", token);
+    }
+
+    private static async Task RunMaskedTimeCaseAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "time-picker", token);
+        GubbTestElement editor = window.ById("gallery-time-masked-editor");
+        await RequireTextBoxAsync(editor, "09:30:00", token);
+
+        await editor.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("11:42:17", token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await RequireTypedTextBoxAsync(editor, "11:42:17", token);
+        await window.ById("gallery-time-masked-committed").ExpectTextAsync("Committed time: 11:42:17", token);
+
+        await editor.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("114", token);
+        await RequireTypedTextBoxAsync(editor, "11:4_:__", token);
+        await window.ById("gallery-control-search").ClickAsync(token);
+        await RequireTypedTextBoxAsync(editor, "11:42:17", token);
+        await window.ById("gallery-time-masked-committed").ExpectTextAsync("Committed time: 11:42:17", token);
+    }
+
+    private static async Task RunColourFieldCaseAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "colour-field", token);
+        GubbTestElement editor = window.ById("gallery-colour-field-editor");
+        GubbTestElement swatchReadout = window.ById("gallery-colour-field-swatch");
+        await RequireTextBoxAsync(editor, "#315d92", token);
+        await swatchReadout.ExpectTextAsync("Swatch: #315d92", token);
+
+        await editor.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("#a1b2c3", token);
+        await RequireTypedTextBoxAsync(editor, "#a1b2c3", token);
+        await swatchReadout.ExpectTextAsync("Swatch: #a1b2c3", token);
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("#12", token);
+        await RequireTypedTextBoxAsync(editor, "#12", token);
+        await swatchReadout.ExpectTextAsync("Swatch: none", token);
+
+        await window.ById("gallery-control-search").ClickAsync(token);
+        await RequireTypedTextBoxAsync(editor, "#12", token);
+        await swatchReadout.ExpectTextAsync("Swatch: none", token);
+
+        await editor.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await editor.TypeTextAsync("#abcdef", token);
+        await RequireTypedTextBoxAsync(editor, "#abcdef", token);
+        await swatchReadout.ExpectTextAsync("Swatch: #abcdef", token);
+    }
+
     private static async Task RequireGalleryRatingAsync(GubbTestWindow window, CancellationToken token)
     {
         await SelectControlAsync(window, "rating", token);
@@ -316,16 +407,24 @@ internal static class CombinedGalleryCase
             throw new InvalidOperationException("Expected the Gallery Rating to start at 3 of 5 and accept input.");
         await readout.ExpectTextAsync("3 of 5", token);
 
-        // A normal pointer click must leave the readout in step with the committed value.
         await rating.ClickAsync(token);
+        await window.PressAsync(GubbTestKey.Home, token);
+        await readout.ExpectTextAsync("0 of 5", token);
+        GubbTestRatingState cleared = await rating.ReadRatingStateAsync(token);
+        if (cleared.Value != 0)
+            throw new InvalidOperationException($"Rating Home produced value {cleared.Value}, expected 0.");
+
+        await rating.ClickAsync(token);
+        await readout.ExpectTextAsync("3 of 5", token);
         GubbTestRatingState clicked = await rating.ReadRatingStateAsync(token);
-        await readout.ExpectTextAsync($"{clicked.Value} of {clicked.Maximum}", token);
+        if (clicked.Value != 3)
+            throw new InvalidOperationException($"Clicking the centre Gallery Rating star produced {clicked.Value}, expected 3.");
 
         await window.PressAsync(GubbTestKey.Right, token);
+        await readout.ExpectTextAsync("4 of 5", token);
         GubbTestRatingState keyed = await rating.ReadRatingStateAsync(token);
-        if (keyed.Value == clicked.Value || keyed.Value is < 0 || keyed.Value > keyed.Maximum)
-            throw new InvalidOperationException("The focused Gallery Rating did not change within its bounds on Right.");
-        await readout.ExpectTextAsync($"{keyed.Value} of {keyed.Maximum}", token);
+        if (keyed.Value != 4 || keyed.Maximum != 5)
+            throw new InvalidOperationException($"Rating Right produced {keyed.Value} of {keyed.Maximum}, expected 4 of 5.");
     }
 
     private static async Task RequireGalleryRangeSliderAsync(GubbTestWindow window, CancellationToken token)
@@ -356,14 +455,65 @@ internal static class CombinedGalleryCase
             final.LowerValue > final.UpperValue)
             throw new InvalidOperationException("RangeSlider Down then Left did not move only the lower end while preserving order.");
         await readout.ExpectTextAsync($"{final.LowerValue}–{final.UpperValue}", token);
+
+        const int midpoint = 50;
+        const int maximumPointerRounding = 1;
+        for (int step = 0; step < 5; step++)
+            await window.PressAsync(GubbTestKey.Left, token);
+        GubbTestRangeSliderState beforeMidpointClick = await range.ReadRangeSliderStateAsync(token);
+        int lowerDistance = midpoint - beforeMidpointClick.LowerValue;
+        int upperDistance = beforeMidpointClick.UpperValue - midpoint;
+        if (!beforeMidpointClick.Focused || lowerDistance <= maximumPointerRounding ||
+            lowerDistance >= upperDistance || beforeMidpointClick.LowerValue > beforeMidpointClick.UpperValue)
+            throw new InvalidOperationException(
+                $"RangeSlider lower endpoint should be clearly below and nearer the midpoint than the upper endpoint: {beforeMidpointClick}.");
+
+        int upperBeforeMidpointClick = beforeMidpointClick.UpperValue;
+        await range.ClickAsync(token);
+        GubbTestRangeSliderState midpointClick = await range.ReadRangeSliderStateAsync(token);
+        if (midpointClick.LowerValue == beforeMidpointClick.LowerValue ||
+            Math.Abs(midpointClick.LowerValue - midpoint) > maximumPointerRounding ||
+            midpointClick.UpperValue != upperBeforeMidpointClick || midpointClick.LowerValue > midpointClick.UpperValue)
+            throw new InvalidOperationException(
+                $"Clicking the RangeSlider midpoint should move only the nearby lower endpoint to about {midpoint}; observed {midpointClick}.");
+        await readout.ExpectTextAsync($"{midpointClick.LowerValue}–{midpointClick.UpperValue}", token);
+
+        GubbTestRangeSliderState beforeThumbDrags = await range.ReadRangeSliderStateAsync(token);
+        await range.DragRangeSliderThumbToAsync(lowerThumb: false, value: 90, cancellationToken: token);
+        GubbTestRangeSliderState upperDragged = await range.ReadRangeSliderStateAsync(token);
+        if (upperDragged.LowerValue != beforeThumbDrags.LowerValue || upperDragged.UpperValue != 90)
+            throw new InvalidOperationException("Dragging the upper RangeSlider thumb did not update only the upper end to 90.");
+        await readout.ExpectTextAsync($"{upperDragged.LowerValue}–{upperDragged.UpperValue}", token);
+
+        await range.DragRangeSliderThumbToAsync(lowerThumb: true, value: upperDragged.UpperValue, cancellationToken: token);
+        GubbTestRangeSliderState coincident = await range.ReadRangeSliderStateAsync(token);
+        if (coincident.LowerValue != upperDragged.UpperValue || coincident.UpperValue != upperDragged.UpperValue)
+            throw new InvalidOperationException("Dragging the lower RangeSlider thumb onto the upper thumb did not meet both ends.");
+        await readout.ExpectTextAsync($"{coincident.LowerValue}–{coincident.UpperValue}", token);
+
+        await range.DragRangeSliderThumbToAsync(lowerThumb: true, value: 20, cancellationToken: token);
+        GubbTestRangeSliderState separated = await range.ReadRangeSliderStateAsync(token);
+        if (separated.LowerValue != 20 || separated.UpperValue != coincident.UpperValue)
+            throw new InvalidOperationException("Dragging the coincident RangeSlider thumb left did not separate the lower end at 20.");
+        await readout.ExpectTextAsync($"{separated.LowerValue}–{separated.UpperValue}", token);
+
+        await window.PressAsync(GubbTestKey.Right, token);
+        GubbTestRangeSliderState afterFreshAction = await range.ReadRangeSliderStateAsync(token);
+        if (afterFreshAction.LowerValue != 21 || afterFreshAction.UpperValue != separated.UpperValue)
+            throw new InvalidOperationException("RangeSlider keyboard input did not target the lower end after the completed thumb drags.");
+        await readout.ExpectTextAsync($"{afterFreshAction.LowerValue}–{afterFreshAction.UpperValue}", token);
     }
 
     private static async Task RequireGallerySplitButtonAsync(GubbTestWindow window, CancellationToken token)
     {
         await SelectControlAsync(window, "split-button", token);
         GubbTestElement split = window.ById("gallery-split-save");
+        GubbTestElement primary = window.ById("gallery-split-primary");
+        GubbTestElement arrow = window.ById("gallery-split-arrow");
         GubbTestElement status = window.ById("gallery-split-status");
+        GubbTestElement commandCount = window.ById("gallery-split-command-count");
         await status.ExpectTextAsync("No command run", token);
+        await commandCount.ExpectTextAsync("Commands: 0", token);
 
         const int maximumTabSteps = 12;
         bool splitFocused = (await split.ReadStateAsync(token)).Focused == true;
@@ -377,6 +527,59 @@ internal static class CombinedGalleryCase
 
         await window.PressAsync(GubbTestKey.Enter, token);
         await status.ExpectTextAsync("Save", token);
+        await commandCount.ExpectTextAsync("Commands: 1", token);
+        await split.ExpectFocusedAsync(token);
+
+        await arrow.ClickAsync(token);
+        GubbTestMenuSnapshot menu = await window.ReadMenuAsync(token)
+            ?? throw new InvalidOperationException("The Gallery SplitButton arrow did not open its menu.");
+        RequireGallerySaveMenu(menu);
+
+        GubbTestMenuRow saveAs = menu.Rows.Single(row => row.Level == 0 && row.Label == "Save As…");
+        if (!saveAs.Selected)
+        {
+            await window.PressMenuKeyAsync(menu, GubbTestKey.Down, "Save As…", token);
+            menu = await window.ReadMenuAsync(token)
+                ?? throw new InvalidOperationException("The Gallery SplitButton menu closed before Save As was selected.");
+            RequireGallerySaveMenu(menu);
+            saveAs = menu.Rows.Single(row => row.Level == 0 && row.Label == "Save As…");
+        }
+        if (!saveAs.Enabled || !saveAs.Selected)
+            throw new InvalidOperationException("Save As was not the enabled selected action before Enter.");
+
+        await window.PressMenuKeyAsync(menu, GubbTestKey.Enter, "Save As…", token);
+        await status.ExpectTextAsync("Save As", token);
+        await commandCount.ExpectTextAsync("Commands: 2", token);
+        await split.ExpectFocusedAsync(token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("The Save As action did not retire the SplitButton menu.");
+
+        await arrow.ClickAsync(token);
+        GubbTestMenuSnapshot reopened = await window.ReadMenuAsync(token)
+            ?? throw new InvalidOperationException("The Gallery SplitButton arrow did not reopen its menu.");
+        RequireGallerySaveMenu(reopened);
+        await window.DismissMenuAsync(reopened, token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("Escape did not retire the reopened SplitButton menu.");
+        await split.ExpectFocusedAsync(token);
+        await status.ExpectTextAsync("Save As", token);
+        await commandCount.ExpectTextAsync("Commands: 2", token);
+
+        await primary.ClickAsync(token);
+        await status.ExpectTextAsync("Save", token);
+        await commandCount.ExpectTextAsync("Commands: 3", token);
+        await split.ExpectFocusedAsync(token);
+        if (await window.ReadMenuAsync(token) is not null)
+            throw new InvalidOperationException("The SplitButton primary Save action unexpectedly opened a menu.");
+    }
+
+    private static void RequireGallerySaveMenu(GubbTestMenuSnapshot menu)
+    {
+        GubbTestMenuRow[] actions = menu.Rows.Where(row => row.Level == 0).OrderBy(row => row.Index).ToArray();
+        if (menu.HeaderId is not null || menu.HasOpenSubmenu || actions.Length != 2 ||
+            actions[0] is not { Label: "Save As…", Kind: "action", Enabled: true } ||
+            actions[1] is not { Label: "Save All", Kind: "action", Enabled: true })
+            throw new InvalidOperationException("The SplitButton did not open its exact headerless Save As/Save All menu.");
     }
 
     private static async Task RequireGallerySegmentedChoiceAsync(GubbTestWindow window, CancellationToken token)
@@ -503,5 +706,30 @@ internal static class CombinedGalleryCase
         GubbTestTextState state = await element.ReadTextStateAsync(token);
         if (state.Kind != "TextBox" || state.Text != expected || state.TextLength != expected.Length)
             throw new InvalidOperationException($"Expected TextBox contents '{expected}', observed '{state.Text}'.");
+    }
+
+    private static async Task RequireTypedTextBoxAsync(GubbTestElement element, string expected, CancellationToken token)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        GubbTestTextState state;
+
+        while (true)
+        {
+            state = await element.ReadTextStateAsync(token);
+            if (state.Kind != "TextBox" || state.IsMasked || state.TextOmitted ||
+                state.Text is not { } text || state.TextLength is not { } textLength || textLength != text.Length)
+            {
+                throw new InvalidOperationException($"Expected an ordinary TextBox text state, observed '{state}'.");
+            }
+
+            if (text == expected) break;
+            if (elapsed.Elapsed >= TimeSpan.FromSeconds(2))
+                throw new InvalidOperationException($"Expected TextBox contents '{expected}', observed '{text}'.");
+
+            await Task.Delay(TimeSpan.FromMilliseconds(30), token);
+        }
+
+        if (state.TextLength != expected.Length)
+            throw new InvalidOperationException($"Expected TextBox contents '{expected}' with length {expected.Length}, observed length {state.TextLength}.");
     }
 }

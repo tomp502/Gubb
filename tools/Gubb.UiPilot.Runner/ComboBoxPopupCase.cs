@@ -68,6 +68,101 @@ internal static class ComboBoxPopupCase
             GubbTestComboBoxSelection afterStaleRefusal = await combo.ReadSelectionAsync(cancellation);
             if (afterStaleRefusal is not { SelectedIndex: 3, SelectedItem: "Beta" })
                 throw new InvalidDataException("The stale row refusal changed the committed ComboBox selection.");
+
+            GubbTestComboBox dependent = window.ById("combo-box-dependent").AsComboBox();
+            GubbTestComboBoxSelection southDepot = await dependent.ReadSelectionAsync(cancellation);
+            if (southDepot is not { SelectedIndex: 0, SelectedItem: "South depot" })
+                throw new InvalidDataException("Selecting Beta did not refresh the dependent ComboBox to South depot.");
+
+            await dependent.OpenAsync(cancellation);
+            GubbTestComboBoxOption southTerminalOption = await dependent.ReadOptionAsync("South terminal", cancellation);
+            if (southTerminalOption.Index != 1)
+                throw new InvalidDataException("South terminal did not resolve to dependent ComboBox index 1.");
+            GubbTestComboBoxActionResult selectedSouthTerminal = await dependent.ClickAsync(southTerminalOption, cancellation);
+            if (selectedSouthTerminal is not { InputSent: true, Status: "clicked" })
+                throw new InvalidOperationException("The current South terminal option did not receive its admitted native click.");
+            GubbTestComboBoxSelection southTerminal = await dependent.ReadSelectionAsync(cancellation);
+            if (southTerminal is not { SelectedIndex: 1, SelectedItem: "South terminal" })
+                throw new InvalidDataException("The dependent ComboBox did not commit South terminal.");
+
+
+            await combo.OpenAsync(cancellation);
+            GubbTestComboBoxOption alphaOption = await combo.ReadOptionAsync("Alpha", cancellation);
+            if (alphaOption.Index != 0)
+                throw new InvalidDataException("Alpha did not resolve to primary ComboBox index 0.");
+            GubbTestComboBoxActionResult selectedAlpha = await combo.ClickAsync(alphaOption, cancellation);
+            if (selectedAlpha is not { InputSent: true, Status: "clicked" })
+                throw new InvalidOperationException("The current Alpha option did not receive its admitted native click.");
+            await selection.ExpectTextAsync("Text: \"Alpha\"; SelectedIndex: 0", cancellation);
+            GubbTestComboBoxSelection committedAlpha = await combo.ReadSelectionAsync(cancellation);
+            if (committedAlpha is not { SelectedIndex: 0, SelectedItem: "Alpha" })
+                throw new InvalidDataException("The primary ComboBox did not commit Alpha at index 0.");
+
+            GubbTestComboBoxSelection northDepot = await dependent.ReadSelectionAsync(cancellation);
+            if (northDepot is not { SelectedIndex: 0, SelectedItem: "North depot" })
+                throw new InvalidDataException("Changing the primary selection to Alpha did not refresh the dependent ComboBox to North depot.");
+            await dependent.OpenAsync(cancellation);
+            GubbTestComboBoxOption northTerminalOption = await dependent.ReadOptionAsync("North terminal", cancellation);
+            if (northTerminalOption.Index != 1)
+                throw new InvalidDataException("North terminal did not resolve to dependent ComboBox index 1.");
+            GubbTestComboBoxActionResult selectedNorthTerminal = await dependent.ClickAsync(northTerminalOption, cancellation);
+            if (selectedNorthTerminal is not { InputSent: true, Status: "clicked" })
+                throw new InvalidOperationException("The current North terminal option did not receive its admitted native click.");
+            GubbTestComboBoxSelection northTerminal = await dependent.ReadSelectionAsync(cancellation);
+            if (northTerminal is not { SelectedIndex: 1, SelectedItem: "North terminal" })
+                throw new InvalidDataException("The dependent ComboBox did not commit North terminal.");
+
+            GubbTestElement primaryEditor = window.ById("combo-box-primary-editor");
+            await primaryEditor.ClickAsync(cancellation);
+            await primaryEditor.ExpectFocusedAsync(cancellation);
+            await window.PressChordAsync(GubbTestChord.ControlA, cancellation);
+            await combo.TypeSuggestionPrefixAsync("combo-box-primary-editor", 'B', "Beta", cancellation);
+
+            GubbTestTextState bDraft = await primaryEditor.ReadTextStateAsync(cancellation);
+            if (bDraft is not { Text: "B" })
+                throw new InvalidDataException("Typing B did not leave B in the real ComboBox editor.");
+
+            GubbTestComboBoxOption betaSuggestion = await combo.ReadOptionAsync("Beta", cancellation);
+            GubbTestComboBoxOption bravoSuggestion = await combo.ReadOptionAsync("Bravo", cancellation);
+            if (betaSuggestion.Index != 3 || betaSuggestion.Label != "Beta" ||
+                bravoSuggestion.Index != 4 || bravoSuggestion.Label != "Bravo")
+                throw new InvalidDataException("The B suggestions did not retain their original Beta and Bravo indices.");
+
+            GubbTestComboBoxActionResult selectedFilteredBeta = await combo.ClickAsync(betaSuggestion, cancellation);
+            if (selectedFilteredBeta is not { InputSent: true, Status: "clicked" })
+                throw new InvalidOperationException("The filtered Beta suggestion did not receive its admitted native click.");
+            await selection.ExpectTextAsync(CommittedSelection, cancellation);
+
+            GubbTestComboBoxSelection selectedFilteredItem = await combo.ReadSelectionAsync(cancellation);
+            if (selectedFilteredItem is not { SelectedIndex: 3, SelectedItem: "Beta" })
+                throw new InvalidDataException("Choosing filtered Beta did not commit the original item at index 3.");
+
+            await primaryEditor.ClickAsync(cancellation);
+            await primaryEditor.ExpectFocusedAsync(cancellation);
+            await window.PressChordAsync(GubbTestChord.ControlA, cancellation);
+            await combo.TypeSuggestionPrefixAsync("combo-box-primary-editor", 'A', "Alpha", cancellation);
+
+            GubbTestComboBoxOption alphaSuggestion = await combo.ReadOptionAsync("Alpha", cancellation);
+            GubbTestComboBoxOption alpineSuggestion = await combo.ReadOptionAsync("Alpine", cancellation);
+            GubbTestComboBoxOption amberSuggestion = await combo.ReadOptionAsync("Amber", cancellation);
+            if (alphaSuggestion.Index != 0 || alpineSuggestion.Index != 1 || amberSuggestion.Index != 2)
+                throw new InvalidDataException("The A suggestions did not retain their original item indices.");
+
+            GubbTestComboBoxActionResult dismissedSuggestions = await combo.PressAsync(
+                alphaSuggestion, GubbTestKey.Escape, cancellation);
+            if (dismissedSuggestions is not { InputSent: true, Status: "pressed" })
+                throw new InvalidOperationException("Escape did not dismiss the current A suggestions.");
+
+            await primaryEditor.ExpectFocusedAsync(cancellation);
+            GubbTestTextState retainedDraft = await primaryEditor.ReadTextStateAsync(cancellation);
+            if (retainedDraft is not { Text: "A" })
+                throw new InvalidDataException("Escape did not retain A in the real ComboBox editor.");
+
+            await selection.ExpectTextAsync("Text: \"A\"; SelectedIndex: -1", cancellation);
+            GubbTestComboBoxSelection afterDismissal = await combo.ReadSelectionAsync(cancellation);
+            if (afterDismissal is not { SelectedIndex: -1, SelectedItem: null })
+                throw new InvalidDataException("Escape changed the uncommitted A draft into a committed item.");
+
         }, new GubbTestOptions { Arguments = ["--combo-box"], AllowInitialCaptionClick = true }, token);
 
         if (receipt.Outcome != "passed" || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||

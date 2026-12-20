@@ -13,21 +13,38 @@ public static partial class GubbTestHost
         LogicalBounds? bounds, LogicalBounds? clippedBounds, ControlCoordinator coordinator,
         UiNativeInputFacts facts, bool surfaceVisible)
     {
-        if (element is not Slider slider)
+        if (element is not Control control || !(control is Slider || control is RangeSlider))
             return new TestingSliderActionAdmission("unsupported", false, identity, attachment,
-                target.CurrentValue, target.TargetValue, Detail: "Selected drag input supports Slider only.");
-        if (target.Identity != identity || target.Attachment != attachment ||
-            !target.ContinueCapture && target.CurrentValue != slider.Value)
+                target.CurrentValue, target.TargetValue, Detail: "Selected thumb dragging supports Slider and RangeSlider only.");
+
+        bool isRangeSlider = control is RangeSlider;
+        int minimum = control is Slider single ? single.Minimum : ((RangeSlider)control).Minimum;
+        int maximum = control is Slider singleRange ? singleRange.Maximum : ((RangeSlider)control).Maximum;
+        int currentValue = control is Slider valueSlider ? valueSlider.Value :
+            target.LowerThumb ? ((RangeSlider)control).LowerValue : ((RangeSlider)control).UpperValue;
+        int? otherValue = control is RangeSlider range
+            ? target.LowerThumb ? range.UpperValue : range.LowerValue
+            : null;
+        int otherEndValue = otherValue.GetValueOrDefault();
+        bool invalidTargetKind = isRangeSlider != target.OtherValue.HasValue || !isRangeSlider && target.LowerThumb;
+        bool changedOtherEnd = isRangeSlider && target.OtherValue != otherValue;
+        bool changedCurrentEnd = !target.ContinueCapture && target.CurrentValue != currentValue;
+        if (target.Identity != identity || target.Attachment != attachment || invalidTargetKind ||
+            changedOtherEnd || changedCurrentEnd)
             return new TestingSliderActionAdmission("stale", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The selected Slider identity, attachment or current value changed.");
-        if (target.TargetValue < slider.Minimum || target.TargetValue > slider.Maximum)
+        bool outsideRange = target.TargetValue < minimum || target.TargetValue > maximum;
+        bool crossesOtherEnd = isRangeSlider &&
+            (target.LowerThumb ? target.TargetValue > otherEndValue : target.TargetValue < otherEndValue);
+        if (outsideRange || crossesOtherEnd)
             return new TestingSliderActionAdmission("invalid", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The target value is outside the current Slider range.");
-        if (!target.ContinueCapture && target.TargetValue == slider.Value)
+        if (!target.ContinueCapture && target.TargetValue == currentValue)
             return new TestingSliderActionAdmission("no-op", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The target is already the current Slider value.");
-        if (!enabled || !visible || !coordinator.TryGetSliderTestingContentBounds(slider, attachment, out LogicalBounds content,
-                out LogicalBounds contentClip) || contentClip.Width <= 0 || contentClip.Height <= 0)
+        if (!enabled || !visible || !coordinator.TryGetSliderTestingContentBounds(control, attachment,
+                out LogicalBounds content, out LogicalBounds contentClip, out double thumbSize) ||
+            contentClip.Width <= 0 || contentClip.Height <= 0)
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The Slider is disabled, hidden, clipped or has no committed content bounds.");
 
@@ -39,7 +56,7 @@ public static partial class GubbTestHost
                     Detail: target.ExpectedCaptureGeneration is null
                         ? "The native window capture has not reached the Slider owner yet."
                         : "The native window capture ended before the admitted Slider move completed.");
-            if (!coordinator.HasSliderMouseInteraction)
+            if (!coordinator.HasTestingSliderMouseInteraction)
             {
                 if (target.ExpectedCaptureGeneration is null && !coordinator.HasInputOwner)
                     return new TestingSliderActionAdmission("not-ready", false, identity, attachment,
@@ -48,7 +65,7 @@ public static partial class GubbTestHost
                     target.CurrentValue, target.TargetValue, Detail: "The native capture is no longer owned by a Slider interaction.");
             }
             if (!owner.CanAdmitSliderCaptureContinuation(coordinator, facts, surfaceVisible) ||
-                !coordinator.TryGetCurrentSliderCapture(slider, attachment, out double captureX, out double captureY,
+                !coordinator.TryGetCurrentSliderCapture(control, attachment, out double captureX, out double captureY,
                     out long captureGeneration) ||
                 target.ExpectedCaptureX is not { } expectedCaptureX || target.ExpectedCaptureY is not { } expectedCaptureY ||
                 target.ExpectedCaptureGeneration is { } expectedGeneration && captureGeneration != expectedGeneration)
@@ -63,7 +80,7 @@ public static partial class GubbTestHost
                     Math.Abs(captureX - previousX) <= 1e-6 && Math.Abs(captureY - previousY) <= 1e-6;
                 if (stillAtPrevious)
                     return new TestingSliderActionAdmission("not-ready", false, identity, attachment,
-                        slider.Value, target.TargetValue, Detail: "The captured pointer move is still pending.")
+                        currentValue, target.TargetValue, Detail: "The captured pointer move is still pending.")
                     { CaptureActive = true, CaptureX = captureX, CaptureY = captureY, CaptureGeneration = captureGeneration };
                 return new TestingSliderActionAdmission("stale", false, identity, attachment,
                     target.CurrentValue, target.TargetValue, Detail: "The captured pointer moved to an unexpected point.");
@@ -71,14 +88,15 @@ public static partial class GubbTestHost
 
             if (target.ExpectedEndX is not { } destinationX || !double.IsFinite(destinationX) ||
                 target.ExpectedEndY is not { } destinationY || !double.IsFinite(destinationY) ||
-                target.ExpectedGrabOffset is not { } expectedGrabOffset || expectedGrabOffset < 0 || expectedGrabOffset > slider.EffectiveThumbSize ||
-                slider.ValueFromPoint(destinationX - expectedGrabOffset + slider.EffectiveThumbSize / 2, content) != target.TargetValue ||
-                GubbTestHost.FindTestHit(coordinator, slider, content.Intersect(contentClip),
+                target.ExpectedGrabOffset is not { } expectedGrabOffset || expectedGrabOffset < 0 || expectedGrabOffset > thumbSize ||
+                SliderTrackGeometry.ValueFromPoint(destinationX - expectedGrabOffset + thumbSize / 2,
+                    content, thumbSize, minimum, maximum, currentValue) != target.TargetValue ||
+                GubbTestHost.FindTestHit(coordinator, control, content.Intersect(contentClip),
                     new TestingRequest(null, destinationX, destinationY)) is null)
                 return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                     target.CurrentValue, target.TargetValue, Detail: "The realised Slider destination is no longer admitted by the live hit test.");
             return new TestingSliderActionAdmission("captured", true, identity, attachment,
-                slider.Value, target.TargetValue, EndX: destinationX, EndY: destinationY)
+                currentValue, target.TargetValue, EndX: destinationX, EndY: destinationY)
             {
                 CaptureActive = true,
                 CaptureX = captureX,
@@ -92,27 +110,42 @@ public static partial class GubbTestHost
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "A fresh Slider drag cannot start while input is owned or capture coordinates were supplied.");
 
-        double thumbSize = slider.EffectiveThumbSize;
         double travel = content.Width - thumbSize;
-        long range = (long)slider.Maximum - slider.Minimum;
-        if (!double.IsFinite(travel) || travel <= 0 || range <= 0 || content.Height <= 0)
+        long valueRange = (long)maximum - minimum;
+        if (!double.IsFinite(travel) || travel <= 0 || valueRange <= 0 || content.Height <= 0)
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The Slider has no usable thumb track.");
-        LogicalBounds thumb = slider.GetPointerThumbBounds(content);
+        int thumbValue = currentValue;
+        double centreX = content.X + SliderTrackGeometry.ThumbCentre(thumbValue, minimum, maximum, content.Width, thumbSize);
+        double thumbTop = content.Y + Math.Max(0, (content.Height - thumbSize) / 2);
+        LogicalBounds thumb = new(centreX - thumbSize / 2, thumbTop, thumbSize, Math.Min(thumbSize, content.Height));
         double thumbLeft = thumb.X;
-        double startX = target.ExpectedStartX ?? content.X + SliderTrackGeometry.ThumbCentre(slider.Value, slider.Minimum, slider.Maximum, content.Width, thumbSize);
+        double startX = target.ExpectedStartX ?? centreX;
         double hitY = target.ExpectedStartY ?? thumb.Y + thumb.Height / 2;
         double endX = target.ExpectedEndX ?? content.X + SliderTrackGeometry.ThumbCentre(
-            target.TargetValue, slider.Minimum, slider.Maximum, content.Width, thumbSize);
+            target.TargetValue, minimum, maximum, content.Width, thumbSize);
         double endY = target.ExpectedEndY ?? content.Y + content.Height / 2;
         bool startOnThumb = startX >= thumb.X && startX <= thumb.Right &&
             hitY >= thumb.Y && hitY <= thumb.Bottom;
+        if (isRangeSlider && otherValue is { } distinctOtherValue && currentValue != distinctOtherValue)
+        {
+            double otherCentreX = content.X + SliderTrackGeometry.ThumbCentre(
+                distinctOtherValue, minimum, maximum, content.Width, thumbSize);
+            double otherLeft = otherCentreX - thumbSize / 2;
+            bool startAlsoHitsOtherThumb = startX >= otherLeft && startX <= otherLeft + thumbSize &&
+                hitY >= thumb.Y && hitY <= thumb.Bottom;
+            if (startAlsoHitsOtherThumb)
+                return new TestingSliderActionAdmission("blocked", false, identity, attachment,
+                    target.CurrentValue, target.TargetValue,
+                    Detail: "The RangeSlider start point also hits the other thumb.");
+        }
         double grabOffset = startX - thumbLeft;
         double valueX = endX - grabOffset + thumbSize / 2;
-        bool reachableValue = slider.ValueFromPoint(valueX, content) == target.TargetValue;
-        bool startHit = startOnThumb && GubbTestHost.FindTestHit(coordinator, slider, content.Intersect(contentClip),
+        bool reachableValue = SliderTrackGeometry.ValueFromPoint(valueX, content, thumbSize,
+            minimum, maximum, currentValue) == target.TargetValue;
+        bool startHit = startOnThumb && GubbTestHost.FindTestHit(coordinator, control, content.Intersect(contentClip),
             new TestingRequest(null, startX, hitY)) is not null;
-        bool endHit = GubbTestHost.FindTestHit(coordinator, slider, content.Intersect(contentClip),
+        bool endHit = GubbTestHost.FindTestHit(coordinator, control, content.Intersect(contentClip),
             new TestingRequest(null, endX, endY)) is not null;
         return startHit && endHit && reachableValue
             ? new TestingSliderActionAdmission("ok", true, identity, attachment,

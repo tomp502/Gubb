@@ -416,6 +416,8 @@ public sealed class GubbTestWindow
 
     internal GubbTestWindow(GubbTestSession session, string? dialogToken = null) => (_session, _dialogToken) = (session, dialogToken);
 
+    internal GubbTestWindowInfo? WindowInfo => _session.WindowInfo;
+
     /// <summary>Creates a view for an element addressed by its exact runtime ID.</summary>
     /// <param name="id">The non-empty ID assigned by the application.</param>
     /// <returns>A view that resolves the element when an action or observation is requested.</returns>
@@ -501,6 +503,13 @@ public sealed class GubbTestWindow
     /// <returns>The current menu rows and state, or <see langword="null"/> when no menu is registered.</returns>
     public Task<GubbTestMenuSnapshot?> ReadMenuAsync(CancellationToken cancellationToken = default) =>
         _session.ReadMenuAsync(_dialogToken, cancellationToken);
+
+    internal Task PressMenuKeyAsync(GubbTestMenuSnapshot expectedMenu, GubbTestKey key, string exactRowLabel,
+        CancellationToken cancellationToken = default) =>
+        _session.PressMenuKeyAsync(expectedMenu, key, exactRowLabel, _dialogToken, cancellationToken);
+
+    internal Task DismissMenuAsync(GubbTestMenuSnapshot expectedMenu, CancellationToken cancellationToken = default) =>
+        _session.DismissMenuAsync(expectedMenu, _dialogToken, cancellationToken);
 
     /// <summary>Reads committed client geometry and verifies it against the selected native window.</summary>
     /// <param name="cancellationToken">Cancels the bounded observation.</param>
@@ -1043,6 +1052,19 @@ public sealed class GubbTestComboBox
     private readonly GubbTestSession _session;
     private readonly string _id;
     internal GubbTestComboBox(GubbTestSession session, string id) => (_session, _id) = (session, id);
+
+    internal Task TypeSuggestionPrefixAsync(string editorId, char prefix, string expectedSuggestion,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(editorId);
+        ArgumentException.ThrowIfNullOrEmpty(expectedSuggestion);
+        if (prefix is < '\u0020' or > '\u007E')
+            throw new ArgumentOutOfRangeException(nameof(prefix), "A suggestion prefix must be one printable ASCII character.");
+        if (expectedSuggestion.Length > 512 || expectedSuggestion.IndexOf('\0') >= 0 ||
+            !expectedSuggestion.StartsWith(prefix.ToString(), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The expected suggestion must be a bounded label that starts with the typed prefix.", nameof(expectedSuggestion));
+        return _session.TypeComboBoxSuggestionPrefixAsync(_id, editorId, prefix, expectedSuggestion, cancellationToken);
+    }
 
     /// <summary>Clicks the current exact ComboBox disclosure after native hit revalidation.</summary>
     public Task OpenAsync(CancellationToken cancellationToken = default) =>

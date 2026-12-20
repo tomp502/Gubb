@@ -5,7 +5,6 @@ internal static class SampleActionsCase
 {
     internal static async Task RunPaintAsync(GubbTestApp app, CancellationToken token)
     {
-        // These checks prove tool selection, click delivery and the Clear response, not that pixels changed.
         GubbTestWindow window = app.MainWindow;
 
         await window.ById("selection").ExpectTextAsync("Tool: Pencil   ·   Colour: Ink   ·   Width: 4 px", token);
@@ -16,10 +15,71 @@ internal static class SampleActionsCase
         await window.ById("pencil").ClickAsync(token);
         await window.ById("selection").ExpectTextAsync("Tool: Pencil   ·   Colour: Ink   ·   Width: 4 px", token);
 
-        await window.ById("paint-canvas").ClickAsync(token);
+        GubbTestElement canvas = window.ById("paint-canvas");
+        GubbTestControlState canvasState = await canvas.ReadStateAsync(token);
+        GubbTestBounds canvasBounds = canvasState.Bounds
+            ?? throw new InvalidDataException("The Paint canvas did not expose its committed bounds.");
+        GubbTestBounds canvasClip = canvasState.ClipBounds
+            ?? throw new InvalidDataException("The Paint canvas did not expose its visible bounds.");
+        Require(canvasState.Status == GubbTestControlStateStatus.Present && canvasState.Visible == true &&
+            canvasState.Enabled == true && canvasState.PointerCandidateEligible == true &&
+            canvasBounds.Width == 512 && canvasBounds.Height == 384 &&
+            canvasClip == canvasBounds,
+            "The Paint canvas was not a visible, safely admitted input target with enough room for pixel patches.");
+
+        var (initialGeometry, initialScreenshot) = await RunnerScreenshotSupport.CaptureStableAsync(window, token);
+        GubbTestWindowInfo content = window.WindowInfo
+            ?? throw new InvalidDataException("The Paint window did not expose its authenticated content offset.");
+        Require(canvasState.WindowId == initialGeometry.Id,
+            "The Paint canvas bounds were not read from the authenticated window.");
+
+        double markX = canvasClip.Left + canvasClip.Width / 2;
+        double markY = canvasClip.Top + canvasClip.Height / 2;
+        double markPatchSize = 14;
+        var initialMark = RunnerScreenshotSupport.CapturePatch(initialScreenshot, initialGeometry, content,
+            markX - markPatchSize / 2, markY - markPatchSize / 2, markPatchSize, markPatchSize);
+        double neighbourX = markX + 24;
+        double neighbourY = markY + 24;
+        var initialNeighbour = RunnerScreenshotSupport.CapturePatch(initialScreenshot, initialGeometry, content,
+            neighbourX - 4, neighbourY - 4, 8, 8);
+
+        await canvas.ClickAsync(token);
+        var (markedGeometry, markedScreenshot) = await RunnerScreenshotSupport.CaptureUntilAsync(window, initialGeometry,
+            (_, screenshot) => RunnerScreenshotSupport.CapturePatch(screenshot, initialGeometry, content,
+                markX - markPatchSize / 2, markY - markPatchSize / 2, markPatchSize, markPatchSize)
+                .CountChangedPixels(initialMark) >= 8,
+            "Paint pencil mark", token);
+        var markedPatch = RunnerScreenshotSupport.CapturePatch(markedScreenshot, markedGeometry, content,
+            markX - markPatchSize / 2, markY - markPatchSize / 2, markPatchSize, markPatchSize);
+        var markedNeighbour = RunnerScreenshotSupport.CapturePatch(markedScreenshot, markedGeometry, content,
+            neighbourX - 4, neighbourY - 4, 8, 8);
+        Require(initialMark.CountChangedPixels(markedPatch) >= 8,
+            "The admitted Pencil click did not change a bounded patch of Paint canvas pixels.");
+        Require(initialNeighbour.CountChangedPixels(markedNeighbour) == 0,
+            "The Paint canvas pixels changed in the nearby unchanged control patch.");
 
         await window.ById("clear").ClickAsync(token);
         await window.ById("status").ExpectTextAsync("Canvas cleared", token);
+        var (clearedGeometry, clearedScreenshot) = await RunnerScreenshotSupport.CaptureUntilAsync(window, initialGeometry,
+            (_, screenshot) => RunnerScreenshotSupport.CapturePatch(screenshot, initialGeometry, content,
+                markX - markPatchSize / 2, markY - markPatchSize / 2, markPatchSize, markPatchSize)
+                .CountChangedPixels(initialMark) == 0,
+            "Paint Clear", token);
+        Require(RunnerScreenshotSupport.SameClientGeometry(clearedGeometry, initialGeometry),
+            "The Paint window geometry changed while checking Clear.");
+        var clearedMark = RunnerScreenshotSupport.CapturePatch(clearedScreenshot, clearedGeometry, content,
+            markX - markPatchSize / 2, markY - markPatchSize / 2, markPatchSize, markPatchSize);
+        var clearedNeighbour = RunnerScreenshotSupport.CapturePatch(clearedScreenshot, clearedGeometry, content,
+            neighbourX - 4, neighbourY - 4, 8, 8);
+        Require(clearedMark.CountChangedPixels(initialMark) == 0,
+            "Clear did not restore the Paint canvas pixels to their initial values.");
+        Require(initialNeighbour.CountChangedPixels(clearedNeighbour) == 0,
+            "The Paint canvas neighbour changed after Clear.");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
     }
 
     internal static async Task RunLiveDashboardAsync(GubbTestApp app, CancellationToken token)

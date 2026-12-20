@@ -1963,12 +1963,43 @@ internal sealed class ControlCoordinator : IDisposable
         get { VerifyOwnerThread(); ThrowIfDisposed(); return _inputOwner == InputOwner.Mouse && _activeControl is Slider slider && IsSliderCaptureCurrent(slider); }
     }
 
-    internal bool TryGetCurrentSliderCapture(Slider slider, long attachmentVersion, out double pointerX,
-        out double pointerY, out long interactionGeneration)
+    internal bool HasTestingSliderMouseInteraction
+    {
+        get
+        {
+            VerifyOwnerThread();
+            ThrowIfDisposed();
+            Control? control = _activeControl as Control;
+            return control is not null && (control is Slider || control is RangeSlider) && IsSliderCaptureCurrent(control);
+        }
+    }
+
+    internal bool TryGetSliderTestingContentBounds(Control control, long attachmentVersion, out LogicalBounds contentBounds,
+        out LogicalBounds clipBounds, out double thumbSize)
     {
         VerifyOwnerThread(); ThrowIfDisposed();
-        if (!slider.IsDisposed && slider.AttachmentVersion == attachmentVersion && _inputOwner == InputOwner.Mouse &&
-            ReferenceEquals(_activeControl, slider) && IsSliderCaptureCurrent(slider))
+        if (!(control is Slider || control is RangeSlider) || !IsCurrent(control, attachmentVersion) ||
+            !TryGetDisplayPlacement(control, out _, out clipBounds, completedLayoutOnly: true))
+        {
+            contentBounds = clipBounds = default;
+            thumbSize = 0;
+            return false;
+        }
+
+        contentBounds = GetContentBounds(control);
+        thumbSize = control.TryGetEffectiveStyle(StyleProperties.SliderThumbSize, out EffectiveStyle<double> size)
+            ? size.Value : FrameworkStyleDefaults.SliderThumbSizeValue;
+        return double.IsFinite(contentBounds.X) && double.IsFinite(contentBounds.Y) &&
+            double.IsFinite(contentBounds.Width) && double.IsFinite(contentBounds.Height) &&
+            contentBounds.Width >= 0 && contentBounds.Height >= 0 && double.IsFinite(thumbSize) && thumbSize > 0;
+    }
+
+    internal bool TryGetCurrentSliderCapture(Control control, long attachmentVersion,
+        out double pointerX, out double pointerY, out long interactionGeneration)
+    {
+        VerifyOwnerThread(); ThrowIfDisposed();
+        if ((control is Slider || control is RangeSlider) && control.AttachmentVersion == attachmentVersion &&
+            IsSliderCaptureCurrent(control))
         {
             pointerX = _pointerX;
             pointerY = _pointerY;
@@ -1978,23 +2009,6 @@ internal sealed class ControlCoordinator : IDisposable
         pointerX = pointerY = 0;
         interactionGeneration = 0;
         return false;
-    }
-
-    internal bool TryGetSliderTestingContentBounds(Slider slider, long attachmentVersion, out LogicalBounds contentBounds,
-        out LogicalBounds clipBounds)
-    {
-        VerifyOwnerThread(); ThrowIfDisposed();
-        if (!IsCurrent(slider, attachmentVersion) ||
-            !TryGetDisplayPlacement(slider, out _, out clipBounds, completedLayoutOnly: true))
-        {
-            contentBounds = default;
-            clipBounds = default;
-            return false;
-        }
-        contentBounds = GetContentBounds(slider);
-        return double.IsFinite(contentBounds.X) && double.IsFinite(contentBounds.Y) &&
-            double.IsFinite(contentBounds.Width) && double.IsFinite(contentBounds.Height) &&
-            contentBounds.Width >= 0 && contentBounds.Height >= 0;
     }
 
     internal bool HasSliderFocus => _keyboardFocused && _focusedControl is Slider slider && IsFocusedCurrent(slider);
@@ -4920,7 +4934,7 @@ internal sealed class ControlCoordinator : IDisposable
         capture.Owner.IsPointerGestureCurrent(capture.Identity, previousRootStamp) &&
         capture.Owner.TryAdvancePointerGestureRevisions(capture.Identity, previousRootStamp, currentRootStamp);
 
-    private bool IsSliderCaptureCurrent(Slider slider) => _activePointerGestureCapture is { } capture &&
+    private bool IsSliderCaptureCurrent(Control slider) => _activePointerGestureCapture is { } capture &&
         ReferenceEquals(capture.Owner, slider) && capture.Identity == _interactionGeneration &&
         IsCurrentPointerGestureCapture(slider, capture.Identity, _activeAttachmentVersion,
         new(_inputRevision, _keyboardFocusRevision),

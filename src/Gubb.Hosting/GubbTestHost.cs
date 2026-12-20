@@ -417,6 +417,7 @@ public static partial class GubbTestHost
         if (request.SliderActionTarget is { } requestedSliderAction &&
             (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
              requestedSliderAction.Identity <= 0 || requestedSliderAction.Attachment <= 0 ||
+             requestedSliderAction.LowerThumb && requestedSliderAction.OtherValue is null ||
              requestedSliderAction.ExpectedStartX.HasValue != requestedSliderAction.ExpectedStartY.HasValue ||
              requestedSliderAction.ExpectedEndX.HasValue != requestedSliderAction.ExpectedEndY.HasValue ||
              requestedSliderAction.ExpectedCaptureX.HasValue != requestedSliderAction.ExpectedCaptureY.HasValue ||

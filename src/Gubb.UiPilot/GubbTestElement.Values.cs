@@ -99,6 +99,13 @@ public sealed partial class GubbTestElement
         return _session.DragSliderToAsync(_id, value, cancellationToken);
     }
 
+    /// <summary>Drags one RangeSlider end after the host admits its exact thumb and track points.</summary>
+    internal Task DragRangeSliderThumbToAsync(bool lowerThumb, int value, CancellationToken cancellationToken = default)
+    {
+        EnsureOrdinaryValueControl();
+        return _session.DragRangeSliderThumbToAsync(_id, lowerThumb, value, cancellationToken);
+    }
+
     internal Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnToAsync(double width, CancellationToken cancellationToken = default)
     {
         EnsureOrdinaryValueControl();

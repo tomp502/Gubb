@@ -10,7 +10,10 @@ internal static class ListViewResizeCase
         GubbTestElement readWidths = window.ById("listview-read-widths");
         GubbTestElement widths = window.ById("listview-column-widths");
         GubbTestElement sort = window.ById("listview-sort-order");
+        GubbTestElement selection = window.ById("list-view-selection");
 
+        await window.ById("list-view-select-batch").ClickAsync(token);
+        await selection.ExpectTextAsync("Selected (10): Alpine, Beta, Delta, …", token);
         await widths.ExpectTextAsync("Column widths: not read yet", token);
         await ClickReadWidthsAsync(readWidths, widths, "Column widths: 270, 220", token);
         GubbTestListViewResizeResult resized = await listView.ResizeListViewFirstColumnToAsync(300, token);
@@ -22,6 +25,13 @@ internal static class ListViewResizeCase
             $"Column widths: {resized.FirstColumnWidth:G}, {resized.NeighbourColumnWidth:G}");
         await ClickReadWidthsAsync(readWidths, widths, expectedWidths, token);
         await sort.ExpectTextAsync("Click a column heading to sort", token);
+
+        await window.ById("list-view-use-selected").ClickAsync(token);
+        await window.ById("list-view-used").ExpectTextAsync("Used selected (10): Alpine, Beta, Delta, …", token);
+        await window.ById("list-view-remove-selected").ClickAsync(token);
+        await selection.ExpectTextAsync("Selected (0): none", token);
+        await window.ById("list-view-use-selected").ClickAsync(token);
+        await window.ById("list-view-used").ExpectTextAsync("Used selected (0): none", token);
     }
 
     private static async Task ClickReadWidthsAsync(GubbTestElement button, GubbTestElement label,

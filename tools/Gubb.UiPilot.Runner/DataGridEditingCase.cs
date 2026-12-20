@@ -6,6 +6,7 @@ internal static class DataGridEditingCase
     private const string InitialText = "Edit this cell with the keyboard";
     private const string AcceptedText = "updated note";
     private const string CorrectedText = "correct note";
+    private const string TabCorrectedText = "tab corrected";
     private const string CancelledText = "cancel note";
     private const string RejectionStatus = "CellChanged +0. Rejected Note 'reject'.";
     private const string InitialEventStatus = "CellChanged +0. Choose a cell to edit.";
@@ -90,6 +91,45 @@ internal static class DataGridEditingCase
         await grid.TypeLatinKeysAsync(cell, CancelledText, token);
         await window.PressAsync(GubbTestKey.Escape, token);
         await RequireCommittedAsync(grid, cell, CorrectedText, token);
+
+        GubbTestDataGridCellLocator nextCell = await grid.FindUniqueCellAsync(
+            "Name", "Person 03", "Name", token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await DataGridCaseAssertions.RequireDraftAsync(
+            grid, cell, CorrectedText, CorrectedText, token, "starting the Tab edit");
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await grid.TypeLatinKeysAsync(cell, "reject", token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+
+        GubbTestDataGridState rejectedTab = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(cell.Row, cell.Column)], token);
+        RequireDraft(rejectedTab, cell, "reject");
+        Require(ReadCell(rejectedTab, cell.Row, cell.Column).CommittedText == CorrectedText,
+            "A rejected Tab draft changed the committed Note or moved away from Person 02.");
+        await window.ById("data-grid-status").ExpectTextAsync(RejectionStatus, token);
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await grid.TypeLatinKeysAsync(cell, TabCorrectedText, token);
+        await DataGridCaseAssertions.RequireDraftAsync(
+            grid, cell, TabCorrectedText, CorrectedText, token, "correcting the Tab draft");
+        await window.PressAsync(GubbTestKey.Tab, token);
+
+        GubbTestDataGridState committedByTab = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(cell.Row, cell.Column),
+             new GubbTestDataGridCellAddress(nextCell.Row, nextCell.Column)], token);
+        GubbTestDataGridCell committedNote = ReadCell(committedByTab, cell.Row, cell.Column);
+        GubbTestDataGridCell focusedName = ReadCell(committedByTab, nextCell.Row, nextCell.Column);
+        Require(committedByTab.DraftCell is null && committedByTab.DraftText is null,
+            $"Tab left a draft after commit: draft={committedByTab.DraftCell}, text='{committedByTab.DraftText}'.");
+        Require(committedByTab.SelectedCell == nextCell,
+            $"Tab selected {committedByTab.SelectedCell}, expected Person 03's Name cell {nextCell}.");
+        Require(committedByTab.SelectedEditorFocused && focusedName.Focused,
+            $"Tab did not focus Person 03's Name cell: selectedEditorFocused={committedByTab.SelectedEditorFocused}, " +
+            $"cellFocused={focusedName.Focused}, cell={focusedName.Row}/{focusedName.Column} {focusedName.Header}.");
+        Require(committedNote.CommittedText == TabCorrectedText,
+            $"Tab committed Note as '{committedNote.CommittedText}', expected '{TabCorrectedText}'.");
+        await window.ById("data-grid-status").ExpectTextAsync(
+            "CellChanged +1. Changed row 2 (Person 02), Note.", token);
     }
 
     internal static async Task RunEmptyExitAsync(GubbTestApp app, CancellationToken token)

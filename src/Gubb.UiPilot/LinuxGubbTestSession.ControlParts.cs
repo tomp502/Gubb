@@ -550,19 +550,15 @@ internal sealed partial class LinuxGubbTestSession
     }
 
     protected override async Task DragSliderToCoreAsync(string id, GubbTestControlState expected,
-        int targetValue, ActionAttempt attempt, CancellationToken token)
+        TestingSliderActionTarget target, ActionAttempt attempt, CancellationToken token)
     {
-        if (expected.Identity is not { } identity || expected.Attachment is not { } attachment ||
-            expected.Value?.Value is not { } currentValue)
-            throw new InvalidDataException("The Slider state is missing its identity or current value.");
-
-        var target = new TestingSliderActionTarget(identity, attachment, currentValue, targetValue);
+        int targetValue = target.TargetValue;
         TestingObservation initial = await ObserveSliderActionAsync(id, target, attempt, token).ConfigureAwait(false);
-        TestingSliderActionAdmission initialAdmission = RequireSliderAdmission(initial, expected, targetValue);
+        TestingSliderActionAdmission initialAdmission = RequireSliderAdmission(initial, expected, target);
 
         PointerMap map = await CalibrateAsync(attempt, token).ConfigureAwait(false);
         TestingObservation candidate = await ObserveSliderActionAsync(id, target, attempt, token).ConfigureAwait(false);
-        TestingSliderActionAdmission admitted = RequireSliderAdmission(candidate, expected, targetValue);
+        TestingSliderActionAdmission admitted = RequireSliderAdmission(candidate, expected, target);
         if (candidate.Window is not { } window || candidate.Wayland is not { } wayland ||
             initial.Window is not { } initialWindow || initial.Wayland is not { } initialWayland ||
             window.Id != initialWindow.Id || wayland.Geometry != initialWayland.Geometry ||
@@ -570,6 +566,8 @@ internal sealed partial class LinuxGubbTestSession
             throw new InvalidOperationException("The Slider or its authenticated window changed during pointer calibration.");
 
         (int startInputX, int startInputY) = map.ToInput(admitted.StartX!.Value, admitted.StartY!.Value, wayland.Geometry);
+        wayland = await MoveAwayIfAlreadyAtAsync(startInputX, startInputY, wayland, attempt, token)
+            .ConfigureAwait(false);
         (TestingObservation moved, TestingWaylandInputReceipt motion) = await MoveAndObserveAsync(startInputX, startInputY,
             wayland, wayland.InputSequence, requireEntry: true, token).ConfigureAwait(false);
         if (moved is not { Status: "ok", Window: { } movedWindow, Wayland: { } movedWayland,
@@ -594,7 +592,7 @@ internal sealed partial class LinuxGubbTestSession
             throw new InvalidOperationException("The authenticated Wayland surface or pointer changed before the Slider drag.");
 
         TestingObservation exact = await ObserveSliderActionAsync(id, realisedTarget, attempt, token).ConfigureAwait(false);
-        TestingSliderActionAdmission exactAdmission = RequireSliderAdmission(exact, expected, targetValue);
+        TestingSliderActionAdmission exactAdmission = RequireSliderAdmission(exact, expected, target);
         if (exact.Window?.Id != window.Id || exact.Wayland?.Geometry != movedWayland.Geometry ||
             exact.Window?.PointerX != startX || exact.Window?.PointerY != startY ||
             exact.Wayland?.InputSequence != movedWayland.InputSequence ||
@@ -620,7 +618,7 @@ internal sealed partial class LinuxGubbTestSession
                 [(0x110, true)], cumulativeEvents: confirmedEvents, allowBlockedAfterInput: true).ConfigureAwait(false);
 
             TestingSliderActionAdmission captured = await WaitForSliderCaptureAsync(id, realisedTarget, expected,
-                targetValue, startX, startY, exactAdmission.EndX!.Value, exactAdmission.EndY!.Value,
+                startX, startY, exactAdmission.EndX!.Value, exactAdmission.EndY!.Value,
                 exactAdmission.GrabOffset!.Value, null, null, null, attempt, token).ConfigureAwait(false);
             TestingWaylandObservation currentWayland = _wayland ?? movedWayland;
             (int endInputX, int endInputY) = map.ToInput(captured.EndX!.Value, captured.EndY!.Value, currentWayland.Geometry);
@@ -631,7 +629,7 @@ internal sealed partial class LinuxGubbTestSession
                 Math.Abs(endX - captured.EndX.Value) > 1 || Math.Abs(endY - captured.EndY.Value) > 1)
                 throw new InvalidOperationException("The Wayland pointer did not reach the admitted Slider destination.");
 
-            _ = await WaitForSliderCaptureAsync(id, realisedTarget, expected, targetValue,
+            _ = await WaitForSliderCaptureAsync(id, realisedTarget, expected,
                 endX, endY, endX, endY, captured.GrabOffset!.Value, captured.CaptureGeneration,
                 startX, startY, attempt, token).ConfigureAwait(false);
 
@@ -659,7 +657,7 @@ internal sealed partial class LinuxGubbTestSession
         if (failure is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
 
-        await WaitForSliderValueAsync(id, expected, targetValue, attempt, token).ConfigureAwait(false);
+        await WaitForSliderValueAsync(id, expected, target, attempt, token).ConfigureAwait(false);
     }
 
     private async Task<TestingObservation> ObserveSliderActionAsync(string id, TestingSliderActionTarget target,
@@ -676,21 +674,23 @@ internal sealed partial class LinuxGubbTestSession
     }
 
     private static TestingSliderActionAdmission RequireSliderAdmission(TestingObservation observation,
-        GubbTestControlState expected, int targetValue)
+        GubbTestControlState expected, TestingSliderActionTarget target)
     {
+        string expectedKind = target.OtherValue.HasValue ? "RangeSlider" : "Slider";
         if (observation is not { Status: "ok", Window: { Host: "Wayland", Handle: 0, InputBlocked: false },
-                Wayland: { KeyboardEntered: true }, Element: { Kind: "Slider", Enabled: true, Visible: true },
+                Wayland: { KeyboardEntered: true }, Element: { Enabled: true, Visible: true },
                 ControlState: { } state, ControlState.SliderAction: { Admitted: true } admission } ||
+            observation.Element!.Kind != expectedKind ||
             state.Identity != expected.Identity || state.Attachment != expected.Attachment ||
             state.WindowId != expected.WindowId || state.WindowRevision != observation.Window!.Revision ||
-            state.Value?.Value != expected.Value?.Value || admission.Identity != expected.Identity ||
-            admission.Attachment != expected.Attachment || admission.CurrentValue != expected.Value?.Value ||
-            admission.TargetValue != targetValue || admission.StartX is not { } startX || !double.IsFinite(startX) ||
+            !MatchesSliderValues(state, target, target.CurrentValue) || admission.Identity != expected.Identity ||
+            admission.Attachment != expected.Attachment || admission.CurrentValue != target.CurrentValue ||
+            admission.TargetValue != target.TargetValue || admission.StartX is not { } startX || !double.IsFinite(startX) ||
             admission.StartY is not { } startY || !double.IsFinite(startY) ||
             admission.EndX is not { } endX || !double.IsFinite(endX) ||
             admission.EndY is not { } endY || !double.IsFinite(endY) ||
             admission.GrabOffset is not { } grabOffset || !double.IsFinite(grabOffset) || grabOffset < 0 || grabOffset > 16)
-            throw new InvalidOperationException($"The Slider drag was not admitted. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail ?? "No pointer event was sent."}");
+            throw new InvalidOperationException($"The {expectedKind} thumb drag was not admitted. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail ?? "No pointer event was sent."}");
         return admission;
     }
 
@@ -701,7 +701,7 @@ internal sealed partial class LinuxGubbTestSession
         first.EndX == second.EndX && first.EndY == second.EndY && first.GrabOffset == second.GrabOffset;
 
     private async Task<TestingSliderActionAdmission> WaitForSliderCaptureAsync(string id,
-        TestingSliderActionTarget expectedTarget, GubbTestControlState expectedState, int targetValue,
+        TestingSliderActionTarget expectedTarget, GubbTestControlState expectedState,
         double captureX, double captureY, double endX, double endY, double grabOffset,
         long? captureGeneration, double? previousX, double? previousY,
         ActionAttempt attempt, CancellationToken token)
@@ -729,20 +729,25 @@ internal sealed partial class LinuxGubbTestSession
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;
             }
+            string expectedKind = continuation.OtherValue.HasValue ? "RangeSlider" : "Slider";
             if (observation is not { Status: "ok", Window: { Host: "Wayland", Handle: 0, InputBlocked: true },
+                    Element: { Enabled: true, Visible: true }, ControlState: { } state,
                     ControlState.SliderAction: { Status: "captured", Admitted: true, CaptureActive: true } admission } ||
+                observation.Element!.Kind != expectedKind ||
+                state.Identity != expectedState.Identity || state.Attachment != expectedState.Attachment ||
                 admission.Identity != expectedState.Identity || admission.Attachment != expectedState.Attachment ||
-                admission.CurrentValue != observation.ControlState?.Value?.Value || admission.TargetValue != targetValue ||
+                !MatchesSliderValues(state, continuation, admission.CurrentValue) ||
+                admission.TargetValue != continuation.TargetValue ||
                 admission.CaptureX is not { } actualX || Math.Abs(actualX - captureX) > 1 ||
                 admission.CaptureY is not { } actualY || Math.Abs(actualY - captureY) > 1 ||
                 admission.EndX != endX || admission.EndY != endY || admission.GrabOffset != grabOffset ||
                 admission.CaptureGeneration is not > 0)
-                throw new InvalidOperationException($"The exact Slider did not own the expected native capture. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail}");
+                throw new InvalidOperationException($"The exact {expectedKind} did not own the expected native capture. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail}");
             return admission;
         }
     }
 
-    private async Task WaitForSliderValueAsync(string id, GubbTestControlState expected, int targetValue,
+    private async Task WaitForSliderValueAsync(string id, GubbTestControlState expected, TestingSliderActionTarget target,
         ActionAttempt attempt, CancellationToken token)
     {
         while (true)
@@ -758,12 +763,13 @@ internal sealed partial class LinuxGubbTestSession
                 throw new InvalidOperationException($"Slider ID '{id}' disappeared before release was verified.");
             if (observation.Status == "ambiguous")
                 throw new InvalidOperationException($"Slider ID '{id}' became ambiguous before release was verified.");
+            string expectedKind = target.OtherValue.HasValue ? "RangeSlider" : "Slider";
             if (observation is { Status: "ok", Window: { Host: "Wayland", InputBlocked: false },
-                    Element: { Kind: "Slider" }, ControlState: { } state })
+                    Element: { } element, ControlState: { } state } && element.Kind == expectedKind)
             {
                 if (state.Identity != expected.Identity || state.Attachment != expected.Attachment)
-                    throw new InvalidOperationException("The exact Slider changed before release was verified.");
-                if (state.Value?.Value == targetValue) return;
+                    throw new InvalidOperationException("The exact slider changed before release was verified.");
+                if (MatchesSliderValues(state, target, target.TargetValue)) return;
             }
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }

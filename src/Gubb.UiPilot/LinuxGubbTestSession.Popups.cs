@@ -150,6 +150,66 @@ internal sealed partial class LinuxGubbTestSession
             verifyAfter: null, attempt, token).ConfigureAwait(false);
     }
 
+    protected override async Task PressMenuKeyCoreAsync(TestingMenuSnapshot expected, GubbTestKey key,
+        string exactRowLabel, ActionAttempt attempt, CancellationToken token)
+    {
+        TestingRequest request = new()
+        {
+            MenuProtocol = TestingProtocol.MenuV2,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        };
+        string? ownerWindowId = null;
+        uint? ownerSurfaceId = null;
+
+        bool IsCurrent(TestingObservation observation)
+        {
+            if (observation is not
+                { Status: "ok", MenuProtocol: TestingProtocol.MenuV2,
+                    Window: { Host: "Wayland", Handle: 0, KeyboardFocused: true },
+                    Wayland: { KeyboardEntered: true, Keyboard: { Shift: false, Control: false, Alt: false,
+                        Super: false, LevelThree: false } } } ||
+                !HasHeaderlessMenuAction(observation.Menu, expected, exactRowLabel, requireSelected: key == GubbTestKey.Enter))
+                return false;
+
+            string currentWindowId = observation.Window!.Id;
+            uint currentSurfaceId = observation.Wayland!.SurfaceId;
+            if (ownerWindowId is null)
+            {
+                ownerWindowId = currentWindowId;
+                ownerSurfaceId = currentSurfaceId;
+            }
+            if (currentWindowId != ownerWindowId || currentSurfaceId != ownerSurfaceId) return false;
+
+            TestingMenuRow row = observation.Menu!.Rows.Single(item => item.Level == 0 && item.Label == exactRowLabel);
+            return key != GubbTestKey.Down || !row.Selected;
+        }
+
+        await SendTypedKeyAsync(key, request, IsCurrent, allowBlockedAfterInput: true,
+            verifyAfter: null, attempt, token).ConfigureAwait(false);
+
+        if (key == GubbTestKey.Down)
+        {
+            TestingObservation selected = await ReadMenuV2Async(attempt, token).ConfigureAwait(false);
+            if (!HasHeaderlessMenuAction(selected.Menu, expected, exactRowLabel, requireSelected: true) ||
+                selected.Window?.Id != ownerWindowId || selected.Wayland?.SurfaceId != ownerSurfaceId)
+                throw new InvalidOperationException("Wayland Down did not select the intended row in the same headerless menu.");
+            return;
+        }
+
+        while (true)
+        {
+            TestingObservation after = await ReadMenuV2Async(attempt, token).ConfigureAwait(false);
+            if (after.Menu is { } current && !SameMenuIdentity(current, expected))
+                throw new InvalidOperationException("A different menu replaced the selected headerless menu action.");
+            if (after.Menu is null && after.Window is { Host: "Wayland", Handle: 0,
+                    InputBlocked: false, KeyboardFocused: true } window &&
+                window.Id == ownerWindowId && after.Wayland is { SurfaceId: var surfaceId, KeyboardEntered: true } &&
+                surfaceId == ownerSurfaceId)
+                return;
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+    }
+
     private async Task SendTypedKeyAsync(GubbTestKey key, TestingRequest request,
         Func<TestingObservation, bool> isCurrent, bool allowBlockedAfterInput,
         Func<TestingObservation, bool>? verifyAfter, ActionAttempt attempt, CancellationToken token)
@@ -728,12 +788,13 @@ internal sealed partial class LinuxGubbTestSession
 
     private async Task<TestingObservation> ObserveComboBoxPopupAsync(string id,
         TestingComboBoxPopupActionTarget? action, TestingComboBoxPopupKeyTarget? key,
-        ActionAttempt attempt, CancellationToken token) =>
+        ActionAttempt attempt, CancellationToken token, string? label = null) =>
         await ObserveAsync(new TestingRequest(id, action?.X, action?.Y)
         {
             ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
             ComboBoxPopupActionTarget = action,
-            ComboBoxPopupKeyTarget = key
+            ComboBoxPopupKeyTarget = key,
+            ComboBoxPopupLabel = label
         }, attempt, token, allowUnsupported: true, allowBlocked: true, allowClosed: true, recordText: false)
         .ConfigureAwait(false);
 

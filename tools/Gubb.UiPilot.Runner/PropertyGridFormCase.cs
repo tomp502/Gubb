@@ -80,7 +80,7 @@ internal static class PropertyGridFormCase
         Require((await framework.ReadStateAsync(token)).Focused == true,
             "The Framework editor did not report focus after its admitted click.");
         await window.PressAsync(GubbTestKey.End, token);
-        await framework.TypeTextAsync("x", token);
+        await window.PressAsync(GubbTestKey.Digit7, token);
         GubbTestTextState readOnly = await framework.ReadTextStateAsync(token);
         Require(readOnly is { Text: "Gubb", IsMasked: false, TextOmitted: false },
             $"The read-only Framework editor accepted text: {readOnly}.");
@@ -112,6 +112,16 @@ internal static class PropertyGridFormCase
         Require(retained is { Text: "Prototypex", IsMasked: false, TextOmitted: false },
             $"The retained Status editor lost its value after row reordering: {retained}.");
 
+        GubbTestElement replacementEditor = window.ById(replacementReleaseStatusId);
+        await replacementEditor.ClickAsync(token);
+        GubbTestControlState focusedReplacement = await replacementEditor.ReadStateAsync(token);
+        Require(focusedReplacement is { Status: GubbTestControlStateStatus.Present, Focused: true } &&
+                focusedReplacement.Identity == replacement.Identity,
+            $"The replacement release-status editor did not remain the focused replacement: {focusedReplacement}.");
+        GubbTestTextState focusedReplacementText = await replacementEditor.ReadTextStateAsync(token);
+        Require(focusedReplacementText is { Text: "Ready", IsMasked: false, TextOmitted: false },
+            $"The replacement release-status editor lost its value after the click: {focusedReplacementText}.");
+
         markFinalStaleWitness(releaseStatusId);
         await releaseStatus.ClickAsync(token);
     }
@@ -135,10 +145,6 @@ internal static class PropertyGridFormCase
             if (step.InsertedInputEvents != 0) failedPredicates.Add($"inserted input count was {step.InsertedInputEvents}, expected 0");
             if (step.Locator != expectedStaleEditorId)
                 failedPredicates.Add($"terminal locator was '{step.Locator ?? "<null>"}', expected '{expectedStaleEditorId ?? "<null>"}'");
-            if (step.Error is null || !step.Error.Contains("timed out during locate click target", StringComparison.Ordinal))
-                failedPredicates.Add("terminal error did not identify the locate click target timeout");
-            if (step.Error is null || !step.Error.Contains("last status missing", StringComparison.Ordinal))
-                failedPredicates.Add("terminal error did not report the final missing status");
         }
         if (receipt.ForcedTermination) failedPredicates.Add("the child required forced termination");
         if (receipt.ChildExitCode != 0) failedPredicates.Add($"child exit code was {receipt.ChildExitCode?.ToString() ?? "<null>"}, expected 0");

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
@@ -42,6 +43,8 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private readonly Label _statusLabel;
     private SplitButton? _splitButton;
     private Label? _splitButtonStatus;
+    private Label? _splitButtonCommandReadout;
+    private int _splitButtonCommandCount;
     private readonly Label _themeReadout;
     private readonly Button _counter;
     private readonly Button _disableScroll;
@@ -232,7 +235,11 @@ internal sealed class CombinedThemesFormSample : IDisposable
 
     private void SetSplitButtonStatus(string command)
     {
-        if (_splitButtonStatus is { IsDisposed: false } status) status.Text = command;
+        _splitButtonCommandCount++;
+        if (_splitButtonStatus is { IsDisposed: false } status)
+            status.Text = command;
+        if (_splitButtonCommandReadout is { IsDisposed: false } readout)
+            readout.Text = $"Commands: {_splitButtonCommandCount}";
     }
 
     private IReadOnlyList<UiMenuItem> CreateFileActions() =>
@@ -433,6 +440,11 @@ internal sealed class CombinedThemesFormSample : IDisposable
         rating.ValueChanged += (_, args) => ratingValue.Text = $"{args.Value} of {rating.Maximum}";
         _splitButton = instance.Find<SplitButton>("gallery-split-save") ?? throw new InvalidDataException("The gallery SplitButton is missing.");
         _splitButtonStatus = instance.Find<Label>("gallery-split-status") ?? throw new InvalidDataException("The gallery SplitButton status label is missing.");
+        _splitButtonCommandReadout = instance.Find<Label>("gallery-split-command-count")
+            ?? throw new InvalidDataException("The gallery SplitButton command-count Label is missing.");
+        _splitButton.PrimaryButton.Id = "gallery-split-primary";
+        _splitButton.ArrowButton.Id = "gallery-split-arrow";
+        _splitButtonCommandReadout.Text = "Commands: 0";
         RadioButton day = instance.Find<RadioButton>("gallery-segment-day")
             ?? throw new InvalidDataException("The segmented choice Day radio is missing.");
         RadioButton week = instance.Find<RadioButton>("gallery-segment-week")
@@ -454,6 +466,33 @@ internal sealed class CombinedThemesFormSample : IDisposable
         _galleryBindings.Add(UiBinding.BindOneWay(readout, model, nameof(GalleryBindingModel.Readout),
             source => source.Readout, (target, value) => target.Text = value));
         update.Click += (_, _) => { model.Text = "From model"; model.Checked = true; };
+
+        DatePicker maskedDate = Required<DatePicker>(instance, "gallery-date-masked");
+        TextBox maskedDateEditor = maskedDate.Children.OfType<TextBox>().Single();
+        maskedDateEditor.Id = "gallery-date-masked-editor";
+        Label committedDate = Required<Label>(instance, "gallery-date-masked-committed");
+        maskedDate.SelectionChanged += (_, args) =>
+            committedDate.Text = $"Committed date: {args.NewDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "<none>"}";
+
+        TimePicker maskedTime = Required<TimePicker>(instance, "gallery-time-masked");
+        TextBox maskedTimeEditor = maskedTime.Children.OfType<TextBox>().Single();
+        maskedTimeEditor.Id = "gallery-time-masked-editor";
+        Label committedTime = Required<Label>(instance, "gallery-time-masked-committed");
+        maskedTime.SelectionChanged += (_, args) =>
+            committedTime.Text = $"Committed time: {args.NewTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}";
+
+        ColourField colourField = Required<ColourField>(instance, "gallery-colour-field");
+        colourField.Editor.Id = "gallery-colour-field-editor";
+        Label swatchReadout = Required<Label>(instance, "gallery-colour-field-swatch");
+        void UpdateSwatchReadout()
+        {
+            colourField.Swatch.LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? background);
+            swatchReadout.Text = background is { } colour
+                ? $"Swatch: #{colour.R:x2}{colour.G:x2}{colour.B:x2}"
+                : "Swatch: none";
+        }
+        UpdateSwatchReadout();
+        colourField.Editor.TextChanged += (_, _) => UpdateSwatchReadout();
 
         UiElement fileBrowserSlot = instance.Find<UiElement>("gallery-file-browser")
             ?? throw new InvalidDataException("The FileBrowser starter slot is missing.");

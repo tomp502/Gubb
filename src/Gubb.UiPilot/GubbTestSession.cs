@@ -1009,6 +1009,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         StartActionAsync(new GubbTestStep($"private ComboBox popup key {key}", clean(id)),
             (attempt, deadline) => PressComboBoxPopupKeyCoreAsync(id, ownerIdentity, ownerAttachment, popupGeneration, key, attempt, deadline), token);
 
+    internal Task TypeComboBoxSuggestionPrefixAsync(string comboBoxId, string editorId, char prefix,
+        string expectedSuggestion,
+        CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("type ComboBox suggestion prefix", clean(comboBoxId)),
+            (attempt, deadline) => TypeComboBoxSuggestionPrefixCoreAsync(comboBoxId, editorId, prefix,
+                expectedSuggestion, attempt, deadline), token);
+
     internal Task ClickComboBoxDisclosureAsync(string id, CancellationToken token) =>
         StartActionAsync(new GubbTestStep("private ComboBox disclosure click", clean(id)),
             (attempt, deadline) => ClickComboBoxDisclosureCoreAsync(id, attempt, deadline), token);
@@ -1062,6 +1069,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task PressComboBoxPopupKeyCoreAsync(string id, long ownerIdentity, long ownerAttachment, long popupGeneration,
         GubbTestKey key, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("The private ComboBox popup input case is available only on Win32.");
+
+    protected virtual Task TypeComboBoxSuggestionPrefixCoreAsync(string comboBoxId, string editorId, char prefix,
+        string expectedSuggestion,
+        ActionAttempt attempt, CancellationToken token) =>
+        TypeTextAsync(editorId, prefix.ToString(), null, null, null, attempt, token);
 
     protected virtual Task ClickComboBoxDisclosureCoreAsync(string id, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("The private ComboBox disclosure case is available only on Win32.");
@@ -1592,8 +1604,56 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 Update(attempt, step => step with { Phase = "Slider drag is a no-op", ObservedText = clean($"value remains {current}") });
                 return;
             }
-            await DragSliderToCoreAsync(id, state, targetValue, attempt, deadline).ConfigureAwait(false);
+            TestingSliderActionTarget target = CreateSliderActionTarget(state, current, targetValue);
+            await DragSliderToCoreAsync(id, state, target, attempt, deadline).ConfigureAwait(false);
         }, token);
+
+    internal Task DragRangeSliderThumbToAsync(string id, bool lowerThumb, int targetValue, CancellationToken token) =>
+        StartActionAsync(new GubbTestStep($"drag RangeSlider {(lowerThumb ? "lower" : "upper")} thumb", clean(id)), async (attempt, deadline) =>
+        {
+            Update(attempt, step => step with { Phase = "verify exact RangeSlider before thumb drag" });
+            GubbTestControlState state = await ReadControlStateWithinActionAsync(id, attempt, deadline).ConfigureAwait(false);
+            if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "RangeSlider" ||
+                state.Enabled != true || state.Value is not
+                    { Minimum: { } minimum, Maximum: { } maximum, LowerValue: { } lower, UpperValue: { } upper })
+                throw new InvalidOperationException($"Element '{clean(id)}' is not a present, enabled RangeSlider with typed value state; no pointer input was sent.");
+            int current = lowerThumb ? lower : upper;
+            int other = lowerThumb ? upper : lower;
+            bool outsideRange = targetValue < minimum || targetValue > maximum;
+            bool crossesOtherEnd = lowerThumb ? targetValue > other : targetValue < other;
+            if (outsideRange || crossesOtherEnd)
+                throw new ArgumentOutOfRangeException(nameof(targetValue), "The target must remain within the selected RangeSlider end and its other end.");
+            if (targetValue == current)
+            {
+                Update(attempt, step => step with { Phase = "RangeSlider drag is a no-op", ObservedText = clean($"value remains {current}") });
+                return;
+            }
+
+            TestingSliderActionTarget target = CreateSliderActionTarget(state, current, targetValue) with
+            {
+                OtherValue = other,
+                LowerThumb = lowerThumb
+            };
+            await DragSliderToCoreAsync(id, state, target, attempt, deadline).ConfigureAwait(false);
+        }, token);
+
+    private static TestingSliderActionTarget CreateSliderActionTarget(GubbTestControlState state,
+        int currentValue, int targetValue)
+    {
+        if (state.Identity is not { } identity || state.Attachment is not { } attachment)
+            throw new InvalidDataException("The slider state is missing its identity or attachment.");
+        return new TestingSliderActionTarget(identity, attachment, currentValue, targetValue);
+    }
+
+    private protected static bool MatchesSliderValues(TestingControlState state, TestingSliderActionTarget target,
+        int activeValue)
+    {
+        if (target.OtherValue is not { } otherValue)
+            return state.Value?.Value == activeValue;
+        int lowerValue = target.LowerThumb ? activeValue : otherValue;
+        int upperValue = target.LowerThumb ? otherValue : activeValue;
+        return state.Value?.LowerValue == lowerValue && state.Value?.UpperValue == upperValue;
+    }
 
     internal Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnToAsync(string id, double targetWidth, CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("resize ListView first column", clean(id)), async (attempt, deadline) =>
@@ -1958,6 +2018,29 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task<GubbTestMenuActionResult> ActivateMenuRowAsync(string headerId, string? exactLabel,
         GubbTestMenuRow? row, CancellationToken token) => ActivateMenuRowAsync(headerId, exactLabel, row, null, token);
 
+    internal Task PressMenuKeyAsync(GubbTestMenuSnapshot expectedMenu, GubbTestKey key, string exactRowLabel,
+        string? dialogToken, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(expectedMenu);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exactRowLabel);
+        if (key is not (GubbTestKey.Down or GubbTestKey.Enter))
+            throw new ArgumentOutOfRangeException(nameof(key), "Headerless menu navigation supports Down and Enter only.");
+        if (dialogToken is not null || expectedMenu.HeaderId is not null || expectedMenu.ObservedMenu is not { } observed)
+            throw new InvalidOperationException("Keyboard confirmation requires a current headerless menu snapshot on the main window.");
+
+        TestingMenuRow[] matchingRows = observed.Rows.Where(row => row.Level == 0 && row.Label == exactRowLabel).ToArray();
+        if (observed.HasOpenSubmenu || matchingRows.Length != 1 || matchingRows[0] is not
+            { Kind: "action", Enabled: true } intendedRow)
+            throw new InvalidOperationException("The intended enabled action is not a unique row in the current root menu.");
+        if (key == GubbTestKey.Down && intendedRow.Selected)
+            throw new InvalidOperationException("Down would move away from the already selected intended menu row.");
+        if (key == GubbTestKey.Enter && !intendedRow.Selected)
+            throw new InvalidOperationException("Enter requires the intended enabled menu row to be selected already.");
+
+        return StartActionAsync(new GubbTestStep("press headerless menu key", clean(key.ToString())),
+            (attempt, deadline) => PressMenuKeyCoreAsync(observed, key, exactRowLabel, attempt, deadline), token);
+    }
+
     internal Task WheelMenuAsync(GubbTestMenuSnapshot expectedMenu, GubbTestMenuRow anchor, int detents,
         string? dialogToken, CancellationToken token)
     {
@@ -1993,12 +2076,28 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     {
         ThrowIfDialogMenuUnsupported(dialogToken);
         if (headerId.Length > 256) throw new ArgumentOutOfRangeException(nameof(headerId), "Menu header IDs are limited to 256 characters.");
-        return StartActionAsync(new GubbTestStep("dismiss menu", clean(headerId)), async (attempt, deadline) =>
+        return DismissMenuCoreAsync(headerId, null, dialogToken, token);
+    }
+
+    internal Task DismissMenuAsync(GubbTestMenuSnapshot expectedMenu, string? dialogToken, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(expectedMenu);
+        if (dialogToken is not null || expectedMenu.HeaderId is not null || expectedMenu.ObservedMenu is not { } expected)
+            throw new InvalidOperationException("Headerless menu Escape requires its current main-window snapshot.");
+        return DismissMenuCoreAsync(null, expected, dialogToken, token);
+    }
+
+    private Task DismissMenuCoreAsync(string? headerId, TestingMenuSnapshot? expectedMenu,
+        string? dialogToken, CancellationToken token)
+    {
+        string label = headerId is null ? "headerless menu" : clean(headerId);
+        return StartActionAsync(new GubbTestStep("dismiss menu", label), async (attempt, deadline) =>
         {
             Update(attempt, step => step with { Phase = "verify current root menu" });
             TestingObservation before = await ReadMenuObservationAsync(attempt, deadline).ConfigureAwait(false);
             TestingMenuSnapshot menu = before.Menu ?? throw new InvalidOperationException("There is no open menu to dismiss.");
-            if (!string.Equals(menu.HeaderId, headerId, StringComparison.Ordinal))
+            if ((headerId is not null && !string.Equals(menu.HeaderId, headerId, StringComparison.Ordinal)) ||
+                (expectedMenu is not null && !SameMenuIdentity(menu, expectedMenu)))
                 throw new InvalidOperationException("The open menu belongs to a different header.");
             if (menu.HasOpenSubmenu)
                 throw new InvalidOperationException("The menu has an open submenu; one Escape would close only that submenu.");
@@ -2011,7 +2110,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (!SameMenuIdentity(confirmed.Menu, menu) || confirmed.Menu is not { EscapeAdmission: true } ||
                 confirmed.Window is not { KeyboardFocused: true })
                 throw new InvalidOperationException("The verified menu or native keyboard focus changed before Escape.");
-                await PressMenuEscapeAsync(menu, dialogToken, attempt, deadline).ConfigureAwait(false);
+            await PressMenuEscapeAsync(menu, dialogToken, attempt, deadline).ConfigureAwait(false);
 
             Update(attempt, step => step with { Phase = "wait for exact menu dismissal and route restoration" });
             while (true)
@@ -2351,6 +2450,19 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         current.OperationSerial == expected.OperationSerial && current.HeaderRegistrationId == expected.HeaderRegistrationId &&
         current.HeaderAttachment == expected.HeaderAttachment;
 
+    protected static bool HasHeaderlessMenuAction(TestingMenuSnapshot? current, TestingMenuSnapshot expected,
+        string exactLabel, bool requireSelected)
+    {
+        if (!SameMenuIdentity(current, expected) || current is not
+            { HeaderId: null, HasOpenSubmenu: false, EscapeAdmission: true } ||
+            current.ChildGeneration != expected.ChildGeneration || current.ChildOpenerIndex != expected.ChildOpenerIndex)
+            return false;
+
+        TestingMenuRow[] rows = current.Rows.Where(row => row.Level == 0 && row.Label == exactLabel).ToArray();
+        return rows.Length == 1 && rows[0] is { Kind: "action", Enabled: true } row &&
+            (!requireSelected || row.Selected);
+    }
+
     internal void VerifyScriptComplete()
     {
         lock (InputGate)
@@ -2464,7 +2576,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task PressValueControlKeyCoreAsync(string id, string kind, GubbTestKey key,
         GubbTestControlState expected, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Selected Slider and NumericUpDown arrow input is currently supported only on Win32.");
-    protected virtual Task DragSliderToCoreAsync(string id, GubbTestControlState expected, int targetValue,
+    protected virtual Task DragSliderToCoreAsync(string id, GubbTestControlState expected, TestingSliderActionTarget target,
         ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Verified Slider thumb dragging is currently supported only on Win32.");
     protected virtual Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnCoreAsync(string id, GubbTestControlState expected,
@@ -2480,6 +2592,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected abstract Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel,
         int detents, ActionAttempt attempt, CancellationToken token);
     protected abstract Task PressMenuEscapeAsync(TestingMenuSnapshot expected, string? dialogToken, ActionAttempt attempt, CancellationToken token);
+    protected virtual Task PressMenuKeyCoreAsync(TestingMenuSnapshot expected, GubbTestKey key, string exactRowLabel,
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("Headerless menu keyboard confirmation is not supported by this test session.");
     protected abstract Task WheelMenuCoreAsync(TestingMenuSnapshot expected, GubbTestMenuRow anchor, int detents,
         ActionAttempt attempt, CancellationToken token);
     protected abstract Task<GubbTestMenuActionOutcome> ActivateMenuRowCoreAsync(string headerId, string? exactLabel,

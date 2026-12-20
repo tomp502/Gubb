@@ -1461,7 +1461,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     private async Task SendKeyStrokeAsync(TestingWaylandObservation wayland, KeyStroke stroke,
         string? expectedFocusedElementId, List<GubbTestWaylandEvent> confirmedEvents, string phase,
         ActionAttempt attempt, CancellationToken token, string? dialogToken = null, string? dialogPart = null,
-        string? dialogLabel = null, string? dialogPartIdentity = null)
+        string? dialogLabel = null, string? dialogPartIdentity = null, bool allowBlockedAfterInput = false)
     {
         uint[] codes = stroke.Shift
             ? [ResolveModifierCode(wayland.Keyboard!, 0xFFE1), stroke.Code]
@@ -1487,7 +1487,72 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             expectedEvents, expectedFocusedElementId, confirmedEvents, dialogToken: dialogToken,
             expectedFocusedDialogPart: dialogPart,
             expectedFocusedDialogLabel: dialogLabel,
+            allowBlockedAfterInput: allowBlockedAfterInput,
             expectedFocusedDialogPartIdentity: dialogPartIdentity).ConfigureAwait(false);
+    }
+
+    protected override async Task TypeComboBoxSuggestionPrefixCoreAsync(string comboBoxId, string editorId,
+        char prefix, string expectedSuggestion, ActionAttempt attempt, CancellationToken token)
+    {
+        TestingObservation owner = await ObserveAsync(new TestingRequest(comboBoxId)
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        }, attempt, token, recordText: false).ConfigureAwait(false);
+        if (owner.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || owner.Status != "ok" ||
+            owner.Window is not { Host: "Wayland", Handle: 0, InputBlocked: false } ownerWindow ||
+            owner.ControlState is not { } ownerState)
+            throw new InvalidOperationException("The exact Wayland ComboBox owner was not current before typing its suggestion prefix.");
+        if (owner.Element is not { Kind: "ComboBox", Enabled: true, Visible: true } ||
+            ownerState.WindowId != ownerWindow.Id || ownerState.Identity <= 0 || ownerState.Attachment <= 0 ||
+            !ownerState.Enabled || !ownerState.Visible)
+            throw new InvalidOperationException("The exact Wayland ComboBox owner had no current enabled attachment.");
+
+        TestingObservation editor = await ObserveKeyboardReadyAsync(editorId, attempt, token,
+            textTargetKind: "TextBox").ConfigureAwait(false);
+        if (editor.Window is not { Host: "Wayland", Handle: 0, InputBlocked: false } editorWindow ||
+            editorWindow.Id != ownerWindow.Id || editor.Element is not { Kind: "TextBox", Focused: true } ||
+            editor.ControlState is not { Identity: > 0, Attachment: > 0 } editorState ||
+            editorState.WindowId != ownerWindow.Id)
+            throw new InvalidOperationException("The named ComboBox editor was not focused on the authenticated Wayland window.");
+
+        TestingObservation currentOwner = await ObserveAsync(new TestingRequest(comboBoxId)
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        }, attempt, token, recordText: false).ConfigureAwait(false);
+        if (currentOwner.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
+            currentOwner.Status != "ok" || currentOwner.Window is not
+                { Host: "Wayland", Handle: 0, InputBlocked: false, KeyboardFocused: true } currentOwnerWindow ||
+            currentOwner.Wayland is not { KeyboardEntered: true } ||
+            currentOwner.ControlState is not { } currentOwnerState)
+            throw new InvalidOperationException("The exact Wayland ComboBox owner changed before its suggestion prefix was sent.");
+        if (currentOwner.Element is not { Kind: "ComboBox", Enabled: true, Visible: true } ||
+            currentOwnerWindow.Id != ownerWindow.Id || currentOwnerState.Identity != ownerState.Identity ||
+            currentOwnerState.Attachment != ownerState.Attachment || currentOwnerState.WindowId != ownerWindow.Id ||
+            !currentOwnerState.Enabled || !currentOwnerState.Visible)
+            throw new InvalidOperationException("The exact Wayland ComboBox owner changed before its suggestion prefix was sent.");
+
+        TestingWaylandObservation currentWayland = currentOwner.Wayland!;
+        if (currentWayland.Keyboard is not { Shift: false, Control: false, Alt: false, Super: false, LevelThree: false } keyboard)
+            throw new InvalidOperationException("The Wayland keyboard changed or has a held modifier before the suggestion prefix was sent.");
+
+        KeyStroke stroke = ResolveText(prefix.ToString(), keyboard)[0];
+        var confirmedEvents = new List<GubbTestWaylandEvent>();
+        await SendKeyStrokeAsync(currentWayland, stroke, editorId, confirmedEvents,
+            "local Linux ComboBox suggestion prefix", attempt, token, allowBlockedAfterInput: true)
+            .ConfigureAwait(false);
+
+        TestingObservation popup = await ObserveComboBoxPopupAsync(comboBoxId, null, null, attempt, token,
+            expectedSuggestion).ConfigureAwait(false);
+        if (popup.ComboBoxPopupProtocol != TestingProtocol.ComboBoxPopupV1 ||
+            popup.Status != "ok" || popup.Window is not { } popupWindow ||
+            popup.ComboBoxPopup is not { OwnerIdentity: var popupOwner, OwnerAttachment: var popupAttachment,
+                PopupGeneration: > 0, Rows.Count: 1 } suggestionPopup)
+            throw new InvalidOperationException("Typing the suggestion prefix did not open suggestions for the same current ComboBox owner and Wayland window.");
+        if (popupWindow.Id != ownerWindow.Id || popupOwner != ownerState.Identity ||
+            popupAttachment != ownerState.Attachment || suggestionPopup.Rows[0].Label != expectedSuggestion)
+            throw new InvalidOperationException("Typing the suggestion prefix did not open the requested row for the same ComboBox owner and Wayland window.");
     }
 
     private static (uint Modifier, uint Key) ResolveChord(GubbTestChord chord, TestingWaylandKeyboardState keyboard)

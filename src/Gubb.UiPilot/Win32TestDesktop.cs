@@ -1019,8 +1019,20 @@ internal static partial class Win32TestDesktop
     internal static void Press(nint window, uint processId, ushort key, Action<int, int> recordInsertion,
         nint ownerWindow = 0)
     {
+        PressCore(window, processId, key, recordInsertion, ownerWindow, allowWindowCapture: false);
+    }
+
+    internal static void PressMenuKey(nint window, uint processId, ushort key, Action<int, int> recordInsertion,
+        nint ownerWindow = 0)
+    {
+        PressCore(window, processId, key, recordInsertion, ownerWindow, allowWindowCapture: true);
+    }
+
+    private static void PressCore(nint window, uint processId, ushort key, Action<int, int> recordInsertion,
+        nint ownerWindow, bool allowWindowCapture)
+    {
         VerifyForeground(window, processId, ownerWindow);
-        VerifyGuiThread(window, requireKeyboardFocus: true);
+        VerifyGuiThread(window, requireKeyboardFocus: true, allowWindowCapture: allowWindowCapture);
         VerifyUnheldInput();
         if (GetAsyncKeyState(key) < 0)
             throw new InvalidOperationException($"Virtual key 0x{key:X2} is already held down.");
@@ -1196,11 +1208,13 @@ internal static partial class Win32TestDesktop
             throw new InvalidOperationException($"Foreground HWND {FormatHandle(foreground)} differs from child HWND {FormatHandle(window)}. Input stopped.");
     }
 
-    private static void VerifyGuiThread(nint window, bool requireKeyboardFocus)
+    private static void VerifyGuiThread(nint window, bool requireKeyboardFocus, bool allowWindowCapture = false)
     {
         var information = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
         if (!GetGUIThreadInfo(0, ref information)) throw LastError("Cannot read foreground input state");
-        if (information.Active != window || information.Capture != 0 || (information.Flags & 0x1E) != 0 ||
+        bool captureBelongsToWindow = allowWindowCapture && information.Capture == window;
+        if (information.Active != window || (information.Capture != 0 && !captureBelongsToWindow) ||
+            (information.Flags & 0x1E) != 0 ||
             (requireKeyboardFocus && information.Focus != window))
             throw new InvalidOperationException("Foreground input state changed, lacks focus, or has an active native gesture.");
     }

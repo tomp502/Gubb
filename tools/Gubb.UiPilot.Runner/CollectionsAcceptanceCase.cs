@@ -16,6 +16,19 @@ internal static class CollectionsAcceptanceCase
             await window.PressAsync(GubbTestKey.Down, token);
             await window.ById("tree-child-b").ExpectFocusedAsync(token);
             await window.ById("tree-readout").ExpectTextAsync("Tree selected: Child B", token);
+
+            await window.PressAsync(GubbTestKey.Left, token);
+            await window.ById("tree-readout").ExpectTextAsync("Tree selected: Branch", token);
+
+            await window.PressAsync(GubbTestKey.Left, token);
+            await window.ById("tree-readout").ExpectTextAsync("Tree selected: Branch", token);
+            await RequireHiddenRowAsync(window, "tree-child-b", token);
+
+            await window.PressAsync(GubbTestKey.Right, token);
+            await RequireVisibleRowAsync(window, "tree-child-a", token);
+            await window.PressAsync(GubbTestKey.Right, token);
+            await window.ById("tree-child-a").ExpectFocusedAsync(token);
+            await window.ById("tree-readout").ExpectTextAsync("Tree selected: Child A", token);
         });
 
         await StepAsync("StatusBar changed/equal/clear/reuse", async () =>
@@ -50,6 +63,21 @@ internal static class CollectionsAcceptanceCase
         await StepAsync("ListBox native navigation/reveal/append", async () =>
         {
             await window.ById("acceptance-listbox-row-01").ClickAsync(token);
+
+            GubbTestElementObservation beforeWheel = await window.ById("acceptance-listbox-row-03").ObserveForCaseAsync(token);
+            await window.ById("acceptance-listbox-row-03").WheelAsync(GubbTestWheelAxis.Vertical, -1, token);
+            GubbTestElementObservation afterWheel = await window.ById("acceptance-listbox-row-03").ObserveForCaseAsync(token);
+            RequireWheelMovedDown(beforeWheel, afterWheel);
+            Console.WriteLine($"INFO ListBox wheel row top moved from {beforeWheel.Top:0.##} to {afterWheel.Top:0.##} logical pixels.");
+            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 01", token);
+
+            await window.PressAsync(GubbTestKey.Down, token);
+            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 02", token);
+            await window.ById("acceptance-listbox-row-02").ExpectFocusedAsync(token);
+            await RequireVisibleRowAsync(window, "acceptance-listbox-row-02", token);
+
+            await window.PressAsync(GubbTestKey.Home, token);
+            await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 01", token);
             for (int i = 0; i < 20; i++) await window.PressAsync(GubbTestKey.Down, token);
             await window.ById("listbox-readout").ExpectTextAsync("ListBox selected: Entry 18", token);
             await RequireVisibleRowAsync(window, "acceptance-listbox-row-18", token);
@@ -95,6 +123,19 @@ internal static class CollectionsAcceptanceCase
             if (!observed.Visible || observed.Left is null || observed.Top is null ||
                 observed.Width is not > 0 || observed.Height is not > 0)
                 throw new InvalidOperationException($"Expected row '{id}' to have visible non-empty live bounds; observed {observed}.");
+        }
+
+        static async Task RequireHiddenRowAsync(GubbTestWindow window, string id, CancellationToken token)
+        {
+            GubbTestElementObservation observed = await window.ById(id).ObserveForCaseAsync(token);
+            if (observed.Visible)
+                throw new InvalidOperationException($"Expected row '{id}' to be hidden; observed {observed}.");
+        }
+
+        static void RequireWheelMovedDown(GubbTestElementObservation before, GubbTestElementObservation after)
+        {
+            if (before.Top is not { } beforeTop || after.Top is not { } afterTop || afterTop >= beforeTop)
+                throw new InvalidOperationException($"A downward wheel action did not move the ListBox content up: before={before}; after={after}.");
         }
     }
 }
