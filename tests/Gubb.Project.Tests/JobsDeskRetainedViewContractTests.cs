@@ -239,7 +239,9 @@ public sealed class JobsDeskRetainedViewContractTests
             {
                 if (grid.SelectedCell is null) Assert.That(grid.SelectCell(0, 0), Is.True);
                 Assert.That(removeLine.IsEnabled, Is.True);
+                int previousRowCount = grid.RowCount;
                 removeLine.DispatchClick();
+                Assert.That(grid.RowCount, Is.EqualTo(previousRowCount - 1), "Each Remove click must delete one selected line.");
             }
 
             Assert.That(removeLine.IsEnabled, Is.False, "Removing the final line disables Remove.");
