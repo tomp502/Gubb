@@ -644,15 +644,18 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private PromptReceipt CreateReceipt(PromptIntent intent, TreeNode? targetNode = null, string? targetPath = null) => new(
         intent, _draftRevision, _documentGeneration, _window, _folderSnapshot, targetNode, targetPath);
 
-    private bool IsCurrentReceipt(PromptReceipt receipt) =>
-        ReferenceEquals(_pendingPrompt, receipt) && IsLiveWindow() &&
-        ReferenceEquals(_window, receipt.Window) &&
-        _draftRevision == receipt.DraftRevision && _documentGeneration == receipt.DocumentGeneration &&
-        ReferenceEquals(_folderSnapshot, receipt.FolderSnapshot) &&
-        (receipt.Intent != PromptIntent.FileSelection ||
-            receipt.TargetNode is { } targetNode && receipt.TargetPath is { } targetPath &&
-            _filePaths.TryGetValue(targetNode, out string? mappedPath) &&
-            string.Equals(mappedPath, targetPath, StringComparison.Ordinal));
+    private bool IsCurrentReceipt(PromptReceipt receipt)
+    {
+        if (!ReferenceEquals(_pendingPrompt, receipt)) return false;
+        if (!IsLiveWindow() || !ReferenceEquals(_window, receipt.Window)) return false;
+        if (_draftRevision != receipt.DraftRevision || _documentGeneration != receipt.DocumentGeneration) return false;
+        if (!ReferenceEquals(_folderSnapshot, receipt.FolderSnapshot)) return false;
+        if (receipt.Intent != PromptIntent.FileSelection) return true;
+
+        if (receipt.TargetNode is not { } targetNode || receipt.TargetPath is not { } targetPath) return false;
+        if (!_filePaths.TryGetValue(targetNode, out string? mappedPath)) return false;
+        return string.Equals(mappedPath, targetPath, StringComparison.Ordinal);
+    }
 
     private void QueuePrompt(PromptReceipt receipt, string? message)
     {
@@ -664,11 +667,10 @@ internal sealed class ProjectWorkbenchView : IDisposable
         {
             if (!IsCurrentReceipt(receipt))
             {
-                if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-                if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
+                ClearReceipt(receipt);
                 return;
             }
-            _pendingPrompt = null;
+            ClearReceipt(receipt);
             SetStatus(PromptFallbackStatus(receipt));
         }
     }
@@ -677,8 +679,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
     {
         if (!IsCurrentReceipt(receipt))
         {
-            if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-            if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
+            ClearReceipt(receipt);
             return;
         }
         IReadOnlyList<UiPromptAction> actions =
@@ -694,12 +695,10 @@ internal sealed class ProjectWorkbenchView : IDisposable
         receipt.IsShown = false;
         if (!IsCurrentReceipt(receipt))
         {
-            if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-            if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
+            ClearReceipt(receipt);
             return;
         }
-        _pendingPrompt = null;
-        if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
+        ClearReceipt(receipt);
         SetStatus(PromptFallbackStatus(receipt));
     }
 
@@ -715,8 +714,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
         receipt.IsShown = false;
         if (!IsCurrentReceipt(receipt))
         {
-            if (ReferenceEquals(_pendingPrompt, receipt)) _pendingPrompt = null;
-            if (ReferenceEquals(_closePermit, receipt)) _closePermit = null;
+            ClearReceipt(receipt);
             return;
         }
         if (action == "cancel")

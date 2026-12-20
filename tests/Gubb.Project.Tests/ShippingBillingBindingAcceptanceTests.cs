@@ -2623,6 +2623,190 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Workbench_queued_file_switch_can_be_superseded_without_clearing_the_new_prompt()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-workbench-switch-supersede-");
+        try
+        {
+            RunWorkbench(directory, (owner, view) =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiInstance instance = FormInstance(owner);
+                TreeView tree = instance.Find<TreeView>("tree")!;
+                TextEditor editor = instance.Find<TextEditor>("editor")!;
+                Label status = instance.Find<Label>("status")!;
+                editor.Text = "Keep this draft while choosing another file.";
+
+                TreeNode openDocument = tree.Nodes.Single(node => node.Text == "notes.txt");
+                TreeNode folder = tree.Nodes.Single(node => node.Text == "docs");
+                TreeNode targetFile = folder.Nodes.Single(node => node.Text == "overview.txt");
+                tree.SelectedNode = targetFile;
+                Assert.That(tree.SelectedNode, Is.SameAs(openDocument),
+                    "A dirty file switch stores its target but keeps the current file selected while its prompt is queued.");
+
+                tree.SelectedNode = folder;
+                Assert.That(tree.SelectedNode, Is.SameAs(folder));
+                Assert.That(status.Text, Is.EqualTo("Folder: docs. Choose a file to open it."));
+                tree.SelectedNode = targetFile;
+                Assert.That(tree.SelectedNode, Is.SameAs(openDocument));
+
+                TestNativeWindow native = owner.GetOpenNativeWindow<TestNativeWindow>();
+                Assert.That(native.WaitAndDrainPosted(), Is.EqualTo(2),
+                    "The stale prompt post and replacement prompt post are both drained in order.");
+                object? pendingPrompt = Field(view, "_pendingPrompt");
+                Assert.That(pendingPrompt, Is.Not.Null,
+                    "The stale prompt callback must not clear the later file selection.");
+                Assert.That(Field(pendingPrompt!, "TargetPath"), Is.EqualTo("docs/overview.txt"));
+                Assert.That(Field(pendingPrompt!, "IsShown"), Is.True,
+                    "The replacement request owns the prompt callback after it is shown.");
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                TestingDialogPartLookup cancel = GubbTestHost.ResolvePromptActionForTesting(owner, "cancel", "Cancel", null);
+                Assert.That(cancel.Status, Is.EqualTo("ok"));
+                Assert.That(owner.TryInvoke((Button)cancel.Control!), Is.True);
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                Assert.That(editor.Text, Is.EqualTo("Keep this draft while choosing another file."));
+                Assert.That(File.ReadAllText(Path.Combine(directory.FullName, "SampleProject", "notes.txt")),
+                    Is.EqualTo("Welcome to your sample project.\n\nEdit this file to get started.\n"));
+                Close(owner);
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Workbench_later_close_veto_keeps_a_folder_scan_active()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-workbench-close-veto-scan-");
+        Directory.CreateDirectory(Path.Combine(directory.FullName, "listing"));
+        try
+        {
+            RunWorkbench(directory, owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                StartWorkbenchFolderScan(owner, directory.FullName);
+                UiInstance instance = FormInstance(owner);
+                Button openFolder = instance.Find<Button>("open-folder")!;
+                Button cancelScan = instance.Find<Button>("cancel-scan")!;
+                Assert.That(cancelScan.IsEnabled, Is.True);
+                Assert.That(openFolder.IsEnabled, Is.False);
+
+                EventHandler<CancelEventArgs> veto = (_, args) => args.Cancel = true;
+                owner.CloseRequested += veto;
+                try
+                {
+                    owner.RequestClose();
+                    Assert.That(owner.State, Is.EqualTo(UiWindowState.Open));
+                    Assert.That(cancelScan.IsEnabled, Is.True,
+                        "A later close veto leaves the Workbench scan and its Cancel Scan action available.");
+                    Assert.That(openFolder.IsEnabled, Is.False);
+                }
+                finally { owner.CloseRequested -= veto; }
+
+                Assert.That(owner.TryInvoke(cancelScan), Is.True);
+                Label status = instance.Find<Label>("status")!;
+                DrainPickerUntil(owner, () => status.Text == "Folder listing cancelled." && openFolder.IsEnabled);
+                Close(owner);
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Workbench_long_find_keeps_full_queries_out_of_the_status_label()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-workbench-long-find-");
+        try
+        {
+            RunWorkbench(directory, (owner, view) =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiInstance instance = FormInstance(owner);
+                TextEditor editor = instance.Find<TextEditor>("editor")!;
+                TextBox query = instance.Find<TextBox>("find-query")!;
+                Label status = instance.Find<Label>("status")!;
+                string matchingQuery = new string('x', 4_096);
+                string missingQuery = matchingQuery[..^1] + "?";
+                MethodInfo findNext = view.GetType().GetMethod("FindNext", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                MethodInfo findPrevious = view.GetType().GetMethod("FindPrevious", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                editor.Text = matchingQuery;
+                query.Text = matchingQuery;
+                Assert.That(query.Text, Is.EqualTo(matchingQuery));
+                Assert.That(editor.SelectionStart, Is.Zero);
+                Assert.That(editor.SelectionLength, Is.EqualTo(matchingQuery.Length));
+                Assert.That(status.Text, Is.EqualTo("Match found."));
+                findNext.Invoke(view, null);
+                Assert.That(status.Text, Is.EqualTo("Match found."));
+                findPrevious.Invoke(view, null);
+                Assert.That(status.Text, Is.EqualTo("Match found."));
+
+                query.Text = missingQuery;
+                Assert.That(query.Text, Is.EqualTo(missingQuery));
+                Assert.That(editor.Text, Is.EqualTo(matchingQuery));
+                Assert.That(status.Text, Is.EqualTo("No match."));
+                findNext.Invoke(view, null);
+                Assert.That(status.Text, Is.EqualTo("No match."));
+                findPrevious.Invoke(view, null);
+                Assert.That(status.Text, Is.EqualTo("No match."));
+                Close(owner);
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Text_editor_save_as_completion_reports_later_edits_and_keeps_the_saved_snapshot()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-text-editor-saveas-later-edit-");
+        Assembly playground = Assembly.Load("Gubb.Playground.Win32");
+        Type sampleType = playground.GetType("Gubb.Playground.TextEditorThemesFormSample", throwOnError: true)!;
+        object sample = Activator.CreateInstance(sampleType, BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, args: [false, true, directory.FullName, null], culture: null)!;
+        using IDisposable sampleLifetime = (IDisposable)sample;
+
+        try
+        {
+            UiRoot root = (UiRoot)Field(sample, "Root");
+            MethodInfo attachWindow = sampleType.GetMethod("AttachWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var native = new TestNativeContext((window, _) =>
+            {
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                TextEditor editor = (TextEditor)Field(sample, "_editor");
+                Label status = (Label)Field(sample, "_status");
+                const string savedSnapshotText = "The copy keeps this text.";
+                const string laterEditorText = "This edit remains in the editor.";
+                string destination = Path.Combine(directory.FullName, "copy.txt");
+                byte[] savedSnapshot = new UTF8Encoding(false, true).GetBytes(savedSnapshotText);
+
+                editor.Text = savedSnapshotText;
+                long savedRevision = (long)Field(sample, "_editorRevision");
+                sampleType.GetMethod("WriteTextFile", BindingFlags.Static | BindingFlags.NonPublic)!
+                    .Invoke(null, [destination, savedSnapshot, false, CancellationToken.None]);
+                editor.Text = laterEditorText;
+
+                var cancellation = new CancellationTokenSource();
+                sampleType.GetField("_fileOperationCancellation", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(sample, cancellation);
+                sampleType.GetMethod("CompleteFileOperation", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(sample, [window, cancellation, "Saved copy.txt.", null, savedRevision]);
+
+                Assert.That(status.Text, Is.EqualTo("Saved copy.txt. The text was edited after saving started."));
+                Assert.That(editor.Text, Is.EqualTo(laterEditorText));
+                Assert.That(File.ReadAllBytes(destination), Is.EqualTo(savedSnapshot));
+                Close(window);
+            }, independentLoopFailure: null, captureNativeFailures: false, nativeShowObserved: null,
+                clipboardNative: false, fileDropNative: false);
+            using var context = new UiContext(native, new UiRendering(new TestRenderFactory()),
+                new UiContextOptions(UiExitMode.Explicit));
+            UiWindow window = context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Text Editor Save As test", 900, 650, Frame: UiFrameMode.GubbDrawn));
+            attachWindow.Invoke(sample, [window]);
+            context.Run();
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     public void Workbench_folder_scan_close_retires_a_queued_result_without_changing_the_document()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-workbench-folder-close-");
@@ -4993,12 +5177,15 @@ public sealed class ShippingBillingBindingAcceptanceTests
         }
     }
 
-    private static void RunWorkbench(DirectoryInfo fixtureRoot, Action<UiWindow> exercise)
+    private static void RunWorkbench(DirectoryInfo fixtureRoot, Action<UiWindow> exercise) =>
+        RunWorkbench(fixtureRoot, (window, _) => exercise(window));
+
+    private static void RunWorkbench(DirectoryInfo fixtureRoot, Action<UiWindow, ProjectWorkbenchView> exercise)
     {
         SampleProject project = SampleProject.OpenOrCreate(fixtureRoot.FullName);
         using var view = new ProjectWorkbenchView(project, null,
             new WorkbenchPreferences(250d, "notes.txt"), fixtureRoot.FullName);
-        var native = new TestNativeContext((window, _) => exercise(window),
+        var native = new TestNativeContext((window, _) => exercise(window, view),
             independentLoopFailure: null, captureNativeFailures: false, nativeShowObserved: null,
             clipboardNative: false, fileDropNative: false);
         using var context = new UiContext(native, new UiRendering(new TestRenderFactory()),
