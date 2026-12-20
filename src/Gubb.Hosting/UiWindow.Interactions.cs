@@ -702,6 +702,16 @@ public sealed partial class UiWindow
         ? _menuBarSession
         : _menuSession?.IsModal == true || _menuSession?.HasConsumedReleases == true ? _menuSession : null;
 
+    internal bool HasTrackedOverlayPointerPressOrRelease
+    {
+        get
+        {
+            if (ActiveMenuSession is { } menu && (menu.HasTrackedPointerPress || menu.HasConsumedReleases)) return true;
+            if (_popupSession is { } popup && (popup.HasTrackedPointerPress || popup.HasConsumedReleases)) return true;
+            return _retiredPopupCaptureGeneration.Keys.Any(session => session.HasConsumedReleases);
+        }
+    }
+
     internal bool TryOpenContextMenu(bool keyboard, double x, double y, Control? placementAnchor = null,
         bool rememberRightRelease = true, ContentMenuRegistration? selectedRegistration = null, UiElement? selectedSource = null)
     {

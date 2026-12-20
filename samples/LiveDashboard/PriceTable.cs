@@ -10,6 +10,7 @@ internal sealed class PriceTable
 {
     private const double PriceWidth = 112;
     private const double HeaderHeight = 32;
+    // Keep the fixed header inset aligned with the sample's default ScrollPanel gutter.
     private const double ScrollBarGutter = 14;
     private readonly ScrollPanel _scroll = new();
     private readonly UiElement _content = new() { Tag = "div" };
@@ -30,6 +31,7 @@ internal sealed class PriceTable
         _scroll.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         _scroll.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
         _scroll.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        _scroll.VerticalScrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(ScrollBarGutter));
         _scroll.VerticalScrollBar.IsTabStop = false;
         _scroll.Content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         _content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);

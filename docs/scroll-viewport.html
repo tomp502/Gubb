@@ -109,23 +109,30 @@
 <p>The bar can come first. Set <code>data-gubb-viewport</code> to the viewport’s ID. Keep the fixed-width wrapper separate from the block that clips its child.</p>
 <pre><code class="language-html">&lt;div style="display:flex;gap:4px;height:160px"&gt;
   &lt;div data-gubb-scrollbar="true" data-gubb-viewport="log"
-       data-gubb-orientation="vertical" style="width:14px;height:160px" id="bar"&gt;&lt;/div&gt;
-  &lt;div style="display:block;width:280px;height:160px"&gt;
+       data-gubb-orientation="vertical" style="width:14px;min-width:14px;height:160px" id="bar"&gt;&lt;/div&gt;
+  &lt;div style="display:block;width:280px;min-width:280px;height:160px"&gt;
     &lt;div id="log" data-gubb-scrollviewport="true"
          style="display:block;width:auto;height:160px;overflow-y:auto;overflow-x:auto"&gt;
-      &lt;div style="display:block;height:360px"&gt;&lt;label&gt;Build log&lt;/label&gt;&lt;/div&gt;
+      &lt;div style="display:block;width:auto;height:auto"&gt;
+        &lt;div style="display:block;width:360px;height:360px"&gt;
+          &lt;label id="log-line" style="display:block"&gt;Build log&lt;/label&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
     &lt;/div&gt;
   &lt;/div&gt;
 &lt;/div&gt;</code></pre>
-<p>Replace the tall block with your own log entries. With 360 pixels of content in 160 pixels of space, the vertical range is 200 pixels.</p>
+<p>The viewport needs one direct block child with auto height. Put the fixed document dimensions on a nested block and make labels block-level; replace these with your log entries. This 360px document in a 280px by 160px viewport has an 80px horizontal range and a 200px vertical range.</p>
 <h2>Share the same viewport in C#</h2>
 <p>For the equivalent C# layout, use the same row and wrapper sizes. With <code>Gubb.Controls</code>, <code>Gubb.Ui</code>, <code>Gubb.Styling</code> and <code>Gubb.Layout</code> imported, attach the content and bar like this.</p>
 <pre><code class="language-csharp">var row = new UiElement();
 row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
 row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+row.LocalStyle.Set(LayoutProperties.Gap, 4d);
+row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
 var wrapper = new UiElement();
 wrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
 wrapper.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(280));
+wrapper.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(280));
 wrapper.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
 var view = new ScrollViewport();
 view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -134,17 +141,32 @@ view.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
 view.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
 var content = new UiElement();
 content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(360));
-content.AddChild(new Label { Text = "Build log" });
+content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Auto);
+var document = new UiElement();
+document.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+document.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(360));
+document.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(360));
+var line = new Label { Text = "Build log" };
+line.Id = "log-line";
+line.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+document.AddChild(line);
+content.AddChild(document);
 view.AddChild(content);
 var bar = new ScrollBar(view);
+bar.Id = "bar";
 bar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(14));
+bar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(14));
 bar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
 row.AddChild(bar);
 wrapper.AddChild(view);
 row.AddChild(wrapper);
 root.AddChild(row);</code></pre>
-<p>Once layout has established a range, call <code>view.ScrollBy(40)</code> to move down or <code>view.ScrollTo(0)</code> to return to the start. <code>view.Offset</code> reports the last completed layout. It can still show the old position while a request is pending or if layout fails.</p>
+<p>Once layout has established a range, call <code>view.ScrollBy(40)</code> to move down or <code>view.ScrollTo(0)</code> to return to the start. <code>view.Offset</code> reports the last completed layout. It can still show the old position while a request is pending or if layout fails. Supplied theme defaults reserve a 14px bar gutter and paint a narrower thumb, leaving more room to grab it; CSS can change the bar dimensions. To replace the XP Blue or Windows 7 gradient with a solid thumb, suppress the supplied artwork before setting its colour:</p>
+<pre><code class="language-css">#bar {
+  appearance: none;
+  -gubb-scrollbar-thumb-color: #3975c6;
+}</code></pre>
 <figure><img src="assets/19-gallery-scroll-viewport.png" alt="the Control Gallery’s ScrollBar page with the content scrolled down and right"><figcaption>the Control Gallery’s ScrollBar page with the content scrolled down and right</figcaption></figure>
 <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ScrollViewport</code> element. Use the HTML form or the C# construction above.</p>
 <h2>Related reading</h2>

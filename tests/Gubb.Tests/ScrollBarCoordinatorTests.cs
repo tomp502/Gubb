@@ -55,6 +55,11 @@ public sealed class ScrollBarCoordinatorTests
         }
     }
 
+    private sealed class DisablingScrollOwner : UiElement
+    {
+        internal DisablingScrollOwner() => DisablesChildrenWhenDisabled = true;
+    }
+
     [Test]
     public void TrackPageClickMovesByViewportAndClampsAtContentEnd()
     {
@@ -134,6 +139,212 @@ public sealed class ScrollBarCoordinatorTests
             shift: false, control: false, alt: false, super: false);
         Assert.That(innerBar.Offset, Is.EqualTo(innerBeforeUnfocusedKey),
             "A ScrollBar that no longer owns focus must not apply its keyboard action.");
+    }
+
+    [Test]
+    public void StandaloneBarKeepsTabFocusOnlyWhileItsLinkedViewportIsUsable()
+    {
+        using var root = new UiRoot();
+        var before = new Button("Before");
+        before.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        before.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        before.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var wrapper = new UiElement();
+        wrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        wrapper.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        var linkedViewport = new ScrollViewport();
+        linkedViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        linkedViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var document = new UiElement();
+        document.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        document.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
+        content.AddChild(document);
+        linkedViewport.AddChild(content);
+        var bar = new ScrollBar(linkedViewport);
+        bar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        bar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(12));
+        bar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        var after = new Button("After");
+        after.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        after.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        after.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        wrapper.AddChild(linkedViewport);
+        root.AddChild(before);
+        root.AddChild(wrapper);
+        root.AddChild(bar);
+        root.AddChild(after);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var hostBounds = new LogicalBounds(0, 0, 160, 400);
+        coordinator.Update(hostBounds);
+        coordinator.SetKeyboardFocus(true);
+
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(coordinator.CurrentFocusedControl, Is.SameAs(before));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(coordinator.CurrentFocusedControl, Is.SameAs(bar));
+
+        linkedViewport.ScrollTo(double.MaxValue);
+        coordinator.Update(hostBounds);
+        double retainedOffset = bar.Offset;
+        Assert.That(retainedOffset, Is.GreaterThan(0));
+
+        wrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(hostBounds);
+        Assert.That(bar.Offset, Is.EqualTo(retainedOffset), "Hiding the linked viewport must retain its committed offset.");
+        Assert.That(coordinator.CurrentFocusedControl, Is.Null,
+            "The visible external bar must lose focus when its linked viewport is absent.");
+        Assert.That(coordinator.SetKeyboardTarget(bar), Is.False,
+            "Explicit focus must reject a bar whose linked viewport is hidden.");
+
+        wrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(hostBounds);
+        Assert.That(bar.Offset, Is.EqualTo(retainedOffset));
+        Assert.That(coordinator.SetKeyboardTarget(bar), Is.True);
+        Assert.That(coordinator.RouteFocusedRangeKey(RangeControlKey.Home, false, false, false, false, false), Is.True);
+        coordinator.Update(hostBounds);
+        Assert.That(bar.Offset, Is.Zero, "The revealed bar must operate its linked viewport again.");
+
+        linkedViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
+        coordinator.Update(hostBounds);
+        Assert.That(bar.HasScrollableRange, Is.False);
+        Assert.That(coordinator.CurrentFocusedControl, Is.Null,
+            "A resize that removes overflow must retire scrollbar focus.");
+        Assert.That(coordinator.SetKeyboardTarget(bar), Is.False,
+            "Explicit focus must reject the bar when the linked content fits.");
+    }
+
+    [Test]
+    public void FullLengthThumbStillScrollsByDetentAndLogicalWheelDistance()
+    {
+        using var root = new UiRoot();
+        var panel = new ScrollPanel(20);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(200));
+        panel.Content.AddChild(content);
+        var bar = new ScrollBar(panel.Viewport);
+        bar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        bar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(12));
+        bar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(panel);
+        root.AddChild(bar);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 120, 100);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(bar, out LogicalBounds track, out _), Is.True);
+        Assert.That(bar.Extent - bar.ViewportLength, Is.EqualTo(180));
+        LogicalBounds thumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset,
+            ScrollBarOrientation.Vertical);
+        Assert.That(thumb.Height, Is.EqualTo(track.Height),
+            "The 24-pixel minimum thumb fills this short track while content still overflows.");
+
+        double wheelX = track.X + track.Width / 2;
+        double wheelY = track.Y + track.Height / 2;
+        coordinator.PointerWheel(wheelX, wheelY, 0, -1);
+        coordinator.Update(viewport);
+        Assert.That(bar.Offset, Is.EqualTo(48), "One negative wheel detent must advance the viewport once.");
+
+        coordinator.PointerWheel(wheelX, wheelY, 0, 1);
+        coordinator.Update(viewport);
+        Assert.That(bar.Offset, Is.Zero, "One positive wheel detent must return to the start.");
+
+        coordinator.PointerWheelDistance(wheelX, wheelY, 0, 17);
+        coordinator.Update(viewport);
+        Assert.That(bar.Offset, Is.EqualTo(17), "Positive logical wheel distance must move forward once.");
+        coordinator.PointerWheelDistance(wheelX, wheelY, 0, -17);
+        coordinator.Update(viewport);
+        Assert.That(bar.Offset, Is.Zero, "Negative logical wheel distance must move back once.");
+
+        Assert.That(coordinator.TryGetDisplayPlacement(panel.Viewport, out LogicalBounds contentBounds, out _), Is.True);
+        coordinator.PointerWheelDistance(contentBounds.X + 8, contentBounds.Y + 8, 0, 10);
+        coordinator.Update(viewport);
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(10),
+            "A short-track viewport also scrolls from its ordinary content area.");
+    }
+
+    [Test]
+    public void WheelAtInnerBarEndFallsThroughToScrollableOuterViewportOnce()
+    {
+        using var root = new UiRoot();
+        var outer = new ScrollPanel(80);
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        var inner = new ScrollPanel(30);
+        inner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        var innerDocument = new UiElement();
+        innerDocument.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        innerDocument.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        inner.Content.AddChild(innerDocument);
+        var outerDocument = outer.Content;
+        outerDocument.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outerDocument.AddChild(inner);
+        var followingContent = new UiElement();
+        followingContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        followingContent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        outerDocument.AddChild(followingContent);
+        root.AddChild(outer);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 120, 100);
+        coordinator.Update(viewport);
+        inner.Viewport.ScrollTo(double.MaxValue);
+        coordinator.Update(viewport);
+        double innerEnd = inner.VerticalScrollBar.Offset;
+        Assert.That(innerEnd, Is.GreaterThan(0));
+        Assert.That(outer.VerticalScrollBar.Extent - outer.VerticalScrollBar.ViewportLength, Is.GreaterThan(0));
+        Assert.That(outer.Viewport.ScrollOffsetY, Is.Zero);
+        Assert.That(coordinator.TryGetDisplayPlacement(inner.VerticalScrollBar, out LogicalBounds innerTrack, out _), Is.True);
+
+        coordinator.PointerWheelDistance(innerTrack.X + innerTrack.Width / 2,
+            innerTrack.Y + innerTrack.Height / 2, 0, 20);
+        coordinator.Update(viewport);
+
+        Assert.That(inner.VerticalScrollBar.Offset, Is.EqualTo(innerEnd),
+            "The exhausted inner bar must not move its own viewport past the end.");
+        Assert.That(outer.Viewport.ScrollOffsetY, Is.EqualTo(20),
+            "One wheel event over the exhausted bar is offered to the eligible outer viewport once.");
+    }
+
+    [Test]
+    public void DisabledOwnerCannotWheelAnExternalBarButEnabledBarUsesItsViewport()
+    {
+        using var root = new UiRoot();
+        var panel = new ScrollPanel(60);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
+        panel.Content.AddChild(content);
+        var disabledOwner = new DisablingScrollOwner();
+        disabledOwner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var bar = new ScrollBar(panel.Viewport);
+        bar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        bar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(12));
+        bar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        disabledOwner.AddChild(bar);
+        root.AddChild(panel);
+        root.AddChild(disabledOwner);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 160, 160);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(bar, out LogicalBounds track, out _), Is.True);
+        disabledOwner.IsEnabled = false;
+
+        coordinator.PointerWheelDistance(track.X + track.Width / 2, track.Y + track.Height / 2, 0, 30);
+        coordinator.Update(viewport);
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.Zero,
+            "A disabled ancestor of the external bar must prevent the bar from moving its linked viewport.");
+
+        disabledOwner.IsEnabled = true;
+        coordinator.PointerWheelDistance(track.X + track.Width / 2, track.Y + track.Height / 2, 0, 30);
+        coordinator.Update(viewport);
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(30),
+            "The same linked viewport must scroll when the bar's owning branch is enabled.");
     }
 
     [Test]
@@ -481,6 +692,110 @@ public sealed class ScrollBarCoordinatorTests
     public void AuthoredBorderBoxGuttersReserveTheirDeclaredOuterExtentsAndResetToDefaults()
     {
         AssertStyledScrollPanelGutters(borderBox: true);
+    }
+
+    [Test]
+    public void PercentageVerticalGutterAndHorizontalMarginReservePanelAndSiblingSpace()
+    {
+        using var root = new UiRoot();
+        var panel = new ScrollPanel(100, horizontalScrollBar: true);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        var content = panel.Content;
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var document = new UiElement();
+        document.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        document.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(400));
+        document.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
+        content.AddChild(document);
+        panel.VerticalScrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(10));
+        ScrollBar horizontalBar = panel.HorizontalScrollBar!;
+        horizontalBar.LocalStyle.Set(LayoutProperties.MarginTop, 4);
+        var sibling = new UiElement();
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(panel);
+        root.AddChild(sibling);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 200, 240);
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutBounds(panel.VerticalScrollBar, out LayoutBox verticalBar), Is.True);
+        Assert.That(root.TryGetLayoutBounds(horizontalBar, out LayoutBox horizontal), Is.True);
+        Assert.That(root.TryGetLayoutBounds(panel.Viewport, out LayoutBox scrollViewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(sibling, out LayoutBox next), Is.True);
+        Assert.That(verticalBar.BorderBox.Width, Is.EqualTo(20).Within(0.001));
+        Assert.That(horizontal.BorderBox.Height, Is.EqualTo(14).Within(0.001));
+        Assert.That(horizontal.BorderBox.Y, Is.EqualTo(104).Within(0.001));
+        Assert.That(next.BorderBox.Y, Is.EqualTo(118).Within(0.001),
+            "The next sibling follows the 100-pixel viewport, 14-pixel bar and 4-pixel top margin.");
+        Assert.That(panel.VerticalScrollBar.Extent, Is.EqualTo(300));
+        Assert.That(horizontalBar.Extent, Is.EqualTo(400));
+        Assert.That(horizontalBar.Extent - horizontalBar.ViewportLength, Is.EqualTo(220).Within(0.001));
+        Assert.That(panel.VerticalScrollBar.Extent - panel.VerticalScrollBar.ViewportLength,
+            Is.EqualTo(200).Within(0.001));
+        Assert.That(scrollViewport.BorderBox.Width, Is.EqualTo(180).Within(0.001));
+
+        panel.Viewport.ScrollTo(double.MaxValue, double.MaxValue);
+        coordinator.Update(viewport);
+        Assert.That(panel.Viewport.ScrollOffsetX,
+            Is.EqualTo(horizontalBar.Extent - horizontalBar.ViewportLength).Within(0.001));
+        Assert.That(panel.Viewport.ScrollOffsetY,
+            Is.EqualTo(panel.VerticalScrollBar.Extent - panel.VerticalScrollBar.ViewportLength).Within(0.001));
+
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        panel.ViewportHeight = 120;
+        coordinator.Update(new LogicalBounds(0, 0, 240, 240));
+        Assert.That(horizontalBar.Extent - horizontalBar.ViewportLength, Is.EqualTo(184).Within(0.001));
+        Assert.That(panel.VerticalScrollBar.Extent - panel.VerticalScrollBar.ViewportLength,
+            Is.EqualTo(180).Within(0.001));
+        Assert.That(panel.Viewport.ScrollOffsetX,
+            Is.EqualTo(horizontalBar.Extent - horizontalBar.ViewportLength).Within(0.001));
+        Assert.That(panel.Viewport.ScrollOffsetY,
+            Is.EqualTo(panel.VerticalScrollBar.Extent - panel.VerticalScrollBar.ViewportLength).Within(0.001));
+        Assert.That(coordinator.TryGetDisplayPlacement(document,
+            out LogicalBounds displayedDocument, out LogicalBounds documentClip), Is.True);
+        Assert.That(displayedDocument.Bottom, Is.EqualTo(documentClip.Bottom).Within(0.001),
+            "At the clamped vertical end, the bottom of the document meets the visible scroll clip.");
+        Assert.That(coordinator.TryGetDisplayPlacement(panel.VerticalScrollBar, out LogicalBounds resizedVerticalTrack, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(horizontalBar, out LogicalBounds resizedHorizontalTrack, out _), Is.True);
+        Assert.That(coordinator.TryGetActualElementHitPlacement(resizedVerticalTrack.X + resizedVerticalTrack.Width / 2,
+            resizedVerticalTrack.Y + resizedVerticalTrack.Height / 2, out UiElement? verticalHit,
+            out _, out _, out _, completedLayoutOnly: true), Is.True);
+        Assert.That(verticalHit, Is.SameAs(panel.VerticalScrollBar));
+        Assert.That(coordinator.TryGetActualElementHitPlacement(resizedHorizontalTrack.X + resizedHorizontalTrack.Width / 2,
+            resizedHorizontalTrack.Y + resizedHorizontalTrack.Height / 2, out UiElement? horizontalHit,
+            out _, out _, out _, completedLayoutOnly: true), Is.True);
+        Assert.That(horizontalHit, Is.SameAs(horizontalBar));
+
+        using var verticalOnlyRoot = new UiRoot();
+        var verticalOnlyPanel = new ScrollPanel(100, horizontalScrollBar: false);
+        verticalOnlyPanel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        verticalOnlyPanel.VerticalScrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(10));
+        var shortDocument = new UiElement { Tag = "div" };
+        shortDocument.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        shortDocument.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        shortDocument.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        verticalOnlyPanel.Content.AddChild(shortDocument);
+        verticalOnlyRoot.AddChild(verticalOnlyPanel);
+
+        using var verticalOnlyCoordinator = new ControlCoordinator(verticalOnlyRoot,
+            static () => { }, measureText: MeasureText);
+        verticalOnlyCoordinator.Update(new LogicalBounds(0, 0, 200, 160));
+
+        Assert.That(verticalOnlyPanel.HorizontalScrollBar, Is.Null);
+        Assert.That(verticalOnlyRoot.TryGetLayoutBounds(verticalOnlyPanel.VerticalScrollBar,
+            out LayoutBox shortBar), Is.True);
+        Assert.That(verticalOnlyRoot.TryGetLayoutBounds(verticalOnlyPanel.Viewport,
+            out LayoutBox shortViewport), Is.True);
+        Assert.That(shortBar.BorderBox.Width, Is.EqualTo(20).Within(0.001));
+        Assert.That(shortViewport.BorderBox.Width, Is.EqualTo(180).Within(0.001));
+        Assert.That(verticalOnlyPanel.VerticalScrollBar.HasScrollableRange, Is.False,
+            "A short document leaves the percentage gutter in place even when there is no scroll range.");
+
+        verticalOnlyPanel.Viewport.ScrollTo(double.MaxValue, double.MaxValue);
+        verticalOnlyCoordinator.Update(new LogicalBounds(0, 0, 200, 160));
+        Assert.That(verticalOnlyPanel.Viewport.ScrollOffsetY, Is.Zero);
     }
 
     private static void AssertStyledScrollPanelGutters(bool borderBox)

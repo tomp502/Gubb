@@ -105,6 +105,64 @@ public sealed class VulkanDrawingContextContractTests
     }
 
     [Test]
+    [Platform("Win")]
+    public void HeldBlackCheckBoxKeepsItsWhiteFaceInGdiPixelsAndVulkanCommands()
+    {
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 40, 40);
+        surface.FillPixels(0, 0, surface.Width, surface.Height, 0x00D020A0);
+        using var renderer = new GdiRenderSession(0);
+        using var gdi = new GdiDrawingContext(surface.DeviceContext, 96,
+            new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+            new GdiFontFamilyResolver(), renderer);
+        using var vulkan = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 40, 40));
+
+        RgbColor black = new(0, 0, 0);
+        var artwork = new ChoiceArtworkState(
+            Face: RgbColor.White,
+            Edge: black,
+            FarEdge: black,
+            Mark: black,
+            MenuMark: null,
+            PaintOwnerBackground: false,
+            MarkUsesFaceSlot: false,
+            ExplicitBackground: false,
+            ExplicitForeground: true,
+            ExplicitBorder: false,
+            ExplicitRadius: false,
+            AppearanceNone: false,
+            MarkImage: null,
+            HasMarkImage: false);
+        var drawing = new CheckBoxDrawing(true, true, false, black, black, null, artwork);
+        var bounds = new LogicalBounds(4, 4, 28, 28);
+
+        using (gdi.BeginControl(bounds))
+            drawing.Draw(gdi, bounds.Width, bounds.Height);
+        using (vulkan.BeginControl(bounds))
+            drawing.Draw(vulkan, bounds.Width, bounds.Height);
+
+        uint[] pixels = surface.ReadPixels();
+        uint[] facePixels = Enumerable.Range(8, 12)
+            .SelectMany(y => Enumerable.Range(8, 12).Select(x => pixels[y * surface.Width + x]))
+            .ToArray();
+        Assert.That(facePixels, Does.Contain(0x00FFFFFF),
+            "The held state keeps the authored white checkbox face.");
+        Assert.That(facePixels, Does.Contain(0x00000000),
+            "The held checked mark remains black instead of being replaced by a filled face.");
+
+        VulkanFill whiteFace = vulkan.Operations.OfType<VulkanFill>()
+            .Single(fill => fill.R == 1 && fill.G == 1 && fill.B == 1);
+        Assert.That(whiteFace.Area, Is.EqualTo(new PixelBounds(6, 6, 16, 16)));
+        VulkanFill[] blackMarks = vulkan.Operations.OfType<VulkanFill>()
+            .Where(fill => fill.R == 0 && fill.G == 0 && fill.B == 0 &&
+                fill.Area.X > whiteFace.Area.X && fill.Area.Y > whiteFace.Area.Y &&
+                fill.Area.X + fill.Area.Width < whiteFace.Area.X + whiteFace.Area.Width &&
+                fill.Area.Y + fill.Area.Height < whiteFace.Area.Y + whiteFace.Area.Height)
+            .ToArray();
+        Assert.That(blackMarks, Is.Not.Empty,
+            "Vulkan keeps black mark strokes inside the white face while the checkbox is held.");
+    }
+
+    [Test]
     public void NestedFractionalEdgesShareAwayFromZeroPixelRoundingAt120Dpi()
     {
         const double scale = 1.25;

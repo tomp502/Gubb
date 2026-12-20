@@ -965,13 +965,16 @@ if (args.Contains("--style-form", StringComparer.Ordinal))
 
 if (args.Contains("--button-semantics", StringComparer.Ordinal))
 {
-    if (args is not ["--button-semantics"])
+    bool postedWorkProof = args is ["--button-semantics", "--posted-work-proof"];
+    if (args is not ["--button-semantics"] and not ["--button-semantics", "--posted-work-proof"])
     {
-        Console.Error.WriteLine("Use --button-semantics by itself.");
+        Console.Error.WriteLine("Use --button-semantics [--posted-work-proof].");
         return 2;
     }
     try
     {
+        if (postedWorkProof) return WaylandHostedProgram.RunPostedWorkInputProof();
+
         var sample = new ButtonSemanticsFormSample();
         Console.WriteLine("Inspect the target, set or clear its semantic name, change its caption, toggle enabled and invoke. Hold Space on the target and press F6 to check held-input refusal.");
         WaylandHostedProgram.RunManual("Gubb Button Semantics", sample.Root, _ => sample.Placements, frame: UiFrameMode.GubbDrawn, opened: window =>

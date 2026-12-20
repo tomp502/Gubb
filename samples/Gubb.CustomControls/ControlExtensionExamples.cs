@@ -75,6 +75,7 @@ public sealed class ChoicePicker : UiElement
         _selection.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         AddChild(_anchor);
         AddChild(_selection);
+        // The popup may not fit; only a committed choice changes Selected.
         _anchor.Click += (_, _) => _window.TryOpenPopup(_anchor, 168, 96, CreatePopupContent);
     }
 

@@ -440,6 +440,229 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void HeldSquareCheckBoxKeepsLightThemeMarkAndChangesStateOnlyOnRelease()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        var checkBox = new CheckBox { ThreeState = true, CheckState = CheckBoxCheckState.Checked };
+        checkBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        checkBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        checkBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        root.AddChild(checkBox);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 140, 48);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(checkBox, out LogicalBounds bounds, out _), Is.True);
+        double pressX = bounds.X + 10;
+        double pressY = bounds.Y + 10;
+        var stateChanges = new List<CheckBoxCheckState>();
+        var checkedChanges = new List<bool>();
+        checkBox.CheckStateChanged += (_, change) => stateChanges.Add(change.CheckState);
+        checkBox.CheckedChanged += (_, change) => checkedChanges.Add(change.IsChecked);
+
+        (CheckBoxDrawing idleChecked, RecordingContext idleCheckedPaint, _) =
+            CaptureAndDrawCheckBox(coordinator, checkBox);
+        Assert.That((idleChecked.IsChecked, idleChecked.IsIndeterminate, idleChecked.IsPressed),
+            Is.EqualTo((true, false, false)));
+        Assert.That(idleCheckedPaint.Images, Has.Count.EqualTo(1), "The ordinary checked state has its theme tick.");
+
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        try
+        {
+            coordinator.Update(viewport);
+            (CheckBoxDrawing heldChecked, RecordingContext heldCheckedPaint, _) =
+                CaptureAndDrawCheckBox(coordinator, checkBox);
+            Assert.That((heldChecked.IsChecked, heldChecked.IsIndeterminate, heldChecked.IsPressed),
+                Is.EqualTo((true, false, true)));
+            Assert.That(heldCheckedPaint.Fills, Is.EqualTo(idleCheckedPaint.Fills));
+            AssertCapturedImagePixelsAndBoundsEqual(idleCheckedPaint, heldCheckedPaint);
+        }
+        finally
+        {
+            coordinator.PointerReleased(pressX, pressY);
+        }
+
+        coordinator.Update(viewport);
+        Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+        Assert.That(stateChanges, Is.EqualTo([CheckBoxCheckState.Indeterminate]));
+        Assert.That(checkedChanges, Is.Empty, "Checked to mixed keeps the Boolean checked value true.");
+        (CheckBoxDrawing idleMixed, RecordingContext idleMixedPaint, _) =
+            CaptureAndDrawCheckBox(coordinator, checkBox);
+        Assert.That(idleMixed.IsIndeterminate, Is.True);
+
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        try
+        {
+            coordinator.Update(viewport);
+            (CheckBoxDrawing heldMixed, RecordingContext heldMixedPaint, _) =
+                CaptureAndDrawCheckBox(coordinator, checkBox);
+            Assert.That((heldMixed.IsChecked, heldMixed.IsIndeterminate, heldMixed.IsPressed),
+                Is.EqualTo((true, true, true)));
+            Assert.That(heldMixedPaint.Fills, Is.EqualTo(idleMixedPaint.Fills));
+            AssertCapturedImagePixelsAndBoundsEqual(idleMixedPaint, heldMixedPaint);
+        }
+        finally
+        {
+            coordinator.PointerReleased(pressX, pressY);
+        }
+
+        coordinator.Update(viewport);
+        Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Unchecked));
+        Assert.That(stateChanges, Is.EqualTo([CheckBoxCheckState.Indeterminate, CheckBoxCheckState.Unchecked]));
+        Assert.That(checkedChanges, Is.EqualTo([false]));
+        (CheckBoxDrawing idleEmpty, RecordingContext idleEmptyPaint, LogicalBounds emptyBounds) =
+            CaptureAndDrawCheckBox(coordinator, checkBox);
+        Assert.That((idleEmpty.IsChecked, idleEmpty.IsIndeterminate), Is.EqualTo((false, false)));
+        Assert.That(idleEmptyPaint.Images, Is.Empty);
+
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        try
+        {
+            coordinator.Update(viewport);
+            (CheckBoxDrawing heldEmpty, RecordingContext heldEmptyPaint, _) =
+                CaptureAndDrawCheckBox(coordinator, checkBox);
+            Assert.That((heldEmpty.IsChecked, heldEmpty.IsIndeterminate, heldEmpty.IsPressed),
+                Is.EqualTo((false, false, true)));
+            Assert.That(heldEmptyPaint.Images, Is.Empty);
+            Assert.That(heldEmptyPaint.Fills, Has.Count.EqualTo(idleEmptyPaint.Fills.Count),
+                "Pressing an empty box adds no interior mark fill.");
+            Assert.That(heldEmptyPaint.Fills.Any(fill => fill.Bounds == emptyBounds), Is.False);
+        }
+        finally
+        {
+            coordinator.PointerReleased(pressX, pressY);
+        }
+
+        Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Checked));
+        Assert.That(stateChanges, Is.EqualTo([
+            CheckBoxCheckState.Indeterminate,
+            CheckBoxCheckState.Unchecked,
+            CheckBoxCheckState.Checked]));
+        Assert.That(checkedChanges, Is.EqualTo([false, true]));
+    }
+
+    [Test]
+    public void HeldSquareCheckBoxKeepsBlackMarksOverItsAuthoredActiveFace()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        var checkBox = new CheckBox
+        {
+            Id = "held-square",
+            ThreeState = true,
+            CheckState = CheckBoxCheckState.Checked
+        };
+        checkBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        checkBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        checkBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        root.AddChild(checkBox);
+
+        RgbColor white = RgbColor.White;
+        RgbColor black = new(0, 0, 0);
+        RgbColor activeFace = new(187, 221, 245);
+        StyleSheet colours = new(
+        [
+            new StyleRule("#held-square",
+                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(black)),
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceFaceColor, StyleValue<RgbColor?>.From(white)),
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceEdgeColor, StyleValue<RgbColor?>.From(black))),
+            new StyleRule("#held-square:active:enabled",
+                new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceFaceColor, StyleValue<RgbColor?>.From(activeFace)))
+        ]);
+        root.SetStyleSheets([colours]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 140, 48);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(checkBox, out LogicalBounds bounds, out _), Is.True);
+        double pressX = bounds.X + 10;
+        double pressY = bounds.Y + 10;
+
+        (CheckBoxDrawing idle, RecordingContext idlePaint, LogicalBounds markerFace) =
+            CaptureAndDrawCheckBox(coordinator, checkBox);
+        Assert.That(idle.Foreground, Is.EqualTo(black));
+        Assert.That(idlePaint.Fills, Does.Contain((markerFace, white)));
+
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        try
+        {
+            coordinator.Update(viewport);
+            (CheckBoxDrawing held, RecordingContext heldPaint, LogicalBounds heldFace) =
+                CaptureAndDrawCheckBox(coordinator, checkBox);
+            Assert.That((held.IsChecked, held.IsPressed, held.Foreground),
+                Is.EqualTo((true, true, black)));
+            Assert.That(heldFace, Is.EqualTo(markerFace));
+            Assert.That(heldPaint.Fills, Does.Contain((markerFace, activeFace)));
+            Assert.That(heldPaint.Fills.Any(fill => fill.Colour == black &&
+                fill.Bounds.Width >= markerFace.Width - 0.01 && fill.Bounds.Height >= markerFace.Height - 0.01), Is.False,
+                "The pressed state must not paint a black interior over the authored active face.");
+            Assert.That(heldPaint.Images, Has.Count.EqualTo(idlePaint.Images.Count),
+                "The held checked state keeps its mark image over the authored face.");
+        }
+        finally
+        {
+            coordinator.PointerReleased(pressX, pressY);
+        }
+
+        coordinator.Update(viewport);
+        Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        try
+        {
+            coordinator.Update(viewport);
+            (CheckBoxDrawing heldMixed, RecordingContext heldMixedPaint, LogicalBounds mixedFace) =
+                CaptureAndDrawCheckBox(coordinator, checkBox);
+            Assert.That((heldMixed.IsIndeterminate, heldMixed.IsPressed, heldMixed.Foreground),
+                Is.EqualTo((true, true, black)));
+            Assert.That(heldMixedPaint.Fills, Does.Contain((mixedFace, activeFace)));
+            double markSize = Math.Min(heldMixed.MarkExtent * 0.8, Math.Min(mixedFace.Width, mixedFace.Height) - 4);
+            var dash = new LogicalBounds(mixedFace.X + (mixedFace.Width - markSize) / 2,
+                mixedFace.Y + (mixedFace.Height - markSize) / 2, markSize, markSize);
+            Assert.That(heldMixedPaint.Fills, Does.Contain((dash, black)),
+                "The mixed mark remains black and inside the contrasting held face.");
+        }
+        finally
+        {
+            coordinator.PointerReleased(pressX, pressY);
+        }
+    }
+
+    private static (CheckBoxDrawing Drawing, RecordingContext Paint, LogicalBounds MarkerFace)
+        CaptureAndDrawCheckBox(ControlCoordinator coordinator, CheckBox checkBox)
+    {
+        using ControlFrame frame = coordinator.Capture();
+        CapturedControl captured = frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, checkBox));
+        var drawing = (CheckBoxDrawing)(captured.Drawing ??
+            throw new InvalidOperationException("The checkbox frame did not contain its drawing."));
+        var paint = new RecordingContext();
+        frame.Draw(paint, captured.Bounds);
+        double side = Math.Min(drawing.MarkerSize, Math.Min(captured.Bounds.Width, captured.Bounds.Height));
+        double inset = Math.Min(drawing.MarkerInset, side / 4);
+        var markerFace = new LogicalBounds(captured.Bounds.X + inset, captured.Bounds.Y + inset,
+            Math.Max(0, side - inset * 2), Math.Max(0, side - inset * 2));
+        return (drawing, paint, markerFace);
+    }
+
+    private static void AssertCapturedImagePixelsAndBoundsEqual(RecordingContext expected, RecordingContext actual)
+    {
+        Assert.That(actual.Images, Has.Count.EqualTo(expected.Images.Count));
+        for (int index = 0; index < expected.Images.Count; index++)
+        {
+            var expectedImage = expected.Images[index];
+            var actualImage = actual.Images[index];
+            Assert.That(actualImage.Bounds, Is.EqualTo(expectedImage.Bounds));
+            Assert.That((actualImage.Source.Width, actualImage.Source.Height),
+                Is.EqualTo((expectedImage.Source.Width, expectedImage.Source.Height)));
+            byte[] expectedPixels = expectedImage.Source.RgbaPixels.ToArray();
+            byte[] actualPixels = actualImage.Source.RgbaPixels.ToArray();
+            Assert.That(actualPixels, Is.EqualTo(expectedPixels));
+            Assert.That(actualPixels.Chunk(4).Any(pixel => pixel[3] != 0), Is.True,
+                "The captured checkbox mark has visible pixels.");
+        }
+    }
+
+    [Test]
     public void GroupBoxCaptionUsesCompiledWrappingAndRestoresItAfterAuthoredNoWrap()
     {
         const string captionText = "Group captions wrap at ordinary word boundaries";

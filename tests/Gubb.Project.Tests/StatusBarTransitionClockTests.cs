@@ -130,6 +130,12 @@ public sealed class StatusBarTransitionClockTests
             return CreateBlockPopupContent();
         }), Is.True);
         Assert.That(popup!.IsOpen, Is.True);
+        Assert.That(fixture.Window.HasTrackedOverlayPointerPressOrRelease, Is.False,
+            "An open, idle popup does not represent a held pointer press or an owed release.");
+        Assert.That(fixture.Window.RoutePopupPointer(PopupPointerEvent.Leave, default, -1, -1), Is.True);
+        Assert.That(popup.IsOpen, Is.True, "Leaving an idle popup clears hover but does not dismiss it.");
+        Assert.That(fixture.Window.HasTrackedOverlayPointerPressOrRelease, Is.False,
+            "An ordinary leave must not turn idle popup capture into a press.");
         IPopupSession session = (IPopupSession)typeof(UiWindow)
             .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!;
         Assert.That(fixture.Window.Content.Root.TryGetLayoutBounds(neighbour, out LayoutBox neighbourBounds), Is.True);
@@ -143,11 +149,15 @@ public sealed class StatusBarTransitionClockTests
             "The outside press dismisses the popup and is consumed by its release debt.");
         Assert.That(popup.IsOpen, Is.False);
         Assert.That(session.HasConsumedReleases, Is.True);
+        Assert.That(fixture.Window.HasTrackedOverlayPointerPressOrRelease, Is.True,
+            "The dismissed popup still owes the matching release for its outside press.");
         Assert.That(neighbour.IsPressed, Is.False);
         Assert.That(neighbourClicks, Is.Zero, "The dismissal press cannot activate the underlying neighbour.");
         Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
         Assert.That(fixture.Window.RouteOrdinaryPointerUp(x, y, left), Is.True);
         Assert.That(session.HasConsumedReleases, Is.False);
+        Assert.That(fixture.Window.HasTrackedOverlayPointerPressOrRelease, Is.False,
+            "The matching release retires the popup's remaining pointer debt.");
         Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
         Assert.That(typeof(UiWindow).GetField("_nativePointerCaptureOwner", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(fixture.Window), Is.Null);

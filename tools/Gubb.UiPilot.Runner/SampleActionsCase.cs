@@ -110,7 +110,7 @@ internal static class SampleActionsCase
     {
         for (int tabPress = 0; tabPress < 4; tabPress++)
         {
-            GubbTestControlState state = await typing.ReadStateAsync(token);
+            GubbTestControlState state = await WaitForReadyTypingStateAsync(typing, token);
             if (state.Focused == true)
             {
                 await typing.ExpectFocusedAsync(token);
@@ -121,6 +121,33 @@ internal static class SampleActionsCase
         }
 
         await typing.ExpectFocusedAsync(token);
+    }
+
+    private static async Task<GubbTestControlState> WaitForReadyTypingStateAsync(
+        GubbTestElement typing, CancellationToken token)
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(2);
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (elapsed.Elapsed < timeout)
+        {
+            token.ThrowIfCancellationRequested();
+            GubbTestControlState state = await typing.ReadStateAsync(token);
+            if (state.Status == GubbTestControlStateStatus.Present)
+            {
+                if (state.Focused.HasValue)
+                    return state;
+
+                throw new InvalidOperationException($"Dashboard typing focus was not reported: {state}.");
+            }
+
+            if (state.Status != GubbTestControlStateStatus.NotReady)
+                throw new InvalidOperationException($"Dashboard typing state was unavailable: {state}.");
+
+            await Task.Delay(TimeSpan.FromMilliseconds(30), token);
+        }
+
+        throw new TimeoutException($"Dashboard typing focus did not become ready within {timeout.TotalSeconds:0} seconds.");
     }
 
     private static async Task WaitForPriceUpdateAsync(GubbTestElement price, string initialPrice,

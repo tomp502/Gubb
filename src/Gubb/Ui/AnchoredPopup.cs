@@ -201,16 +201,14 @@ internal sealed class AnchoredPopupSession : IPopupSession
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
                 return new(PopupRoute.Consumed);
             if (key == PopupKey.Escape && !repeat) return new(PopupRoute.Cancel);
-            if (key == PopupKey.Tab && !repeat)
-            {
-                _controls!.FocusNext(shift);
-                return PendingRoute();
-            }
             if (repeat && key is not (PopupKey.Backspace or PopupKey.Delete or PopupKey.Up or PopupKey.Down or
                 PopupKey.Left or PopupKey.Right or PopupKey.Home or PopupKey.End or PopupKey.PageUp or PopupKey.PageDown))
                 return new(PopupRoute.Consumed);
             ControlCoordinator controls = _controls!;
             Control? focused = controls.FocusedControlForOwner;
+            bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) &&
+                IsCurrent(context, checkFocus: false);
+            bool CanContinueTab() => StillCurrent() && _pendingCommit is null && !_cancelRequested;
             bool handled = false;
             if (ordinaryRoute is null)
             {
@@ -219,6 +217,24 @@ internal sealed class AnchoredPopupSession : IPopupSession
                     controls.SpacePressed(repeat);
                     handled = true;
                 }
+                else if (key == PopupKey.Tab)
+                {
+                    long focusRevision = controls.KeyboardFocusRevisionForOwner;
+                    long focusAttachment = focused?.AttachmentVersion ?? 0;
+                    handled = controls.HandleFocusedKey(EditorKey.Tab, repeat, shift, control, alt, super,
+                        shortcut: control || alt || super, ownerOnly: true);
+                    if (handled) return PendingRoute();
+
+                    if (!CanContinueTab()) return PendingRoute();
+
+                    bool focusCurrent = focused is null
+                        ? controls.FocusedControlForOwner is null && controls.KeyboardFocusRevisionForOwner == focusRevision
+                        : controls.IsFocusedKeyOfferCurrent(focused, focusAttachment, focusRevision);
+                    if (!focusCurrent) return PendingRoute();
+
+                    controls.KeyboardNavigationKeyPressed(EditorKey.Tab, isRepeat: false, shift, control, alt, super);
+                    return PendingRoute();
+                }
                 else if (TryMapKey(key, out EditorKey editorKey))
                     handled = controls.HandleFocusedKey(editorKey, repeat, shift, control, alt, super,
                         shortcut: control || alt || super);
@@ -226,9 +242,10 @@ internal sealed class AnchoredPopupSession : IPopupSession
 
             else
             {
-                bool StillCurrent() => IsOpen && ReferenceEquals(_controls, controls) &&
-                    IsCurrent(context, checkFocus: false);
-                handled = ordinaryRoute(controls, key, repeat, shift, control, alt, super, StillCurrent);
+                handled = ordinaryRoute(controls, key, repeat, shift, control, alt, super,
+                    key == PopupKey.Tab ? CanContinueTab : StillCurrent);
+                PopupRouteResult pending = PendingRoute();
+                if (pending.Route != PopupRoute.Consumed) return pending;
                 if (!StillCurrent()) return new(PopupRoute.Consumed);
             }
 
@@ -443,7 +460,12 @@ internal sealed class AnchoredPopupSession : IPopupSession
     {
         VerifyOwnerThread();
         if (_disposed || _controls is null || _operation is not { } context) return;
-        if (_busy) { _cancelRequested = true; return; }
+        if (_busy)
+        {
+            _controls.TryAdvanceInputRevision();
+            _cancelRequested = true;
+            return;
+        }
         if (_dismissFromHost is { } dismiss) dismiss(this);
         else Dismiss(context, restoreFocus: true);
     }
@@ -453,7 +475,12 @@ internal sealed class AnchoredPopupSession : IPopupSession
         VerifyOwnerThread();
         if (_disposed || _controls is null || _cancelRequested || _pendingCommit is not null) return;
         _pendingCommit = applySelection;
-        if (!_busy && _commitFromHost is { } commit) commit(this);
+        if (_busy)
+        {
+            _controls.TryAdvanceInputRevision();
+            return;
+        }
+        if (_commitFromHost is { } commit) commit(this);
     }
 
     private bool TryBuildOverlay(PopupOperationContext context, LogicalBounds anchor, out bool insufficientRoom)

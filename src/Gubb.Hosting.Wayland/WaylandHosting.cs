@@ -263,7 +263,6 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 if (clipboardCallbacks.Count != 0) continue;
                 bool postedWorkPending = context.ExitRequestPending || live.Any(w => w.HasPostedWork);
                 IReadOnlyList<WaylandTransferPollEntry> transfers = GetPollEntries();
-                if (postedWorkPending && transfers.Count == 0) continue;
                 int timeout = postedWorkPending ? 0 : GetPollTimeout(live);
                 int[] wakes = [wake.Descriptor];
                 WaylandTransferPollResult[] ready;
@@ -608,8 +607,9 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                 {
                     WaylandNativeWindow? next = Find(surface);
                     next?.ActiveTestingEvidence?.PointerEnter(surface, serial, x, y);
-                    if (!ReferenceEquals(pointerTarget, next)) pointerTarget?.CancelInput();
-                    pointerTarget = next;
+                    WaylandNativeWindow? previous = pointerTarget;
+                    if (!ReferenceEquals(previous, next)) previous?.PointerTransferredAway();
+                    pointerTarget = Find(surface);
                     pointerTarget?.PointerEntered(serial, x, y);
                 })),
                 new PointerLeave((d, p, serial, surface) => Safe(() =>
@@ -1542,7 +1542,27 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         UpdatePointerRoute();
         dirty = true;
     });
-    internal void PointerLeft() => Safe(() =>
+    internal void PointerLeft() => Safe(ClearPointerLeave);
+
+    internal void PointerTransferredAway() => Safe(() =>
+    {
+        if (pointerInside) ClearPointerLeave();
+        if (destroyed || destroyPending) return;
+
+        bool frameGestureActive = pendingTitleMove || frameGesture || nativeFrameGesture;
+        bool pointerGestureActive = pressedButton != 0 || frameGestureActive || contentGesture;
+        bool overlayGestureActive = window.OrdinaryWindow?.HasTrackedOverlayPointerPressOrRelease == true;
+        if (pointerGestureActive || overlayGestureActive)
+        {
+            CancelNativeInput(clearPointer: false, clearKeyboard: false);
+            return;
+        }
+
+        window.OrdinaryWindow?.CancelMiddleClickGesture();
+        hasLastTitleClick = false;
+    });
+
+    private void ClearPointerLeave()
     {
         window.OrdinaryWindow?.ObserveToolTipPointerLeave();
         bool modalBlocked = window.OrdinaryWindow?.IsOwnerModalInputBlocked == true;
@@ -1557,7 +1577,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             else { pendingTitleMove = false; hasLastTitleClick = false; frameGesture = false; }
         }
         dirty = true;
-    });
+    }
     internal void PointerMoved(int x, int y) => Safe(() =>
     {
         int oldButton = FrameButton;

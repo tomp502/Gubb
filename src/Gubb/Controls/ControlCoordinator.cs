@@ -1269,7 +1269,9 @@ internal sealed class ControlCoordinator : IDisposable
     private bool IsCurrentFocusTarget(Control control) => !_disposed && !_updating && !control.IsDisposed &&
         !control.IsDetaching && control.OwnerThreadId == _ownerThreadId && control.IsAttached &&
         _controls.Contains(control, ReferenceEqualityComparer.Instance) && IsInRoot(control) && IsEnabled(control) &&
-        IsVisibleForInput(control) && HasPlacement(control) && !TabView.TryGetHiddenPageOwner(this, control, out _);
+        IsVisibleForInput(control) && HasPlacement(control) &&
+        control.IsKeyboardFocusEligible(this, _completedBlockLayout) &&
+        !TabView.TryGetHiddenPageOwner(this, control, out _);
 
     private bool HasPendingFocusWork => _modelDirty || _stateChanged || _blockInvalidation != UiChangeKind.None;
 
@@ -2171,11 +2173,6 @@ internal sealed class ControlCoordinator : IDisposable
     private bool IsOwnedInputOwnerEnabled(UiElement owner) => owner is Control control
         ? IsEnabled(control)
         : !owner.IsDisposed && owner.IsEnabled;
-    internal bool CanFinishOwnedTabAfterEnsure(UiElement owner, Control source, long focusRevision) =>
-        !_disposed && !owner.IsDisposed && IsInRoot(owner) && IsOwnedInputOwnerEnabled(owner) &&
-        _keyboardFocused && _inputOwner == InputOwner.None &&
-        (_focusedControl is null || ReferenceEquals(_focusedControl, source) && _keyboardFocusRevision == focusRevision);
-
     internal bool PriorityCommandKeyPressed(EditorKey key, bool repeat, bool shift = false, bool control = false,
         bool alt = false, bool super = false)
     {
@@ -5350,11 +5347,13 @@ internal sealed class ControlCoordinator : IDisposable
         if (HasSliderMouseInteraction || SuppressFocusTraversalAndPointerWheel) return false;
         var placed = new HashSet<Control>(_placements.Where(placement => IsVisibleForInput(placement.Control))
             .Select(placement => placement.Control), ReferenceEqualityComparer.Instance);
+        BlockLayoutResult? completedLayout = GetCompletedBlockLayout();
         var ownerTraversalSnapshots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
         List<TabTraversalEntry> groupedTargets = [];
         foreach (Control candidate in UiNode.EnumerateAllElements(_root).OfType<Control>())
         {
-            if (!placed.Contains(candidate) || !candidate.IsTabTraversalCandidate || !IsEnabled(candidate)) continue;
+            if (!placed.Contains(candidate) || !candidate.IsTabTraversalCandidate || !IsEnabled(candidate) ||
+                !candidate.IsKeyboardFocusEligible(this, completedLayout)) continue;
             if (candidate.ResolveTabTraversalGroupOwner() is { } owner)
             {
                 object identity = owner.ResolveTabTraversalSnapshotIdentity();
@@ -8658,7 +8657,8 @@ internal sealed class ControlCoordinator : IDisposable
         preserveExactFocus |= preserveOrdinaryFocus;
         if (!preserveExactFocus && _focusedControl is { } focused &&
             (focused.AttachmentVersion != _focusedAttachmentVersion ||
-             !_controls.Contains(focused, ReferenceEqualityComparer.Instance) || !IsEnabled(focused) || !HasPlacement(focused)))
+             !_controls.Contains(focused, ReferenceEqualityComparer.Instance) || !IsEnabled(focused) || !HasPlacement(focused) ||
+             afterLayout && !focused.IsKeyboardFocusEligible(this, candidate)))
         {
             bool preserveNumericFocus = !focused.IsDisposed && !focused.IsDetaching && focused.AttachmentVersion == _focusedAttachmentVersion &&
                 focused.IsAttached && ContainsCurrentControl(focused) && IsInRoot(focused) && IsEnabled(focused) &&
@@ -8885,20 +8885,19 @@ internal sealed class ControlCoordinator : IDisposable
     {
         geometry = default;
         layout ??= _completedBlockLayout;
-        if (!_usesBlockLayout || bar.IsDisposed ||
-            layout is null ||
-            !IsInRoot(bar) || !_controls.Contains(bar, ReferenceEqualityComparer.Instance) || !HasPlacement(bar) ||
-            !bar.Viewport.IsScrollInputEnabled(this)) return false;
+        if (!_usesBlockLayout || bar.IsDisposed || layout is null ||
+            !IsInRoot(bar) || !ContainsCurrentControl(bar) || !HasPlacement(bar)) return false;
 
         ScrollViewport viewport = bar.Viewport;
-        if (viewport.IsDisposed || !IsInRoot(viewport) || !_elements.Contains(viewport, ReferenceEqualityComparer.Instance) ||
+        if (!viewport.IsScrollInputEnabled(this) || !IsInRoot(viewport) ||
+            !ContainsCurrentElement(viewport) ||
             !layout.TryGetDisplayBounds(bar, out LayoutBox barBox) ||
             !layout.TryGetClip(bar, out LogicalBounds barClip) ||
             !layout.TryGetDisplayBounds(viewport, out LayoutBox viewportBox) ||
             !layout.TryGetClip(viewport, out LogicalBounds viewportClip) ||
             !layout.TryGetScrollState(viewport, out var scrollState)) return false;
 
-        return bar.TryCreatePointerGeometry(barBox.ContentBox, barClip, viewportBox.ContentBox, viewportClip,
+        return bar.TryCreatePointerGeometry(viewport, barBox.ContentBox, barClip, viewportBox.ContentBox, viewportClip,
             scrollState.ExtentX, scrollState.ExtentY, scrollState.Width, scrollState.Height,
             scrollState.ModeX, scrollState.ModeY, out geometry);
     }

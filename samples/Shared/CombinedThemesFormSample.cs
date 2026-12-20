@@ -562,8 +562,8 @@ internal sealed class CombinedThemesFormSample : IDisposable
                 bool enabled = !_demoScroll.Viewport.IsEnabled;
                 _demoScroll.Viewport.IsEnabled = enabled;
                 _demoScroll.VerticalScrollBar.IsEnabled = enabled;
-                _disableScroll.Caption = enabled ? "Disable scrollbar" : "Enable scrollbar";
-                SetStatus(enabled ? "ScrollPanel enabled." : "ScrollPanel disabled by the application.");
+                _disableScroll.Caption = enabled ? "Disable scrolling" : "Enable scrolling";
+                SetStatus(enabled ? "ScrollPanel scrolling enabled." : "ScrollPanel scrolling disabled by the application.");
             },
             ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated."),
             ["range-slider-readout"] = (_, args) =>

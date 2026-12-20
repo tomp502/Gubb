@@ -496,9 +496,6 @@ internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasF
             context.FillRectangle(new LogicalBounds(box.X, box.Y + edge, edge, Math.Max(0, box.Height - edge * 2)), Foreground);
             context.FillRectangle(new LogicalBounds(box.Right - edge, box.Y + edge, edge, Math.Max(0, box.Height - edge * 2)), Foreground);
         }
-        if (IsPressed && box.Width > 2 && box.Height > 2)
-            context.FillRectangle(new LogicalBounds(box.X + 1, box.Y + 1, box.Width - 2, box.Height - 2),
-                new RgbColor((byte)(Foreground.R / 2), (byte)(Foreground.G / 2), (byte)(Foreground.B / 2)));
         if (IsChecked && !IsIndeterminate && ChoiceArtwork is not { HasMarkImage: true } && box.Width > 4 && box.Height > 4)
         {
             double markExtent = Math.Min(MarkExtent, Math.Max(0, Math.Min(box.Width, box.Height) - 4));

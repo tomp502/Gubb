@@ -73,6 +73,7 @@ public abstract class Control : UiElement
 
     internal virtual bool IsCompositeFocusTarget => false;
     internal virtual bool IsTabTraversalCandidate => ResolveInputFocusTarget() is not null;
+    internal virtual bool IsKeyboardFocusEligible(ControlCoordinator root, BlockLayoutResult? layout) => true;
     internal virtual bool IsTabTraversalStop => IsTabStop;
     internal virtual Control ResolveTabFocusCandidate() => this;
     internal virtual UiElement? ResolveTabTraversalGroupOwner() => null;

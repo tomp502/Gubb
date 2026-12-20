@@ -36,6 +36,49 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         string? ExpectedListBoxSelectedItemText = null, bool CheckFirstListViewRow = false,
         string? ExpectedProcessedLabelId = null, string? ExpectedProcessedLabelText = null);
 
+    [Test]
+    public void Published_scrollviewport_html_example_scrolls_to_both_document_edges_and_back()
+    {
+        const string html = """
+            <div style="display:flex;gap:4px;height:160px">
+              <div data-gubb-scrollbar="true" data-gubb-viewport="log"
+                   data-gubb-orientation="vertical" style="width:14px;min-width:14px;height:160px" id="bar"></div>
+              <div style="display:block;width:280px;min-width:280px;height:160px">
+                <div id="log" data-gubb-scrollviewport="true"
+                     style="display:block;width:auto;height:160px;overflow-y:auto;overflow-x:auto">
+                  <div style="display:block;width:auto;height:auto">
+                    <div style="display:block;width:360px;height:360px">
+                      <label id="log-line" style="display:block">Build log</label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            """;
+
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, "scroll-viewport.html");
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.AddChild(prepared.Instance);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            measureText: static (text, family, size, wrap, weight, identity) =>
+                new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2));
+        var bounds = new LogicalBounds(0, 0, 564, 160);
+        coordinator.Update(bounds);
+
+        ScrollViewport viewport = prepared.Instance.Find<ScrollViewport>("log")!;
+        Assert.That(prepared.Instance.Find<ScrollBar>("bar")!.Viewport, Is.SameAs(viewport));
+
+        viewport.ScrollTo(double.MaxValue, double.MaxValue);
+        coordinator.Update(bounds);
+        Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((80d, 200d)));
+
+        viewport.ScrollTo(0, 0);
+        coordinator.Update(bounds);
+        Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((0d, 0d)));
+    }
+
     // These routes exercise the actual sample objects and their automatic/manual content routes.
     // The other modes are classified below as native-driver requirements, existing focused
     // managed cases, redirected proofs, or explicit coverage gaps.
@@ -1289,6 +1332,12 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             UiElement contentSlot = UiNode.EnumerateAllElements(root).Single(element => element.Id == "combined-content-slot");
             ScrollPanel galleryScroll = UiNode.EnumerateAllElements(root).OfType<ScrollPanel>()
                 .Single(panel => panel.Id == "combined-scroll-panel");
+            ScrollPanel demoScroll = UiNode.EnumerateAllElements(root).OfType<ScrollPanel>()
+                .Single(panel => panel.Id == "gallery-scroll");
+            Button scrollToggle = UiNode.EnumerateAllElements(root).OfType<Button>()
+                .Single(button => button.Id == "scrollbar-button");
+            Label combinedStatus = UiNode.EnumerateAllElements(root).OfType<Label>()
+                .Single(label => label.Id == "combined-status");
             Assert.That(root.TryGetLayoutBounds(contentSlot, out LayoutBox contentSlotBox), Is.True,
                 $"{backend} the preview content slot has no committed layout bounds at {width}x{height}.");
             Assert.That(root.TryGetLayoutBounds(preview, out LayoutBox previewBox), Is.True,
@@ -1338,6 +1387,28 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                         $"{backend} {themeOrder[themeIndex]} did not update the preview title for '{key}'.");
                     AssertGalleryControlPage(root, capture, controlKeys, controlPages, key,
                         $"{backend} {themeOrder[themeIndex]}");
+
+                    if (key == "scroll-panel")
+                    {
+                        Assert.That(scrollToggle.Caption, Is.EqualTo("Disable scrolling"));
+                        Assert.That(demoScroll.Viewport.IsEnabled, Is.True);
+                        Assert.That(demoScroll.VerticalScrollBar.IsEnabled, Is.True);
+
+                        scrollToggle.DispatchClick();
+                        window.Paint();
+                        Assert.That(scrollToggle.Caption, Is.EqualTo("Enable scrolling"));
+                        Assert.That(demoScroll.Viewport.IsEnabled, Is.False);
+                        Assert.That(demoScroll.VerticalScrollBar.IsEnabled, Is.False);
+                        Assert.That(combinedStatus.Text,
+                            Is.EqualTo("ScrollPanel scrolling disabled by the application."));
+
+                        scrollToggle.DispatchClick();
+                        window.Paint();
+                        Assert.That(scrollToggle.Caption, Is.EqualTo("Disable scrolling"));
+                        Assert.That(demoScroll.Viewport.IsEnabled, Is.True);
+                        Assert.That(demoScroll.VerticalScrollBar.IsEnabled, Is.True);
+                        Assert.That(combinedStatus.Text, Is.EqualTo("ScrollPanel scrolling enabled."));
+                    }
 
                     foreach (var role in compositeRoles.Where(candidate => candidate.Key == key))
                         AssertCombinedCompositeRole(root, role.Id, role.ControlType, role.Direction,

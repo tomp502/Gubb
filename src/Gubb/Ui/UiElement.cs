@@ -800,8 +800,7 @@ public class UiElement : UiNode
     {
         VerifyOwnerThread();
         if (!double.IsFinite(distance) || _committedOverflowY != OverflowMode.Auto) return;
-        _candidateScrollOffsetY = Math.Clamp(_candidateScrollOffsetY + distance, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
-        NotifyChanged(UiChangeKind.Layout);
+        SetVerticalScrollOffset(_candidateScrollOffsetY + distance);
     }
 
     /// <summary>Requests horizontal and vertical scrolling by signed logical-pixel distances where automatic overflow is enabled.</summary>
@@ -811,17 +810,9 @@ public class UiElement : UiNode
     {
         VerifyOwnerThread();
         if (!double.IsFinite(dx) || !double.IsFinite(dy)) return;
-        bool x = _committedOverflowX == OverflowMode.Auto, y = _committedOverflowY == OverflowMode.Auto;
-        if (!x && !y) return;
-        double nextX = x ? Math.Clamp((_hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX) + dx, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth)) : 0;
-        double nextY = y ? Math.Clamp(_candidateScrollOffsetY + dy, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight)) : 0;
-        if (x)
-        {
-            _candidateScrollOffsetX = nextX; _hasCandidateScrollOffsetX = true;
-            _pendingHorizontalScrollOffsetToken = null;
-        }
-        if (y) _candidateScrollOffsetY = nextY;
-        NotifyChanged(UiChangeKind.Layout);
+        bool hasX = _committedOverflowX == OverflowMode.Auto, hasY = _committedOverflowY == OverflowMode.Auto;
+        if (!hasX && !hasY) return;
+        SetTwoAxisScrollOffsets(hasX, (_hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX) + dx, hasY, _candidateScrollOffsetY + dy);
     }
 
     /// <summary>Sets the requested vertical scroll offset in logical pixels when vertical overflow is automatic.</summary>
@@ -830,8 +821,7 @@ public class UiElement : UiNode
     {
         VerifyOwnerThread();
         if (!double.IsFinite(offset) || _committedOverflowY != OverflowMode.Auto) return;
-        _candidateScrollOffsetY = Math.Clamp(offset, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
-        NotifyChanged(UiChangeKind.Layout);
+        SetVerticalScrollOffset(offset);
     }
 
     /// <summary>Requests horizontal and vertical offsets in logical pixels for axes with automatic overflow.</summary>
@@ -843,12 +833,31 @@ public class UiElement : UiNode
         if (!double.IsFinite(x) || !double.IsFinite(y)) return;
         bool hasX = _committedOverflowX == OverflowMode.Auto, hasY = _committedOverflowY == OverflowMode.Auto;
         if (!hasX && !hasY) return;
-        if (hasX)
+        SetTwoAxisScrollOffsets(hasX, x, hasY, y);
+    }
+
+    private void SetVerticalScrollOffset(double next)
+    {
+        next = Math.Clamp(next, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
+        if (next == _candidateScrollOffsetY) return;
+        _candidateScrollOffsetY = next;
+        NotifyChanged(UiChangeKind.Layout);
+    }
+
+    private void SetTwoAxisScrollOffsets(bool hasX, double nextX, bool hasY, double nextY)
+    {
+        if (hasX) nextX = Math.Clamp(nextX, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth));
+        if (hasY) nextY = Math.Clamp(nextY, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
+        bool changedX = hasX && (nextX != (_hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX) || _pendingHorizontalScrollOffsetToken is not null);
+        bool changedY = hasY && nextY != _candidateScrollOffsetY;
+        if (!changedX && !changedY) return;
+        if (changedX)
         {
-            _candidateScrollOffsetX = Math.Clamp(x, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth)); _hasCandidateScrollOffsetX = true;
+            _candidateScrollOffsetX = nextX;
+            _hasCandidateScrollOffsetX = true;
             _pendingHorizontalScrollOffsetToken = null;
         }
-        if (hasY) _candidateScrollOffsetY = Math.Clamp(y, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
+        if (changedY) _candidateScrollOffsetY = nextY;
         NotifyChanged(UiChangeKind.Layout);
     }
 

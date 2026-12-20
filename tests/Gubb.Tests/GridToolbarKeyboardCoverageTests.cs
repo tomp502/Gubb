@@ -1596,6 +1596,10 @@ public sealed class GridToolbarKeyboardCoverageTests
     public void DataGrid_tab_from_final_cell_commits_then_yields_for_traversal()
     {
         var (root, grid, coordinator) = CreateGrid(["Value"], ["last"]);
+        var next = new Button("Next");
+        next.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.AddChild(next);
+        grid.SetAllocatedHeight(120);
         using (coordinator)
         {
             Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
@@ -1604,13 +1608,12 @@ public sealed class GridToolbarKeyboardCoverageTests
             grid.GetFocusCellEditor(0, 0)!.Text = "committed";
 
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: false, control: false,
-                alt: false, super: false, shortcut: false), Is.False);
+                alt: false, super: false, shortcut: false), Is.True);
             Assert.That(grid.GetCellText(0, 0), Is.EqualTo("committed"));
             Assert.That(grid.HasPendingEdit, Is.False);
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
-            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(0, 0)));
-            Assert.That(grid.TestingSelectedEditorFocused, Is.True);
-            Assert.That(coordinator.HasDataGridFocus, Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(next));
+            Assert.That(coordinator.HasDataGridFocus, Is.False);
             Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
         }
     }
@@ -1619,6 +1622,10 @@ public sealed class GridToolbarKeyboardCoverageTests
     public void DataGrid_unchanged_reverse_tab_commits_without_change_and_yields_at_the_first_cell()
     {
         var (root, grid, coordinator) = CreateGrid(["First", "Second"], ["a", "b"]);
+        var previous = new Button("Previous");
+        previous.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.InsertChild(0, previous);
+        grid.SetAllocatedHeight(120);
         using (root)
         using (coordinator)
         {
@@ -1655,11 +1662,12 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(coordinator.TryRequestFocus(grid, static () => true), Is.True);
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(firstCellEditor));
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: true, control: false,
-                alt: false, super: false, shortcut: false), Is.False);
+                alt: false, super: false, shortcut: false), Is.True);
 
             Assert.That(grid.HasPendingEdit, Is.False);
             Assert.That(grid.GetCellText(0, 0), Is.EqualTo("a-0"));
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(previous));
             Assert.That(validations, Has.Count.EqualTo(2));
             Assert.That((validations[1].Row, validations[1].Column, validations[1].OldText,
                 validations[1].DraftText), Is.EqualTo((0, 0, "a-0", "a-0")));
@@ -1772,6 +1780,144 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
             Assert.That(coordinator.HasDataGridFocus, Is.True);
         }
+    }
+
+    [Test]
+    public void DataGrid_keyboard_moves_reveal_the_selected_cell_through_its_viewports()
+    {
+        var root = new UiRoot();
+        int rowCount = 8;
+        var grid = new DataGrid(
+            [new DataGridColumn("First", 120), new DataGridColumn("Second", 120), new DataGridColumn("Note", 120)],
+            Enumerable.Range(0, rowCount).Select(row => (IReadOnlyList<string>)["a", "b", $"note-{row}"]));
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(150));
+        var panel = new ScrollPanel(100);
+        var spacer = new UiElement();
+        spacer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        spacer.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(90));
+        panel.Content.AddChild(spacer);
+        panel.Content.AddChild(grid);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText,
+            measureText: MeasureMetrics);
+        LogicalBounds viewport = new(0, 0, 260, 200);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(grid.SelectCell(0, 1), Is.True);
+        Assert.That(grid.TryGetTestingCell(0, 1, out Control? second, out _), Is.True);
+        Assert.That(second, Is.Not.Null);
+        Focus(coordinator, second!);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 2)));
+        Assert.That(grid.TestingHorizontalOffset, Is.GreaterThan(0));
+        Assert.That(grid.TryGetTestingCell(0, 2, out Control? note, out _), Is.True);
+        Assert.That(note, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(note!, out LogicalBounds noteBounds, out LogicalBounds noteClip), Is.True);
+        Assert.That(noteBounds.Right, Is.LessThanOrEqualTo(noteClip.Right + 0.01));
+        Assert.That(grid.TryGetTestingHeader(2, out Label? noteHeader), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(noteHeader!, out LogicalBounds headerBounds, out LogicalBounds headerClip), Is.True);
+        Assert.That(headerBounds.X, Is.EqualTo(noteBounds.X).Within(0.01));
+        Assert.That(headerBounds.Right, Is.LessThanOrEqualTo(headerClip.Right + 0.01));
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.GreaterThan(0));
+
+        grid.TestingRowsViewport.ScrollTo(55);
+        coordinator.Update(viewport);
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(55).Within(0.01));
+        Assert.That(grid.TryGetTestingCell(1, 2, out Control? partlyClippedNote, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(partlyClippedNote!, out LogicalBounds beforeDownBounds,
+            out LogicalBounds beforeDownClip), Is.True);
+        Assert.That(beforeDownBounds.Y < beforeDownClip.Y - 0.01 ||
+            beforeDownBounds.Bottom > beforeDownClip.Bottom + 0.01, Is.True,
+            "The row selected by Down must start partly outside the rows viewport.");
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((1, 2)));
+        Assert.That(grid.TryGetTestingCell(1, 2, out Control? lowerNote, out _), Is.True);
+        Assert.That(lowerNote, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(lowerNote!, out LogicalBounds lowerBounds, out LogicalBounds lowerClip), Is.True);
+        Assert.That(lowerBounds.Y, Is.GreaterThanOrEqualTo(lowerClip.Y - 0.01));
+        Assert.That(lowerBounds.Bottom, Is.LessThanOrEqualTo(lowerClip.Bottom + 0.01));
+
+        panel.Viewport.ScrollTo(panel.Viewport.ScrollOffsetX, double.MaxValue);
+        coordinator.Update(viewport);
+        grid.TestingRowsViewport.ScrollTo(double.MaxValue);
+        coordinator.Update(viewport);
+
+        int previousRow = rowCount - 2;
+        int lastRow = rowCount - 1;
+        Assert.That(grid.SelectCell(previousRow, 2), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(grid.TryGetTestingCell(previousRow, 2, out Control? previousNote, out _), Is.True);
+        Assert.That(previousNote, Is.Not.Null);
+        Focus(coordinator, previousNote!);
+        Assert.That(grid.TryGetTestingCell(lastRow, 2, out Control? lastNote, out _), Is.True);
+        Assert.That(lastNote, Is.Not.Null);
+        Assert.That(coordinator.TryGetDisplayPlacement(previousNote!, out LogicalBounds previousBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(lastNote!, out LogicalBounds lastBounds, out _), Is.True);
+        double rowHeight = lastBounds.Y - previousBounds.Y;
+        Assert.That(rowHeight, Is.GreaterThan(0));
+
+        grid.TestingRowsViewport.ScrollTo(Math.Max(0, grid.TestingVerticalOffset - rowHeight / 2));
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(lastNote!, out LogicalBounds beforeDownBottomBounds,
+            out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(grid.TestingRowsViewport,
+            out LogicalBounds rowsViewportBounds, out _), Is.True);
+        Assert.That(beforeDownBottomBounds.Y, Is.GreaterThanOrEqualTo(rowsViewportBounds.Y - 0.01));
+        Assert.That(beforeDownBottomBounds.Bottom, Is.GreaterThan(rowsViewportBounds.Bottom + 0.01),
+            "The row below the selected cell must be visible at the top and clipped at the bottom before Down.");
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((lastRow, 2)));
+        Assert.That(coordinator.TryGetDisplayPlacement(lastNote!, out LogicalBounds revealedBottomBounds,
+            out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(grid.TestingRowsViewport,
+            out rowsViewportBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(panel.Viewport,
+            out LogicalBounds panelViewportBounds, out _), Is.True);
+        Assert.That(revealedBottomBounds.Y, Is.GreaterThanOrEqualTo(rowsViewportBounds.Y - 0.01));
+        Assert.That(revealedBottomBounds.Bottom, Is.LessThanOrEqualTo(rowsViewportBounds.Bottom + 0.01));
+        Assert.That(revealedBottomBounds.Y, Is.GreaterThanOrEqualTo(panelViewportBounds.Y - 0.01));
+        Assert.That(revealedBottomBounds.Bottom, Is.LessThanOrEqualTo(panelViewportBounds.Bottom + 0.01));
+
+        Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+        coordinator.Update(viewport);
+        TextBox forwardEditor = grid.GetFocusCellEditor(0, 1)!;
+        Focus(coordinator, forwardEditor);
+        forwardEditor.Text = "forward";
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 2)));
+        Assert.That(grid.GetCellText(0, 1), Is.EqualTo("forward"));
+        Assert.That(grid.TryGetTestingCell(0, 2, out Control? forwardTarget, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(forwardTarget!, out LogicalBounds forwardBounds,
+            out LogicalBounds forwardClip), Is.True);
+        Assert.That(forwardBounds.Right, Is.LessThanOrEqualTo(forwardClip.Right + 0.01));
+
+        Assert.That(grid.SelectCell(0, 2, beginEdit: true), Is.True);
+        coordinator.Update(viewport);
+        TextBox reverseEditor = grid.GetFocusCellEditor(0, 2)!;
+        Focus(coordinator, reverseEditor);
+        reverseEditor.Text = "reverse";
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: true, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
+        Assert.That(grid.GetCellText(0, 2), Is.EqualTo("reverse"));
+        Assert.That(grid.TryGetTestingCell(0, 1, out Control? reverseTarget, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(reverseTarget!, out LogicalBounds reverseBounds,
+            out LogicalBounds reverseClip), Is.True);
+        Assert.That(reverseBounds.X, Is.GreaterThanOrEqualTo(reverseClip.X - 0.01));
+        Assert.That(reverseBounds.Right, Is.LessThanOrEqualTo(reverseClip.Right + 0.01));
     }
 
     [Test]
@@ -1895,6 +2041,7 @@ public sealed class GridToolbarKeyboardCoverageTests
     {
         var root = new UiRoot();
         var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.SetAllocatedHeight(120);
         grid.TrySetKeyedRows(Enumerable.Range(0, 30)
             .Select(index => new DataGridKeyedRow($"row-{index}", [$"value-{index}"])));
         var other = new TextBox { Text = "other target" };
@@ -1929,6 +2076,28 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(changes[1].RowKey, Is.Null);
         Assert.That(grid.TryClearSelection(), Is.True, "clearing an empty selection is a quiet no-op");
         Assert.That(changes, Has.Count.EqualTo(2));
+
+        Control firstCell = grid.GetFocusCellTarget(0, 0)!;
+        Focus(coordinator, firstCell);
+        Assert.That(grid.TrySelectCell("row-25", 0), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(firstCell));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.False,
+            "an idle grid declines Tab even when application selection differs from its focused cell");
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(other));
+
+        grid.TestingRowsViewport.ScrollTo(25 * 32);
+        coordinator.Update(viewport);
+        Control laterCell = grid.GetFocusCellTarget(25, 0)!;
+        Focus(coordinator, laterCell);
+        Assert.That(grid.TrySelectCell("row-2", 0), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: true, control: false,
+            alt: false, super: false, shortcut: false), Is.False);
+        Assert.That(coordinator.FocusNext(backwards: true), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(other));
+        grid.TestingRowsViewport.ScrollTo(0);
+        coordinator.Update(viewport);
 
         Assert.That(grid.TrySelectCell("row-2", 0), Is.True);
         Assert.That(grid.SelectCell(2, 0, beginEdit: true), Is.True);

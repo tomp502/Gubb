@@ -146,6 +146,77 @@ internal static class DataGridEditingCase
         Require(replaced.RowCount == 2 && replaced.DraftCell is null && replaced.DraftText is null,
             $"Replace rows did not create exactly two rows without a draft: rows={replaced.RowCount}, draft={replaced.DraftCell}.");
 
+        GubbTestDataGridCellLocator firstName = await grid.FindUniqueCellAsync("Name", "New sample", "Name", token);
+        await grid.ClickAsync(firstName, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await grid.TypeLatinKeysAsync(firstName, "first sample", token);
+        GubbTestDataGridState firstDraft = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(firstName.Row, firstName.Column)], token);
+        Require(firstDraft.DraftCell == firstName && firstDraft.DraftText == "first sample" &&
+            ReadCell(firstDraft, firstName.Row, firstName.Column).CommittedText == "New sample",
+            "Editing the first Name cell did not preserve its committed value and selected draft.");
+
+        await window.PressChordAsync(GubbTestChord.ShiftTab, token);
+        await removeAboveDraft.ExpectFocusedAsync(token);
+        GubbTestDataGridState committedFirstName = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(firstName.Row, firstName.Column)], token);
+        Require(committedFirstName.DraftCell is null && !committedFirstName.SelectedEditorFocused &&
+            ReadCell(committedFirstName, firstName.Row, firstName.Column).CommittedText == "first sample",
+            "Shift+Tab did not commit the first Name draft and leave the grid for the preceding row action.");
+        await window.ById("data-grid-status").ExpectTextAsync(
+            "CellChanged +1. Changed row 1 (first sample), Name.", token);
+
+        await window.PressAsync(GubbTestKey.Tab, token);
+        GubbTestDataGridState returnedToGrid = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(firstName.Row, firstName.Column)], token);
+        Require(returnedToGrid.SelectedCell == firstName && returnedToGrid.SelectedEditorFocused &&
+            ReadCell(returnedToGrid, firstName.Row, firstName.Column).Focused,
+            $"Tab from the preceding row action did not return focus to the first Name cell: selected={returnedToGrid.SelectedCell}.");
+
+        await window.PressAsync(GubbTestKey.Right, token);
+        await window.PressAsync(GubbTestKey.Right, token);
+        GubbTestDataGridCellLocator firstNote = await grid.FindUniqueCellAsync("Name", "first sample", "Note", token);
+        GubbTestDataGridState noteFocus = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(firstNote.Row, firstNote.Column)], token);
+        GubbTestDataGridCell noteCell = ReadCell(noteFocus, firstNote.Row, firstNote.Column);
+        GubbTestDataGridHeader noteHeader = noteFocus.Headers.Single(header => header.Index == firstNote.Column);
+        Require(noteFocus.SelectedCell == firstNote && noteFocus.SelectedEditorFocused && noteCell.Focused &&
+            noteCell.Geometry is { } noteGeometry && noteGeometry.ClipWidth > 0 && noteGeometry.ClipHeight > 0 &&
+            noteGeometry.Left + noteGeometry.Width <= noteGeometry.ClipLeft + noteGeometry.ClipWidth + 0.01 &&
+            noteHeader.Geometry is { } headerGeometry && Math.Abs(headerGeometry.Left - noteGeometry.Left) <= 0.01 &&
+            headerGeometry.Left + headerGeometry.Width <= headerGeometry.ClipLeft + headerGeometry.ClipWidth + 0.01,
+            $"Right navigation did not reveal the focused Note cell and aligned header: cell={noteCell}, header={noteHeader}.");
+        Require(noteFocus.HorizontalOffset > 0,
+            $"The grid did not scroll horizontally to reveal Note: offset={noteFocus.HorizontalOffset}.");
+
+        GubbTestDataGridCellLocator lastNote = await grid.FindUniqueCellAsync("Name", "Second sample", "Note", token);
+        await grid.ClickAsync(lastNote, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await grid.TypeLatinKeysAsync(lastNote, "updated final note", token);
+        GubbTestDataGridState lastDraft = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(lastNote.Row, lastNote.Column)], token);
+        Require(lastDraft.DraftCell == lastNote && lastDraft.DraftText == "updated final note" &&
+            ReadCell(lastDraft, lastNote.Row, lastNote.Column).CommittedText != "updated final note",
+            "The final Note cell did not hold the changed text as a draft before Tab.");
+
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await addRow.ExpectFocusedAsync(token);
+        GubbTestDataGridState committedLastNote = await grid.ReadStateAsync(
+            [new GubbTestDataGridCellAddress(lastNote.Row, lastNote.Column)], token);
+        Require(committedLastNote.DraftCell is null && committedLastNote.DraftText is null &&
+            !committedLastNote.SelectedEditorFocused &&
+            ReadCell(committedLastNote, lastNote.Row, lastNote.Column).CommittedText == "updated final note",
+            "Tab from the final Note did not commit once and leave the grid for Add row.");
+        await window.ById("data-grid-status").ExpectTextAsync(
+            "CellChanged +1. Changed row 2 (Second sample), Note.", token);
+
+        await replaceRows.ClickAsync(token);
+        GubbTestDataGridState resetRows = await grid.ReadStateAsync(cancellationToken: token);
+        Require(resetRows.RowCount == 2 && resetRows.DraftCell is null && resetRows.DraftText is null,
+            "Resetting rows after the keyboard exit checks did not restore two committed rows.");
+
         GubbTestDataGridCellLocator first = await grid.FindUniqueCellAsync("Name", "New sample", "Name", token);
         await grid.ClickAsync(first, token);
         await DataGridCaseAssertions.RequireSelectedCellAsync(grid, first, "New sample", token, "selecting the first replacement row");

@@ -1,14 +1,121 @@
+using System.Diagnostics;
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Hosting.Vulkan;
 using Gubb.Hosting.Wayland;
+using Gubb.Layout;
 using Gubb.Styling;
+using Gubb.Themes;
 using Gubb.Ui;
 
 namespace Gubb.Playground;
 
 internal static class WaylandHostedProgram
 {
+    internal static int RunPostedWorkInputProof()
+    {
+        var root = new UiRoot();
+        var target = new Button("Start work, then press Space") { Id = "posted-work-target" };
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(360));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+
+        var status = new Label { Id = "posted-work-status", Text = "Ready" };
+        status.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.AddChild(target);
+        root.AddChild(status);
+
+        UiPostHandle? posts = null;
+        long startedAt = 0;
+        const int Ready = 0;
+        const int StartingPosts = 1;
+        const int Posting = 2;
+        const int StopRequested = 3;
+        const int Drained = 4;
+        const int IdleInvoked = 5;
+        const int TimedOut = 6;
+        int stage = Ready;
+
+        void PostNextCallback()
+        {
+            if (stage == StopRequested)
+            {
+                stage = Drained;
+                status.Text = "Space accepted while posted work remained; queue drained";
+                return;
+            }
+
+            if (Stopwatch.GetElapsedTime(startedAt) >= TimeSpan.FromSeconds(5))
+            {
+                stage = TimedOut;
+                status.Text = "Posted work complete";
+                return;
+            }
+
+            if (posts is not { } handle || !handle.TryPost(PostNextCallback))
+            {
+                stage = TimedOut;
+                status.Text = "Posted work stopped";
+                return;
+            }
+
+            if (stage == StartingPosts)
+            {
+                stage = Posting;
+                status.Text = "Posted work active";
+            }
+        }
+
+        void OnTargetClick(object? sender, EventArgs args)
+        {
+            if (stage == Ready)
+            {
+                if (posts is not { } handle)
+                {
+                    status.Text = "Posted work could not start";
+                    return;
+                }
+
+                stage = StartingPosts;
+                startedAt = Stopwatch.GetTimestamp();
+                if (!handle.TryPost(PostNextCallback))
+                {
+                    stage = TimedOut;
+                    status.Text = "Posted work could not start";
+                }
+                return;
+            }
+
+            if (stage == Posting)
+            {
+                stage = StopRequested;
+                return;
+            }
+
+            if (stage == Drained)
+            {
+                stage = IdleInvoked;
+                status.Text = "Space accepted while idle";
+            }
+        }
+
+        return Run("Gubb Posted Work Input Proof", root, UiContent.Automatic(root), 500, 220,
+            UiFrameMode.GubbDrawn,
+            opened: openedWindow =>
+            {
+                posts = openedWindow.Posts;
+                target.Click += OnTargetClick;
+            },
+            contextOptions: new UiContextOptions
+            {
+                Theme = new UiThemeOptions
+                {
+                    Mode = UiThemeMode.Fixed,
+                    FixedStyleSheets = [SuppliedThemes.GubbLight]
+                }
+            });
+    }
+
     internal static int RunPlacements(string title, IReadOnlyList<ControlPlacement> placements,
         Func<LogicalBounds, IReadOnlyList<ControlPlacement>> arrange, double width = 800, double height = 500,
         UiFrameMode frame = UiFrameMode.Native, Action<UiWindow>? opened = null, bool showDiagnostics = false)
@@ -151,7 +258,7 @@ internal static class WaylandHostedProgram
     private static int Run(string title, UiRoot root, UiContent content, double width, double height, UiFrameMode frame,
         Action<UiWindow>? opened = null, Action? afterRun = null, bool showDiagnostics = false,
         double? minimumContentWidth = null, double? minimumContentHeight = null,
-        bool connectTesting = true)
+        bool connectTesting = true, UiContextOptions? contextOptions = null)
     {
         UiContext? context = null;
         IDisposable? testing = null;
@@ -160,7 +267,7 @@ internal static class WaylandHostedProgram
         try
         {
             UiRendering rendering = VulkanHosting.CreateRendering();
-            context = WaylandHosting.CreateContext(rendering, new UiContextOptions());
+            context = WaylandHosting.CreateContext(rendering, contextOptions ?? new UiContextOptions());
             UiWindow window = context.OpenWindow(content,
                 new UiWindowOptions(title, width, height, Frame: frame)
                 {

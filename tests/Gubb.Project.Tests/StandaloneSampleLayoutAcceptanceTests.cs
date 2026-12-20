@@ -8,6 +8,7 @@ using Gubb.JobsDesk;
 using Gubb.Layout;
 using Gubb.LiveDashboard;
 using Gubb.Paint;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -179,6 +180,50 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         AssertInside(panelHost.Window, Find<UiElement>(panel.Root, "receipt"), 540, 440);
         AssertInside(panelHost.Window, Find<Button>(panel.Root, "start"), 540, 440);
         panelHost.CloseNormally();
+    }
+
+    [Test]
+    public void Live_dashboard_keeps_its_header_aligned_when_stylesheet_targets_its_scrollbar()
+    {
+        using var dashboard = new DashboardView();
+        dashboard.SetRows(PriceSimulation.CreateRows(24));
+        dashboard.SetMotionEnabled(false);
+        dashboard.SetFlashesEnabled(false);
+
+        UiElement table = Find<UiElement>(dashboard.Root, "price-table");
+        ScrollPanel scrollPanel = UiNode.EnumerateAllElements(dashboard.Root).OfType<ScrollPanel>().Single();
+        scrollPanel.VerticalScrollBar.Id = "dashboard-test-scrollbar";
+        Assert.That(scrollPanel.VerticalScrollBar.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength appGutter), Is.True);
+        Assert.That(appGutter.Kind, Is.EqualTo(LayoutLengthKind.Pixels));
+        var widerScrollbar = new StyleSheet(
+        [
+            new StyleRule("#dashboard-test-scrollbar",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(22))))
+        ]);
+        dashboard.Root.SetStyleSheets([.. dashboard.Root.StyleSheets, widerScrollbar]);
+
+        using var host = new ManagedSampleWindow(dashboard.Root, 960, 600, UiFrameMode.GubbDrawn);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+        UiElement header = table.Children.OfType<UiElement>().First();
+        UiElement content = scrollPanel.Content.Children.OfType<UiElement>().Single();
+        UiElement firstRow = content.Children.OfType<UiElement>().First();
+        Label headerLastPrice = Descendants(header).OfType<Label>().Last();
+        Label firstRowLastPrice = Descendants(firstRow).OfType<Label>().Last();
+        LayoutBox barBox = Layout(host.Window, scrollPanel.VerticalScrollBar);
+        LayoutBox headerPriceBox = Layout(host.Window, headerLastPrice);
+        LayoutBox rowPriceBox = Layout(host.Window, firstRowLastPrice);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scrollPanel.VerticalScrollBar.Id, Is.EqualTo("dashboard-test-scrollbar"));
+            Assert.That(barBox.BorderBox.Width, Is.EqualTo(appGutter.Value).Within(0.001),
+                "The Dashboard owns a fixed gutter so an app stylesheet cannot move the last column away from its header.");
+            Assert.That(headerPriceBox.BorderBox.Right, Is.EqualTo(rowPriceBox.BorderBox.Right).Within(0.001),
+                "The header and data row must end at the same visible column edge when an app stylesheet targets the bar.");
+        });
+        host.CloseNormally();
     }
 
     private static void AssertInside(UiWindow window, UiElement element, int width, int height)

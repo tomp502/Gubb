@@ -11,6 +11,124 @@ namespace Gubb.Tests;
 public sealed class FocusRequestAndRevealCoverageTests
 {
     [Test]
+    public void Vertical_scroll_requests_notify_only_when_the_clamped_offset_changes()
+    {
+        using var root = new UiRoot();
+        UiElement viewport = Block(height: 40);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        content.AddChild(Block(width: 100, height: 140));
+        content.AddChild(Block(width: 100, height: 160));
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        int layoutChanges = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            classifiedChanged: (node, kind) =>
+            {
+                if (ReferenceEquals(node, viewport) && kind == UiChangeKind.Layout)
+                    layoutChanges++;
+            });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 40));
+
+        viewport.ScrollTo(0);
+        viewport.ScrollBy(-10);
+        Assert.That(layoutChanges, Is.Zero, "Requests clamped to the current top need no layout notification.");
+
+        viewport.ScrollTo(100);
+        viewport.ScrollTo(0);
+        Assert.That(layoutChanges, Is.EqualTo(2), "A reset replaces a pending request even while the displayed offset is still zero.");
+        Assert.That(viewport.ScrollOffsetForLayout, Is.Zero);
+
+        viewport.ScrollBy(40);
+        viewport.ScrollBy(35);
+        Assert.That(layoutChanges, Is.EqualTo(4), "Relative requests accumulate from the latest pending offset.");
+        Assert.That(viewport.ScrollOffsetForLayout, Is.EqualTo(75));
+
+        viewport.ScrollTo(500);
+        viewport.ScrollBy(50);
+        Assert.That(layoutChanges, Is.EqualTo(5), "The first request at the bottom changes the offset; later requests at that limit do not.");
+
+        coordinator.Update(new LogicalBounds(0, 0, 100, 40));
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(260));
+    }
+
+    [Test]
+    public void Two_axis_scroll_requests_keep_pending_offsets_and_notify_for_either_axis()
+    {
+        using var root = new UiRoot();
+        UiElement viewport = Block(height: 100);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        content.AddChild(Block(width: 300, height: 300));
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        int layoutChanges = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            classifiedChanged: (node, kind) =>
+            {
+                if (ReferenceEquals(node, viewport) && kind == UiChangeKind.Layout)
+                    layoutChanges++;
+            });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+
+        viewport.ScrollTo(80, 80);
+        viewport.ScrollTo(0, 0);
+        viewport.ScrollTo(0, 0);
+        Assert.That(layoutChanges, Is.EqualTo(2), "An explicit reset replaces the pending offsets before layout.");
+
+        viewport.ScrollTo(80, 80);
+        viewport.ScrollTo(80, 120);
+        Assert.That(layoutChanges, Is.EqualTo(4), "A Y-only movement still requests layout when X is unchanged.");
+
+        viewport.ScrollBy(20, 10);
+        viewport.ScrollBy(15, 5);
+        Assert.That(layoutChanges, Is.EqualTo(6), "Relative two-axis movements accumulate from pending values.");
+
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+        Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((115d, 135d)));
+
+        viewport.ScrollTo(double.MaxValue, double.MaxValue);
+        viewport.ScrollTo(double.MaxValue, double.MaxValue);
+        Assert.That(layoutChanges, Is.EqualTo(7), "Only the first request to the bottom changes either offset.");
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+        Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((200d, 200d)));
+    }
+
+    [Test]
+    public void Explicit_request_matching_owned_horizontal_reveal_survives_stale_owner_clear()
+    {
+        using var root = new UiRoot();
+        UiElement viewport = Block(height: 100);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        content.AddChild(Block(width: 300, height: 100));
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        int layoutChanges = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            classifiedChanged: (node, kind) =>
+            {
+                if (ReferenceEquals(node, viewport) && kind == UiChangeKind.Layout)
+                    layoutChanges++;
+            });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+
+        var revealOwner = new object();
+        viewport.SetPendingHorizontalScrollOffset(80, revealOwner);
+        viewport.ScrollTo(80, viewport.ScrollOffsetY);
+        viewport.ClearPendingHorizontalScrollOffset(revealOwner);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 100));
+
+        Assert.That(layoutChanges, Is.EqualTo(1), "The matching explicit request replaces the pending reveal once.");
+        Assert.That(viewport.ScrollOffsetX, Is.EqualTo(80));
+    }
+
+    [Test]
     public void Composite_listbox_focus_request_targets_an_owned_row()
     {
         var root = new UiRoot();

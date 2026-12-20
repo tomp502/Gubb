@@ -29,8 +29,8 @@ public class ScrollBar : Control
         internal PointerAdmission Admission { get; } = admission;
         internal ControlCoordinator.PhysicalPointerCaptureState Capture { get; set; }
         internal PointerGeometry Geometry { get; set; }
-        internal long Identity { get; set; }
-        internal InputPressRootStamp RootStamp { get; set; }
+        internal long Identity => Capture.InteractionGeneration;
+        internal InputPressRootStamp RootStamp => new(Capture.InputRevision, Capture.FocusRevision);
         internal PointerGesture? Gesture { get; set; }
     }
     private PointerOperation? _pointerOperation;
@@ -71,17 +71,12 @@ public class ScrollBar : Control
             !ReferenceEquals(_pointerOperation, operation) || !ReferenceEquals(operation.Admission, captured) ||
             !root.IsCurrentPhysicalPointerCapture(this, token, this, physicalCapture)) return false;
         operation.Capture = physicalCapture;
-        operation.Identity = physicalCapture.InteractionGeneration;
-        operation.RootStamp = new(physicalCapture.InputRevision, physicalCapture.FocusRevision);
         bool CaptureCurrent() => root.IsCurrentPhysicalPointerCapture(this, operation, this, operation.Capture) &&
             operation.Capture.DisableStamp is { IsCurrent: true } && operation.Capture.OwnerDisableStamp.IsCurrent &&
             root.TryGetScrollBarGeometry(this, out PointerGeometry current) && current == operation.Geometry;
         if (!root.SetActivePathGuarded(this, CaptureCurrent) || !CaptureCurrent()) return false;
-        bool began = BeginPointerGestureAfterActivePath(operation.Identity, operation.RootStamp, x, y,
-            operation.Geometry, CaptureCurrent);
-        operation.Gesture = _pointerGesture;
-        if (!began || !ReferenceEquals(operation.Gesture, _pointerGesture) ||
-            !IsCurrentOperation(operation, root, requireCurrentGeometry: true)) return false;
+        bool began = BeginPointerGestureAfterActivePath(operation, x, y, CaptureCurrent);
+        if (!began || !IsCurrentOperation(operation, root, requireCurrentGeometry: true)) return false;
         if (ConsumePointerGestureRefresh(operation.Identity)) root.NotifyInputOwnerChanged();
         return IsCurrentOperation(operation, root, requireCurrentGeometry: true);
     }
@@ -116,18 +111,15 @@ public class ScrollBar : Control
         if (!IsCurrentOperation(operation, root, requireCurrentGeometry: true) ||
             !root.TryAdvancePhysicalPointerCaptureInputRevision(this, token, this, operation.Capture,
                 out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return false;
-        operation.Capture = nextCapture;
         InputPressRootStamp previous = operation.RootStamp;
         InputPressRootStamp next = new(nextCapture.InputRevision, nextCapture.FocusRevision);
-        if (!TryAdvancePointerGestureRevisions(operation.Identity, previous, next) ||
-            !ReferenceEquals(_pointerGesture, operation.Gesture) ||
-            !root.TryGetScrollBarGeometry(this, out PointerGeometry geometry) || geometry != operation.Geometry) return false;
-        operation.RootStamp = next;
+        operation.Capture = nextCapture;
+        if (!TryAdvancePointerGestureRevisions(operation.Identity, previous, next)) return false;
         bool Current() => IsCurrentOperation(operation, root, requireCurrentGeometry: true);
         root.SetPointer(x, y);
         if (!root.SetHoverAtGuarded(x, y, Current) || !Current() ||
             !root.EnsureCurrentForInput() || !Current()) return false;
-        if (!UpdateCapturedPointerGesture(operation.Identity, next, x, y, operation.Geometry, Current)) return false;
+        if (!UpdateCapturedPointerGesture(operation.Identity, next, x, y, Current)) return false;
         if (ConsumePointerGestureRefresh(operation.Identity)) root.NotifyInputOwnerChanged();
         return Current();
     }
@@ -137,8 +129,7 @@ public class ScrollBar : Control
     {
         reservation = null;
         if (token is not PointerOperation operation || !ReferenceEquals(_pointerOperation, operation)) return false;
-        if (!IsCurrentOperation(operation, root, requireCurrentGeometry: true) ||
-            !root.TryGetScrollBarGeometry(this, out PointerGeometry geometry) || geometry != operation.Geometry)
+        if (!IsCurrentOperation(operation, root, requireCurrentGeometry: true))
         {
             CancelOwnedPointerOperation(token, root, reconciliation: true);
             return true;
@@ -155,15 +146,14 @@ public class ScrollBar : Control
             !IsCurrentOperation(operation, root, requireCurrentGeometry: true)) return true;
         if (!root.TryAdvancePhysicalPointerCaptureInputRevision(this, token, this, operation.Capture,
             out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return true;
-        operation.Capture = nextCapture;
         InputPressRootStamp previous = operation.RootStamp;
         InputPressRootStamp next = new(nextCapture.InputRevision, nextCapture.FocusRevision);
+        operation.Capture = nextCapture;
         if (!TryAdvancePointerGestureRevisions(operation.Identity, previous, next))
         {
             CancelOwnedPointerOperation(token, root, reconciliation: true);
             return true;
         }
-        operation.RootStamp = next;
         bool Current() => IsCurrentOperation(operation, root, requireCurrentGeometry: true);
         root.SetPointer(x, y);
         if (!root.SetHoverAtGuarded(x, y, Current) || !Current() ||
@@ -216,11 +206,11 @@ public class ScrollBar : Control
     private bool IsCurrentOperation(PointerOperation operation, ControlCoordinator root, bool requireCurrentGeometry)
     {
         PointerGesture? gesture = operation.Gesture;
-        if (!ReferenceEquals(_pointerOperation, operation) || gesture is null || !ReferenceEquals(_pointerGesture, gesture) ||
+        if (!ReferenceEquals(_pointerOperation, operation) || gesture is null ||
             IsDisposed || !IsAttached || AttachmentVersion != operation.Capture.TargetAttachment || !IsEnabled ||
             operation.Capture.DisableStamp is not { IsCurrent: true } || !operation.Capture.OwnerDisableStamp.IsCurrent ||
             !root.IsCurrentPhysicalPointerCapture(this, operation, this, operation.Capture) ||
-            gesture.Identity != operation.Identity || gesture.RootStamp != operation.RootStamp ||
+            gesture.Identity != operation.Identity ||
             !IsPointerGestureCurrent(operation.Identity, operation.RootStamp)) return false;
         return !requireCurrentGeometry || root.TryGetScrollBarGeometry(this, out PointerGeometry current) && current == operation.Geometry;
     }
@@ -276,7 +266,8 @@ public class ScrollBar : Control
         finally { ClearRetiredPointerGesture(retired); }
     }
     internal override UiElement? ResolveInputFocusTarget() => this;
-    internal override bool IsTabTraversalCandidate => CanReceiveKeyboardFocus;
+    internal override bool IsKeyboardFocusEligible(ControlCoordinator root, BlockLayoutResult? layout) =>
+        CanReceiveKeyboardFocus(root, layout);
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override FrameworkStateDefaults GetFrameworkStateDefaults() =>
         new(_orientation == ScrollBarOrientation.Vertical
@@ -301,15 +292,12 @@ public class ScrollBar : Control
     {
         internal double TrackLength => Orientation == ScrollBarOrientation.Vertical ? Track.Height : Track.Width;
     }
-    internal sealed class PointerGesture(long identity, long attachmentVersion, InputPressRootStamp rootStamp,
-        double grabOffset, bool dragging, PointerGeometry geometry, IScrollBarViewportOperation? ownerOperation)
+    internal sealed class PointerGesture(long identity, double grabOffset, bool dragging,
+        IScrollBarViewportOperation? ownerOperation)
     {
         internal long Identity { get; } = identity;
-        internal long AttachmentVersion { get; } = attachmentVersion;
-        internal InputPressRootStamp RootStamp { get; set; } = rootStamp;
         internal double GrabOffset { get; } = grabOffset;
         internal bool Dragging { get; } = dragging;
-        internal PointerGeometry Geometry { get; } = geometry;
         internal IScrollBarViewportOperation? OwnerOperation { get; } = ownerOperation;
         internal bool NeedsRefresh { get; set; }
         internal double? ReleaseOffset { get; set; }
@@ -333,7 +321,6 @@ public class ScrollBar : Control
             if (node is UiElement owner && owner.TryCollectScrollBarDisableDependencies(this, add)) break;
     }
     private readonly ScrollBarOrientation _orientation;
-    private PointerGesture? _pointerGesture;
     private PointerGesture? _pendingPointerRelease;
 
     /// <summary>Creates a vertical scrollbar for a viewport.</summary>
@@ -369,32 +356,32 @@ public class ScrollBar : Control
     {
         VerifyOwnerThread();
         if (completedLayout is null) return HasScrollableRange;
-        if (!completedLayout.TryGetScrollState(Viewport, out var state)) return false;
-        return Orientation == ScrollBarOrientation.Vertical
-            ? state.ModeY == OverflowMode.Auto && HasPositiveScrollRange(state.ExtentY, state.Height)
-            : state.ModeX == OverflowMode.Auto && HasPositiveScrollRange(state.ExtentX, state.Width);
+        ValidateViewport();
+        return HasLayoutScrollRange(completedLayout, _viewport);
     }
-    internal bool CanReceiveKeyboardFocus
+    private bool CanReceiveKeyboardFocus(ControlCoordinator root, BlockLayoutResult? layout)
     {
-        get
-        {
-            if (!HasScrollableRange) return false;
-            for (UiElement? current = Parent; current is not null; current = current.Parent)
-                if (!current.AllowsDescendantScrollBarKeyboardFocus) return false;
-            return true;
-        }
+        ScrollViewport viewport = _viewport;
+        if (layout is null || !root.IsEnabledForOwner(this) || !root.IsCurrentUiElementForOwner(this) ||
+            !root.IsCurrentUiElementForOwner(viewport) ||
+            !root.IsInRootForOwner(viewport) || !viewport.IsScrollInputEnabled(root) ||
+            !layout.TryGetDisplayBounds(this, out _) || !HasLayoutScrollRange(layout, viewport)) return false;
+        for (UiElement? current = Parent; current is not null; current = current.Parent)
+            if (!current.AllowsDescendantScrollBarKeyboardFocus) return false;
+        return true;
+    }
+
+    private bool HasLayoutScrollRange(BlockLayoutResult layout, ScrollViewport viewport)
+    {
+        if (!layout.TryGetScrollState(viewport, out var state)) return false;
+        double extent = Orientation == ScrollBarOrientation.Vertical ? state.ExtentY : state.ExtentX;
+        double viewportLength = Orientation == ScrollBarOrientation.Vertical ? state.Height : state.Width;
+        OverflowMode mode = Orientation == ScrollBarOrientation.Vertical ? state.ModeY : state.ModeX;
+        return mode == OverflowMode.Auto && HasPositiveScrollRange(extent, viewportLength);
     }
     internal double Offset => _orientation == ScrollBarOrientation.Vertical ? _viewport.ScrollOffsetY : _viewport.ScrollOffsetX;
     internal void SetScrollOffset(double value) { if (_orientation == ScrollBarOrientation.Vertical) _viewport.ScrollTo(value); else _viewport.ScrollTo(value, _viewport.ScrollOffsetForLayout); }
     internal void MoveScrollOffset(double value) { if (_orientation == ScrollBarOrientation.Vertical) _viewport.ScrollBy(value); else _viewport.ScrollBy(value, 0); }
-
-    internal bool HasInteractiveTrack(LogicalBounds track)
-    {
-        LogicalBounds thumb = ThumbBounds(track, Extent, ViewportLength, Offset, Orientation, CaptureMinimumThumbLength());
-        double length = Orientation == ScrollBarOrientation.Vertical ? thumb.Height : thumb.Width;
-        double trackLength = Orientation == ScrollBarOrientation.Vertical ? track.Height : track.Width;
-        return HasPositiveScrollRange(Extent, ViewportLength) && trackLength - length > 0;
-    }
 
     internal bool HasInteractiveTrack(PointerGeometry geometry)
     {
@@ -404,15 +391,14 @@ public class ScrollBar : Control
         return HasPositiveScrollRange(geometry.Extent, geometry.ViewportLength) && geometry.TrackLength - length > 0;
     }
 
-    internal bool TryCreatePointerGeometry(LogicalBounds track, LogicalBounds trackClip,
+    internal bool TryCreatePointerGeometry(ScrollViewport viewport, LogicalBounds track, LogicalBounds trackClip,
         LogicalBounds viewportBounds, LogicalBounds viewportClip, double extentX, double extentY,
         double viewportWidth, double viewportHeight, OverflowMode modeX, OverflowMode modeY,
         out PointerGeometry geometry)
     {
         geometry = default;
         bool vertical = Orientation == ScrollBarOrientation.Vertical;
-        if (IsDisposed || !IsAttached || Viewport.IsDisposed || !Viewport.IsEnabled ||
-            (vertical ? modeY != OverflowMode.Auto : modeX != OverflowMode.Auto)) return false;
+        if (vertical ? modeY != OverflowMode.Auto : modeX != OverflowMode.Auto) return false;
         double extent = vertical ? extentY : extentX;
         double viewportLength = vertical ? viewportHeight : viewportWidth;
         if (!double.IsFinite(track.X) || !double.IsFinite(track.Y) || !double.IsFinite(track.Width) ||
@@ -423,28 +409,31 @@ public class ScrollBar : Control
             Math.Min(viewportBounds.Right, viewportClip.Right) <= Math.Max(viewportBounds.X, viewportClip.X) ||
             Math.Min(viewportBounds.Bottom, viewportClip.Bottom) <= Math.Max(viewportBounds.Y, viewportClip.Y)) return false;
         geometry = new(track, trackClip, viewportBounds, viewportClip, extent, viewportLength, CaptureMinimumThumbLength(), Orientation,
-            AttachmentVersion, Viewport.AttachmentVersion);
+            AttachmentVersion, viewport.AttachmentVersion);
         return true;
     }
-
-    internal PointerGeometry? CurrentPointerGeometry => _pointerGesture?.Geometry ?? _pendingPointerRelease?.Geometry;
 
     internal override bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp)
     {
         VerifyOwnerThread();
-        return _pointerGesture is { } gesture && gesture.Identity == identity && gesture.RootStamp == rootStamp &&
-            IsCurrentPointerGesture(gesture) && (gesture.OwnerOperation is null ||
+        PointerOperation? operation = _pointerOperation;
+        return operation is not null && operation.Identity == identity && operation.RootStamp == rootStamp &&
+            operation.Gesture is { } gesture && gesture.Identity == identity && IsCurrentPointerGesture(gesture) &&
+            (gesture.OwnerOperation is null ||
                 gesture.OwnerOperation.IsCurrent(rootStamp.InputRevision, rootStamp.FocusRevision, identity));
     }
 
-    internal bool BeginPointerGestureAfterActivePath(long identity, InputPressRootStamp rootStamp, double x, double y,
-        PointerGeometry geometry, Func<bool> continuationCurrent)
+    private bool BeginPointerGestureAfterActivePath(PointerOperation pointerOperation, double x, double y,
+        Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
+        long identity = pointerOperation.Identity;
+        InputPressRootStamp rootStamp = pointerOperation.RootStamp;
         if (!continuationCurrent()) return false;
         UiElement? viewportOwner = null;
-        for (UiNode? node = Viewport; node is not null; node = node.Parent)
-            if (node is UiElement candidate && candidate.OwnsScrollBarViewport(Viewport))
+        ScrollViewport viewport = _viewport;
+        for (UiNode? node = viewport; node is not null; node = node.Parent)
+            if (node is UiElement candidate && candidate.OwnsScrollBarViewport(viewport))
             { viewportOwner = candidate; break; }
 
         IScrollBarViewportOperation? operation = viewportOwner?.BeginScrollBarViewportOperation(this,
@@ -458,7 +447,7 @@ public class ScrollBar : Control
 
         bool Current() => continuationCurrent() &&
             (operation is null || operation.IsCurrent(rootStamp.InputRevision, rootStamp.FocusRevision, identity));
-        if (!BeginCapturedPointerGesture(identity, rootStamp, x, y, geometry, operation, Current))
+        if (!BeginCapturedPointerGesture(pointerOperation, x, y, operation, Current))
         {
             operation?.Retire();
             return false;
@@ -466,12 +455,15 @@ public class ScrollBar : Control
         return IsPointerGestureCurrent(identity, rootStamp) && Current();
     }
 
-    internal bool BeginCapturedPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
-        PointerGeometry geometry, IScrollBarViewportOperation? ownerOperation, Func<bool> continuationCurrent)
+    private bool BeginCapturedPointerGesture(PointerOperation pointerOperation, double x, double y,
+        IScrollBarViewportOperation? ownerOperation, Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
-        if (_pointerGesture is not null || IsDisposed || !IsAttached || !double.IsFinite(x) || !double.IsFinite(y) ||
-            geometry.BarAttachmentVersion != AttachmentVersion || geometry.ViewportAttachmentVersion != Viewport.AttachmentVersion ||
+        long identity = pointerOperation.Identity;
+        InputPressRootStamp rootStamp = pointerOperation.RootStamp;
+        PointerGeometry geometry = pointerOperation.Geometry;
+        if (pointerOperation.Gesture is not null || IsDisposed || !IsAttached ||
+            geometry.BarAttachmentVersion != AttachmentVersion || geometry.ViewportAttachmentVersion != _viewport.AttachmentVersion ||
             !continuationCurrent() || !HasInteractiveTrack(geometry)) return false;
         _pendingPointerRelease = null;
         double pointer = PointerCoordinate(x, y);
@@ -480,9 +472,8 @@ public class ScrollBar : Control
         double thumbStart = Orientation == ScrollBarOrientation.Vertical ? thumb.Y : thumb.X;
         double thumbEnd = Orientation == ScrollBarOrientation.Vertical ? thumb.Bottom : thumb.Right;
         bool dragging = pointer >= thumbStart && pointer <= thumbEnd;
-        var gesture = new PointerGesture(identity, AttachmentVersion, rootStamp, dragging ? pointer - thumbStart : 0, dragging,
-            geometry, ownerOperation);
-        _pointerGesture = gesture;
+        var gesture = new PointerGesture(identity, dragging ? pointer - thumbStart : 0, dragging, ownerOperation);
+        pointerOperation.Gesture = gesture;
         if (!dragging)
         {
             double delta = pointer < thumbStart ? -geometry.ViewportLength : geometry.ViewportLength;
@@ -496,50 +487,51 @@ public class ScrollBar : Control
         InputPressRootStamp currentRootStamp)
     {
         VerifyOwnerThread();
-        PointerGesture? gesture = _pointerGesture;
-        if (!IsCurrentPointerGesture(gesture) || gesture!.Identity != identity || gesture.RootStamp != previousRootStamp ||
+        PointerGesture? gesture = _pointerOperation?.Gesture;
+        PointerOperation? pointerOperation = _pointerOperation;
+        if (!IsCurrentPointerGesture(gesture) || gesture!.Identity != identity || pointerOperation is null ||
+            pointerOperation.Identity != identity || pointerOperation.RootStamp != currentRootStamp ||
             currentRootStamp.FocusRevision != previousRootStamp.FocusRevision ||
             currentRootStamp.InputRevision != unchecked(previousRootStamp.InputRevision + 1)) return false;
         if (gesture.OwnerOperation is { } operation && !operation.TryAdvance(previousRootStamp.InputRevision,
             currentRootStamp.InputRevision, currentRootStamp.FocusRevision, identity)) return false;
-        gesture.RootStamp = currentRootStamp;
         return true;
     }
 
-    internal bool UpdateCapturedPointerGesture(long identity, InputPressRootStamp currentRootStamp, double x, double y,
-        PointerGeometry currentGeometry, Func<bool> continuationCurrent)
+    internal bool UpdateCapturedPointerGesture(long identity, InputPressRootStamp currentRootStamp,
+        double x, double y, Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
-        PointerGesture? gesture = _pointerGesture;
-        if (gesture is null || gesture.Identity != identity || gesture.RootStamp != currentRootStamp ||
-            gesture.Geometry != currentGeometry || !IsPointerGestureCurrent(identity, currentRootStamp) || !continuationCurrent()) return false;
+        PointerGesture? gesture = _pointerOperation?.Gesture;
+        if (gesture is null || gesture.Identity != identity || !IsPointerGestureCurrent(identity, currentRootStamp) ||
+            !continuationCurrent()) return false;
         if (!gesture.Dragging) return true;
-        return ApplyPointerOffset(gesture, OffsetFromPointer(gesture.Geometry.Track, PointerCoordinate(x, y), gesture.GrabOffset,
-                gesture.Geometry.MinimumThumbLength),
-            continuationCurrent);
+        PointerGeometry geometry = _pointerOperation!.Geometry;
+        return ApplyPointerOffset(gesture, OffsetFromPointer(geometry.Track, PointerCoordinate(x, y),
+            gesture.GrabOffset, geometry.MinimumThumbLength), continuationCurrent);
     }
 
     internal bool PrepareCapturedPointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
         double x, double y, PointerGeometry currentGeometry)
     {
         VerifyOwnerThread();
-        PointerGesture? gesture = _pointerGesture;
+        PointerGesture? gesture = _pointerOperation?.Gesture;
+        PointerOperation? operation = _pointerOperation;
         if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || gesture.Identity != identity ||
-            gesture.RootStamp != currentRootStamp || gesture.Geometry != currentGeometry ||
+            operation is null || operation.Identity != identity || operation.RootStamp != currentRootStamp ||
+            operation.Geometry != currentGeometry ||
             !IsPointerGestureCurrent(identity, currentRootStamp)) return false;
         if (!gesture.Dragging)
         {
-            _pointerGesture = null;
             gesture.ReleaseOffset = null;
             _pendingPointerRelease = gesture;
             return true;
         }
-        double offset = OffsetFromPointer(gesture.Geometry.Track, PointerCoordinate(x, y), gesture.GrabOffset,
-            gesture.Geometry.MinimumThumbLength);
+        double offset = OffsetFromPointer(operation.Geometry.Track, PointerCoordinate(x, y), gesture.GrabOffset,
+            operation.Geometry.MinimumThumbLength);
         if (!double.IsFinite(offset)) return false;
         gesture.ReleaseOffset = offset;
         _pendingPointerRelease = gesture;
-        _pointerGesture = null;
         return true;
     }
 
@@ -552,8 +544,9 @@ public class ScrollBar : Control
             release.OwnerOperation?.Retire();
             return release;
         }
-        if (_pointerGesture is not { } gesture || gesture.Identity != identity) return null;
-        _pointerGesture = null;
+        PointerOperation? operation = _pointerOperation;
+        if (operation?.Gesture is not { } gesture || gesture.Identity != identity) return null;
+        operation.Gesture = null;
         gesture.ReleaseOffset = null;
         _pendingPointerRelease = gesture;
         gesture.OwnerOperation?.Retire();
@@ -575,7 +568,7 @@ public class ScrollBar : Control
     {
         VerifyOwnerThread();
         if (!ReferenceEquals(_pendingPointerRelease, retired)) return false;
-        if (IsDisposed || !IsAttached || AttachmentVersion != retired.AttachmentVersion || !continuationCurrent())
+        if (IsDisposed || !IsAttached || !continuationCurrent())
         {
             if (ReferenceEquals(_pendingPointerRelease, retired)) _pendingPointerRelease = null;
             return false;
@@ -602,8 +595,13 @@ public class ScrollBar : Control
     internal override void CancelPointerGesture(long identity)
     {
         VerifyOwnerThread();
-        if (_pointerGesture is { } gesture && gesture.Identity == identity)
-        { gesture.OwnerOperation?.Retire(); _pointerGesture = null; }
+        if (_pointerOperation is { Gesture: { } gesture } operation && gesture.Identity == identity)
+        {
+            gesture.OwnerOperation?.Retire();
+            operation.Gesture = null;
+            if (ReferenceEquals(_pendingPointerRelease, gesture)) _pendingPointerRelease = null;
+            return;
+        }
         if (_pendingPointerRelease is { } release && release.Identity == identity)
         { release.OwnerOperation?.Retire(); _pendingPointerRelease = null; }
     }
@@ -611,7 +609,7 @@ public class ScrollBar : Control
     internal bool ConsumePointerGestureRefresh(long identity)
     {
         VerifyOwnerThread();
-        PointerGesture? gesture = _pointerGesture;
+        PointerGesture? gesture = _pointerOperation?.Gesture;
         if (gesture is null || gesture.Identity != identity || !gesture.NeedsRefresh) return false;
         gesture.NeedsRefresh = false;
         return true;
@@ -650,14 +648,14 @@ public class ScrollBar : Control
         bool alt, bool super)
     {
         VerifyOwnerThread();
-        if (!root.HasKeyboardFocus || !ReferenceEquals(root.CurrentFocusedControl, this) || !CanReceiveKeyboardFocus ||
+        if (!root.HasKeyboardFocus || !ReferenceEquals(root.CurrentFocusedControl, this) ||
             !root.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion)) return false;
         ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return true;
-        if (shift || control || alt || super || !Viewport.IsScrollInputEnabled(root) || !KeyPressed(key))
-            return true;
-        if (root.IsFocusedKeyStampCurrentForOwner(stamp)) root.NotifyInputOwnerChanged();
+        if (!root.IsFocusedKeyStampCurrentForOwner(stamp) ||
+            !CanReceiveKeyboardFocus(root, root.GetCompletedBlockLayout())) return true;
+        if (shift || control || alt || super) return true;
+        KeyPressed(key);
         return true;
     }
 
@@ -682,8 +680,8 @@ public class ScrollBar : Control
     private bool ApplyWheel(ControlCoordinator root, double distance)
     {
         if (IsDisposed || !double.IsFinite(distance) || distance == 0) return false;
-        ScrollViewport viewport = Viewport;
-        if (!TryGetInteractivePointerGeometry(root, out _)) return false;
+        ScrollViewport viewport = _viewport;
+        if (!root.IsEnabledForOwner(this) || !root.TryGetScrollBarGeometry(this, out _)) return false;
         double horizontal = Orientation == ScrollBarOrientation.Horizontal ? distance : 0;
         double vertical = Orientation == ScrollBarOrientation.Vertical ? distance : 0;
         if (!viewport.CanScroll(horizontal, vertical)) return false;
@@ -695,11 +693,13 @@ public class ScrollBar : Control
     private bool TryGetInteractivePointerGeometry(ControlCoordinator root, out PointerGeometry geometry)
     {
         geometry = default;
-        return IsEnabled && root.TryGetScrollBarGeometry(this, out geometry) && HasInteractiveTrack(geometry);
+        return root.IsEnabledForOwner(this) && root.TryGetScrollBarGeometry(this, out geometry) && HasInteractiveTrack(geometry);
     }
 
     private bool IsCurrentPointerGesture(PointerGesture? gesture) => gesture is not null &&
-        ReferenceEquals(_pointerGesture, gesture) && !IsDisposed && IsAttached && AttachmentVersion == gesture.AttachmentVersion;
+        _pointerOperation is { } operation && ReferenceEquals(operation.Gesture, gesture) &&
+        operation.Identity == gesture.Identity && !IsDisposed && IsAttached &&
+        AttachmentVersion == operation.Geometry.BarAttachmentVersion;
 
     private bool ApplyPointerOffset(PointerGesture gesture, double offset, Func<bool> continuationCurrent)
     {
@@ -750,10 +750,9 @@ public class ScrollBar : Control
 
     internal override void ReleaseOwnedResources()
     {
-        PointerGesture? active = _pointerGesture;
+        PointerGesture? active = _pointerOperation?.Gesture;
         PointerGesture? pending = _pendingPointerRelease;
         _pointerOperation = null;
-        _pointerGesture = null;
         _pendingPointerRelease = null;
 
         IScrollBarViewportOperation? activeOperation = active?.OwnerOperation;

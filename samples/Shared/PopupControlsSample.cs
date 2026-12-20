@@ -27,6 +27,7 @@ internal sealed class PopupControlsSample
         ScrollPanel Scroll, Button Apply, InputCounts Counts, WheelTotals Wheel);
 
     private readonly Button _open = new("Open popup controls") { Id = "popup-controls-open" };
+    private readonly Button _openGridPopup = new("Open grid popup") { Id = "popup-controls-grid-open" };
     private readonly Label _result = new() { Id = "popup-controls-result", Text = "No controls applied" };
     private readonly TextBox _readback = new() { Id = "popup-controls-readback", IsReadOnly = true, Text = "No controls applied" };
     private int _applyCount;
@@ -42,6 +43,8 @@ internal sealed class PopupControlsSample
         Root.AddChild(_result);
         Root.AddChild(_readback);
         BuildControls(Root, ApplyOrdinary);
+        Size(_openGridPopup, 200, 36);
+        Root.AddChild(_openGridPopup);
     }
 
     internal void Attach(UiWindow window)
@@ -58,6 +61,39 @@ internal sealed class PopupControlsSample
             });
             return content;
         });
+        _openGridPopup.Click += (_, _) => window.TryOpenPopup(_openGridPopup, 360, 240, CreateGridPopupContent);
+    }
+
+    private static UiElement CreateGridPopupContent(AnchoredPopup popup)
+    {
+        var content = new UiElement { Id = "popup-grid-content", Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+
+        var before = new Button("Before grid") { Id = "popup-grid-before" };
+        Size(before, 140, 36);
+
+        var grid = new DataGrid([new DataGridColumn("Name", 150), new DataGridColumn("Value", 150)],
+            [["First", "Second"]]) { Id = "popup-grid" };
+        Size(grid, 310, 100);
+        var status = new Label { Id = "popup-grid-status", Text = "CellChanged 0" };
+        Size(status, 310, 36);
+        int changeCount = 0;
+        grid.CellChanged += (_, args) =>
+        {
+            changeCount++;
+            string column = args.Column == 0 ? "Name" : "Value";
+            status.Text = $"CellChanged {changeCount}: {column}='{args.NewText}'.";
+        };
+
+        var after = new Button("After grid") { Id = "popup-grid-after" };
+        Size(after, 140, 36);
+
+        content.AddChild(before);
+        content.AddChild(grid);
+        content.AddChild(after);
+        content.AddChild(status);
+        return content;
     }
 
     private Controls BuildControls(UiElement parent, Action<Controls> apply)

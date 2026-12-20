@@ -223,6 +223,68 @@ public sealed class CompiledLeafControlCoverageTests
     }
 
     [Test]
+    public void Guide_csharp_scrollviewport_example_scrolls_to_both_document_edges_and_back()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+
+        var row = new UiElement();
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        row.LocalStyle.Set(LayoutProperties.Gap, 4d);
+        row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
+
+        var wrapper = GuideBlock(width: 280, height: 160);
+        wrapper.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(280));
+        var viewport = new ScrollViewport();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+
+        var content = GuideBlock();
+        var document = GuideBlock(width: 360, height: 360);
+        var line = new Label { Id = "log-line", Text = "Build log" };
+        line.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        document.AddChild(line);
+        content.AddChild(document);
+        viewport.AddChild(content);
+
+        var bar = new ScrollBar(viewport) { Id = "bar" };
+        bar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(14));
+        bar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(14));
+        bar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
+        row.AddChild(bar);
+        wrapper.AddChild(viewport);
+        row.AddChild(wrapper);
+        root.AddChild(row);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            measureText: static (text, family, size, wrap, weight, identity) =>
+                new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2));
+        var bounds = new LogicalBounds(0, 0, 564, 160);
+        coordinator.Update(bounds);
+
+        viewport.ScrollTo(double.MaxValue, double.MaxValue);
+        coordinator.Update(bounds);
+        Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((80d, 200d)));
+
+        viewport.ScrollTo(0, 0);
+        coordinator.Update(bounds);
+        Assert.That((viewport.ScrollOffsetX, viewport.ScrollOffsetY), Is.EqualTo((0d, 0d)));
+        Assert.That(root.TryGetLayoutBounds(line, out _), Is.True);
+    }
+
+    private static UiElement GuideBlock(double? width = null, double? height = null)
+    {
+        var element = new UiElement();
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        if (width.HasValue) element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width.Value));
+        if (height.HasValue) element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height.Value));
+        return element;
+    }
+
+    [Test]
     public void Compiled_scrollpanel_rejects_non_positive_viewport_height()
     {
         var description = new CompiledUiDescription(

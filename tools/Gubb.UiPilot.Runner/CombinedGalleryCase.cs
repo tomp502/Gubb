@@ -114,7 +114,17 @@ internal static class CombinedGalleryCase
         await RequireCompositeAsync(window.ById("gallery-property-grid"), "gallery-property-grid", "PropertyGrid", token);
         await SelectControlAsync(window, "scroll-panel", token);
         await RequireCompositeAsync(window.ById("gallery-scroll"), "gallery-scroll", "ScrollPanel", token);
-        await RequireElementAsync(window.ById("gallery-scroll-bar"), "gallery-scroll-bar", "ScrollBar", token);
+        GubbTestElement scrollBar = window.ById("gallery-scroll-bar");
+        await RequireElementAsync(scrollBar, "gallery-scroll-bar", "ScrollBar", token);
+        await scrollBar.ExpectStateAsync(new(Kind: "ScrollBar", Enabled: true), token);
+        GubbTestElement scrollToggle = window.ById("scrollbar-button");
+        await scrollToggle.ClickAsync(token);
+        await window.ById("combined-status").ExpectTextAsync(
+            "ScrollPanel scrolling disabled by the application.", token);
+        await scrollBar.ExpectStateAsync(new(Kind: "ScrollBar", Enabled: false), token);
+        await scrollToggle.ClickAsync(token);
+        await window.ById("combined-status").ExpectTextAsync("ScrollPanel scrolling enabled.", token);
+        await scrollBar.ExpectStateAsync(new(Kind: "ScrollBar", Enabled: true), token);
         await SelectControlAsync(window, "scroll-bar", token);
         await RequireElementAsync(window.ById("gallery-scrollbar"), "gallery-scrollbar", "ScrollBar", token);
 

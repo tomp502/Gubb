@@ -1153,16 +1153,17 @@ public partial class DataGrid : UiElement
     public bool TryCommitEdit()
     {
         VerifyOwnerThread();
-        return TryCommitEditCore(null);
+        return TryCommitEditCore(null, out _);
     }
     internal bool TryCommitEdit(Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(continuationCurrent);
-        return TryCommitEditCore(continuationCurrent);
+        return TryCommitEditCore(continuationCurrent, out _);
     }
-    private bool TryCommitEditCore(Func<bool>? continuationCurrent)
+    private bool TryCommitEditCore(Func<bool>? continuationCurrent, out DraftFocusHandoff? focusHandoff)
     {
+        focusHandoff = null;
         if (_draftCell is not { } draft || _draftText is null) return true;
         if (_validating) return false;
         int row = IndexOf(draft.Row), column = draft.Column;
@@ -1186,7 +1187,7 @@ public partial class DataGrid : UiElement
             draft.Row.Values[column] = value;
             if ((uint)column < (uint)draft.Row.Displays.Length) draft.Row.Displays[column].Text = value;
         }
-        ReplaceDraftWithDisplay(draft.Row, column);
+        ReplaceDraftWithDisplay(draft.Row, column, out focusHandoff);
         SetValidationMessage(string.Empty);
         ApplyCellState(draft.Row, column, IsSelectedCell(draft.Row, column));
         long committedGeneration = _editGeneration;
@@ -1305,9 +1306,16 @@ public partial class DataGrid : UiElement
 
     internal override object? CaptureTabTraversalSnapshot(ControlCoordinator root, HashSet<Control> placed)
     {
-        if (_selected is not null || _draftCell is not null) return null;
+        if (_draftCell is not null || _rows.Count == 0) return null;
+        int row = _lastVisibleFirst;
+        int column = 0;
+        if (_selected is { } selected && IsRowVisible(selected.Row.Index))
+        {
+            row = selected.Row.Index;
+            column = selected.Column;
+        }
         Control? effectiveCell = null;
-        if ((uint)_lastVisibleFirst < (uint)_rows.Count && GetFocusCellTarget(_lastVisibleFirst, 0) is { } candidate &&
+        if ((uint)row < (uint)_rows.Count && GetFocusCellTarget(row, column) is { } candidate &&
             placed.Contains(candidate) && root.IsCurrentUiElementForOwner(candidate) && root.IsEnabledForOwner(candidate) &&
             candidate.IsTabStop)
             effectiveCell = candidate;
@@ -1317,7 +1325,7 @@ public partial class DataGrid : UiElement
     internal override bool TryGetTabTraversalEntry(Control candidate, object snapshot, out TabTraversalEntry? entry)
     {
         entry = null;
-        if (snapshot is not IdleTabTraversalCapture capture || _selected is not null || _draftCell is not null ||
+        if (snapshot is not IdleTabTraversalCapture capture || _draftCell is not null ||
             !OwnsEditor(candidate, out _, out _)) return false;
         if (ReferenceEquals(candidate, capture.EffectiveCell)) entry = new(candidate, candidate);
         return true;
@@ -1325,7 +1333,7 @@ public partial class DataGrid : UiElement
 
     internal override Control CanonicalizeTabTraversalFocus(Control focused, object snapshot) =>
         snapshot is IdleTabTraversalCapture { EffectiveCell: { IsDisposed: false, IsTabStop: true } effectiveCell } &&
-        _selected is null && _draftCell is null &&
+        _draftCell is null &&
         OwnsEditor(focused, out _, out _) ? effectiveCell : focused;
 
     internal Control? PrepareOffscreenTabFocusTarget(ControlCoordinator root,
@@ -1556,11 +1564,8 @@ public partial class DataGrid : UiElement
                 out Control? currentTarget, out long currentAttachment) || !ReferenceEquals(currentTarget, target) ||
             currentAttachment != handoff.FocusAttachment || !ReferenceEquals(completedRootFocus.Focus, target) ||
             completedRootFocus.FocusAttachment != target.AttachmentVersion || target.IsDisposed) return false;
-        if (_pointerFocusHandoff)
-        {
-            handoff.RootFocusCompletion = completedRootFocus;
-            _completedDraftFocusHandoff = handoff;
-        }
+        handoff.RootFocusCompletion = completedRootFocus;
+        if (_pointerFocusHandoff) _completedDraftFocusHandoff = handoff;
         _pointerFocusHandoff = false;
         _draftFocusHandoff = null;
         return true;
@@ -2406,44 +2411,28 @@ public partial class DataGrid : UiElement
                 return true;
             }
 
-            if (!IsSelectedOwnedEditor(target) ||
-                !root.TrySetFocusedControlFromOwner(target, rootIsCurrent,
-                    () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
-                    ControlCoordinator.NumericFocusDisposition.Preserve)) return true;
-            if (startsCellDraft && target is TextBox draftEditor && HasPendingEdit &&
-                TryCapturePendingDraftFocus(source, draftEditor, editGeneration, out object receipt))
-                HoldPendingDraftFocusPublication(receipt, root);
-            root.RevealFocusedControl(target, target.AttachmentVersion);
+            if (!IsSelectedOwnedEditor(target)) return true;
+            bool arrowMove = key is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down;
+            RowState destinationRow = _selected!.Value.Row;
+            int destinationColumn = _selected.Value.Column;
+            if (arrowMove)
+            {
+                if (!FocusAndRevealCell(root, target, destinationRow, destinationColumn, rootIsCurrent,
+                        gridDisableStamp)) return true;
+            }
+            else
+            {
+                if (!root.TrySetFocusedControlFromOwner(target, rootIsCurrent,
+                        () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
+                        ControlCoordinator.NumericFocusDisposition.Preserve)) return true;
+                if (startsCellDraft && target is TextBox draftEditor && HasPendingEdit &&
+                    TryCapturePendingDraftFocus(source, draftEditor, editGeneration, out object receipt))
+                    HoldPendingDraftFocusPublication(receipt, root);
+                root.RevealFocusedControl(target, target.AttachmentVersion);
+            }
         }
         root.NotifyInputOwnerChanged();
         return true;
-    }
-
-    internal bool HandleGridTab(bool backwards, Func<bool> continuationCurrent)
-    {
-        if (_draftCell is null) return false;
-        if (!TryCommitEdit(continuationCurrent)) return true;
-        if (_selected is { } s)
-        {
-            int row = IndexOf(s.Row);
-            int column = s.Column + (backwards ? -1 : 1);
-            if (column < 0)
-            {
-                row--;
-                column = _columns.Count - 1;
-            }
-            else if (column >= _columns.Count)
-            {
-                row++;
-                column = 0;
-            }
-            if ((uint)row < (uint)_rows.Count)
-            {
-                SelectCell(row, column);
-                return true;
-            }
-        }
-        return false;
     }
 
     internal bool HandleGridTabPressed(ControlCoordinator root, Control source, bool backwards,
@@ -2452,54 +2441,104 @@ public partial class DataGrid : UiElement
         if (!OwnsEditor(source, out _, out _) || !AcceptsNativeTab(shortcutModifier, alt, super)) return false;
         if (!root.TryCaptureOwnedInputAdmission(this, source, out ControlCoordinator.OwnedInputAdmission admission) ||
             !OwnsEditor(source, out int sourceRow, out int sourceColumn)) return true;
-        if (!IsSelectedEditor(source)) return _selected is not null || _draftCell is not null;
         if (!HasPendingEdit) return false;
+        if (!IsSelectedEditor(source)) return true;
         if (!root.TryBeginOwnedInput(admission, out ControlCoordinator.DisableRevisionStamp gridDisableStamp,
                 out ControlCoordinator.DisableRevisionStamp sourceDisableStamp, out Func<bool> rootIsCurrent)) return true;
-        long focusRevision = root.KeyboardFocusRevision, inputRevision = root.InputRevision,
-            interactionRevision = root.InteractionGeneration;
 
         long sourceAttachment = source.AttachmentVersion;
         long rowIdentity = GetCellRowIdentity(sourceRow), rowGeneration = _rowGeneration,
             editGeneration = _editGeneration, lockGeneration = GetCellLockGeneration(sourceRow, sourceColumn);
         string? expectedDraftText = PendingDraftText;
-        bool ContinuationCurrent() => rootIsCurrent() &&
-            ((gridDisableStamp.IsCurrent && IsGridCellControl(source) && source.AttachmentVersion == sourceAttachment &&
-                sourceDisableStamp.IsCurrent) ||
-             !HasPendingEdit && IsGridContinuationCurrent(source, rowIdentity, sourceColumn, rowGeneration,
-                editGeneration, lockGeneration, expectedDraftText));
-
-        bool traverse = HandleGridTab(backwards, ContinuationCurrent);
-        if (IsDisposed) return true;
-        if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabled(this)) return true;
-        if (traverse)
+        ControlCoordinator.MenuInputState sourceFocus = root.CaptureMenuInputState();
+        DraftFocusHandoff? handoff = null;
+        bool IsCommittedGridCurrent() => !HasPendingEdit &&
+            IsGridContinuationCurrent(source, rowIdentity, sourceColumn, rowGeneration, editGeneration,
+                lockGeneration, expectedDraftText);
+        bool IsCompletedHandoffCurrent() => handoff?.RootFocusCompletion is { } completion &&
+            root.IsMenuInputStateCurrent(completion) && root.IsKeyboardFocused && root.InputOwnerIsNone &&
+            ReferenceEquals(root.FocusedControlForOwner, handoff.Target) &&
+            root.FocusedAttachmentVersion == handoff.Target.AttachmentVersion;
+        bool ContinuationCurrent()
         {
-            if (SelectedEditor is { } target && !ReferenceEquals(target, root.FocusedControl))
-            {
-                root.TrySetFocusedControlFromOwner(target,
-                    () => gridDisableStamp.IsCurrent && root.KeyboardFocusRevision == focusRevision &&
-                        root.InputRevision == inputRevision && root.InteractionGeneration == interactionRevision,
-                    () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
-                    ControlCoordinator.NumericFocusDisposition.Preserve);
-                root.RevealFocusedControl(target, target.AttachmentVersion);
-            }
-            root.NotifyInputOwnerChanged();
+            if (!gridDisableStamp.IsCurrent || !root.IsEnabled(this)) return false;
+            if (HasPendingEdit)
+                return root.IsMenuInputStateCurrent(sourceFocus) && rootIsCurrent() &&
+                    IsGridCellControl(source) && source.AttachmentVersion == sourceAttachment && sourceDisableStamp.IsCurrent;
+            return IsCommittedGridCurrent() &&
+                (root.IsMenuInputStateCurrent(sourceFocus) || IsCompletedHandoffCurrent());
+        }
+
+        if (!TryCommitEditCore(ContinuationCurrent, out handoff) || handoff is null) return true;
+        if (IsDisposed || !gridDisableStamp.IsCurrent || !root.IsEnabled(this) || !root.EnsureCurrentForInput()) return true;
+
+        if (handoff.RootFocusCompletion is not { } completedFocus || !root.IsMenuInputStateCurrent(completedFocus))
+            return true;
+        if (!root.IsKeyboardFocused || !root.InputOwnerIsNone || !ReferenceEquals(root.FocusedControlForOwner, handoff.Target) ||
+            root.FocusedAttachmentVersion != handoff.Target.AttachmentVersion || handoff.Target.IsDisposed ||
+            handoff.Target.AttachmentVersion != handoff.TargetAttachment) return true;
+        if (handoff.RowGeneration != _rowGeneration || handoff.EditGeneration != _editGeneration || HasPendingEdit ||
+            IndexOf(handoff.Target.Row) < 0 || handoff.RowIdentity != handoff.Target.Row.Identity ||
+            _selected?.Column != handoff.Column || !IsSelectedOwnedEditor(handoff.Target)) return true;
+
+        RowState committedRow = _selected!.Value.Row;
+        int row = IndexOf(committedRow);
+        int column = _selected.Value.Column + (backwards ? -1 : 1);
+        if (column < 0)
+        {
+            row--;
+            column = _columns.Count - 1;
+        }
+        else if (column >= _columns.Count)
+        {
+            row++;
+            column = 0;
+        }
+
+        if ((uint)row >= (uint)_rows.Count)
+        {
+            root.FocusNext(backwards);
             return true;
         }
 
-        if (!HasPendingEdit && root.IsKeyboardFocused && root.InputOwnerIsNone)
-        {
-            root.EnsureCurrentForOwner();
-            if (!IsDisposed && root.IsEnabled(this) && !HasPendingEdit &&
-                CanFinishTabAfterEnsure(root, source, focusRevision) &&
-                SelectedEditor is { } finalTarget && !ReferenceEquals(finalTarget, root.FocusedControl))
-            {
-                if (!TryFocusSelectedCell(root, finalTarget,
-                        () => CanFinishTabAfterEnsure(root, source, focusRevision))) return true;
-                root.RevealFocusedControl(finalTarget, finalTarget.AttachmentVersion);
-            }
-        }
-        return false;
+        RowState destinationRow = _rows[row];
+        if (!SelectCell(row, column, continueAfterSelectionChanged: () =>
+                root.IsMenuInputStateCurrent(completedFocus) && gridDisableStamp.IsCurrent)) return true;
+        if (IsDisposed || !gridDisableStamp.IsCurrent || !root.IsEnabled(this) ||
+            !root.IsMenuInputStateCurrent(completedFocus)) return true;
+        if (!IsSelectedCell(destinationRow, column) || IndexOf(destinationRow) != row ||
+            SelectedEditor is not { } destination || !ReferenceEquals(destination, CurrentCellControl(destinationRow, column)) ||
+            !IsSelectedOwnedEditor(destination) ||
+            !FocusAndRevealCell(root, destination, destinationRow, column,
+                () => root.IsMenuInputStateCurrent(completedFocus), gridDisableStamp)) return true;
+        root.NotifyInputOwnerChanged();
+        return true;
+    }
+
+    private bool FocusAndRevealCell(ControlCoordinator root, Control target, RowState row, int column,
+        Func<bool> sourceCurrent, ControlCoordinator.DisableRevisionStamp gridDisableStamp)
+    {
+        int rowIndex = IndexOf(row);
+        long rowIdentity = row.Identity;
+        long attachment = target.AttachmentVersion;
+        if (rowIndex < 0) return false;
+        bool TargetCurrent() => !IsDisposed && gridDisableStamp.IsCurrent && root.IsEnabled(this) &&
+            rowIndex == IndexOf(row) && row.Identity == rowIdentity && IsSelectedCell(row, column) &&
+            ReferenceEquals(SelectedEditor, target) && target.AttachmentVersion == attachment && !target.IsDisposed &&
+            root.IsDataGridHandoffTargetEligible(this, target);
+
+        if (!TargetCurrent()) return false;
+        ControlCoordinator.MenuInputState completedFocus;
+        if (ReferenceEquals(root.FocusedControlForOwner, target))
+            completedFocus = root.CaptureMenuInputState();
+        else if (!root.TrySetFocusedControlFromOwner(target, sourceCurrent, TargetCurrent,
+                     ControlCoordinator.NumericFocusDisposition.Preserve, out completedFocus)) return false;
+
+        bool DestinationCurrent() => root.IsMenuInputStateCurrent(completedFocus) && TargetCurrent() &&
+            ReferenceEquals(root.FocusedControlForOwner, target) && root.FocusedAttachmentVersion == attachment;
+        if (!root.EnsureCurrentForInput() || !DestinationCurrent()) return false;
+        root.RevealOwnedOperationTarget(target, attachment, DestinationCurrent);
+        return DestinationCurrent();
     }
 
     internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
@@ -2510,17 +2549,6 @@ public partial class DataGrid : UiElement
             ? HandleGridTabPressed(root, focusedPart, shift, shortcut, alt, super)
             : HandleGridKeyPressed(root, focusedPart, key, shift, repeat, shortcut, alt);
     }
-
-    private bool TryFocusSelectedCell(ControlCoordinator root, Control target, Func<bool> continuationCurrent)
-    {
-        return IsSelectedOwnedEditor(target) &&
-            root.TrySetFocusedControlFromOwner(target, continuationCurrent,
-                () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
-                ControlCoordinator.NumericFocusDisposition.Preserve);
-    }
-
-    private bool CanFinishTabAfterEnsure(ControlCoordinator root, Control source, long focusRevision) =>
-        !HasPendingEdit && root.CanFinishOwnedTabAfterEnsure(this, source, focusRevision);
 
     internal bool PointerSelect(GridPointerAction action, Control targetEditor, bool edit, Func<bool> continuationCurrent)
     {
@@ -2659,8 +2687,12 @@ public partial class DataGrid : UiElement
         SetCellStateClass(editor, "datagrid-cell-draft", true);
     }
 
-    private void ReplaceDraftWithDisplay(RowState row, int column)
+    private void ReplaceDraftWithDisplay(RowState row, int column) =>
+        ReplaceDraftWithDisplay(row, column, out _);
+
+    private void ReplaceDraftWithDisplay(RowState row, int column, out DraftFocusHandoff? focusHandoff)
     {
+        focusHandoff = null;
         TextBox? editor = row.DraftEditor;
         if (editor is null || row.DraftColumn != column) return;
         long focusAttachment = editor.AttachmentVersion;
@@ -2673,6 +2705,7 @@ public partial class DataGrid : UiElement
         editor.Dispose();
         DraftFocusHandoff handoff = new(editor, focusAttachment, editor.AttachmentVersion, row.Identity, column,
             _rowGeneration, _editGeneration, row.Displays[column], row.Displays[column].AttachmentVersion);
+        focusHandoff = handoff;
         _draftFocusHandoff = handoff;
         TrackPendingFocusRepair(handoff, editor, focusAttachment);
         ApplyCellState(row, column, IsSelectedCell(row, column));

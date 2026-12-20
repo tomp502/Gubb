@@ -114,8 +114,22 @@ public partial class ScrollPanel : UiElement
         }
     }
 
-    private double GetOuterHeight(double viewportHeight) => CalculateOuterHeight(viewportHeight,
-        _horizontalScrollBar is null ? 0 : GutterMetrics.HorizontalHeight);
+    private double GetOuterHeight(double viewportHeight) => CalculateOuterHeight(viewportHeight, GetHorizontalGutterHeight());
+
+    private double GetHorizontalGutterHeight()
+    {
+        if (_horizontalScrollBar is not { } bar) return 0;
+
+        double barHeight = ResolveOuterThickness(bar, LayoutProperties.Height,
+            _defaultGutterMetrics.HorizontalHeight, horizontal: false);
+        double marginBeforeBar = Math.Max(GetMargin(_viewport, LayoutProperties.MarginBottom),
+            GetMargin(bar, LayoutProperties.MarginTop));
+        return GetMargin(_viewport, LayoutProperties.MarginTop) + marginBeforeBar + barHeight +
+            GetMargin(bar, LayoutProperties.MarginBottom);
+    }
+
+    private static double GetMargin(UiElement element, StyleProperty<double> property) =>
+        element.TryGetEffectiveStyle(property, out EffectiveStyle<double> style) ? style.Value : 0;
 
     private static double CalculateOuterHeight(double viewportHeight, double horizontalGutterHeight)
     {
@@ -161,8 +175,7 @@ public partial class ScrollPanel : UiElement
             value = default;
             return false;
         }
-        double outerHeight = CalculateOuterHeight(viewportHeight,
-            _horizontalScrollBar is null ? 0 : GutterMetrics.HorizontalHeight);
+        double outerHeight = CalculateOuterHeight(viewportHeight, GetHorizontalGutterHeight());
         value = LayoutLength.Pixels(outerHeight);
         return true;
     }

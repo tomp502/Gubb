@@ -22,6 +22,24 @@ internal static class ButtonSemanticsCase
         await count.ExpectTextAsync("Clicks: 2", token);
     }
 
+    internal static async Task RunPostedWorkAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement target = window.ById("posted-work-target");
+        GubbTestElement status = window.ById("posted-work-status");
+
+        await status.ExpectTextAsync("Ready", token);
+        await target.ClickAsync(token);
+        await target.ExpectFocusedAsync(token);
+        await status.ExpectTextAsync("Posted work active", token);
+
+        await window.PressAsync(GubbTestKey.Space, token);
+        await status.ExpectTextAsync("Space accepted while posted work remained; queue drained", token);
+
+        await window.PressAsync(GubbTestKey.Space, token);
+        await status.ExpectTextAsync("Space accepted while idle", token);
+    }
+
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;

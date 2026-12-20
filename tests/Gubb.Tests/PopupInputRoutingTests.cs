@@ -95,6 +95,7 @@ public sealed class PopupInputRoutingTests
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         private readonly UiRoot _root = new();
         private readonly ControlCoordinator _coordinator;
+        private readonly UiElement? _firstContentControl;
         private bool _current = true;
         internal Button Anchor { get; } = new("Open");
         internal TextBox Editor { get; } = new();
@@ -103,8 +104,9 @@ public sealed class PopupInputRoutingTests
         internal AnchoredPopup Handle { get; private set; } = null!;
         internal int BeforeCommitCalls { get; private set; }
 
-        internal AnchoredPopupHarness()
+        internal AnchoredPopupHarness(UiElement? firstContentControl = null)
         {
+            _firstContentControl = firstContentControl;
             Anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             Anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
             Anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
@@ -125,7 +127,7 @@ public sealed class PopupInputRoutingTests
                     Handle = popup;
                     var content = new UiElement();
                     content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-                    content.AddChild(Editor);
+                    content.AddChild(_firstContentControl ?? Editor);
                     content.AddChild(Action);
                     return content;
                 }
@@ -185,6 +187,88 @@ public sealed class PopupInputRoutingTests
         Assert.That(fixture.Session.RouteKey(fixture.Context(), PopupKey.Delete, repeat: false,
             shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
         Assert.That(fixture.Editor.Text, Is.EqualTo("a"));
+    }
+
+    [Test]
+    public void PublicPopupOffersTabToDataGridBeforeMovingToTheNextPopupField()
+    {
+        var grid = new DataGrid([new DataGridColumn("First", 120), new DataGridColumn("Second", 120)],
+            [["one", "two"]]);
+        using var fixture = new AnchoredPopupHarness(grid);
+        fixture.Open();
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        ControlCoordinator popupControls = fixture.Session.Controls!;
+        TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+        Assert.That(popupControls.SetKeyboardTarget(editor), Is.True);
+
+        bool reject = true;
+        grid.CellValidating += (_, args) =>
+        {
+            if (reject) args.Reject("Keep editing.");
+        };
+        editor.Text = "rejected draft";
+        PopupRouteResult rejected = fixture.Session.RouteKey(fixture.Context(), PopupKey.Tab, repeat: false,
+            shift: false, control: false, alt: false, super: false);
+        Assert.That(rejected.Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.TestingDraftText, Is.EqualTo("rejected draft"));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+
+        reject = false;
+        PopupRouteResult internalMove = fixture.Session.RouteKey(fixture.Context(), PopupKey.Tab, repeat: false,
+            shift: false, control: false, alt: false, super: false);
+        Assert.That(internalMove.Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("rejected draft"));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
+
+        Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        TextBox lastEditor = grid.GetFocusCellEditor(0, 1)!;
+        Assert.That(popupControls.SetKeyboardTarget(lastEditor), Is.True);
+        Assert.That(fixture.Session.RouteKey(fixture.Context(), PopupKey.Tab, repeat: false,
+            shift: false, control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(popupControls.FocusedControlForOwner, Is.SameAs(fixture.Action));
+        Control lastCell = grid.GetFocusCellTarget(0, 1)!;
+        Assert.That(fixture.Session.RouteKey(fixture.Context(), PopupKey.Tab, repeat: false,
+            shift: true, control: false, alt: false, super: false).Route, Is.EqualTo(PopupRoute.Consumed));
+        Assert.That(popupControls.FocusedControlForOwner, Is.SameAs(lastCell));
+    }
+
+    [Test]
+    public void PublicPopupCellChangedCanCloseThePopupDuringGridTabCommit()
+    {
+        var grid = new DataGrid([new DataGridColumn("First", 120), new DataGridColumn("Second", 120)],
+            [["one", "two"]]);
+        using var fixture = new AnchoredPopupHarness(grid);
+        fixture.Open();
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        ControlCoordinator popupControls = fixture.Session.Controls!;
+        TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+        Assert.That(popupControls.SetKeyboardTarget(editor), Is.True);
+        editor.Text = "saved before close";
+        int changeCount = 0;
+        string? changedText = null;
+        (int Row, int Column)? selectedWhenChanged = null;
+        grid.CellChanged += (_, args) =>
+        {
+            changeCount++;
+            changedText = args.NewText;
+            selectedWhenChanged = grid.SelectedCell;
+            fixture.Handle.Dismiss();
+        };
+
+        PopupRouteResult result = fixture.Session.RouteKey(fixture.Context(), PopupKey.Tab, repeat: false,
+            shift: false, control: false, alt: false, super: false);
+
+        Assert.That(result.Route, Is.EqualTo(PopupRoute.Cancel));
+        Assert.That(fixture.Session.IsOpen, Is.False);
+        Assert.That(changeCount, Is.EqualTo(1));
+        Assert.That(changedText, Is.EqualTo("saved before close"));
+        Assert.That(selectedWhenChanged, Is.EqualTo((0, 0)));
+        Assert.That(grid.IsDisposed, Is.True);
     }
 
     [Test]
