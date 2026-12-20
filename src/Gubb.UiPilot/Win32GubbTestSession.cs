@@ -1873,11 +1873,6 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException("Latin key input requires an unblocked, focused Win32 DataGrid observation with target keyboard facts.");
 
             GubbTestDataGridState state = ToPublicDataGridState(id, window.Id, rawState);
-            if (window.Id != target.WindowId || state.SessionIdentity != target.SessionIdentity ||
-                state.GridIdentity != target.GridIdentity || state.GridAttachment != target.GridAttachment ||
-                state.RowGeneration != target.RowGeneration)
-                throw new InvalidOperationException("The DataGrid cell or editor identity changed before Latin key input.");
-
             GubbTestDataGridCell targetCell = RequireEditableDataGridDraft(state, target);
 
             return new LatinKeyAdmission(window, state, targetCell, keyboardFacts);
@@ -1886,9 +1881,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
 
     private static bool SameLatinKeyAdmission(LatinKeyAdmission first, LatinKeyAdmission second) =>
         SameDataGridWindow(first.Window, second.Window) &&
-        first.State.SessionIdentity == second.State.SessionIdentity && first.State.WindowId == second.State.WindowId &&
-        first.State.GridIdentity == second.State.GridIdentity && first.State.GridAttachment == second.State.GridAttachment &&
-        first.State.RowGeneration == second.State.RowGeneration && first.State.DraftCell == second.State.DraftCell &&
+        first.State.DraftCell == second.State.DraftCell &&
         first.State.DraftText == second.State.DraftText && first.State.DraftEditorFocused == second.State.DraftEditorFocused &&
         first.State.DraftParked == second.State.DraftParked && first.Cell == second.Cell &&
         first.KeyboardFacts == second.KeyboardFacts;

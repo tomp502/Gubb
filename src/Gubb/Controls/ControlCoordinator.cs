@@ -3817,7 +3817,7 @@ internal sealed class ControlCoordinator : IDisposable
             bool pointerInteractionStarted;
             try
             {
-                pointerInteractionStarted = pointerTarget.BeginPointerInteraction(identity, _interactionGeneration,
+                pointerInteractionStarted = pointerTarget.BeginPointerInteraction(identity,
                     rootStamp, x, y, bounds, rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
                     ownerClickInfo, shift, clip, wordClickSecondClick);
             }
@@ -4394,16 +4394,17 @@ internal sealed class ControlCoordinator : IDisposable
         long releasedPointerGestureIdentity = pointerGestureIdentityBeforeEnsure;
         LogicalBounds releasedPointerGestureBounds = releasedPointerGestureOwner is null
             ? default : GetContentBounds(releasedPointerGestureOwner);
-        bool PointerGestureReleaseAdmission() => releasedPointerGestureOwner is { IsDisposed: false } currentOwner &&
+        bool preparedPointerGestureRelease = false;
+        if (releasedPointerGestureOwner is { IsDisposed: false } releaseOwner &&
             disableStampBeforeEnsure?.IsCurrent == true &&
-            IsCurrentPointerGestureCapture(currentOwner, releasedPointerGestureIdentity, releasedAttachmentVersion,
+            IsCurrentPointerGestureCapture(releaseOwner, releasedPointerGestureIdentity, releasedAttachmentVersion,
                 new(inputRevisionBeforeCleanup, focusRevisionBeforeCleanup), interactionGenerationBeforeCleanup,
-                disableStampBeforeEnsure) && IsCurrent(currentOwner, releasedAttachmentVersion);
-        bool preparedPointerGestureRelease = releasedPointerGestureOwner is not null && disableStampBeforeEnsure?.IsCurrent == true &&
-            releasedPointerGestureOwner.PreparePointerInteractionRelease(releasedPointerGestureIdentity,
-                interactionGenerationBeforeCleanup, releaseInputRevision,
-                new(inputRevisionBeforeCleanup, focusRevisionBeforeCleanup), x, y, releasedPointerGestureBounds,
-                PointerGestureReleaseAdmission);
+                disableStampBeforeEnsure) && IsCurrent(releaseOwner, releasedAttachmentVersion))
+        {
+            preparedPointerGestureRelease = releaseOwner.PreparePointerGestureRelease(releasedPointerGestureIdentity,
+                new(inputRevisionBeforeCleanup, focusRevisionBeforeCleanup),
+                x, y, releasedPointerGestureBounds);
+        }
         _activeButton = null;
         if (pointerGestureCaptureBeforeRelease is { } releasedPointerGestureCapture &&
             IsActivePointerGestureCapture(releasedPointerGestureCapture))
@@ -4461,7 +4462,7 @@ internal sealed class ControlCoordinator : IDisposable
             }
             if (!completedPointerOwner.IsDisposed)
                 completedPointerOwner.CompletePointerInteractionRelease(releasedPointerGestureIdentity, x, y,
-                    interactionGenerationBeforeCleanup, currentWordBounds, () => disableStampBeforeEnsure?.IsCurrent == true &&
+                    currentWordBounds, () => disableStampBeforeEnsure?.IsCurrent == true &&
                         PointerGestureReleaseCurrent(completedPointerOwner) && IsCurrent(completedPointerOwner, releasedAttachmentVersion));
             if (completedPointerOwner.HasPointerWordClickCandidate && PointerGestureReleaseCurrent(completedPointerOwner) &&
                 _keyboardFocused && ReferenceEquals(_focusedControl, completedPointerOwner) &&

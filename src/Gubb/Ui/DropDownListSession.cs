@@ -173,7 +173,7 @@ internal sealed class DropDownListSession : IPopupSession
     public bool CanContinueContentInput(PopupOperationContext context)
     {
         if (!IsModal || !KeepsAnchorEditorFocus || _request is null || _owner is null || _busy) return false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         return facts.HostAlive && facts.AcceptingInput && facts.KeyboardFocused && !facts.NativeGestureActive &&
             !facts.NativeInputBlocked && facts.MainCoordinatorCurrent && IsCurrent(context, checkFocus: true);
     }
@@ -362,7 +362,7 @@ internal sealed class DropDownListSession : IPopupSession
         bool opened = false;
         try
         {
-            if (!IsOpeningAdmissionCurrent(context, request, out PopupHostFacts facts)) return PopupOpenResult.Unavailable;
+            if (!IsOpeningAdmissionCurrent(context, request, out OverlayHostFacts facts)) return PopupOpenResult.Unavailable;
             if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent ||
                 facts.NativeGestureActive || facts.NativeInputBlocked) return PopupOpenResult.Unavailable;
             if (ChoiceCount(_owner) == 0) return PopupOpenResult.NoItems;
@@ -445,7 +445,7 @@ internal sealed class DropDownListSession : IPopupSession
             PopupKey.Up or PopupKey.Down or PopupKey.Home or PopupKey.End)
             ResetTypeAhead();
         if (!ObserveBeforeInput(context)) return new(PopupRoute.Consumed);
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent)
             return new(PopupRoute.Consumed);
         if (KeepsAnchorEditorFocus && key == PopupKey.Down && !repeat && alt && !shift && !control && !super)
@@ -509,7 +509,7 @@ internal sealed class DropDownListSession : IPopupSession
                 typeAheadRevision, prefix, lastInputAt) || !observed)
             return new(PopupRoute.Consumed);
 
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!PageRouteStateCurrent(controls, owner, request, rows, choices, viewport, column, root, grid,
                 sessionVersion, anchorIndex, tentativeRevision,
                 typeAheadRevision, prefix, lastInputAt) ||
@@ -611,7 +611,7 @@ internal sealed class DropDownListSession : IPopupSession
         {
             if (context is null || !ObserveBeforeInput(context) || !KeepsAnchorEditorFocus)
                 return new(PopupRoute.Consumed);
-            PopupHostFacts suggestionFacts = context.ReadHostFacts();
+            OverlayHostFacts suggestionFacts = context.ReadHostFacts();
             return suggestionFacts.HostAlive && suggestionFacts.AcceptingInput && suggestionFacts.KeyboardFocused &&
                 !suggestionFacts.NativeGestureActive && !suggestionFacts.NativeInputBlocked && suggestionFacts.MainCoordinatorCurrent
                 ? new(PopupRoute.ContinueContent) : new(PopupRoute.Consumed);
@@ -639,7 +639,7 @@ internal sealed class DropDownListSession : IPopupSession
         if (request is null || !TextRouteStateCurrent(controls, owner, request, sessionVersion, anchor, tentativeRevision,
                 oldInputRevision, oldPrefix, oldLastInputAt)) return new(PopupRoute.Consumed);
         if (!observed) return new(PopupRoute.Consumed);
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!TextRouteStateCurrent(controls, owner, request, sessionVersion, anchor, tentativeRevision,
                 oldInputRevision, oldPrefix, oldLastInputAt) ||
             !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused || facts.NativeGestureActive ||
@@ -1089,7 +1089,7 @@ internal sealed class DropDownListSession : IPopupSession
     }
 
     private bool IsOpeningAdmissionCurrent(PopupOperationContext context, PopupOpenRequest request,
-        out PopupHostFacts facts)
+        out OverlayHostFacts facts)
     {
         facts = default;
         if (_disposed || _cancelRequested || !ReferenceEquals(_request, request) || !ReferenceEquals(_owner, request.Owner) ||
@@ -1117,7 +1117,7 @@ internal sealed class DropDownListSession : IPopupSession
         if (!coordinator.HasCompletedObservationLayout &&
             (!coordinator.EnsureCurrentForInput() || !coordinator.HasCompletedObservationLayout)) return false;
         if (!SessionCurrent()) return false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (continuation is not null && !continuation()) return false;
         return SessionCurrent() && facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent &&
             facts.GeometryRevision == _geometryRevision && (!requireKeyboardFocus || facts.KeyboardFocused) &&
@@ -1141,7 +1141,7 @@ internal sealed class DropDownListSession : IPopupSession
         if (_disposed || _cancelRequested || owner is null || request is null || request.IsCancelled ||
             !ReferenceEquals(owner, request.Owner) || !ReferenceEquals(context.MainCoordinator, request.Coordinator) ||
             !ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator)) return false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (continuation is not null && !continuation()) return false;
         if (_disposed || _cancelRequested || !ReferenceEquals(_owner, owner) || !ReferenceEquals(_request, request) ||
             !ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator) || request.IsCancelled || owner.IsDisposed ||
@@ -1164,7 +1164,7 @@ internal sealed class DropDownListSession : IPopupSession
 
     private bool IsHostAlive(PopupOperationContext context)
     {
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         return facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent &&
             ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator);
     }
@@ -1348,7 +1348,7 @@ internal sealed class DropDownListSession : IPopupSession
         PopupOpenRequest? request = _request;
         if (!_suspendedMainFocus) return IsHostCurrent(context);
         _suspendedMainFocus = false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         bool hostOwnsFocus = facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent && facts.KeyboardFocused &&
             ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator);
         if (!hostOwnsFocus) return false;

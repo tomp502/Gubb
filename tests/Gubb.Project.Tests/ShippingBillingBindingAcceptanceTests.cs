@@ -5093,6 +5093,144 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Message_box_action_row_remeasures_auto_minimum_height_when_hover_changes_without_resizing()
+    {
+        var styles = new StyleSheet([
+            new StyleRule(".gubb-message-dialog-actions:hover",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MinHeight,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(80))))
+        ]);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.TryShowMessageBox(
+                new UiMessageBoxOptions("Row state", "Keep the message viewport beside the actions.",
+                    UiMessageBoxKind.Information, [new UiPromptAction("ok", "OK")], "ok", "ok", [styles]), _ => { }),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow child, out _, out _), Is.True);
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement actionRow = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-actions"));
+            Button action = actionRow.Children.OfType<Button>().Single();
+            ScrollPanel message = UiNode.EnumerateAllElements(child.Content.Root).OfType<ScrollPanel>().Single();
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox initialRow), Is.True);
+            Assert.That(initialRow.BorderBox.Height, Is.LessThan(80));
+            double initialMinimumHeight = child.EffectiveMinimumContentHeight!.Value;
+            double initialViewportHeight = message.ViewportHeight;
+            WindowGeometry initialGeometry = child.Geometry!;
+            double pointerX = initialRow.BorderBox.X + initialRow.BorderBox.Width / 2;
+            double pointerY = initialRow.BorderBox.Y + initialRow.BorderBox.Height / 2;
+
+            child.HandleInput(coordinator => coordinator.PointerMoved(pointerX, pointerY));
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(actionRow.TryGetEffectiveStyle(LayoutProperties.MinHeight,
+                out EffectiveStyle<LayoutLength> hoveredMinimum), Is.True);
+            Assert.That(hoveredMinimum.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(hoveredMinimum.Value, Is.EqualTo(LayoutLength.Pixels(80)));
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox hoveredRow), Is.True);
+            Assert.That(hoveredRow.BorderBox.Height, Is.EqualTo(80).Within(0.01));
+            Assert.That(child.Content.Root.TryGetLayoutBounds(action, out LayoutBox hoveredAction), Is.True);
+            Assert.That(hoveredAction.BorderBox.Y, Is.GreaterThanOrEqualTo(hoveredRow.ContentBox.Y));
+            Assert.That(hoveredAction.BorderBox.Bottom, Is.LessThanOrEqualTo(hoveredRow.ContentBox.Bottom));
+            Assert.That(message.ViewportHeight, Is.LessThan(initialViewportHeight));
+            Assert.That(child.EffectiveMinimumContentHeight, Is.GreaterThan(initialMinimumHeight));
+            Assert.That(child.Geometry!.ContentBounds, Is.EqualTo(initialGeometry.ContentBounds),
+                "The hover state changes while the message window keeps the same content size.");
+            double hoveredViewportHeight = message.ViewportHeight;
+            double hoveredMinimumHeight = child.EffectiveMinimumContentHeight!.Value;
+
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox repeatedRow), Is.True);
+            Assert.That(repeatedRow.BorderBox, Is.EqualTo(hoveredRow.BorderBox));
+            Assert.That(message.ViewportHeight, Is.EqualTo(hoveredViewportHeight).Within(0.01));
+            Assert.That(child.EffectiveMinimumContentHeight, Is.EqualTo(hoveredMinimumHeight).Within(0.01));
+
+            child.HandleInput(coordinator => coordinator.PointerMoved(-8, -8));
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(actionRow.TryGetEffectiveStyle(LayoutProperties.MinHeight,
+                out EffectiveStyle<LayoutLength> restoredMinimum), Is.True);
+            Assert.That(restoredMinimum.Value.IsAuto, Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox restoredRow), Is.True);
+            Assert.That(restoredRow.BorderBox.Height, Is.EqualTo(initialRow.BorderBox.Height).Within(0.01));
+            Assert.That(message.ViewportHeight, Is.EqualTo(initialViewportHeight).Within(0.01));
+            Assert.That(child.EffectiveMinimumContentHeight, Is.EqualTo(initialMinimumHeight).Within(0.01));
+            Assert.That(child.Geometry!.ContentBounds, Is.EqualTo(initialGeometry.ContentBounds));
+            child.RequestClose();
+        });
+    }
+
+    [Test]
+    public void Message_box_action_row_keeps_authored_height_limits_during_state_changes()
+    {
+        var styles = new StyleSheet([
+            new StyleRule(".gubb-message-dialog-actions",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(48))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MinHeight,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(56))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MaxHeight,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(72)))),
+            new StyleRule(".gubb-message-dialog-actions:hover",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(96))))
+        ]);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.TryShowMessageBox(
+                new UiMessageBoxOptions("Authored row size", "The authored row limits remain active.",
+                    UiMessageBoxKind.Information, [new UiPromptAction("ok", "OK")], "ok", "ok", [styles]), _ => { }),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow child, out _, out _), Is.True);
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement actionRow = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-actions"));
+            ScrollPanel message = UiNode.EnumerateAllElements(child.Content.Root).OfType<ScrollPanel>().Single();
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox initialRow), Is.True);
+            Assert.That(initialRow.BorderBox.Height, Is.EqualTo(56).Within(0.01),
+                "The authored minimum exceeds the 48px row height.");
+            Assert.That(actionRow.TryGetEffectiveStyle(LayoutProperties.MinHeight,
+                out EffectiveStyle<LayoutLength> authoredMinimum), Is.True);
+            Assert.That(authoredMinimum.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(authoredMinimum.Value, Is.EqualTo(LayoutLength.Pixels(56)));
+            Assert.That(actionRow.TryGetEffectiveStyle(LayoutProperties.MaxHeight,
+                out EffectiveStyle<LayoutLength> authoredMaximum), Is.True);
+            Assert.That(authoredMaximum.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(authoredMaximum.Value, Is.EqualTo(LayoutLength.Pixels(72)));
+            Assert.That(actionRow.TryGetEffectiveStyle(LayoutProperties.Height,
+                out EffectiveStyle<LayoutLength> authoredHeight), Is.True);
+            Assert.That(authoredHeight.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(authoredHeight.Value, Is.EqualTo(LayoutLength.Pixels(48)));
+            double initialMinimumHeight = child.EffectiveMinimumContentHeight!.Value;
+            double initialViewportHeight = message.ViewportHeight;
+            double pointerX = initialRow.BorderBox.X + initialRow.BorderBox.Width / 2;
+            double pointerY = initialRow.BorderBox.Y + initialRow.BorderBox.Height / 2;
+
+            child.HandleInput(coordinator => coordinator.PointerMoved(pointerX, pointerY));
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(actionRow.TryGetEffectiveStyle(LayoutProperties.Height,
+                out EffectiveStyle<LayoutLength> hoveredHeight), Is.True);
+            Assert.That(hoveredHeight.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(hoveredHeight.Value, Is.EqualTo(LayoutLength.Pixels(96)));
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox hoveredRow), Is.True);
+            Assert.That(hoveredRow.BorderBox.Height, Is.EqualTo(72).Within(0.01),
+                "The authored maximum clamps the 96px state height.");
+            Assert.That(message.ViewportHeight, Is.LessThan(initialViewportHeight));
+            Assert.That(child.EffectiveMinimumContentHeight, Is.GreaterThan(initialMinimumHeight));
+
+            child.HandleInput(coordinator => coordinator.PointerMoved(-8, -8));
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox restoredRow), Is.True);
+            Assert.That(restoredRow.BorderBox.Height, Is.EqualTo(56).Within(0.01));
+            Assert.That(message.ViewportHeight, Is.EqualTo(initialViewportHeight).Within(0.01));
+            Assert.That(child.EffectiveMinimumContentHeight, Is.EqualTo(initialMinimumHeight).Within(0.01));
+            child.RequestClose();
+        });
+    }
+
+    [Test]
     public void Prompt_card_uses_author_styles_then_restores_inherited_font_and_framework_layout_defaults()
     {
         static T ReadStyle<T>(UiElement element, StyleProperty<T> property, StyleOrigin origin)

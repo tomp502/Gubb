@@ -437,15 +437,6 @@ public class ScrollBar : Control
                 gesture.OwnerOperation.IsCurrent(rootStamp.InputRevision, rootStamp.FocusRevision, identity));
     }
 
-    internal override bool BeginPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
-        LogicalBounds track, Func<bool> continuationCurrent, PointerClickInfo? clickInfo = null, bool extendSelection = false,
-        LogicalBounds? clip = null)
-    {
-        var geometry = new PointerGeometry(track, clip ?? track, default, default, Extent, ViewportLength,
-            CaptureMinimumThumbLength(), Orientation, AttachmentVersion, Viewport.AttachmentVersion);
-        return BeginCapturedPointerGesture(identity, rootStamp, x, y, geometry, null, continuationCurrent);
-    }
-
     internal bool BeginPointerGestureAfterActivePath(long identity, InputPressRootStamp rootStamp, double x, double y,
         PointerGeometry geometry, Func<bool> continuationCurrent)
     {
@@ -515,19 +506,6 @@ public class ScrollBar : Control
         return true;
     }
 
-    internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds track, Func<bool> continuationCurrent)
-    {
-        VerifyOwnerThread();
-        PointerGesture? gesture = _pointerGesture;
-        if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || gesture.Identity != identity ||
-            gesture.RootStamp != currentRootStamp || !IsPointerGestureCurrent(identity, currentRootStamp) || !continuationCurrent()) return false;
-        if (!gesture.Dragging) return true;
-        return ApplyPointerOffset(gesture, OffsetFromPointer(track, PointerCoordinate(x, y), gesture.GrabOffset,
-                gesture.Geometry.MinimumThumbLength),
-            continuationCurrent);
-    }
-
     internal bool UpdateCapturedPointerGesture(long identity, InputPressRootStamp currentRootStamp, double x, double y,
         PointerGeometry currentGeometry, Func<bool> continuationCurrent)
     {
@@ -539,28 +517,6 @@ public class ScrollBar : Control
         return ApplyPointerOffset(gesture, OffsetFromPointer(gesture.Geometry.Track, PointerCoordinate(x, y), gesture.GrabOffset,
                 gesture.Geometry.MinimumThumbLength),
             continuationCurrent);
-    }
-
-    internal override bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
-        double x, double y, LogicalBounds track)
-    {
-        VerifyOwnerThread();
-        PointerGesture? gesture = _pointerGesture;
-        if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || gesture.Identity != identity ||
-            gesture.RootStamp != currentRootStamp || !IsPointerGestureCurrent(identity, currentRootStamp)) return false;
-        if (!gesture.Dragging)
-        {
-            _pointerGesture = null;
-            gesture.ReleaseOffset = null;
-            _pendingPointerRelease = gesture;
-            return true;
-        }
-        double offset = OffsetFromPointer(track, PointerCoordinate(x, y), gesture.GrabOffset, gesture.Geometry.MinimumThumbLength);
-        if (!double.IsFinite(offset)) return false;
-        gesture.ReleaseOffset = offset;
-        _pendingPointerRelease = gesture;
-        _pointerGesture = null;
-        return true;
     }
 
     internal bool PrepareCapturedPointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,

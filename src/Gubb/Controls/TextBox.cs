@@ -734,7 +734,7 @@ public class TextBox : Control
         TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent) =>
         PrepareGeometry(bounds, prepareTextBox, rootCurrent);
 
-    internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
+    internal override bool BeginPointerInteraction(long identity,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
         Func<LogicalBounds> resolveCurrentBounds,
@@ -750,12 +750,6 @@ public class TextBox : Control
         PublishSelectionChanged(selectionChange);
         return gestureCurrent();
     }
-
-    internal override bool BeginPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
-        LogicalBounds bounds, Func<bool> continuationCurrent, PointerClickInfo? clickInfo = null,
-        bool extendSelection = false, LogicalBounds? clip = null) =>
-        BeginTextPointerGesture(identity, rootStamp, x, y, bounds, continuationCurrent, clickInfo,
-            extendSelection, clip, false);
 
     private bool BeginTextPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
         LogicalBounds bounds, Func<bool> continuationCurrent, PointerClickInfo? clickInfo,
@@ -835,7 +829,6 @@ public class TextBox : Control
         int previousAnchor = _anchor, previousCaret = _caret;
         PointerMove(x, bounds);
         UpdateWordClickPress(identity, x, y, previousAnchor != _anchor || previousCaret != _caret);
-        gesture = gesture with { ControlInputRevision = _inputRevision };
         gesture = gesture with
         {
             ControlInputRevision = _inputRevision,
@@ -849,9 +842,6 @@ public class TextBox : Control
         PointerUp();
         return true;
     }
-
-    internal override bool CompletePointerGesture(long identity, Func<bool> continuationCurrent) =>
-        CompleteTextPointerGesture(identity, continuationCurrent, 0, 0, null);
 
     private void UpdateWordClickPress(long identity, double x, double y, bool selectionChanged)
     {
@@ -914,7 +904,6 @@ public class TextBox : Control
         return candidate;
     }
     internal override bool CompletePointerInteractionRelease(long identity, double x, double y,
-        long pressInteractionGeneration,
         LogicalBounds? currentWordBounds, Func<bool> completionCurrent) =>
         CompleteTextPointerGesture(identity, completionCurrent, x, y, currentWordBounds);
     internal void InvalidateWordClickCandidate()

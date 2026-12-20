@@ -40,12 +40,12 @@ internal static class MessageBoxCase
     private static async Task<GubbTestReceipt> RunOwnedChildScriptAsync(string executable,
         Action<GubbTestReceipt> writeReceipt, CancellationToken token, bool wayland, bool directChildProof)
     {
+        GubbTestReceipt unexpected;
         try
         {
-            _ = await GubbTest.RunAsync(executable,
+            unexpected = await GubbTest.RunAsync(executable,
                 (app, caseToken) => RunScriptAsync(app, caseToken, wayland, directChildProof),
                 TestOptions(wayland), token).ConfigureAwait(false);
-            throw new InvalidOperationException("The stale dialog button locator unexpectedly completed successfully.");
         }
         catch (Exception error)
         {
@@ -54,6 +54,10 @@ internal static class MessageBoxCase
             RequireExpectedStaleRefusal(failedReceipt, writeReceipt, wayland, directChildProof);
             return failedReceipt;
         }
+
+        var unexpectedSuccess = new InvalidOperationException("The stale dialog button locator unexpectedly completed successfully.");
+        GubbTest.AttachReceipt(unexpectedSuccess, unexpected);
+        throw unexpectedSuccess;
     }
 
     internal static async Task<GubbTestReceipt> RunCaptionAsync(string executable, string[] childArguments,
@@ -67,12 +71,12 @@ internal static class MessageBoxCase
         RequireCaptionCloseSuccess(positive, expectedRenderer);
         writeReceipt(positive);
 
+        GubbTestReceipt unexpected;
         try
         {
-            _ = await GubbTest.RunAsync(executable,
+            unexpected = await GubbTest.RunAsync(executable,
                 (app, caseToken) => RunCaptionStaleScriptAsync(app, expectedRenderer, caseToken),
                 options, token).ConfigureAwait(false);
-            throw new InvalidOperationException("The stale owned MessageBox caption locator unexpectedly completed successfully.");
         }
         catch (Exception error)
         {
@@ -89,6 +93,10 @@ internal static class MessageBoxCase
             }
             return failedReceipt;
         }
+
+        var unexpectedSuccess = new InvalidOperationException("The stale owned MessageBox caption locator unexpectedly completed successfully.");
+        GubbTest.AttachReceipt(unexpectedSuccess, unexpected);
+        throw unexpectedSuccess;
     }
 
     private static async Task RunCaptionScriptAsync(GubbTestApp app, string expectedRenderer, CancellationToken token)
@@ -169,7 +177,11 @@ internal static class MessageBoxCase
                 !step.ObservedText.Contains("capture=retired; token-retirement=acknowledged", StringComparison.Ordinal)) ||
             !receipt.CloseRequested || receipt.ForcedTermination || receipt.ChildExitCode != 0 ||
             receipt.CleanupErrors.Count != 0)
-            throw new InvalidOperationException($"The owned MessageBox caption-close receipt did not report two clean {expectedRenderer} actions with matching identity.");
+        {
+            var error = new InvalidOperationException($"The owned MessageBox caption-close receipt did not report two clean {expectedRenderer} actions with matching identity.");
+            GubbTest.AttachReceipt(error, receipt);
+            throw error;
+        }
     }
 
     private static void AssertCaptionOwnedDialogFacts(GubbTestOwnedDialogInputFacts facts)
@@ -188,15 +200,20 @@ internal static class MessageBoxCase
             step.Error != ExpectedCaptionStaleError || step.AttemptedInputEvents != 0 ||
             step.InsertedInputEvents != 0 || !receipt.CloseRequested || receipt.ForcedTermination ||
             receipt.ChildExitCode != 0 || receipt.CleanupErrors.Count != 0)
-            throw new InvalidOperationException("The owned MessageBox stale caption-close receipt did not refuse before native input.");
+        {
+            var error = new InvalidOperationException("The owned MessageBox stale caption-close receipt did not refuse before native input.");
+            GubbTest.AttachReceipt(error, receipt);
+            throw error;
+        }
     }
 
     private static async Task<GubbTestReceipt> RunBlockedOwnerProbeAsync(string executable, CancellationToken token,
         bool wayland, bool directChildProof)
     {
+        GubbTestReceipt unexpected;
         try
         {
-            _ = await GubbTest.RunAsync(executable,
+            unexpected = await GubbTest.RunAsync(executable,
                 (app, caseToken) => RunBlockedOwnerScriptAsync(app, caseToken, wayland, directChildProof),
                 TestOptions(wayland), token).ConfigureAwait(false);
         }
@@ -206,7 +223,10 @@ internal static class MessageBoxCase
             if (receipt is null) throw;
             return receipt;
         }
-        throw new InvalidOperationException("The blocked Gubb owner unexpectedly admitted a Help-header click.");
+
+        var unexpectedSuccess = new InvalidOperationException("The blocked Gubb owner unexpectedly admitted a Help-header click.");
+        GubbTest.AttachReceipt(unexpectedSuccess, unexpected);
+        throw unexpectedSuccess;
     }
 
     private static GubbTestOptions TestOptions(bool wayland) => new()
@@ -355,7 +375,11 @@ internal static class MessageBoxCase
         if (receipt.ChildExitCode != 0) failed.Add("the child did not exit cleanly");
         if (receipt.CleanupErrors.Count != 0) failed.Add("cleanup reported errors");
         if (failed.Count != 0)
-            throw new InvalidOperationException("The Gubb-blocked owner receipt failed these checks: " + string.Join("; ", failed));
+        {
+            var error = new InvalidOperationException("The Gubb-blocked owner receipt failed these checks: " + string.Join("; ", failed));
+            GubbTest.AttachReceipt(error, receipt);
+            throw error;
+        }
     }
 
     private static void RequireExpectedStaleRefusal(GubbTestReceipt receipt,
@@ -411,7 +435,9 @@ internal static class MessageBoxCase
         if (failed.Count != 0)
         {
             writeUnexpectedReceipt(receipt);
-            throw new InvalidOperationException("The message-box stale-refusal receipt failed these checks: " + string.Join("; ", failed));
+            var error = new InvalidOperationException("The message-box stale-refusal receipt failed these checks: " + string.Join("; ", failed));
+            GubbTest.AttachReceipt(error, receipt);
+            throw error;
         }
     }
 

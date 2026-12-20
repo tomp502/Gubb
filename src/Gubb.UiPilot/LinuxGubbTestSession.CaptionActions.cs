@@ -702,18 +702,9 @@ internal sealed partial class LinuxGubbTestSession
 
     private void RethrowAfterPointerCleanup(Exception primary, ActionAttempt attempt)
     {
-        if (input.IsPointerButtonDown)
-        {
-            try
-            {
-                lock (InputGate)
-                    input.PointerUp((attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
-            }
-            catch (Exception cleanup)
-            {
-                throw new AggregateException("The Wayland caption action and its pointer release both failed.", primary, cleanup);
-            }
-        }
+        Exception? failure = ReleasePointerIfHeld(attempt, primary);
+        if (!ReferenceEquals(failure, primary))
+            throw failure!;
 
         System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(primary).Throw();
     }

@@ -86,7 +86,7 @@ public sealed partial class UiWindow
         ControlCoordinator coordinator = _coordinator!;
         UiGeometrySnapshot geometry = _geometry!;
         return new(coordinator, geometry.Public.ContentBounds, _interactionGeometryRevision,
-            () => { PopupHostFacts facts = ReadPopupHostFacts(); return facts with { MainCoordinatorCurrent = ReferenceEquals(_coordinator, coordinator) && facts.MainCoordinatorCurrent }; },
+            () => ReadWindowHostFacts(coordinator),
             () => { if (_state == UiWindowState.Open && ReferenceEquals(_coordinator, coordinator) && _geometry is { } current) UpdateCoordinator(current.Public.ContentBounds); },
             () => EndOwnedMenuNativeOwnership(session), () => _native?.Invalidate(),
             () => RetirePopupBeforeSelectionCommit(session));
@@ -668,15 +668,6 @@ public sealed partial class UiWindow
             _state != UiWindowState.Open || _coordinator is null || _geometry is null) return false;
         try { return commit(); }
         finally { CompletePopupCommit(session, captureGeneration); }
-    }
-
-    private PopupHostFacts ReadPopupHostFacts()
-    {
-        UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
-        return new(facts.HostAlive && _state == UiWindowState.Open && !_interactionsStopped && !_context.IsRetained,
-            _state == UiWindowState.Open && facts.Active && !_interactionsStopped && !_context.IsRetained,
-            facts.KeyboardFocused, facts.NativeGestureActive, facts.NativeInputBlocked,
-            _coordinator is not null, _interactionGeometryRevision);
     }
 
 }

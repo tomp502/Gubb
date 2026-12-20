@@ -200,16 +200,27 @@ internal static class DesignerWorkspaceCase
                 expectedHtml = editedHtml;
             }, options, token);
 
-            RequireNormalClose(first, firstGeometry, "The saved Rating workspace did not end with an ordinary close.");
-            if (expectedHtml is null)
-                throw new InvalidDataException("The Rating source was not captured before Save.");
-            string savedHtml = expectedHtml;
-            string savedRatingId = ratingId ?? throw new InvalidDataException("The inserted Rating ID was not retained through Save.");
-            byte[] expectedBytes = Encoding.UTF8.GetBytes(savedHtml);
-            RequireBytes(htmlPath, expectedBytes, "Saved HTML bytes did not match the exact edited Rating source.");
-            var savedMarkup = ReadRatingMarkup(savedHtml);
-            if (savedMarkup.Id != savedRatingId || savedMarkup.Value != "4" || savedMarkup.Maximum != "7")
-                throw new InvalidDataException("The saved Rating bytes did not contain its edited kind, ID, score and maximum.");
+            string savedHtml;
+            string savedRatingId;
+            byte[] expectedBytes;
+            try
+            {
+                RequireNormalClose(first, firstGeometry, "The saved Rating workspace did not end with an ordinary close.");
+                if (expectedHtml is null)
+                    throw new InvalidDataException("The Rating source was not captured before Save.");
+                savedHtml = expectedHtml;
+                savedRatingId = ratingId ?? throw new InvalidDataException("The inserted Rating ID was not retained through Save.");
+                expectedBytes = Encoding.UTF8.GetBytes(savedHtml);
+                RequireBytes(htmlPath, expectedBytes, "Saved HTML bytes did not match the exact edited Rating source.");
+                var savedMarkup = ReadRatingMarkup(savedHtml);
+                if (savedMarkup.Id != savedRatingId || savedMarkup.Value != "4" || savedMarkup.Maximum != "7")
+                    throw new InvalidDataException("The saved Rating bytes did not contain its edited kind, ID, score and maximum.");
+            }
+            catch (Exception error)
+            {
+                GubbTest.AttachReceipt(error, first);
+                throw;
+            }
             emitReceipt(first);
 
             GubbTestWindowGeometry? reopenedGeometry = null;
@@ -234,8 +245,16 @@ internal static class DesignerWorkspaceCase
                 RequireBytes(htmlPath, expectedBytes, "Reopening Designer changed the saved Rating bytes.");
             }, options, token);
 
-            RequireNormalClose(reopened, reopenedGeometry, "The reopened Rating workspace did not end with an ordinary close.");
-            RequireBytes(htmlPath, expectedBytes, "The reopened Designer changed the saved Rating bytes.");
+            try
+            {
+                RequireNormalClose(reopened, reopenedGeometry, "The reopened Rating workspace did not end with an ordinary close.");
+                RequireBytes(htmlPath, expectedBytes, "The reopened Designer changed the saved Rating bytes.");
+            }
+            catch (Exception error)
+            {
+                GubbTest.AttachReceipt(error, reopened);
+                throw;
+            }
             return reopened;
         }
         finally

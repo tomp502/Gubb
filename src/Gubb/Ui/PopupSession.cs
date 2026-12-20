@@ -11,10 +11,10 @@ internal enum PopupRoute { ContinueContent, Consumed, Cancel, CancelContinueTab,
 internal readonly record struct PopupRouteResult(PopupRoute Route);
 internal readonly record struct PopupWheelDelta(double Horizontal, double Vertical, PointerWheelDeltaUnit Unit);
 internal enum PopupOpenResult { Opened, Busy, Unavailable, InvalidOwner, NoItems, InsufficientRoom }
-internal readonly record struct PopupHostFacts(bool HostAlive, bool AcceptingInput, bool KeyboardFocused,
+internal readonly record struct OverlayHostFacts(bool HostAlive, bool AcceptingInput, bool KeyboardFocused,
     bool NativeGestureActive, bool NativeInputBlocked, bool MainCoordinatorCurrent, long GeometryRevision);
 internal sealed record PopupOperationContext(ControlCoordinator MainCoordinator, LogicalBounds ContentBounds,
-    long GeometryRevision, Func<PopupHostFacts> ReadHostFacts, Action UpdateMainLayout,
+    long GeometryRevision, Func<OverlayHostFacts> ReadHostFacts, Action UpdateMainLayout,
     Action EndNativeOwnership, Action RequestRepaint, Action BeforeSelectionCommit);
 
 internal interface IPopupSession : IDisposable

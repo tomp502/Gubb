@@ -999,10 +999,9 @@ public static partial class GubbTestHost
                 if (token.IsCancellationRequested) return;
                 try
                 {
-                    if (request.AnchoredPopupRootIdentity is not null &&
-                        GubbTestHost.ValidateRequestFields(request) is { } popupRequestError)
+                    if (request.AnchoredPopupRootIdentity is not null)
                     {
-                        reply.SetResult(popupRequestError);
+                        reply.SetResult(window.ObserveForTesting(_windowId, request, token));
                         return;
                     }
 
@@ -1241,7 +1240,7 @@ public static partial class GubbTestHost
                 return new("stale", Detail: "There is no current blocking in-client prompt.");
             }
             if (prompt.Retiring || prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput ||
-                owner.TestingCoordinator is not { } coordinator || !prompt.IsCurrent(coordinator))
+                owner.Coordinator is not { } coordinator || !prompt.IsCurrent(coordinator))
                 return new("stale", Detail: "There is no current blocking in-client prompt.");
 
             int actionIndex = -1;
@@ -1270,7 +1269,7 @@ public static partial class GubbTestHost
         {
             if (control is not Button button || expectedIdentity is null ||
                 owner.CurrentPromptForTesting is not { Retiring: false, TestingKind: null, Options.BlockOwnerInput: true } prompt ||
-                owner.TestingCoordinator is not { } coordinator || !prompt.IsCurrent(coordinator)) return false;
+                owner.Coordinator is not { } coordinator || !prompt.IsCurrent(coordinator)) return false;
             for (int index = 0; index < prompt.Options.Actions.Count; index++)
             {
                 UiPromptAction action = prompt.Options.Actions[index];
@@ -1568,7 +1567,7 @@ public static partial class GubbTestHost
                 !ReferenceEquals(liveChild, child) || revision != expectedOwnerModalRevision ||
                 child.State != UiWindowState.Open || child.IsRetainedForTesting)
                 return new("stale", Detail: "The child or its owner-modal reservation changed after observation.");
-            if (child.CachedTestingGeometry is null || child.TestingCoordinator is not { HasCompletedObservationLayout: true })
+            if (child.CachedTestingGeometry is null || child.Coordinator is not { HasCompletedObservationLayout: true })
                 return new("not-ready", Detail: "The owned dialog has no committed control layout yet.");
 
             if (role == OwnerModalTestingRole.FilePicker)
@@ -1683,7 +1682,7 @@ public static partial class GubbTestHost
                     Retiring: false, TestingKind: "file-picker-overwrite",
                     Options.BlockOwnerInput: true, Options.Actions.Count: 2, Options.SafeActionId: "cancel"
                 } prompt ||
-                child.TestingCoordinator is not { } coordinator || !prompt.IsCurrent(coordinator) ||
+                child.Coordinator is not { } coordinator || !prompt.IsCurrent(coordinator) ||
                 !prompt.Options.Actions.Any(action => action.Id == "cancel" && action.Label == "Cancel") ||
                 !prompt.Options.Actions.Any(action => action.Id == "replace" && action.Label == "Replace"))
                 return new("not-ready", Detail: "There is no current visible file-picker overwrite action with that identity.");

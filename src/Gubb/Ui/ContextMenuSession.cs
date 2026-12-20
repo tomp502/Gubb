@@ -17,11 +17,9 @@ internal enum MenuRoute { ContinueContent, Consumed, SubmenuOpened, Dismissed, D
 internal readonly record struct MenuRouteResult(MenuRoute Route, Action? Action = null, long SessionVersion = 0);
 internal enum MenuInvocation { Pointer, Keyboard }
 internal enum MenuOpenResult { Opened, Busy, Unavailable, InvalidTarget, NoItems, InsufficientRoom }
-internal readonly record struct MenuHostFacts(bool HostAlive, bool AcceptingInput, bool KeyboardFocused,
-    bool NativeGestureActive, bool NativeInputBlocked, bool MainCoordinatorCurrent, long GeometryRevision);
 internal sealed record MenuOperationContext(ControlCoordinator MainCoordinator, LogicalBounds ContentBounds,
     bool GeometryKnown, long GeometryRevision, MenuInvocation Invocation, double PointerX, double PointerY,
-    Func<MenuHostFacts> ReadHostFacts, Action UpdateMainLayout, Action EndNativeOwnership, Action ReleasePointerCapture,
+    Func<OverlayHostFacts> ReadHostFacts, Action UpdateMainLayout, Action EndNativeOwnership, Action ReleasePointerCapture,
     Action RequestRepaint, Func<bool>? ValidateOpeningActivation = null, long OperationSerial = 0,
     Func<ControlCoordinator.MenuSuspension, bool>? ValidateOpeningSuspension = null,
     Func<ControlCoordinator.MenuSuspension, ControlCoordinator.MenuHeaderReconcileRetirement>? RetireInvalidMenuTarget = null,
@@ -490,7 +488,7 @@ internal sealed class ContextMenuSession : IDisposable
             }
             if (!context.GeometryKnown || context.ContentBounds.Width <= 0 || context.ContentBounds.Height <= 0 ||
                 !IsCurrent(context, requireFocus: false, requireTargetPlacement: false) || !ActivationAndPointerFocusAreCurrent()) return MenuOpenResult.Unavailable;
-            MenuHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (facts.NativeGestureActive || facts.NativeInputBlocked) return MenuOpenResult.Unavailable;
 
             context.UpdateMainLayout();
@@ -716,7 +714,7 @@ internal sealed class ContextMenuSession : IDisposable
             if (!main.IsMenuInputStateCurrent(suspension.LastOwnedState)) return false;
             if (IsHostAlive(context)) context.UpdateMainLayout();
             if (!main.IsMenuInputStateCurrent(suspension.LastOwnedState)) return false;
-            MenuHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.HostAlive || !facts.MainCoordinatorCurrent || !ReferenceEquals(main, context.MainCoordinator)) return false;
             Control? restoreTarget = restoreSavedControl ? savedFocus.Control : null;
             long restoreAttachment = restoreSavedControl ? savedFocus.AttachmentVersion : 0;
@@ -837,13 +835,13 @@ internal sealed class ContextMenuSession : IDisposable
 
     private bool IsHostAlive(MenuOperationContext context)
     {
-        MenuHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         return facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent && ReferenceEquals(context.MainCoordinator, _mainCoordinator);
     }
 
     private bool IsCoordinatorCurrent(MenuOperationContext context)
     {
-        MenuHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         return facts.HostAlive && facts.MainCoordinatorCurrent && ReferenceEquals(context.MainCoordinator, _mainCoordinator);
     }
 
@@ -857,7 +855,7 @@ internal sealed class ContextMenuSession : IDisposable
             _target.AttachmentVersion != _targetAttachment || !IsOpeningPointerFocusCurrent(context)) return false;
         if ((_opening && !_openingActivationCompleted && context.ValidateOpeningActivation is not null &&
             !context.ValidateOpeningActivation()) || !IsOpeningPointerFocusCurrent(context)) return false;
-        MenuHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (_opening && (facts.NativeGestureActive || facts.NativeInputBlocked)) return false;
         if (requireFocus && !facts.KeyboardFocused) return false;
         if (requireFocus && !IsOpeningFocusCurrent(context)) return false;
@@ -1100,7 +1098,7 @@ internal sealed class ContextMenuSession : IDisposable
         return (padding, innerWidth, scrollbarWidth);
     }
 
-    private bool OpenSubmenu(int index, MenuHostFacts facts)
+    private bool OpenSubmenu(int index, OverlayHostFacts facts)
     {
         if (_busy || !IsOpen || _childControls is not null || (uint)index >= (uint)_actions.Length ||
             !_actions[index].Enabled || _actions[index].Children is not { Length: > 0 } children ||
@@ -1248,7 +1246,7 @@ internal sealed class ContextMenuSession : IDisposable
     internal bool Contains(double x, double y) => IsOpen &&
         (_childControls is not null && _childBounds.Contains(x, y) || Bounds.Contains(x, y));
 
-    internal MenuRouteResult RouteKey(MenuKeyInput key, bool repeat, MenuHostFacts facts)
+    internal MenuRouteResult RouteKey(MenuKeyInput key, bool repeat, OverlayHostFacts facts)
     {
         if (_busy) return new(MenuRoute.Consumed);
         if (!IsOpen) return new(MenuRoute.ContinueContent);
@@ -1295,7 +1293,7 @@ internal sealed class ContextMenuSession : IDisposable
         }
     }
 
-    private bool MoveChildSelection(bool down, MenuHostFacts facts)
+    private bool MoveChildSelection(bool down, OverlayHostFacts facts)
     {
         if (_busy || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked ||
             !facts.MainCoordinatorCurrent || _childControls is not { } controls || _childSelected < 0) return true;
@@ -1346,7 +1344,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (!controls.RevealAndSetKeyboardTarget(button) || !SnapshotCurrent()) return null;
         bool hostCurrent = IsHostCurrent(operation);
         if (!hostCurrent || !SnapshotCurrent()) return null;
-        MenuHostFacts facts = operation.ReadHostFacts();
+        OverlayHostFacts facts = operation.ReadHostFacts();
         if (!SnapshotCurrent() || !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused ||
             facts.NativeGestureActive || facts.NativeInputBlocked) return null;
         Control? focused = controls.CaptureKeyboardFocus().Control;
@@ -1362,7 +1360,7 @@ internal sealed class ContextMenuSession : IDisposable
     {
         if (_busy) return new(MenuRoute.Consumed);
         if (!IsOpen) return new(MenuRoute.ContinueContent);
-        MenuHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent) return new(MenuRoute.Consumed);
         ControlCoordinator? controls = _childControls is not null && _childBounds.Contains(x, y) ? _childControls : _controls;
         if (Contains(x, y))
@@ -1420,7 +1418,7 @@ internal sealed class ContextMenuSession : IDisposable
     {
         if (_busy) return new(MenuRoute.Consumed);
         if (!IsOpen) return new(MenuRoute.ContinueContent);
-        MenuHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent) return new(MenuRoute.Consumed);
         bool ownsRelease = _pressedButton == button && _pressedPane is not null;
         ControlCoordinator? controls = ownsRelease ? _pressedPane : null;
@@ -1445,7 +1443,7 @@ internal sealed class ContextMenuSession : IDisposable
         return new(MenuRoute.Consumed);
     }
 
-    private bool MoveSelection(bool down, MenuHostFacts facts)
+    private bool MoveSelection(bool down, OverlayHostFacts facts)
     {
         if (_busy || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked || !facts.MainCoordinatorCurrent) return true;
         ControlCoordinator? controls = _controls;
@@ -1609,7 +1607,7 @@ internal sealed class ContextMenuSession : IDisposable
             !ReferenceEquals(_buttons, buttons) || !ReferenceEquals(_actions, actions) ||
             !ReferenceEquals(_operation, operation)) return;
 
-        MenuHostFacts facts = operation.ReadHostFacts();
+        OverlayHostFacts facts = operation.ReadHostFacts();
         if (_busy || _childControls is not null || _selected != index || controls.HasMouseInteraction ||
             _pressedPane?.HasMouseInteraction == true || !ReferenceEquals(_controls, controls) ||
             !ReferenceEquals(_buttons, buttons) || !ReferenceEquals(_actions, actions) ||
@@ -1633,7 +1631,7 @@ internal sealed class ContextMenuSession : IDisposable
         bool WheelContinuation() => ReferenceEquals(_controls, controls) && ReferenceEquals(_buttons, buttons) &&
             _sessionVersion == version && _selectionRevision == wheelRevision;
         if (controls is null) return true;
-        MenuHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!WheelContinuation() || !facts.HostAlive || !facts.AcceptingInput || facts.NativeInputBlocked || facts.NativeGestureActive) return true;
         bool hostCurrent = IsHostCurrent(context);
         if (!WheelContinuation() || !hostCurrent || !Observe(context, WheelContinuation) || !WheelContinuation() ||
@@ -1765,7 +1763,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (!SnapshotCurrent()) return null;
         bool hostCurrent = IsHostCurrent(operation);
         if (!hostCurrent || !SnapshotCurrent()) return null;
-        MenuHostFacts facts = operation.ReadHostFacts();
+        OverlayHostFacts facts = operation.ReadHostFacts();
         if (!SnapshotCurrent() || !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused ||
             facts.NativeGestureActive || facts.NativeInputBlocked) return null;
         Control? focused = controls.CaptureKeyboardFocus().Control;

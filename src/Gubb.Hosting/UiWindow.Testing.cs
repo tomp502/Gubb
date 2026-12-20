@@ -83,7 +83,6 @@ public sealed partial class UiWindow
         _native.Invalidate();
         return capture;
     }
-    internal ControlCoordinator? TestingCoordinator => _coordinator;
     internal long TestingInteractionGeometryRevision => _interactionGeometryRevision;
     internal bool IsRetainedForTesting => _context.IsRetained;
     internal bool CanWaitForTestingPrompt => _state == UiWindowState.Open && !_context.IsRetained &&
@@ -197,7 +196,7 @@ public sealed partial class UiWindow
             { AnchoredPopupRootIdentity = rootIdentity };
         }
 
-        if (_native is not { } native || _geometry is null || _coordinator is not { } mainCoordinator)
+        if (_native is null || _geometry is null || _coordinator is not { } mainCoordinator)
             return new TestingObservation("not-ready", Detail: "Waiting for completed anchored popup layout.");
 
         if (!popup.IsAnchorAttachedForTesting)
@@ -207,7 +206,7 @@ public sealed partial class UiWindow
         if (!mainCoordinator.HasCompletedObservationLayout || !controls.HasCompletedObservationLayout)
         {
             TestingObservation waiting = ObserveForTestingCore(windowId, request, token, null, null, null,
-                false, null, false, popup);
+                false, null, false, popup, validateRequestFields: false);
             return waiting with { AnchoredPopupRootIdentity = rootIdentity };
         }
 
@@ -215,20 +214,16 @@ public sealed partial class UiWindow
             return new TestingObservation("stale", Detail: "The anchored popup owner placement is no longer current.")
             { AnchoredPopupRootIdentity = rootIdentity };
 
-        UiNativeInputFacts facts = native.ReadInputFacts();
-        bool surfaceVisible = native.IsTestingSurfaceVisible;
-        bool inputBlocked = IsTestingAnchoredPopupInputBlocked(popup, controls, facts, surfaceVisible, mainCoordinator) ||
-            !facts.Active || !facts.KeyboardFocused;
-
         TestingObservation observation = ObserveForTestingCore(windowId, request, token, null, null, null,
-            false, null, false, popup);
+            false, null, false, popup, validateRequestFields: false);
 
-        if (!ReferenceEquals(_popupSession, popup) || !popup.IsOpen || !ReferenceEquals(popup.Controls, controls) ||
+        if (!ReferenceEquals(_coordinator, mainCoordinator) || !ReferenceEquals(_popupSession, popup) ||
+            !popup.IsOpen || !ReferenceEquals(popup.Controls, controls) ||
             !ReferenceEquals(controls.Root, root) || GubbTestHost.TestingIdentity(root) != rootIdentity)
             return new TestingObservation("stale", Detail: "The anchored popup changed while it was being observed.")
             { AnchoredPopupRootIdentity = rootIdentity };
 
-        if (inputBlocked && observation.Status == "ok")
+        if (observation.Window is { InputBlocked: true } && observation.Status == "ok")
             observation = observation with
             {
                 Status = "blocked",
@@ -275,7 +270,8 @@ public sealed partial class UiWindow
     private TestingObservation ObserveForTestingCore(string windowId, TestingRequest request, CancellationToken token,
         Control? resolvedDialogControl, string? resolvedDialogPartIdentity,
         bool? resolvedDialogPartSelected, bool allowPickerOverwritePromptAction,
-        string? resolvedPromptActionId, bool allowTestingPromptAction, AnchoredPopupSession? popupScope)
+        string? resolvedPromptActionId, bool allowTestingPromptAction, AnchoredPopupSession? popupScope,
+        bool validateRequestFields = true)
     {
         VerifyOwnerThread();
         if (_state != UiWindowState.Open || _context.IsRetained)
@@ -289,7 +285,7 @@ public sealed partial class UiWindow
         if (request.Win32HeaderPointerRouteTraceProtocol is not null || request.Win32HeaderPointerRouteTraceAction is not null)
             return ObserveWin32HeaderPointerRouteTrace(windowId, request, token,
                 resolvedDialogControl, resolvedDialogPartIdentity, resolvedDialogPartSelected, allowPickerOverwritePromptAction);
-        if (GubbTestHost.ValidateRequestFields(request) is { } requestError) return requestError;
+        if (validateRequestFields && GubbTestHost.ValidateRequestFields(request) is { } requestError) return requestError;
         bool requestingDataGrid = request.DataGridProtocol is not null;
         TestingWaylandObservation? wayland = (_native as IUiTestingWaylandWindow)?
             .ObserveTestingWayland(request.AfterInputSequence,
@@ -486,8 +482,6 @@ public sealed partial class UiWindow
             coordinator.TryGetDisplayPlacement(control, out LogicalBounds bounds, out LogicalBounds clip, completedLayoutOnly: true))
         {
             clipped = bounds.Intersect(clip).Intersect(viewport);
-            if (popupScope is not null)
-                clipped = clipped.Value.Intersect(popupScope.Bounds);
             if ((!inputBlocked || pickerPromptActionCandidate || promptActionCandidate || scrollContinuationAdmitted || selectionContinuationAdmitted) &&
                 GubbTestHost.FindTestHit(coordinator, control, clipped.Value, request) is { } hit)
                 (hitX, hitY) = hit;

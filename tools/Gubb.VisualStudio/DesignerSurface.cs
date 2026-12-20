@@ -244,10 +244,8 @@ internal sealed class DesignerSurface : IDisposable
                 replacement = response.Replacement;
             }
         }
-
-        bool actionRequestIsCurrent = IsCurrentPropertyRequest(request, snapshot, frameId, nodeIndex,
-            cssBufferStamp, cssDiskStamp);
-        if (!actionRequestIsCurrent || !targetIsActive())
+        else if (!IsCurrentPropertyRequest(request, snapshot, frameId, nodeIndex,
+                     cssBufferStamp, cssDiskStamp) || !targetIsActive())
         {
             completed(false, "The form or selected control changed. No source was changed.");
             return;
@@ -461,7 +459,15 @@ internal sealed class DesignerSurface : IDisposable
         List<CanvasCssDraft> cssDrafts;
         try
         {
-            cssDrafts = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
+            if (operation == "properties")
+            {
+                _cssCapture.CaptureStamp(out cssBufferStamp, _resolvedCssPaths);
+                cssDrafts = new List<CanvasCssDraft>();
+            }
+            else
+            {
+                cssDrafts = _cssCapture.Capture(out cssBufferStamp, _resolvedCssPaths);
+            }
         }
         catch (Exception ex)
         {
@@ -1772,20 +1778,8 @@ internal sealed class DesignerSurface : IDisposable
             return;
         }
 
-        string cssBufferStamp;
-        try
-        {
-            _cssCapture.CaptureStamp(out cssBufferStamp, _resolvedCssPaths);
-        }
-        catch (Exception ex)
-        {
-            CancelStructureDrag("Could not read open CSS documents. The move was cancelled.");
-            SetStatus($"Could not read open CSS documents: {ex.Message}");
-            return;
-        }
-
-        if (!ReferenceEquals(snapshot, _buffer.CurrentSnapshot) ||
-            !string.Equals(cssBufferStamp, _displayedCssBufferStamp, StringComparison.Ordinal))
+        string cssBufferStamp = _displayedCssBufferStamp;
+        if (!ReferenceEquals(snapshot, _buffer.CurrentSnapshot))
         {
             CancelStructureDrag("The form or its CSS changed during the move. The move was cancelled.");
             return;
@@ -1956,6 +1950,24 @@ internal sealed class DesignerSurface : IDisposable
                     : "The form changed before the edit could be applied. No source was changed.";
                 SetStatus(failure);
                 completed?.Invoke(false, failure);
+                return;
+            }
+
+            bool confirmedUnchangedMove = request.StructureEdit?.Kind == "move" && response.NoChange &&
+                response.Replacement is null && response.SelectionOffset is null;
+            if (response.NoChange && !confirmedUnchangedMove)
+            {
+                const string failure = "The canvas worker returned an invalid no-change result.";
+                SetStatus(failure);
+                completed?.Invoke(false, failure);
+                return;
+            }
+
+            if (confirmedUnchangedMove)
+            {
+                string message = "The control is already in that position. No source was changed.";
+                SetStatus(message);
+                completed?.Invoke(true, message);
                 return;
             }
 

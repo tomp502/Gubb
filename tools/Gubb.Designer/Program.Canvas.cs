@@ -283,6 +283,8 @@ internal static partial class Program
                     throw new InvalidOperationException("Move coordinates must be finite.");
                 if (current.HasPartials)
                     throw new InvalidOperationException("Moves in forms that use HTML partials are not supported.");
+                if (current.Description.Nodes[index].Kind is "tabview" or "splitcontainer")
+                    throw new InvalidOperationException("TabView and SplitContainer structure must be edited in HTML source.");
                 if (!CanvasDropResolver.TryResolve(current, request.DropX, request.DropY, out int parentIndex,
                         out int? afterIndex, out int? beforeIndex, out CanvasDropHint? hint))
                     throw new InvalidOperationException("Move to an unambiguous ordinary div using block or non-wrapping flex layout.");
@@ -357,7 +359,13 @@ internal static partial class Program
                                 out int? after, out int? before, out _))
                             throw new InvalidOperationException("Move to an unambiguous ordinary div using block or non-wrapping flex layout.");
                         if (after == index || before == index)
-                            return new CanvasResponse { RequestId = request.RequestId, Success = true, FrameId = current.FrameId };
+                            return new CanvasResponse
+                            {
+                                RequestId = request.RequestId,
+                                Success = true,
+                                FrameId = current.FrameId,
+                                NoChange = true
+                            };
                         if (index == parent || IsDescendant(current.Description, index, parent))
                             throw new InvalidOperationException("A control cannot be moved into itself or one of its descendants.");
                         int insertion = DesignerSourceEdits.ResolveInsertionOffset(request.Html, current.Description, parent, after, before);
@@ -365,6 +373,21 @@ internal static partial class Program
                             DesignerSourceEdits.ReadSourceSpans(request.Html, current.Description, request.FormPath);
                         if (!spans.TryGetValue(index, out var span) || span.EndOffset <= span.StartOffset)
                             throw new InvalidOperationException("The selected subtree has no unambiguous source range.");
+                        bool sameParent = FindParent(current.Description, index) == parent;
+                        bool whitespaceBefore = insertion <= span.StartOffset && IsCanvasWhitespace(
+                            request.Html.Substring(insertion, span.StartOffset - insertion));
+                        bool whitespaceAfter = insertion >= span.EndOffset && IsCanvasWhitespace(
+                            request.Html.Substring(span.EndOffset, insertion - span.EndOffset));
+                        bool whitespaceOnlyMove = sameParent && (whitespaceBefore || whitespaceAfter);
+                        if (whitespaceOnlyMove)
+                            return new CanvasResponse
+                            {
+                                RequestId = request.RequestId,
+                                Success = true,
+                                FrameId = current.FrameId,
+                                NoChange = true
+                            };
+
                         string markup = request.Html.Substring(span.StartOffset, span.EndOffset - span.StartOffset);
                         if (!spans.TryGetValue(parent, out var parentSpan))
                             throw new InvalidOperationException("The destination parent has no unambiguous source range.");
@@ -472,7 +495,15 @@ internal static partial class Program
                         throw new InvalidOperationException("The compiler did not produce the complete duplicated subtree.");
                 }
                 if (updated == request.Html)
-                    return new CanvasResponse { RequestId = request.RequestId, Success = true, FrameId = current.FrameId };
+                {
+                    return new CanvasResponse
+                    {
+                        RequestId = request.RequestId,
+                        Success = true,
+                        FrameId = current.FrameId,
+                        NoChange = edit.Kind == "move"
+                    };
+                }
                 int selectionOffset = selectionSourceOffset ??
                     SourceOffsetForNode(candidate.Description, index, updated, request.FormPath);
                 return new CanvasResponse
@@ -1940,7 +1971,7 @@ internal static partial class Program
                     (index == candidateParent || IsAncestor(model, candidateParent, index)))) return false;
                 UiElement actualParent = state.ElementAt(candidateParent);
                 if (!TryGetCanvasInsertionLayout(state.DocumentForDrop, model, candidateParent, actualParent, null,
-                        out _, out _, out _)) continue;
+                        out _, out bool horizontal, out bool reverse)) continue;
 
                 int[] directChildren = model.Nodes[candidateParent].Content.OfType<CompiledContent.Node>()
                     .Select(node => node.Index).ToArray();
@@ -1950,8 +1981,17 @@ internal static partial class Program
                 if (childHits.Length > 1) return false;
                 if (childHits.Length == 0)
                 {
-                    parentIndex = candidateParent;
                     if (!state.Placements.TryGetValue(actualParent, out var parentPlacement)) return false;
+                    if (TryCreateGapDestination(state, model, candidateParent, actualParent, horizontal, reverse,
+                            x, y, out int gapReference, out CanvasDropHint? gapHint))
+                    {
+                        parentIndex = candidateParent;
+                        beforeIndex = gapReference;
+                        hint = gapHint;
+                        return true;
+                    }
+
+                    parentIndex = candidateParent;
                     double left = Math.Max(0, Math.Max(parentPlacement.Bounds.X, parentPlacement.Clip.X));
                     double top = Math.Max(0, Math.Max(parentPlacement.Bounds.Y, parentPlacement.Clip.Y));
                     double right = Math.Min(state.Width, Math.Min(parentPlacement.Bounds.Right, parentPlacement.Clip.Right));
@@ -1963,9 +2003,7 @@ internal static partial class Program
 
                 int referenceIndex = childHits[0];
                 if (state.PartialNodes.Contains(referenceIndex) ||
-                    !state.Placements.TryGetValue(state.ElementAt(referenceIndex), out var referencePlacement) ||
-                    !TryGetCanvasInsertionLayout(state.DocumentForDrop, model, candidateParent, actualParent,
-                        referenceIndex, out _, out bool horizontal, out bool reverse)) return false;
+                    !state.Placements.TryGetValue(state.ElementAt(referenceIndex), out var referencePlacement)) return false;
                 double visibleLeft = Math.Max(0, Math.Max(referencePlacement.Bounds.X, referencePlacement.Clip.X));
                 double visibleTop = Math.Max(0, Math.Max(referencePlacement.Bounds.Y, referencePlacement.Clip.Y));
                 double visibleRight = Math.Min(state.Width, Math.Min(referencePlacement.Bounds.Right, referencePlacement.Clip.Right));
@@ -1987,6 +2025,36 @@ internal static partial class Program
                 return true;
             }
             return false;
+        }
+
+        private static bool TryCreateGapDestination(CanvasRenderState state, CompiledUiDescription model,
+            int parentIndex, UiElement actualParent, bool horizontal, bool reverse, double x, double y,
+            out int referenceIndex, out CanvasDropHint? hint)
+        {
+            referenceIndex = -1;
+            hint = null;
+            if (!TryFindClearSpaceReference(state.DocumentForDrop, model, parentIndex, x, y, horizontal, reverse,
+                    state.Placements, out int candidateReference)) return false;
+            if (state.PartialNodes.Contains(candidateReference)) return false;
+            if (!TryGetCanvasInsertionLayout(state.DocumentForDrop, model, parentIndex, actualParent,
+                    candidateReference, out _, out bool referenceHorizontal, out bool referenceReverse)) return false;
+            if (referenceHorizontal != horizontal || referenceReverse != reverse) return false;
+            if (!state.Placements.TryGetValue(state.ElementAt(candidateReference), out var placement)) return false;
+
+            double left = Math.Max(0, Math.Max(placement.Bounds.X, placement.Clip.X));
+            double top = Math.Max(0, Math.Max(placement.Bounds.Y, placement.Clip.Y));
+            double right = Math.Min(state.Width, Math.Min(placement.Bounds.Right, placement.Clip.Right));
+            double bottom = Math.Min(state.Height, Math.Min(placement.Bounds.Bottom, placement.Clip.Bottom));
+            if (right <= left || bottom <= top) return false;
+
+            double edge = horizontal
+                ? reverse ? right : left
+                : reverse ? bottom : top;
+            hint = horizontal
+                ? new CanvasDropHint { X = edge - 1, Y = top, Width = 2, Height = bottom - top, Kind = "line" }
+                : new CanvasDropHint { X = left, Y = edge - 1, Width = right - left, Height = 2, Kind = "line" };
+            referenceIndex = candidateReference;
+            return true;
         }
 
         private static bool IsOrdinaryDiv(CompiledNodeDefinition node) => node.Kind == "element" && node.Tag == "div";

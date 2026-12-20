@@ -745,8 +745,7 @@ public sealed partial class GubbTestElement
     /// <summary>Creates an owner-scoped tester for an ordinary editable ComboBox.</summary>
     public GubbTestComboBox AsComboBox()
     {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
-            throw new NotSupportedException("ComboBox popup testing supports ordinary window controls only.");
+        EnsureOrdinaryElement();
         return new GubbTestComboBox(_session, _id);
     }
 
@@ -804,7 +803,7 @@ public sealed partial class GubbTestElement
     internal Task<GubbTestTextEditorScrollFingerprintState> ReadTextEditorScrollFingerprintAsync(
         CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryTextEditor();
+        EnsureOrdinaryElement();
         return _session.ReadTextEditorScrollFingerprintAsync(_id, cancellationToken);
     }
 
@@ -870,14 +869,8 @@ public sealed partial class GubbTestElement
 
     private Task RunOrdinaryTextEditorAction(Func<Task> action)
     {
-        EnsureOrdinaryTextEditor();
+        EnsureOrdinaryElement();
         return action();
-    }
-
-    private void EnsureOrdinaryTextEditor()
-    {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
-            throw new NotSupportedException("TextEditor scroll observation and input support ordinary runtime-ID elements only.");
     }
 
     private void EnsureOrdinaryElement()
@@ -886,36 +879,6 @@ public sealed partial class GubbTestElement
             throw new NotSupportedException("This operation supports ordinary runtime-ID elements only.");
     }
 
-
-    internal Task<GubbTestComboBoxPopupRow> ReadComboBoxPopupRowAsync(string exactLabel,
-        CancellationToken cancellationToken = default) =>
-        EnsureOrdinaryComboBoxOperation(() => _session.ReadComboBoxPopupRowAsync(_id, exactLabel, cancellationToken));
-
-    internal Task PressComboBoxPopupKeyAsync(long ownerIdentity, long ownerAttachment, long popupGeneration, GubbTestKey key,
-        CancellationToken cancellationToken = default) =>
-        EnsureOrdinaryComboBoxOperation(() => _session.PressComboBoxPopupKeyAsync(
-            _id, ownerIdentity, ownerAttachment, popupGeneration, key, cancellationToken));
-
-    internal Task ClickComboBoxDisclosureAsync(CancellationToken cancellationToken = default) =>
-        EnsureOrdinaryComboBoxOperation(() => _session.ClickComboBoxDisclosureAsync(_id, cancellationToken));
-
-    internal Task<GubbTestComboBoxPopupActionResult> ClickComboBoxPopupRowAsync(GubbTestComboBoxPopupRow row,
-        CancellationToken cancellationToken = default) =>
-        EnsureOrdinaryComboBoxOperation(() => _session.ClickComboBoxPopupRowAsync(row, cancellationToken));
-
-    private Task<T> EnsureOrdinaryComboBoxOperation<T>(Func<Task<T>> operation)
-    {
-        if (_anchoredPopupRootIdentity is not null)
-            throw new NotSupportedException("ComboBox popup operations are not supported inside anchored popup scopes.");
-        return operation();
-    }
-
-    private Task EnsureOrdinaryComboBoxOperation(Func<Task> operation)
-    {
-        if (_anchoredPopupRootIdentity is not null)
-            throw new NotSupportedException("ComboBox popup operations are not supported inside anchored popup scopes.");
-        return operation();
-    }
     /// <summary>Types up to 2,048 printable ASCII or Latin-1 characters into this focused text control without using the clipboard.</summary>
     /// <param name="text">Text containing printable ASCII or Latin-1 characters only.</param>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
@@ -971,7 +934,7 @@ public sealed partial class GubbTestElement
     /// <summary>Reads committed pane geometry, exact divider identity and current capture for this SplitContainer.</summary>
     public async Task<GubbTestSplitContainerState> ReadSplitContainerStateAsync(CancellationToken cancellationToken = default)
     {
-        EnsureOrdinarySplitContainer();
+        EnsureOrdinaryElement();
         GubbTestControlState state = await _session.ReadControlStateAsync(_id, null,
             _anchoredPopupRootIdentity, cancellationToken).ConfigureAwait(false);
         if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "SplitContainer" || state.SplitContainer is not { } split)
@@ -984,14 +947,8 @@ public sealed partial class GubbTestElement
     public Task<GubbTestSplitContainerState> ResizeSplitContainerDividerToAsync(double firstSize,
         CancellationToken cancellationToken = default)
     {
-        EnsureOrdinarySplitContainer();
+        EnsureOrdinaryElement();
         return _session.ResizeSplitContainerDividerToAsync(_id, firstSize, cancellationToken);
-    }
-
-    private void EnsureOrdinarySplitContainer()
-    {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
-            throw new NotSupportedException("SplitContainer observation and input support ordinary runtime-ID controls only.");
     }
 
     /// <summary>Waits for read-only state facts from the exact-ID control. The wait sends no input.</summary>

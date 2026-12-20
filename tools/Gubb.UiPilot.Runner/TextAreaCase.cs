@@ -4,6 +4,7 @@ internal static class TextAreaCase
 {
     private const string NotesText = "Draft note";
     private const string ArchivedText = "Do not edit this note.\nIts second line is part of the initial value.";
+    private static readonly TimeSpan WordSelectionObservationLimit = TimeSpan.FromSeconds(1);
 
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
@@ -70,7 +71,7 @@ internal static class TextAreaCase
         // This fixture's 15px "Draft note" line puts x=20 inside the first word, away from the viewport edge.
         double wordClickX = textLeft + 20;
         await notes.DoubleClickTextEditorAsync(wordClickX, textY, token);
-        GubbTestTextState word = await notes.ReadTextStateAsync(token);
+        GubbTestTextState word = await ReadWordSelectionAsync(notes, token);
         if (word.Text != NotesText || word.SelectionStart is not int wordStart || word.SelectionLength != 5 ||
             wordStart < 0 || wordStart + 5 > NotesText.Length || NotesText.Substring(wordStart, 5) != "Draft")
             throw new InvalidOperationException($"A double click did not select the expected first word in working notes " +
@@ -143,6 +144,22 @@ internal static class TextAreaCase
         if (state.Kind != "TextEditor" || state.Text != expectedText || state.TextLength != expectedText.Length ||
             state.CaretIndex != expectedText.Length || state.SelectionStart != expectedText.Length || state.SelectionLength != 0)
             throw new InvalidOperationException(errorMessage);
+    }
+
+    private static async Task<GubbTestTextState> ReadWordSelectionAsync(GubbTestElement notes, CancellationToken token)
+    {
+        long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        GubbTestTextState state = await notes.ReadTextStateAsync(token);
+
+        while (state.Kind == "TextEditor" && state.Text == NotesText && state.TextLength == NotesText.Length &&
+            state.SelectionLength == 0 && state.SelectionStart == state.CaretIndex &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(startedAt) < WordSelectionObservationLimit)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), token);
+            state = await notes.ReadTextStateAsync(token);
+        }
+
+        return state;
     }
 
 }

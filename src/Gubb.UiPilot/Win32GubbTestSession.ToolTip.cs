@@ -9,6 +9,8 @@ internal sealed partial class Win32GubbTestSession
 
     protected override async Task<GubbTestToolTipProofTarget> RunToolTipProofCoreAsync(ActionAttempt attempt, CancellationToken token)
     {
+        await EnsureForegroundAsync(TargetWindow(null), processId, attempt, token).ConfigureAwait(false);
+
         Update(attempt, step => step with { Phase = "discover exact registered tool-tip target and committed hit" });
         TestingObservation discovery = await ObserveToolTipAsync(ToolTipTargetId, null, null, null,
             attempt, token).ConfigureAwait(false);

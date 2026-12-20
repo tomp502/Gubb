@@ -86,7 +86,7 @@ public sealed partial class GubbTestElement
     /// <summary>Sends a left or right arrow only while this exact Slider remains the focused, enabled target.</summary>
     public Task PressSliderArrowAsync(GubbTestKey key, CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
+        EnsureOrdinaryElement();
         if (key is not (GubbTestKey.Left or GubbTestKey.Right))
             throw new ArgumentOutOfRangeException(nameof(key), "Slider arrow input accepts Left or Right only.");
         return _session.PressSliderArrowAsync(_id, key, cancellationToken);
@@ -95,27 +95,27 @@ public sealed partial class GubbTestElement
     /// <summary>Drags the current thumb to an in-range value after the host admits both exact track points.</summary>
     public Task DragSliderToAsync(int value, CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
+        EnsureOrdinaryElement();
         return _session.DragSliderToAsync(_id, value, cancellationToken);
     }
 
     /// <summary>Drags one RangeSlider end after the host admits its exact thumb and track points.</summary>
     internal Task DragRangeSliderThumbToAsync(bool lowerThumb, int value, CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
+        EnsureOrdinaryElement();
         return _session.DragRangeSliderThumbToAsync(_id, lowerThumb, value, cancellationToken);
     }
 
     internal Task<GubbTestListViewResizeResult> ResizeListViewFirstColumnToAsync(double width, CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
+        EnsureOrdinaryElement();
         return _session.ResizeListViewFirstColumnToAsync(_id, width, cancellationToken);
     }
 
     /// <summary>Sends Up or Down only while this exact NumericUpDown's editor remains the focused, enabled target.</summary>
     public Task StepNumericUpDownAsync(GubbTestNumericDirection direction, CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
+        EnsureOrdinaryElement();
         GubbTestKey key = direction switch
         {
             GubbTestNumericDirection.Increase => GubbTestKey.Up,
@@ -128,7 +128,7 @@ public sealed partial class GubbTestElement
     /// <summary>Sends Up or Down only while this exact DomainUpDown editor remains focused and enabled.</summary>
     public Task StepDomainUpDownAsync(GubbTestDomainDirection direction, CancellationToken cancellationToken = default)
     {
-        EnsureOrdinaryValueControl();
+        EnsureOrdinaryElement();
         GubbTestKey key = direction switch
         {
             GubbTestDomainDirection.Previous => GubbTestKey.Up,
@@ -136,12 +136,6 @@ public sealed partial class GubbTestElement
             _ => throw new ArgumentOutOfRangeException(nameof(direction))
         };
         return _session.PressDomainUpDownStepAsync(_id, key, cancellationToken);
-    }
-
-    private void EnsureOrdinaryValueControl()
-    {
-        if (_dialogToken is not null || _dialogPart is not null || _dialogLabel is not null || _anchoredPopupRootIdentity is not null)
-            throw new NotSupportedException("Typed value observation and Slider input support ordinary runtime-ID controls only.");
     }
 
     private void EnsureValueRead()

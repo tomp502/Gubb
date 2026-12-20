@@ -1586,7 +1586,6 @@ public class TextEditor : Control
         return candidate;
     }
     internal override bool CompletePointerInteractionRelease(long identity, double x, double y,
-        long pressInteractionGeneration,
         LogicalBounds? currentWordBounds, Func<bool> completionCurrent)
     {
         PointerGesture? pending = _pendingPointerRelease?.Identity == identity ? _pendingPointerRelease : null;
@@ -1670,7 +1669,7 @@ public class TextEditor : Control
     internal override void PreparePointerGeometry(LogicalBounds bounds, TextBoxGeometryPreparer? prepareTextBox,
         TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent) => PrepareGeometry(bounds, prepareEditor);
 
-    internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
+    internal override bool BeginPointerInteraction(long identity,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
         Func<LogicalBounds> resolveCurrentBounds,
@@ -1692,12 +1691,6 @@ public class TextEditor : Control
         PublishSelectionChanged(selectionChange);
         return gestureCurrent();
     }
-
-    internal override bool BeginPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
-        LogicalBounds bounds, Func<bool> continuationCurrent, PointerClickInfo? clickInfo = null,
-        bool extendSelection = false, LogicalBounds? clip = null) =>
-        BeginTextPointerGesture(identity, rootStamp, x, y, bounds, continuationCurrent, clickInfo,
-            extendSelection, clip, false);
 
     private bool BeginTextPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
         LogicalBounds bounds, Func<bool> continuationCurrent, PointerClickInfo? clickInfo,

@@ -257,6 +257,85 @@ internal static partial class Program
         return true;
     }
 
+    private static bool TryFindClearSpaceReference(ApplicationDocument document, CompiledUiDescription model,
+        int parentIndex, double x, double y, bool horizontal, bool reverse,
+        IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)> placements,
+        out int referenceIndex)
+    {
+        referenceIndex = -1;
+        if ((uint)parentIndex >= (uint)model.Nodes.Count ||
+            !placements.TryGetValue(document.ElementAt(parentIndex), out var parentPlacement))
+            return false;
+
+        int? previousIndex = null;
+        foreach (CompiledContent item in model.Nodes[parentIndex].Content)
+        {
+            if (item is not CompiledContent.Node node) continue;
+            if (!placements.TryGetValue(document.ElementAt(node.Index), out var current))
+            {
+                previousIndex = node.Index;
+                continue;
+            }
+
+            if (previousIndex is null)
+            {
+                double childEdge = Along(current.Bounds, reverse);
+                double parentEdge = Along(parentPlacement.Bounds, reverse);
+                double start = reverse ? childEdge : parentEdge;
+                double end = reverse ? parentEdge : childEdge;
+                if (IsPositiveVisibleGap(parentPlacement, current, start, end, parentEdge, childEdge))
+                {
+                    referenceIndex = node.Index;
+                    return true;
+                }
+            }
+            else if (placements.TryGetValue(document.ElementAt(previousIndex.Value), out var previous))
+            {
+                var physicalFirst = reverse ? current : previous;
+                var physicalSecond = reverse ? previous : current;
+                double start = Along(physicalFirst.Bounds, end: true);
+                double end = Along(physicalSecond.Bounds, end: false);
+                if (IsPositiveVisibleGap(physicalFirst, physicalSecond, start, end, start, end))
+                {
+                    referenceIndex = node.Index;
+                    return true;
+                }
+            }
+
+            previousIndex = node.Index;
+        }
+
+        return false;
+
+        bool IsPositiveVisibleGap((LogicalBounds Bounds, LogicalBounds Clip) first,
+            (LogicalBounds Bounds, LogicalBounds Clip) second, double start, double end,
+            double firstEdge, double secondEdge)
+        {
+            double crossStart = Math.Max(Math.Max(AcrossStart(first.Bounds), AcrossStart(first.Clip)),
+                Math.Max(AcrossStart(second.Bounds), AcrossStart(second.Clip)));
+            double crossEnd = Math.Min(Math.Min(AcrossEnd(first.Bounds), AcrossEnd(first.Clip)),
+                Math.Min(AcrossEnd(second.Bounds), AcrossEnd(second.Clip)));
+            double along = horizontal ? x : y;
+            double cross = horizontal ? y : x;
+            bool inVisibleGap = start < end && along >= start && along < end && crossStart < crossEnd &&
+                cross >= crossStart && cross < crossEnd;
+            return inVisibleGap && IsVisibleClipEdge(first.Clip, firstEdge, cross) &&
+                IsVisibleClipEdge(second.Clip, secondEdge, cross);
+        }
+
+        double Along(LogicalBounds bounds, bool end) => horizontal
+            ? end ? bounds.Right : bounds.X
+            : end ? bounds.Bottom : bounds.Y;
+
+        double AcrossStart(LogicalBounds bounds) => horizontal ? bounds.Y : bounds.X;
+
+        double AcrossEnd(LogicalBounds bounds) => horizontal ? bounds.Bottom : bounds.Right;
+
+        bool IsVisibleClipEdge(LogicalBounds clip, double edge, double cross) => horizontal
+            ? edge >= clip.X && edge <= clip.Right && cross >= clip.Y && cross < clip.Bottom
+            : edge >= clip.Y && edge <= clip.Bottom && cross >= clip.X && cross < clip.Right;
+    }
+
     private static bool IsCanvasWhitespace(string value)
     {
         foreach (char character in value)
@@ -1384,7 +1463,7 @@ internal static partial class Program
             $"{message} Source-only: edit HTML and linked CSS, then Apply and Save. Visual editing is disabled.";
 
         private static string PreserveSourceStatus(string message) =>
-            $"{message} Preserve-source: raw HTML stays in the editor; visual edits are limited to Label/Button captions, toolbar Button order, and Label insertion after a Label in a div.";
+            $"{message} Preserve-source: raw HTML stays in the editor; visual edits are limited to Label/Button captions, toolbar Button order, and dragging Label onto the trailing half of a Label in an ordinary div.";
 
         private string SourceLoadedStatus(string message) => SourceOnly ? SourceOnlyStatus(message) :
             PreserveSource ? PreserveSourceStatus(message) : message;
@@ -6182,7 +6261,9 @@ internal static partial class Program
                 return;
             }
             if (_validatedDropDestination is { } destination && TryGetSupportedDropRoot(out CompiledUiDescription model, out _))
-                SetDropStatus(DescribeDropSlot(model, destination));
+                SetDropStatus(PreserveSource
+                    ? "Drop Label on the trailing half of a Label in an ordinary div to insert it after that Label."
+                    : DescribeDropSlot(model, destination));
         }
 
         private bool TrySetValidatedInsertionHint()
@@ -6470,43 +6551,11 @@ internal static partial class Program
             destination = null!;
             int parentIndex = append.ParentIndex;
             UiElement parent = document.ElementAt(parentIndex);
-            if (!placements.TryGetValue(parent, out var parentPlacement)) return false;
             DropAxis axis = append.Axis;
             bool reverse = append.Reverse;
-            int? previousIndex = null;
-            foreach (CompiledContent item in model.Nodes[parentIndex].Content)
-            {
-                if (item is not CompiledContent.Node node) continue;
-                if (!placements.TryGetValue(document.ElementAt(node.Index), out var current))
-                {
-                    previousIndex = node.Index;
-                    continue;
-                }
-                if (previousIndex is null)
-                {
-                    double childEdge = Along(current.Bounds, reverse);
-                    double parentEdge = Along(parentPlacement.Bounds, reverse);
-                    double start = reverse ? childEdge : parentEdge;
-                    double end = reverse ? parentEdge : childEdge;
-                    if (IsPositiveVisibleGap(parentPlacement, current, start, end, parentEdge, childEdge))
-                    {
-                        return TryBefore(node.Index, out destination);
-                    }
-                }
-                else if (placements.TryGetValue(document.ElementAt(previousIndex.Value), out var previous))
-                {
-                    var physicalFirst = reverse ? current : previous;
-                    var physicalSecond = reverse ? previous : current;
-                    double start = Along(physicalFirst.Bounds, end: true);
-                    double end = Along(physicalSecond.Bounds, end: false);
-                    if (IsPositiveVisibleGap(physicalFirst, physicalSecond, start, end, start, end))
-                    {
-                        return TryBefore(node.Index, out destination);
-                    }
-                }
-                previousIndex = node.Index;
-            }
-            return false;
+            return TryFindClearSpaceReference(document, model, parentIndex, x, y,
+                axis == DropAxis.Horizontal, reverse, placements,
+                out int referenceIndex) && TryBefore(referenceIndex, out destination);
 
             bool TryBefore(int referenceIndex, out DropDestination before)
             {
@@ -6525,34 +6574,6 @@ internal static partial class Program
                 return true;
             }
 
-            bool IsPositiveVisibleGap((LogicalBounds Bounds, LogicalBounds Clip) first,
-                (LogicalBounds Bounds, LogicalBounds Clip) second, double start, double end,
-                double firstEdge, double secondEdge)
-            {
-                double crossStart = Math.Max(Math.Max(AcrossStart(first.Bounds, axis), AcrossStart(first.Clip, axis)),
-                    Math.Max(AcrossStart(second.Bounds, axis), AcrossStart(second.Clip, axis)));
-                double crossEnd = Math.Min(Math.Min(AcrossEnd(first.Bounds, axis), AcrossEnd(first.Clip, axis)),
-                    Math.Min(AcrossEnd(second.Bounds, axis), AcrossEnd(second.Clip, axis)));
-                double along = axis == DropAxis.Horizontal ? x : y;
-                double cross = axis == DropAxis.Horizontal ? y : x;
-                return start < end && along >= start && along < end && crossStart < crossEnd &&
-                    cross >= crossStart && cross < crossEnd && IsVisibleClipEdge(first.Clip, firstEdge, cross) &&
-                    IsVisibleClipEdge(second.Clip, secondEdge, cross);
-            }
-
-            double Along(LogicalBounds bounds, bool end) =>
-                axis == DropAxis.Horizontal ? end ? bounds.Right : bounds.X : end ? bounds.Bottom : bounds.Y;
-
-            double AcrossStart(LogicalBounds bounds, DropAxis currentAxis) =>
-                currentAxis == DropAxis.Horizontal ? bounds.Y : bounds.X;
-
-            double AcrossEnd(LogicalBounds bounds, DropAxis currentAxis) =>
-                currentAxis == DropAxis.Horizontal ? bounds.Bottom : bounds.Right;
-
-            bool IsVisibleClipEdge(LogicalBounds clip, double edge, double cross) =>
-                axis == DropAxis.Horizontal
-                    ? edge >= clip.X && edge <= clip.Right && cross >= clip.Y && cross < clip.Bottom
-                    : edge >= clip.Y && edge <= clip.Bottom && cross >= clip.X && cross < clip.Right;
         }
 
         private bool TryCreateAppendDestination(CompiledUiDescription model, UiRoot root, int parentIndex,

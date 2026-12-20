@@ -554,15 +554,10 @@ public class UiElement : UiNode
     internal virtual bool HasPointerWordClickCandidate => false;
     internal virtual void BeginPointerSelectionGesture(long identity) { }
     internal virtual void ClearPointerSelectionGesture(long identity) { }
-    internal virtual bool PreparePointerInteractionRelease(long identity, long interactionGeneration,
-        long sourceInputRevision, InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
-        Func<bool> rootAdmission) => rootAdmission() &&
-        PreparePointerGestureRelease(identity, rootStamp, x, y, bounds);
-    internal virtual bool CompletePointerInteractionRelease(long identity, double x, double y,
-        long pressInteractionGeneration,
-        LogicalBounds? currentWordBounds, Func<bool> completionCurrent) => CompletePointerGesture(identity, completionCurrent);
     internal virtual bool RefreshAfterPointerInteractionRelease => false;
-    internal virtual bool BeginPointerInteraction(long identity, long interactionGeneration,
+    internal virtual bool CompletePointerInteractionRelease(long identity, double x, double y,
+        LogicalBounds? currentWordBounds, Func<bool> completionCurrent) => CompletePointerGesture(identity, completionCurrent);
+    internal virtual bool BeginPointerInteraction(long identity,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
         Func<LogicalBounds> resolveCurrentBounds,

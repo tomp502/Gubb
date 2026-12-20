@@ -101,7 +101,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
         try
         {
             if (!IsCurrent(context, checkFocus: true)) return PopupOpenResult.Unavailable;
-            PopupHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || facts.NativeGestureActive || facts.NativeInputBlocked)
                 return PopupOpenResult.Unavailable;
             context.UpdateMainLayout();
@@ -197,7 +197,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
         _operation = context;
         try
         {
-            PopupHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
                 return new(PopupRoute.Consumed);
             if (key == PopupKey.Escape && !repeat) return new(PopupRoute.Cancel);
@@ -588,7 +588,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
         PopupOpenRequest? request = _request;
         if (_disposed || _cancelRequested || request is null || request.IsCancelled || _isCurrentInHost?.Invoke(this) != true ||
             !ReferenceEquals(context.MainCoordinator, request.Coordinator) || !request.IsAnchorCurrent()) return false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent ||
             facts.GeometryRevision != _geometryRevision) return false;
         var focus = context.MainCoordinator.CaptureKeyboardFocus();
@@ -600,7 +600,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
     private bool IsOwnerCurrentAfterRetirement(PopupOperationContext context)
     {
         PopupOpenRequest? request = _request;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (request is null || request.IsCancelled || request.Owner.IsDisposed || !request.Owner.IsEnabled ||
             request.Owner.AttachmentVersion != request.AttachmentVersion || !request.IsAnchorCurrent() ||
             !facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || !facts.KeyboardFocused) return false;
@@ -612,7 +612,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
     private bool IsHostCurrent(PopupOperationContext context)
     {
         if (_disposed || _cancelRequested || _isCurrentInHost?.Invoke(this) != true) return false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         return facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent && facts.GeometryRevision == _geometryRevision;
     }
 
@@ -621,7 +621,7 @@ internal sealed class AnchoredPopupSession : IPopupSession
         PopupOpenRequest? request = _request;
         if (!_mainFocusSuspended || request is null) return IsHostCurrent(context);
         _mainFocusSuspended = false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || !facts.KeyboardFocused ||
             !ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator)) return false;
         var focus = context.MainCoordinator.CaptureKeyboardFocus();

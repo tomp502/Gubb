@@ -65,6 +65,7 @@ internal sealed class CanvasResponse
     [DataMember(Order = 16)] public int? SelectionOffset { get; set; }
     [DataMember(Order = 17)] public CanvasCssReplacement? CssReplacement { get; set; }
     [DataMember(Order = 18)] public CanvasCodeModel? CodeModel { get; set; }
+    [DataMember(Order = 19)] public bool NoChange { get; set; }
 }
 
 [DataContract]

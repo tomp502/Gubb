@@ -561,7 +561,7 @@ public abstract class CustomControl : Control
         return true;
     }
 
-    internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
+    internal override bool BeginPointerInteraction(long identity,
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
         Func<LogicalBounds> resolveCurrentBounds, PointerClickInfo? clickInfo = null,

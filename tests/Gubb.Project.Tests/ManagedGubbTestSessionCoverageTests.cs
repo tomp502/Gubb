@@ -1,3 +1,4 @@
+using System.Reflection;
 using Gubb.UiPilot;
 using Gubb.UiPilot.Protocol;
 using Gubb.Controls;
@@ -38,6 +39,65 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         Assert.That(attached!.Steps.Single().Phase, Is.EqualTo("arrow"));
         Assert.That(attached.Steps.Single().AttemptedInputEvents, Is.EqualTo(2));
         Assert.That(attached.Steps.Single().InsertedInputEvents, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Slider_maximum_check_requires_the_delivered_arrow_before_the_next_reset()
+    {
+        Assembly runner = Assembly.Load("Gubb.UiPilot.Runner");
+        Type sliderCase = runner.GetType("SliderValueCase", throwOnError: true)!;
+        MethodInfo check = sliderCase.GetMethod("RequireMaximumArrowDelivered", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        var tenArrowsOnly = SliderReceipt(SliderArrowSteps(10)
+            .Append(new GubbTestStep("expect text", "readout") { ExpectedText = "Value: 100" }).ToArray());
+        InvalidOperationException missingArrow = InvokeSliderMaximumCheck(check, tenArrowsOnly);
+
+        Assert.That(GubbTest.GetReceipt(missingArrow), Is.SameAs(tenArrowsOnly));
+        Assert.That(missingArrow.Message, Does.Contain("phase=missing"));
+
+        var deliveredBoundaryArrow = SliderReceipt(SliderArrowSteps(10)
+            .Append(new GubbTestStep("expect text", "readout") { ExpectedText = "Value: 100" })
+            .Append(new GubbTestStep("press Slider arrow", "slider")
+            {
+                Phase = "complete",
+                AttemptedInputEvents = 2,
+                InsertedInputEvents = 2
+            }).ToArray());
+
+        Assert.DoesNotThrow(() => check.Invoke(null, [deliveredBoundaryArrow]));
+
+        var arrowAfterReset = SliderReceipt(SliderArrowSteps(10)
+            .Append(new GubbTestStep("expect text", "readout") { ExpectedText = "Value: 100" })
+            .Append(new GubbTestStep("click", "slider-default-range"))
+            .Append(new GubbTestStep("press Slider arrow", "slider")
+            {
+                Phase = "complete",
+                AttemptedInputEvents = 2,
+                InsertedInputEvents = 2
+            }).ToArray());
+        InvalidOperationException resetBoundaryArrow = InvokeSliderMaximumCheck(check, arrowAfterReset);
+
+        Assert.That(GubbTest.GetReceipt(resetBoundaryArrow), Is.SameAs(arrowAfterReset));
+        Assert.That(resetBoundaryArrow.Message, Does.Contain("phase=missing"));
+    }
+
+    private static GubbTestStep[] SliderArrowSteps(int count) => Enumerable.Range(0, count)
+        .Select(_ => new GubbTestStep("press Slider arrow", "slider")
+        {
+            Phase = "complete",
+            AttemptedInputEvents = 2,
+            InsertedInputEvents = 2
+        })
+        .ToArray();
+
+    private static GubbTestReceipt SliderReceipt(params GubbTestStep[] steps) => new("failed", "script",
+        "The runner assertion failed.", "gallery.exe", "D:/gallery", 42, 0, null, steps,
+        false, false, [], "", "");
+
+    private static InvalidOperationException InvokeSliderMaximumCheck(MethodInfo check, GubbTestReceipt receipt)
+    {
+        TargetInvocationException error = Assert.Throws<TargetInvocationException>(() => check.Invoke(null, [receipt]))!;
+        return (InvalidOperationException)error.InnerException!;
     }
 
     [TestCase("Calendar", false)]

@@ -137,7 +137,7 @@ internal sealed class DatePickerSession : IPopupSession
         try
         {
             if (!IsCurrent(context, true)) return PopupOpenResult.Unavailable;
-            PopupHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || facts.NativeGestureActive || facts.NativeInputBlocked)
                 return PopupOpenResult.Unavailable;
             context.UpdateMainLayout();
@@ -244,7 +244,7 @@ internal sealed class DatePickerSession : IPopupSession
         {
             if (_disposed || _controls is null) return new(PopupRoute.ContinueContent);
             if (!ObserveBeforeInput(context)) return new(PopupRoute.Consumed);
-            PopupHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
                 return new(PopupRoute.Consumed);
             if (key == PopupKey.Escape && !repeat) return new(PopupRoute.Cancel);
@@ -388,7 +388,7 @@ internal sealed class DatePickerSession : IPopupSession
                 context.MainCoordinator.PopupOwnerRevision(owner) != revision || !request.IsAnchorCurrent()) return;
             var focus = context.MainCoordinator.CaptureKeyboardFocus();
             if (!request.IsAnchorCurrent()) return;
-            PopupHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (_restoredFocusRevision != context.MainCoordinator.KeyboardFocusRevision || focus.FocusRevision != _restoredFocusRevision ||
                 !ReferenceEquals(focus.Control, request.FocusTarget) || focus.AttachmentVersion != request.FocusAttachmentVersion ||
                 !facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || !facts.KeyboardFocused ||
@@ -602,7 +602,7 @@ internal sealed class DatePickerSession : IPopupSession
         if (_disposed || _cancelRequested || owner is null || request is null || owner.IsDisposed || !owner.PartsAlive || !owner.IsEnabled ||
             !ReferenceEquals(context.MainCoordinator, request.Coordinator) || request.IsCancelled || !request.IsAnchorCurrent() ||
             context.MainCoordinator.PopupOwnerRevision(owner) != request.OwnerRevision || owner.AttachmentVersion != request.AttachmentVersion) return false;
-        PopupHostFacts facts = context.ReadHostFacts();
+        OverlayHostFacts facts = context.ReadHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || facts.GeometryRevision != _geometryRevision) return false;
         if (checkFocus && request.Invocation == PopupInvocation.Keyboard && !facts.KeyboardFocused) return false;
         var focus = context.MainCoordinator.CaptureKeyboardFocus();
@@ -612,7 +612,7 @@ internal sealed class DatePickerSession : IPopupSession
     }
 
     private bool OpeningIsCurrent(PopupOperationContext context) => _busy && _opening && !_cancelRequested && IsCurrent(context, false);
-    private bool IsHostAlive(PopupOperationContext context) { PopupHostFacts f = context.ReadHostFacts(); return f.HostAlive && f.AcceptingInput && f.MainCoordinatorCurrent; }
+    private bool IsHostAlive(PopupOperationContext context) { OverlayHostFacts f = context.ReadHostFacts(); return f.HostAlive && f.AcceptingInput && f.MainCoordinatorCurrent; }
     private bool IsHostCurrent(PopupOperationContext context) => !_disposed && !_cancelRequested && IsHostAlive(context) && context.ReadHostFacts().GeometryRevision == _geometryRevision;
 
     private bool RestoreMainFocus(PopupOperationContext context, bool restore)
@@ -623,7 +623,7 @@ internal sealed class DatePickerSession : IPopupSession
         _suspendedMainFocus = false;
         try
         {
-            PopupHostFacts facts = context.ReadHostFacts();
+            OverlayHostFacts facts = context.ReadHostFacts();
             if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || !facts.KeyboardFocused ||
                 request is null || !ReferenceEquals(request.Coordinator, context.MainCoordinator) ||
                 _operation is not { } operation || !ReferenceEquals(operation.MainCoordinator, context.MainCoordinator)) return false;

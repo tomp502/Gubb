@@ -694,6 +694,260 @@ public sealed class DesignerManagedConformanceTests
         }
     }
 
+    [TestCase("display:block;width:260px;height:180px", false, false)]
+    [TestCase("display:flex;flex-direction:row;width:260px;height:180px", true, false)]
+    [TestCase("display:flex;flex-direction:row-reverse;width:260px;height:180px", true, true)]
+    public void Designer_canvas_gap_probe_drop_and_move_use_the_same_insertion(
+        string layoutStyle, bool horizontal, bool reverse)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "form.html");
+        string source = $"""
+            <div id="form" style="display:block;width:300px;height:220px">
+              <div id="flow" style="{layoutStyle}">
+                <div id="a" style="display:block;width:60px;height:30px;margin:10px">A</div>
+                <div id="b" style="display:block;width:60px;height:30px;margin:10px">B</div>
+                <div id="c" style="display:block;width:60px;height:30px;margin:10px">C</div>
+              </div>
+            </div>
+            """;
+        File.WriteAllText(path, source, new UTF8Encoding(false));
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, path);
+        int flowIndex = IndexOf(original, "flow");
+        int aIndex = IndexOf(original, "a");
+        int bIndex = IndexOf(original, "b");
+        int cIndex = IndexOf(original, "c");
+        var worker = CreateDesignerCanvasWorker();
+        try
+        {
+            CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 1,
+                Operation = "render",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 220,
+                Scale = 1
+            });
+            Assert.That(rendered.Success, Is.True, rendered.Error);
+
+            CanvasSourceControl[] children = [
+                rendered.SourceControls.Single(control => control.NodeIndex == aIndex),
+                rendered.SourceControls.Single(control => control.NodeIndex == bIndex),
+                rendered.SourceControls.Single(control => control.NodeIndex == cIndex)
+            ];
+            Assert.That(children, Has.All.Property(nameof(CanvasSourceControl.HasPlacement)).True);
+            CanvasSourceControl[] physicalOrder = horizontal
+                ? children.OrderBy(control => control.X).ToArray()
+                : children.OrderBy(control => control.Y).ToArray();
+            CanvasSourceControl physicalFirst = physicalOrder[0];
+            CanvasSourceControl physicalSecond = physicalOrder[1];
+            double firstEnd = horizontal ? physicalFirst.X + physicalFirst.Width : physicalFirst.Y + physicalFirst.Height;
+            double secondStart = horizontal ? physicalSecond.X : physicalSecond.Y;
+            Assert.That(secondStart, Is.GreaterThan(firstEnd), "The fixture must place the pointer in a real visible gap.");
+            double dropX = horizontal
+                ? (firstEnd + secondStart) / 2
+                : physicalFirst.X + physicalFirst.Width / 2;
+            double dropY = horizontal
+                ? physicalFirst.Y + physicalFirst.Height / 2
+                : (firstEnd + secondStart) / 2;
+            CanvasSourceControl reference = reverse ? physicalFirst : physicalSecond;
+            string referenceId = original.Nodes[reference.NodeIndex].Id!;
+
+            CanvasRequest GapRequest(long requestId, string operation, int? nodeIndex = null,
+                string? controlKind = null, CanvasStructureEdit? structureEdit = null) => new()
+            {
+                RequestId = requestId,
+                Operation = operation,
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 220,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                DropX = dropX,
+                DropY = dropY,
+                NodeIndex = nodeIndex,
+                ControlKind = controlKind ?? string.Empty,
+                StructureEdit = structureEdit
+            };
+
+            CanvasResponse probe = RunDesignerCanvas(worker, GapRequest(2, "probe", controlKind: "button"));
+            Assert.That(probe.Success, Is.True, probe.Error);
+            Assert.That(probe.DropHint, Is.Not.Null);
+            Assert.That(probe.DropHint!.Kind, Is.EqualTo("line"));
+
+            CanvasResponse dropped = RunDesignerCanvas(worker, GapRequest(3, "drop", controlKind: "button"));
+            Assert.That(dropped.Success, Is.True, dropped.Error);
+            Assert.That(dropped.InsertionOffset, Is.EqualTo(probe.InsertionOffset));
+
+            string insertedSource = source.Insert(dropped.InsertionOffset!.Value, dropped.InsertionMarkup);
+            CompiledUiDescription inserted = HtmlUiCompiler.Compile(insertedSource, path);
+            CompiledNodeDefinition[] insertedChildren = inserted.Nodes[flowIndex].Content
+                .OfType<CompiledContent.Node>().Select(item => inserted.Nodes[item.Index]).ToArray();
+            string[] expectedInsertedOrder = reverse ? ["a", "b", "button", "c"] : ["a", "button", "b", "c"];
+            string[] actualInsertedOrder = insertedChildren.Select(node =>
+                node.Id is "a" or "b" or "c" ? node.Id! : node.Tag!).ToArray();
+            Assert.That(actualInsertedOrder, Is.EqualTo(expectedInsertedOrder));
+            Assert.That(insertedChildren.Count(node => node.Tag == "button"), Is.EqualTo(1));
+            int referencePosition = Array.FindIndex(insertedChildren, node => node.Id == referenceId);
+            Assert.That(referencePosition, Is.GreaterThan(0));
+            Assert.That(insertedChildren[referencePosition - 1].Tag, Is.EqualTo("button"));
+
+            double referenceEdge = horizontal
+                ? reverse ? reference.X + reference.Width : reference.X
+                : reverse ? reference.Y + reference.Height : reference.Y;
+            Assert.That(probe.DropHint.X, Is.EqualTo(horizontal ? referenceEdge - 1 : reference.X));
+            Assert.That(probe.DropHint.Y, Is.EqualTo(horizontal ? reference.Y : referenceEdge - 1));
+            Assert.That(probe.DropHint.Width, Is.EqualTo(horizontal ? 2 : reference.Width));
+            Assert.That(probe.DropHint.Height, Is.EqualTo(horizontal ? reference.Height : 2));
+
+            int movingIndex = physicalOrder[2].NodeIndex;
+            CanvasResponse moveProbe = RunDesignerCanvas(worker, GapRequest(4, "move-probe", nodeIndex: movingIndex));
+            Assert.That(moveProbe.Success, Is.True, moveProbe.Error);
+            Assert.That(moveProbe.DropHint, Is.Not.Null);
+            Assert.That(moveProbe.DropHint!.Kind, Is.EqualTo(probe.DropHint.Kind));
+            Assert.That(moveProbe.DropHint!.X, Is.EqualTo(probe.DropHint.X));
+            Assert.That(moveProbe.DropHint.Y, Is.EqualTo(probe.DropHint.Y));
+            Assert.That(moveProbe.DropHint.Width, Is.EqualTo(probe.DropHint.Width));
+            Assert.That(moveProbe.DropHint.Height, Is.EqualTo(probe.DropHint.Height));
+
+            CanvasResponse moved = RunDesignerCanvas(worker, GapRequest(5, "structure", movingIndex,
+                structureEdit: new CanvasStructureEdit { Kind = "move" }));
+            Assert.That(moved.Success, Is.True, moved.Error);
+            Assert.That(moved.NoChange, Is.False);
+            Assert.That(moved.Replacement, Is.Not.Null);
+            string movedSource = source.Remove(moved.Replacement!.Offset, moved.Replacement.Length)
+                .Insert(moved.Replacement.Offset, moved.Replacement.Text);
+            CompiledUiDescription movedDescription = HtmlUiCompiler.Compile(movedSource, path);
+            string[] movedChildren = movedDescription.Nodes[flowIndex].Content.OfType<CompiledContent.Node>()
+                .Select(item => movedDescription.Nodes[item.Index].Id!).ToArray();
+            string[] expectedMovedOrder = reverse ? ["b", "a", "c"] : ["a", "c", "b"];
+            Assert.That(movedChildren, Is.EqualTo(expectedMovedOrder));
+
+            CanvasResponse unchangedProbe = RunDesignerCanvas(worker,
+                GapRequest(6, "move-probe", nodeIndex: reference.NodeIndex));
+            Assert.That(unchangedProbe.Success, Is.True, unchangedProbe.Error);
+
+            CanvasResponse unchangedMove = RunDesignerCanvas(worker, GapRequest(7, "structure", reference.NodeIndex,
+                structureEdit: new CanvasStructureEdit { Kind = "move" }));
+            Assert.That(unchangedMove.Success, Is.True, unchangedMove.Error);
+            Assert.That(unchangedMove.NoChange, Is.True);
+            Assert.That(unchangedMove.Replacement, Is.Null);
+        }
+        finally
+        {
+            worker.Dispose();
+        }
+    }
+
+    [TestCase("<div id=\"structure\" data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"left-right\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:70px;height:100px\"></div><div style=\"display:block;width:70px;height:100px\"></div></div>")]
+    [TestCase("<div id=\"structure\" data-gubb-tabview=\"true\" data-gubb-selected-index=\"0\" style=\"display:block;width:160px;height:100px\"><div data-gubb-tab-title=\"First\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:150px;height:80px\">First</div></div></div>")]
+    public void Designer_canvas_structural_move_probe_and_edit_refuse_the_same_target(string structureMarkup)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "form.html");
+        string source = $"""
+            <div id="form" style="display:block;width:320px;height:260px">
+              {structureMarkup}
+              <div id="target" style="display:block;width:180px;height:120px"></div>
+            </div>
+            """;
+        File.WriteAllText(path, source, new UTF8Encoding(false));
+        CompiledUiDescription model = HtmlUiCompiler.Compile(source, path);
+        int structureIndex = IndexOf(model, "structure");
+        int targetIndex = IndexOf(model, "target");
+        var worker = CreateDesignerCanvasWorker();
+        try
+        {
+            CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 1,
+                Operation = "render",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 320,
+                Height = 260,
+                Scale = 1
+            });
+            Assert.That(rendered.Success, Is.True, rendered.Error);
+            CanvasSourceControl structure = rendered.SourceControls.Single(control => control.NodeIndex == structureIndex);
+            CanvasSourceControl target = rendered.SourceControls.Single(control => control.NodeIndex == targetIndex);
+            Assert.That(structure.HasPlacement, Is.True);
+            Assert.That(target.HasPlacement, Is.True);
+            double dropX = target.X + target.Width / 2;
+            double dropY = target.Y + target.Height / 2;
+
+            CanvasRequest MoveRequest(long requestId, string operation, int nodeIndex,
+                CanvasStructureEdit? structureEdit = null) => new()
+            {
+                RequestId = requestId,
+                Operation = operation,
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 320,
+                Height = 260,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                NodeIndex = nodeIndex,
+                DropX = dropX,
+                DropY = dropY,
+                StructureEdit = structureEdit
+            };
+
+            CanvasResponse controlProbe = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 2,
+                Operation = "probe",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 320,
+                Height = 260,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                ControlKind = "button",
+                DropX = dropX,
+                DropY = dropY
+            });
+            Assert.That(controlProbe.Success, Is.True, controlProbe.Error);
+            Assert.That(controlProbe.DropHint, Is.Not.Null);
+
+            CanvasResponse structuralProbe = RunDesignerCanvas(worker,
+                MoveRequest(3, "move-probe", structureIndex));
+            Assert.That(structuralProbe.Success, Is.False);
+            Assert.That(structuralProbe.DropHint, Is.Null);
+            Assert.That(structuralProbe.Replacement, Is.Null);
+
+            CanvasResponse structuralMove = RunDesignerCanvas(worker, MoveRequest(4, "structure", structureIndex,
+                new CanvasStructureEdit { Kind = "move" }));
+            Assert.That(structuralMove.Success, Is.False);
+            Assert.That(structuralMove.DropHint, Is.Null);
+            Assert.That(structuralMove.Replacement, Is.Null);
+
+            CanvasResponse selfMoveProbe = RunDesignerCanvas(worker,
+                MoveRequest(5, "move-probe", targetIndex));
+            Assert.That(selfMoveProbe.Success, Is.False);
+            Assert.That(selfMoveProbe.DropHint, Is.Null);
+            Assert.That(selfMoveProbe.Replacement, Is.Null);
+
+            CanvasResponse selfMove = RunDesignerCanvas(worker, MoveRequest(6, "structure", targetIndex,
+                new CanvasStructureEdit { Kind = "move" }));
+            Assert.That(selfMove.Success, Is.False);
+            Assert.That(selfMove.DropHint, Is.Null);
+            Assert.That(selfMove.Replacement, Is.Null);
+        }
+        finally
+        {
+            worker.Dispose();
+        }
+    }
+
     [TestCase("width:90px;height:30px;color:#123456", 10, 10, "100px", "40px")]
     [TestCase("height:30px;color:#123456;width:90px", 10, 10, "100px", "40px")]
     [TestCase("width:90px;color:#123456", 10, 0, "100px", "")]

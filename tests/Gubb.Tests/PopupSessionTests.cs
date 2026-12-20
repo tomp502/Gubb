@@ -63,7 +63,7 @@ public sealed class PopupSessionTests
         internal MenuOperationContext Context(MenuInvocation invocation = MenuInvocation.Pointer, double x = 30, double y = 30,
             bool resolvePlacement = true)
         {
-            MenuHostFacts facts = new(true, true, true, false, false, true, 1);
+            OverlayHostFacts facts = new(true, true, true, false, false, true, 1);
             ControlCoordinator.MenuInputState state = Coordinator.CaptureMenuInputState();
             return new(Coordinator, Content, true, 1, invocation, x, y, () => facts,
                 () => Coordinator.Update(Content, _ => Placements()), () => { },
@@ -261,7 +261,7 @@ public sealed class PopupSessionTests
 
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
-        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Right, repeat: false, facts).Route,
             Is.EqualTo(MenuRoute.SubmenuOpened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
@@ -536,7 +536,7 @@ public sealed class PopupSessionTests
         Assert.That(GetRowPlacement(fixture.Session, rootSnapshot, rootRow).Height, Is.EqualTo(42),
             "Viewport-conditioned row styles still use the full 400px client height.");
 
-        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Right, repeat: false, facts).Route,
             Is.EqualTo(MenuRoute.SubmenuOpened));
         Assert.That(fixture.Session.Observe(fixture.Context(resolvePlacement: false)), Is.True);
@@ -666,7 +666,7 @@ public sealed class PopupSessionTests
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
 
-        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Down, false, facts).Route, Is.EqualTo(MenuRoute.Consumed));
         MenuRouteResult activation = fixture.Session.RouteKey(MenuKeyInput.Enter, false, facts);
         Assert.That(activation.Route, Is.EqualTo(MenuRoute.Invoke));
@@ -704,7 +704,7 @@ public sealed class PopupSessionTests
         ]);
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
-        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Down, false, facts).Route, Is.EqualTo(MenuRoute.Consumed));
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Right, false, facts).Route, Is.EqualTo(MenuRoute.SubmenuOpened));
         Assert.That(fixture.Session.HasOpenSubmenu, Is.True);
@@ -727,7 +727,7 @@ public sealed class PopupSessionTests
         ]);
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
-        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
 
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Down, false, facts).Route, Is.EqualTo(MenuRoute.Consumed));
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Right, false, facts).Route, Is.EqualTo(MenuRoute.SubmenuOpened));
@@ -751,7 +751,7 @@ public sealed class PopupSessionTests
         ]);
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
-        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Down, false, facts).Route, Is.EqualTo(MenuRoute.Consumed));
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Right, false, facts).Route, Is.EqualTo(MenuRoute.SubmenuOpened));
 
@@ -779,7 +779,7 @@ public sealed class PopupSessionTests
         using var fixture = new MenuHarness();
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
-        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
         Assert.That(fixture.Session.RouteKey(MenuKeyInput.Escape, false, facts).Route, Is.EqualTo(MenuRoute.Dismissed));
     }
 

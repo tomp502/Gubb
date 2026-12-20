@@ -32,7 +32,7 @@ public sealed class PopupInputRoutingTests
 
         internal MenuOperationContext Context(double x = 30, double y = 30)
         {
-            MenuHostFacts facts = new(true, true, true, false, false, true, 1);
+            OverlayHostFacts facts = new(true, true, true, false, false, true, 1);
             ControlCoordinator.MenuInputState state = Coordinator.CaptureMenuInputState();
             return new(Coordinator, _content, true, 1, MenuInvocation.Pointer, x, y, () => facts,
                 () => Coordinator.Update(_content, _ => [new ControlPlacement(Target, OwnerBounds)]),
@@ -73,8 +73,8 @@ public sealed class PopupInputRoutingTests
             Session = new(Request, null, null, () => { });
         }
 
-        internal PopupOperationContext Context(PopupHostFacts? hostFacts = null) => new(Coordinator, Content, 1,
-            () => hostFacts ?? new PopupHostFacts(true, true, true, false, false, true, 1),
+        internal PopupOperationContext Context(OverlayHostFacts? hostFacts = null) => new(Coordinator, Content, 1,
+            () => hostFacts ?? new OverlayHostFacts(true, true, true, false, false, true, 1),
             () => Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]),
             () => { }, () => { }, () => { });
 
@@ -323,7 +323,7 @@ public sealed class PopupInputRoutingTests
     {
         using var fixture = new DropDownHarness(["Alpha", "Beta", "Gamma"]);
         fixture.Open();
-        PopupHostFacts unreadyHost = new(true, false, true, false, false, true, 1);
+        OverlayHostFacts unreadyHost = new(true, false, true, false, false, true, 1);
 
         PopupRouteResult result = fixture.Session.RouteText(fixture.Context(unreadyHost), "b", repeat: false,
             control: false, alt: false, super: false);

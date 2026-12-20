@@ -898,7 +898,7 @@ public sealed partial class UiWindow
             !coordinator.IsMenuInputStateCurrent(receipt.LastOwnedState))
             return new(ControlCoordinator.MenuInputCompletion.Superseded, false);
 
-        MenuHostFacts facts = ReadMenuFacts();
+        OverlayHostFacts facts = ReadWindowHostFacts();
         if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent || !ReferenceEquals(_coordinator, coordinator))
             return new(ControlCoordinator.MenuInputCompletion.Superseded, false);
         return new(ControlCoordinator.MenuInputCompletion.Completed, facts.KeyboardFocused);
@@ -943,7 +943,7 @@ public sealed partial class UiWindow
             _menuKeyDebt = new(operationSerial, menuBarSession ? registrationId : 0,
                 MenuKeyDebtSource.MenuActionEnter, true, true, session);
         }
-        MenuRouteResult route = session.RouteKey(key, repeat, ReadMenuFacts());
+        MenuRouteResult route = session.RouteKey(key, repeat, ReadWindowHostFacts());
         if (!ReferenceEquals(ActiveMenuSession, session) ||
             menuBarSession && (!ReferenceEquals(menuBarOwner, _menuBarRegistrationToken) ||
                 !_menuBarRegistrationAlive || _menuBarRegistrationId != registrationId)) return true;
@@ -1142,13 +1142,14 @@ public sealed partial class UiWindow
             }, expectedSessionVersion: version);
     }
 
-    private MenuHostFacts ReadMenuFacts()
+    private OverlayHostFacts ReadWindowHostFacts(ControlCoordinator? expectedCoordinator = null)
     {
         UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
         return new(facts.HostAlive && _state == UiWindowState.Open && !_interactionsStopped && !_context.IsRetained,
             _state == UiWindowState.Open && facts.Active && !_interactionsStopped && !_context.IsRetained,
             facts.KeyboardFocused, facts.NativeGestureActive, facts.NativeInputBlocked,
-            _coordinator is not null, _interactionGeometryRevision);
+            _coordinator is not null && (expectedCoordinator is null || ReferenceEquals(_coordinator, expectedCoordinator)),
+            _interactionGeometryRevision);
     }
 
     private void ReleaseOwnedPopupPointerCapture(object owner)
@@ -1214,7 +1215,7 @@ public sealed partial class UiWindow
         UiGeometrySnapshot geometry = _geometry!;
         long captureGeneration = _nativePointerCaptureGeneration;
         return new(coordinator, geometry.Public.ContentBounds, true, _interactionGeometryRevision, invocation, x, y,
-            () => { MenuHostFacts facts = ReadMenuFacts(); return facts with { MainCoordinatorCurrent = ReferenceEquals(_coordinator, coordinator) && facts.MainCoordinatorCurrent }; },
+            () => ReadWindowHostFacts(coordinator),
             () => { if (_state == UiWindowState.Open && ReferenceEquals(_coordinator, coordinator)) UpdateCoordinator(geometry.Public.ContentBounds); },
             () =>
             {
@@ -1422,7 +1423,7 @@ public sealed partial class UiWindow
                     !ReferenceEquals(receipt.Coordinator, currentCoordinator) || !ReferenceEquals(receipt.LastOwnedState.Coordinator, currentCoordinator) ||
                     receipt.OperationSerial != operationSerial || !currentCoordinator.IsMenuInputStateCurrent(receipt.LastOwnedState) ||
                     !currentCoordinator.IsMenuBarHeaderEligible(header)) return false;
-                MenuHostFacts facts = window.ReadMenuFacts();
+                OverlayHostFacts facts = window.ReadWindowHostFacts();
                 return facts.HostAlive && facts.AcceptingInput && !facts.NativeGestureActive && !facts.NativeInputBlocked &&
                     facts.GeometryRevision == snapshot.GeometryRevision && session.IsTargetPlacementCurrent(currentCoordinator);
             }
@@ -2138,7 +2139,7 @@ public sealed partial class UiWindow
                         if (retired == ControlCoordinator.MenuInputCompletion.Completed && captureStillOwned &&
                             RetirementStillOwned())
                         {
-                            MenuHostFacts facts = window.ReadMenuFacts();
+                            OverlayHostFacts facts = window.ReadWindowHostFacts();
                             if (facts.HostAlive && facts.MainCoordinatorCurrent && ReferenceEquals(window._coordinator, coordinator) &&
                                 RetirementStillOwned())
                                 coordinator.TryResumeMenuInput(ownedReceipt, facts.KeyboardFocused,
@@ -2221,7 +2222,7 @@ public sealed partial class UiWindow
                             _nativePointerCaptureGeneration == retirementCaptureGeneration;
                     if (retired == ControlCoordinator.MenuInputCompletion.Completed && captureStillOwned && RetirementStillOwned())
                     {
-                        MenuHostFacts facts = ReadMenuFacts();
+                        OverlayHostFacts facts = ReadWindowHostFacts();
                         if (facts.HostAlive && facts.MainCoordinatorCurrent && ReferenceEquals(_coordinator, coordinator) &&
                             RetirementStillOwned())
                             coordinator.TryResumeMenuInput(ownedReceipt, facts.KeyboardFocused,

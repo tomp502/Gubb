@@ -71,11 +71,6 @@ internal sealed partial class LinuxGubbTestSession
                 throw new InvalidOperationException("The Wayland keyboard has a held modifier; no DataGrid key was sent.");
 
             GubbTestDataGridState state = ToPublicDataGridState(id, window.Id, rawState);
-            if (window.Id != target.WindowId || state.SessionIdentity != target.SessionIdentity ||
-                state.GridIdentity != target.GridIdentity || state.GridAttachment != target.GridAttachment ||
-                state.RowGeneration != target.RowGeneration)
-                throw new InvalidOperationException("The DataGrid cell or editor identity changed before Latin key input.");
-
             GubbTestDataGridCell targetCell = RequireEditableDataGridDraft(state, target);
 
             return new LatinKeyAdmission(window, state, targetCell, wayland, keyboard);
@@ -84,9 +79,7 @@ internal sealed partial class LinuxGubbTestSession
 
     private static bool SameLatinKeyAdmission(LatinKeyAdmission first, LatinKeyAdmission second) =>
         SameDataGridWindow(first.Window, second.Window) &&
-        first.State.SessionIdentity == second.State.SessionIdentity && first.State.WindowId == second.State.WindowId &&
-        first.State.GridIdentity == second.State.GridIdentity && first.State.GridAttachment == second.State.GridAttachment &&
-        first.State.RowGeneration == second.State.RowGeneration && first.State.DraftCell == second.State.DraftCell &&
+        first.State.DraftCell == second.State.DraftCell &&
         first.State.DraftText == second.State.DraftText && first.State.DraftEditorFocused == second.State.DraftEditorFocused &&
         first.State.DraftParked == second.State.DraftParked && first.Cell == second.Cell;
 

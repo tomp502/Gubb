@@ -57,6 +57,23 @@ internal static class SliderValueCase
             $"Disabling the Slider changed its value or left it pointer-admitted: {disabled}.");
     }
 
+    internal static void RequireMaximumArrowDelivered(GubbTestReceipt receipt)
+    {
+        int maximumObserved = receipt.Steps.TakeWhile(step =>
+            step.Action != "expect text" || step.ExpectedText != "Value: 100").Count();
+        GubbTestStep? boundaryArrow = maximumObserved == receipt.Steps.Count
+            ? null
+            : receipt.Steps.Skip(maximumObserved + 1)
+                .TakeWhile(step => step.Action != "click")
+                .FirstOrDefault(step => step.Action == "press Slider arrow");
+        if (boundaryArrow is { Phase: "complete", AttemptedInputEvents: 2, InsertedInputEvents: 2 })
+            return;
+
+        var error = new InvalidOperationException($"The maximum-boundary Slider arrow was not delivered as a successful no-op (phase={boundaryArrow?.Phase ?? "missing"}, attempted={boundaryArrow?.AttemptedInputEvents ?? 0}, inserted={boundaryArrow?.InsertedInputEvents ?? 0}).");
+        GubbTest.AttachReceipt(error, receipt);
+        throw error;
+    }
+
     private static async Task ClickNamedAsync(GubbTestWindow window, string id, CancellationToken token)
     {
         GubbTestElement button = window.ById(id);
