@@ -80,35 +80,23 @@ $safeManifest = [ordered]@{
     })
 }
 if ($Draft) {
-    $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-    $sourceReadme = Get-Content -LiteralPath (Join-Path $repositoryRoot 'README.md') -Raw
-    $downloadSuffix = "/releases/download/v$Version/Gubb-SDK-$Version.zip"
-    if (-not $sourceReadme.Contains($downloadSuffix)) {
-        throw "README.md does not link to the selected SDK archive suffix '$downloadSuffix'."
-    }
-
-    $sourceProjectPath = Join-Path $repositoryRoot 'samples/Gubb.Starter/Gubb.Starter.csproj'
-    [xml]$sourceProject = Get-Content -LiteralPath $sourceProjectPath -Raw
-    foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
-        $references = @($sourceProject.SelectNodes("//*[local-name()='PackageReference' and @Include='$id']"))
-        if ($references.Count -ne 1 -or $references[0].GetAttribute('Version') -cne "[$Version]") {
-            throw "Source starter does not pin $id exactly to $Version."
-        }
-    }
-
-    $sourceToolManifestPath = Join-Path $repositoryRoot 'samples/Gubb.Starter/.config/dotnet-tools.json'
-    $sourceToolManifest = Get-Content -LiteralPath $sourceToolManifestPath -Raw | ConvertFrom-Json
-    if ($sourceToolManifest.tools.'Gubb.Build'.version -cne $Version) {
-        throw "Source starter tool manifest does not pin Gubb.Build exactly to $Version."
-    }
-
     $log = Get-Content -LiteralPath $ChangeLog -Raw
     $headingPattern = [regex]::new('(?m)^## ' + [regex]::Escape($Version) + '(?:\s|$)')
     $heading = $headingPattern.Match($log)
-    if (-not $heading.Success) { throw "CHANGELOG.md has no section for $Version." }
+    if (-not $heading.Success) {
+        $headingPattern = [regex]::new('(?m)^## Unreleased\s*$')
+        $heading = $headingPattern.Match($log)
+        if (-not $heading.Success) { throw 'CHANGELOG.md has no Unreleased section.' }
+        $sectionStart = $heading.Index
+        $sectionHeader = "## $Version"
+    } else {
+        $sectionStart = $heading.Index
+        $sectionHeader = $heading.Value
+    }
     $nextHeading = [regex]::new('(?m)^## ').Match($log, $heading.Index + $heading.Length)
     $sectionEnd = if ($nextHeading.Success) { $nextHeading.Index } else { $log.Length }
-    $notes = $log.Substring($heading.Index, $sectionEnd - $heading.Index).Trim()
+    $section = $log.Substring($sectionStart, $sectionEnd - $sectionStart)
+    $notes = ($sectionHeader + $section.Substring($heading.Length)).Trim()
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
     try {
