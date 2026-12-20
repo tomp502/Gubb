@@ -179,7 +179,7 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         Label updateModeLabel = Find<Label>(panel.Root, "update-mode-label");
         Assert.Multiple(() =>
         {
-            Assert.That(workload.Options.Select(option => (option.Caption, option.Value)), Is.EqualTo(new[]
+            Assert.That(workload.Options.Select(option => (option.Text, option.Value)), Is.EqualTo(new[]
             {
                 ("24 rows · 8 arrivals/s", "FirstRun"),
                 ("64 rows · 24 arrivals/s", "Rate24"),
@@ -187,7 +187,7 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                 ("64 rows · 384 arrivals/s", "Rate384"),
                 ("64 rows · 24/s + burst", "Burst")
             }));
-            Assert.That(updateMode.Options.Select(option => (option.Caption, option.Value)), Is.EqualTo(new[]
+            Assert.That(updateMode.Options.Select(option => (option.Text, option.Value)), Is.EqualTo(new[]
             {
                 ("One post per update", "PostPerUpdate"),
                 ("Bounded inbox (batch)", "BoundedInbox")
