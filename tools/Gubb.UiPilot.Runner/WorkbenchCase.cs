@@ -6,7 +6,7 @@ internal static class WorkbenchCase
     private const string InitialText = "Welcome to your sample project.\n\nEdit this file to get started.\n";
     private const string InitialOverviewText = "# Sample project\n\nThis project is stored locally on this device.\n";
     private const string SavedText = "Saved by Workbench fixture.";
-    private const string DraftText = "Draft to revert.";
+    private const string DraftText = "D";
     private const string FileCancelDraftText = "Keep this draft after cancelling the file switch.";
     private const string OverviewSavedText = "Saved overview by Workbench fixture.";
     private const string CloseCancelDraftText = "Keep this draft after cancelling close.";
@@ -148,6 +148,7 @@ internal static class WorkbenchCase
 
                 await editor.ClickAsync(token);
                 await window.PressChordAsync(GubbTestChord.ControlA, token);
+                // The first character replaces the selection as one undoable edit; later typing is separate.
                 await editor.TypeTextAsync(DraftText, token);
                 await RequireEditorTextAsync(editor, DraftText, token);
                 GubbTestTextState draftState = await editor.ReadTextStateAsync(token);
