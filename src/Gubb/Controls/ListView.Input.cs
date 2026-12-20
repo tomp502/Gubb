@@ -464,7 +464,8 @@ public partial class ListView
     }
 
     private ListViewResizeCapture? BeginResizeCapture(ListViewResizeAdmission admission, double startX,
-        ListViewColumnResizeOperation operation, ControlCoordinator.PhysicalPointerCaptureState physicalCapture)
+        ListViewColumnResizeOperation operation, ControlCoordinator.PhysicalPointerCaptureState physicalCapture,
+        ControlCoordinator root)
     {
         VerifyOwnerThread();
         if (!ReferenceEquals(admission.View, this) || !IsCurrentResizeAdmission(admission) || _resizeCapture is not null ||
@@ -473,10 +474,11 @@ public partial class ListView
             EndColumnResize(operation);
             return null;
         }
+        ListViewResizeGeometry geometry = GetActiveResizeGeometry(root, null, admission.Geometry);
         return _resizeCapture = new(this, admission.Header, operation.Column, startX, admission.ViewRevision, admission.Widths,
             admission.Widths.Widths[operation.Column], admission.Widths, operation, admission.Ancestry, admission.ViewAttachment,
             admission.ViewLifecycle, admission.ViewEligibility, admission.HeaderAttachment, admission.HeaderEligibility,
-            admission.Geometry, physicalCapture.FocusRevision, admission.KeyboardFocused, admission.FocusedControl,
+            geometry, physicalCapture.FocusRevision, admission.KeyboardFocused, admission.FocusedControl,
             admission.FocusedAttachment, physicalCapture.InteractionGeneration, physicalCapture.InputRevision,
             physicalCapture);
     }
@@ -531,7 +533,7 @@ public partial class ListView
         if (token is ListViewColumnResizeOperation operation)
         {
             if (!IsCurrentResizeAdmission(capture) || _resizeCapture is not null || _headerClickCapture is not null ||
-                BeginResizeCapture(capture, x, operation, physicalCapture) is null) return false;
+                BeginResizeCapture(capture, x, operation, physicalCapture, root) is null) return false;
             return IsOwnedPointerOperationCurrent(token, root, requireCurrentGeometry: false);
         }
         if (!ReferenceEquals(token, capture) || _resizeCapture is not null || _headerClickCapture is not null ||
@@ -759,7 +761,8 @@ public partial class ListView
                     out ControlCoordinator.PointerOwnerGeometry geometry) &&
                 geometry.Bounds.Width > 0 && geometry.Bounds.Height > 0 &&
                 IsCompatibleResizeGeometry(resize.Geometry,
-                    new(geometry.Bounds, geometry.DrawingBounds, geometry.Clip));
+                    GetActiveResizeGeometry(root, candidate,
+                        new(geometry.Bounds, geometry.DrawingBounds, geometry.Clip)));
         }
         return false;
     }
@@ -844,11 +847,16 @@ public partial class ListView
         return true;
     }
 
-    internal bool IsTestingResizeReleased(ControlCoordinator root, long attachment, long operationIdentity)
+    internal bool TryGetTestingResizeRelease(ControlCoordinator root, long attachment, out long operationIdentity)
     {
         root.VerifyOwnerThreadForOwner();
-        return root.IsTestingObservationOwnerReleased(this) && !IsDisposed && AttachmentVersion == attachment &&
-            operationIdentity > 0 && !HasActiveColumnResizeOperation;
+        operationIdentity = 0;
+        if (!root.IsTestingObservationOwnerReleased(this) || IsDisposed || AttachmentVersion != attachment ||
+            HasActiveColumnResizeOperation || _nextColumnResizeIdentity <= 0)
+            return false;
+
+        operationIdentity = _nextColumnResizeIdentity;
+        return true;
     }
 
     private bool GeometryMatches(ListViewResizeGeometry expected,
@@ -1037,7 +1045,22 @@ public partial class ListView
         root.HasInputFocusPlacement(capture.Header) &&
         (!requireCurrentGeometry || root.TryCapturePointerOwnerGeometry(capture.Header, null,
             out ControlCoordinator.PointerOwnerGeometry current) &&
-            IsCompatibleResizeGeometry(capture.Geometry, new(current.Bounds, current.DrawingBounds, current.Clip)));
+            IsCompatibleResizeGeometry(capture.Geometry,
+                GetActiveResizeGeometry(root, null,
+                    new(current.Bounds, current.DrawingBounds, current.Clip))));
+
+    private ListViewResizeGeometry GetActiveResizeGeometry(ControlCoordinator root, BlockLayoutResult? candidate,
+        ListViewResizeGeometry headerGeometry)
+    {
+        if (!root.TryGetLayoutPlacementForOwner(_viewport, candidate,
+            out LayoutBox viewportBox, out LogicalBounds viewportClip)) return headerGeometry;
+
+        // The header grows during a drag, so compare its stable viewport instead of its changing width.
+        LogicalBounds visibleViewport = viewportBox.ContentBox.Intersect(viewportClip);
+        var activeClip = new LogicalBounds(visibleViewport.X, headerGeometry.Clip.Y,
+            visibleViewport.Width, headerGeometry.Clip.Height);
+        return headerGeometry with { Clip = activeClip };
+    }
 
     private bool IsHeaderPointVisible(ListViewResizeGeometry geometry, double x, double y,
         bool hasHostViewport, LogicalBounds hostViewport)

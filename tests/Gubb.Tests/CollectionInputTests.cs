@@ -621,9 +621,22 @@ public sealed class CollectionInputTests
         fixture.Coordinator.PointerReleased(endX, endY);
         Assert.That(fixture.View.ColumnWidths.Widths[0], Is.EqualTo(150));
         Assert.That(fixture.View.ColumnWidths.Widths[1], Is.EqualTo(100));
-        Assert.That(fixture.View.IsTestingResizeReleased(fixture.Coordinator, attachment, operation), Is.True);
-        Assert.That(fixture.View.IsTestingResizeReleased(fixture.Coordinator, attachment, 0), Is.False);
-        Assert.That(fixture.View.IsTestingResizeReleased(fixture.Coordinator, attachment + 1, operation), Is.False);
+        Assert.That(fixture.View.TryGetTestingResizeRelease(fixture.Coordinator, attachment,
+            out long releasedOperation), Is.True);
+        Assert.That(releasedOperation, Is.EqualTo(operation));
+        Assert.That(releasedOperation, Is.Not.EqualTo(operation + 1));
+        Assert.That(fixture.View.TryGetTestingResizeRelease(fixture.Coordinator, attachment + 1, out _), Is.False);
+
+        (double secondStartX, double secondStartY) = fixture.FirstColumnDivider();
+        Assert.That(fixture.Coordinator.PointerPressed(secondStartX, secondStartY), Is.True);
+        Assert.That(fixture.View.TryGetTestingResizeCapture(fixture.Coordinator, null,
+            out long laterOperation, out _, out _, out _, out _, out _), Is.True);
+        Assert.That(laterOperation, Is.GreaterThan(operation));
+        fixture.Coordinator.PointerReleased(secondStartX, secondStartY);
+        Assert.That(fixture.View.TryGetTestingResizeRelease(fixture.Coordinator, attachment,
+            out releasedOperation), Is.True);
+        Assert.That(releasedOperation, Is.EqualTo(laterOperation));
+        Assert.That(releasedOperation, Is.Not.EqualTo(operation));
     }
 
     [Test]

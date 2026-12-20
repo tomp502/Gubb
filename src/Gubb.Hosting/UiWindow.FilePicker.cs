@@ -149,8 +149,7 @@ public sealed partial class UiWindow
         internal UiWindow? Child { get; set; }
         internal bool Started { get; set; }
         internal bool Starting { get; set; }
-        internal bool CloseRetryQueued { get; set; }
-        internal bool CloseRetryAttempted { get; set; }
+        internal bool CloseRetryRequested { get; set; }
         internal UiFilePickerResult? PendingResult { get; set; }
         internal UiFilePickerMultipleResult? PendingMultipleResult { get; set; }
         internal bool ValidationPending => Volatile.Read(ref _validationCancellation) is not null;
@@ -201,7 +200,7 @@ public sealed partial class UiWindow
                     multipleSelection: MultipleSelection);
                 Browser = browser;
                 browser.Content.Root.SetStyleSheets(Options.AuthorStyleSheets);
-                browser.Content.Root.SetOwnerInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets);
+                browser.Content.Root.SetInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets, inheritOwner: true);
                 UiWindow? child = owner.TryOpenOwnerModalChild(browser.Content,
                     new UiWindowOptions(dialogTitle, 760, 590)
                     { MinimumContentWidth = 560, MinimumContentHeight = 540 },
@@ -584,15 +583,9 @@ public sealed partial class UiWindow
 
         private void QueueCloseRetry()
         {
-            if (CloseRetryQueued || CloseRetryAttempted) return;
-            CloseRetryQueued = true;
-            void Retry()
-            {
-                CloseRetryQueued = false;
-                CloseRetryAttempted = true;
-                Cancel();
-            }
-            if (!ChildPosts.TryPost(Retry)) OwnerPosts.TryPost(Retry);
+            if (CloseRetryRequested) return;
+            CloseRetryRequested = true;
+            if (!ChildPosts.TryPost(Cancel)) OwnerPosts.TryPost(Cancel);
         }
 
         internal bool TryBeginValidation(CancellationTokenSource cancellation)

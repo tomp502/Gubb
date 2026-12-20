@@ -321,20 +321,6 @@ public sealed class CustomDrawingBuilder
         else Add(new CustomBaseContentMarker());
     }
 
-    internal void AddTranslated(CustomDrawingCommand command, double offsetX, double offsetY)
-    {
-        VerifyOpen();
-        Add(command switch
-        {
-            CustomFillRectangle fill => fill with { Bounds = Translate(fill.Bounds, offsetX, offsetY) },
-            CustomRoundedBox rounded => rounded with { Bounds = Translate(rounded.Bounds, offsetX, offsetY) },
-            CustomDrawText text => text with { Bounds = Translate(text.Bounds, offsetX, offsetY) },
-            CustomDrawImage image => image with { Bounds = Translate(image.Bounds, offsetX, offsetY) },
-            CustomBaseContentMarker marker => marker,
-            _ => throw new InvalidOperationException("The custom drawing capture contains an unsupported command.")
-        });
-    }
-
     internal IReadOnlyList<CustomDrawingCommand> Freeze()
     {
         VerifyOpen();
@@ -383,9 +369,6 @@ public sealed class CustomDrawingBuilder
             throw new InvalidOperationException("Custom drawing commands must be recorded on the owning UI thread.");
         if (_sealed) throw new InvalidOperationException("The custom drawing capture has ended.");
     }
-
-    private static LogicalBounds Translate(LogicalBounds bounds, double x, double y) =>
-        new(bounds.X + x, bounds.Y + y, bounds.Width, bounds.Height);
 }
 
 internal abstract record CustomDrawingCommand;
@@ -404,10 +387,22 @@ internal static class CustomContentDrawingParts
     internal static IReadOnlyList<IReadOnlyList<CustomDrawingCommand>?> Split(
         IReadOnlyList<CustomDrawingCommand> commands)
     {
+        if (commands.Count == 0) return Array.Empty<IReadOnlyList<CustomDrawingCommand>?>();
+
+        int firstMarker = -1;
+        for (int index = 0; index < commands.Count; index++)
+        {
+            if (commands[index] is not CustomBaseContentMarker) continue;
+            firstMarker = index;
+            break;
+        }
+        if (firstMarker < 0) return Array.AsReadOnly<IReadOnlyList<CustomDrawingCommand>?>([commands]);
+
         var parts = new List<IReadOnlyList<CustomDrawingCommand>?>();
         var segment = new List<CustomDrawingCommand>();
-        foreach (CustomDrawingCommand command in commands)
+        for (int index = 0; index < commands.Count; index++)
         {
+            CustomDrawingCommand command = commands[index];
             if (command is CustomBaseContentMarker)
             {
                 if (segment.Count != 0)

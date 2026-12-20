@@ -45,6 +45,7 @@ internal sealed class FlexRowLayoutException : NotSupportedException
             "min-width" => LayoutProperties.MinWidth, "min-height" => LayoutProperties.MinHeight,
             "max-width" => LayoutProperties.MaxWidth, "max-height" => LayoutProperties.MaxHeight,
             "display" => LayoutProperties.Display, "overflow-y" => LayoutProperties.OverflowY, "overflow-x" => LayoutProperties.OverflowX, "flex-basis" => LayoutProperties.FlexBasis,
+            "border-radius" => StyleProperties.BorderRadius,
             "position" => LayoutProperties.Position, "top" => LayoutProperties.Top, "right" => LayoutProperties.Right, "bottom" => LayoutProperties.Bottom, "left" => LayoutProperties.Left,
             "flex-grow" => LayoutProperties.FlexGrow, "flex-shrink" => LayoutProperties.FlexShrink,
             "align-items" => LayoutProperties.AlignItems, "align-self" => LayoutProperties.AlignSelf,
@@ -393,7 +394,7 @@ public static class BlockLayout
                         {
                             if (autoHeightColumnViewport)
                                 throw Error(scroll, "children", "An auto-height overflow pane requires one ordinary block content element and no UiText siblings.");
-                            throw new InvalidOperationException("An overflow area requires one ordinary block content element and no UiText siblings.");
+                            throw Error(scroll, "children", "An overflow area requires one ordinary block content element and no UiText siblings.");
                         }
                         if (autoHeightColumnViewport)
                         {
@@ -402,22 +403,39 @@ public static class BlockLayout
                         }
                         else if (Get(scroll, LayoutProperties.Height).IsAuto)
                             throw Error(scroll, horizontal ? "overflow-x" : "height", "Auto-height overflow is supported only for a vertical pane allocated by a definite nowrap flex column.");
-                        else if (display != LayoutDisplay.Block || !Get(scroll, LayoutProperties.Width).IsAuto ||
-                            (Get(scroll, LayoutProperties.Height).Kind != LayoutLengthKind.Pixels && !ownerAllocatedViewportHeight) || !Get(scroll, LayoutProperties.MinWidth).IsAuto ||
-                            Get(scroll, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || !Get(scroll, LayoutProperties.MinHeight).IsAuto ||
-                            Get(scroll, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None ||
-                            Get(scroll, StyleProperties.BorderRadius) != 0)
-                            throw new InvalidOperationException("An overflow area requires display:block, auto width, fixed pixel height, no min/max size and no rounded clip.");
+                        else
+                        {
+                            string? invalidPaneProperty = null;
+                            if (display != LayoutDisplay.Block) invalidPaneProperty = "display";
+                            else if (!Get(scroll, LayoutProperties.Width).IsAuto) invalidPaneProperty = "width";
+                            else if (Get(scroll, LayoutProperties.Height).Kind != LayoutLengthKind.Pixels && !ownerAllocatedViewportHeight)
+                                invalidPaneProperty = "height";
+                            else if (!Get(scroll, LayoutProperties.MinWidth).IsAuto) invalidPaneProperty = "min-width";
+                            else if (Get(scroll, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None) invalidPaneProperty = "max-width";
+                            else if (!Get(scroll, LayoutProperties.MinHeight).IsAuto) invalidPaneProperty = "min-height";
+                            else if (Get(scroll, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None) invalidPaneProperty = "max-height";
+                            else if (Get(scroll, StyleProperties.BorderRadius) != 0) invalidPaneProperty = "border-radius";
+                            if (invalidPaneProperty is not null)
+                                throw Error(scroll, invalidPaneProperty,
+                                    "An overflow area requires display:block, auto width, fixed pixel height, no min/max size and no rounded clip.");
+                        }
                         UiElement content = children[0];
                         LayoutLength contentWidth = Get(content, LayoutProperties.Width);
                         bool allowedWidth = contentWidth.IsAuto || horizontal && (contentWidth.Kind == LayoutLengthKind.MaxContent || contentWidth.Kind == LayoutLengthKind.Pixels && contentWidth.Value > 0);
-                        if (!allowedWidth || !Get(content, LayoutProperties.Height).IsAuto || content.StoredDisplay != LayoutDisplay.Block ||
-                            !Get(content, LayoutProperties.MinWidth).IsAuto || !Get(content, LayoutProperties.MinHeight).IsAuto ||
-                            Get(content, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(content, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None)
+                        string? invalidContentProperty = null;
+                        if (!allowedWidth) invalidContentProperty = "width";
+                        else if (!Get(content, LayoutProperties.Height).IsAuto) invalidContentProperty = "height";
+                        else if (content.StoredDisplay != LayoutDisplay.Block) invalidContentProperty = "display";
+                        else if (!Get(content, LayoutProperties.MinWidth).IsAuto) invalidContentProperty = "min-width";
+                        else if (!Get(content, LayoutProperties.MinHeight).IsAuto) invalidContentProperty = "min-height";
+                        else if (Get(content, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None) invalidContentProperty = "max-width";
+                        else if (Get(content, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None) invalidContentProperty = "max-height";
+                        if (invalidContentProperty is not null)
                         {
                             if (autoHeightColumnViewport)
                                 throw Error(scroll, "children", "Allocated vertical overflow content must be an auto-height block with no min/max size.");
-                            throw new InvalidOperationException("Overflow content must be an auto-height block with no min/max size; horizontal overflow also allows positive pixel or max-content width.");
+                            throw Error(content, invalidContentProperty,
+                                "Overflow content must be an auto-height block with no min/max size; horizontal overflow also allows positive pixel or max-content width.");
                         }
                     }
                 }

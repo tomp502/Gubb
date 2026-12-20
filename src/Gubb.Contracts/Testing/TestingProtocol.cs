@@ -44,6 +44,16 @@ internal static class TestingProtocol
     internal const string SecretEnvironment = "GUBB_TEST_SECRET";
     internal const string WindowMarkerEnvironment = "GUBB_TEST_WINDOW_MARKER";
 
+    internal static string? GeneratedDialogPartId(string? part) => part switch
+    {
+        "FileName" => "gubb-dialog-file-name",
+        "FilePickerLocation" => "gubb-dialog-file-picker-location",
+        "FileRow" => "gubb-dialog-file-row",
+        "ButtonLabel" => "gubb-dialog-button-label",
+        "PickerOverwriteAction" => "gubb-dialog-picker-overwrite-action",
+        _ => null
+    };
+
     private const int MaximumPayload = 64 * 1024;
 
     internal static async ValueTask<T> ReadAsync<T>(Stream stream, CancellationToken token)

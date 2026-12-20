@@ -103,6 +103,90 @@ public sealed class CustomControlInheritanceCoverageTests
     }
 
     [Test]
+    public void Manually_placed_custom_control_draws_and_activates_in_its_padded_content_box()
+    {
+        var custom = new PositionedCustomControl();
+        custom.LocalStyle.Set(LayoutProperties.PaddingLeft, 10d);
+        custom.LocalStyle.Set(LayoutProperties.PaddingTop, 6d);
+        custom.LocalStyle.Set(LayoutProperties.PaddingRight, 4d);
+        custom.LocalStyle.Set(LayoutProperties.PaddingBottom, 2d);
+        var placement = new LogicalBounds(100, 50, 120, 60);
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(custom, placement, new LogicalBounds(108, 54, 24, 18))], null, static () => { });
+
+        coordinator.PointerMoved(113, 60);
+        using ControlFrame frame = coordinator.Capture();
+        Assert.That(custom.LastInput, Is.Not.Null);
+        Assert.That(custom.LastInput!.ContentBounds, Is.EqualTo(new LogicalBounds(0, 0, 106, 52)));
+        Assert.That(custom.LastInput.IsHovered, Is.True);
+        Assert.That(custom.LastInput.PaddingBounds, Is.EqualTo(new LogicalBounds(-10, -6, 120, 60)));
+        Assert.That(frame.DrawOrder.Single(item => ReferenceEquals(item.Origin, custom)).Bounds, Is.EqualTo(placement),
+            "Drawing keeps the outer placement as its clip and box.");
+
+        var context = new ControlDrawingReplayTests.RecordingContext();
+        frame.Draw(context, new LogicalBounds(0, 0, 300, 200));
+        Assert.That(context.ScopedFills.Single().Bounds, Is.EqualTo(new LogicalBounds(10, 6, 8, 8)));
+        Assert.That(context.ScopedFills.Single().ScopeBounds, Is.EqualTo(placement));
+        Assert.That(placement.X + context.ScopedFills.Single().Bounds.X, Is.EqualTo(110));
+        Assert.That(placement.Y + context.ScopedFills.Single().Bounds.Y, Is.EqualTo(56));
+
+        UiPointerWheelEventArgs? wheel = null;
+        custom.PointerWheel += (_, args) => wheel = args;
+        coordinator.PointerWheelDistance(113, 60, horizontalDistance: 5, verticalDistance: -7, shift: true);
+        Assert.That(wheel, Is.Not.Null);
+        Assert.That((wheel!.X, wheel.Y, wheel.HorizontalDelta, wheel.VerticalDelta, wheel.Unit, wheel.Shift),
+            Is.EqualTo((3d, 4d, 5d, -7d, PointerWheelDeltaUnit.LogicalPixels, true)));
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.PointerPressed(113, 60), Is.True);
+        coordinator.PointerReleased(113, 60);
+        Assert.That(custom.ActivatedPosition, Is.EqualTo(new CustomControlPointerPosition(3, 4, 106, 52)));
+
+        custom.LocalStyle.Set(LayoutProperties.PaddingLeft, 12d);
+        custom.LocalStyle.Set(LayoutProperties.PaddingTop, 8d);
+        var movedPlacement = new LogicalBounds(200, 70, 100, 50);
+        coordinator.Update(new LogicalBounds(0, 0, 400, 300),
+            _ => [new ControlPlacement(custom, movedPlacement)]);
+        Assert.That(coordinator.PointerPressed(215, 81), Is.True);
+        coordinator.PointerReleased(215, 81);
+        Assert.That(custom.ActivatedPosition, Is.EqualTo(new CustomControlPointerPosition(3, 3, 84, 40)),
+            "A later placement and padding use their current content origin and size.");
+    }
+
+    [Test]
+    public void Manual_custom_control_drag_keeps_its_content_origin_when_the_pointer_leaves_the_clip()
+    {
+        var custom = new PositionedCustomControl(handlesPointerDrag: true);
+        custom.LocalStyle.Set(LayoutProperties.PaddingLeft, 10d);
+        custom.LocalStyle.Set(LayoutProperties.PaddingTop, 6d);
+        custom.LocalStyle.Set(LayoutProperties.PaddingRight, 4d);
+        custom.LocalStyle.Set(LayoutProperties.PaddingBottom, 2d);
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(custom, new LogicalBounds(100, 50, 120, 60), new LogicalBounds(108, 54, 24, 18))],
+            null, static () => { });
+
+        Assert.That(coordinator.PointerPressed(113, 60), Is.True);
+        Assert.That(custom.DragStart, Is.EqualTo(new CustomControlPointerPosition(3, 4, 106, 52)));
+        coordinator.PointerMoved(240, 120);
+        Assert.That(custom.DragMove, Is.EqualTo(new CustomControlPointerPosition(130, 64, 106, 52)));
+        coordinator.PointerReleased(240, 120);
+        Assert.That(custom.DragRelease, Is.EqualTo(new CustomControlPointerPosition(130, 64, 106, 52)));
+    }
+
+    [Test]
+    public void Custom_drawing_split_reuses_a_frozen_sequence_without_base_markers()
+    {
+        IReadOnlyList<CustomDrawingCommand> frozen = Array.AsReadOnly<CustomDrawingCommand>(
+            [new CustomFillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbaColor(9, 8, 7, 255))]);
+
+        IReadOnlyList<IReadOnlyList<CustomDrawingCommand>?> parts = CustomContentDrawingParts.Split(frozen);
+
+        Assert.That(parts, Has.Count.EqualTo(1));
+        Assert.That(parts[0], Is.SameAs(frozen), "The ordinary no-marker path reuses the builder's immutable snapshot.");
+        Assert.That(CustomContentDrawingParts.Split(Array.Empty<CustomDrawingCommand>()), Is.Empty);
+    }
+
+    [Test]
     public void Composite_capture_uses_current_owner_state_while_css_and_child_layout_remain_active()
     {
         using var root = new UiRoot();
@@ -225,6 +309,34 @@ public sealed class CustomControlInheritanceCoverageTests
             base.BuildContentDrawing(input, drawing);
             drawing.FillRectangle(new LogicalBounds(5, 6, 7, 8), new RgbColor(6, 5, 4));
         }
+    }
+
+    private sealed class PositionedCustomControl(bool handlesPointerDrag = false) : CustomControl(handlesPointerDrag)
+    {
+        internal CustomControlPaintInput? LastInput { get; private set; }
+        internal CustomControlPointerPosition? ActivatedPosition { get; private set; }
+        internal CustomControlPointerPosition? DragStart { get; private set; }
+        internal CustomControlPointerPosition? DragMove { get; private set; }
+        internal CustomControlPointerPosition? DragRelease { get; private set; }
+
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) => new(0, 0, 20);
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            LastInput = input;
+            drawing.FillRectangle(new LogicalBounds(0, 0, 8, 8), new RgbColor(9, 8, 7));
+        }
+
+        protected override void OnPointerActivated(CustomControlPointerPosition position) => ActivatedPosition = position;
+
+        protected override bool OnPointerDragStarted(CustomControlPointerPosition position)
+        {
+            DragStart = position;
+            return true;
+        }
+
+        protected override void OnPointerDragMoved(CustomControlPointerPosition position) => DragMove = position;
+        protected override void OnPointerDragReleased(CustomControlPointerPosition position) => DragRelease = position;
     }
 
     private sealed class OrderedButton(List<string> order) : Button("Ordered")

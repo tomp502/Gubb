@@ -2915,15 +2915,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             dialogActionId is { Length: 0 or > 512 } || dialogActionId?.IndexOf('\0') >= 0 ||
             dialogPartIdentity is { Length: 0 or > 256 })
             throw new ArgumentException("The generated dialog-part locator is invalid.");
-        string expectedId = dialogPart switch
-        {
-            "FileName" => "gubb-dialog-file-name",
-            "FileRow" => "gubb-dialog-file-row",
-            "ButtonLabel" => "gubb-dialog-button-label",
-            "FilePickerLocation" => "gubb-dialog-file-picker-location",
-            "PickerOverwriteAction" => "gubb-dialog-picker-overwrite-action",
-            _ => "gubb-dialog-prompt-action"
-        };
+        string? expectedId = dialogPart == "PromptAction"
+            ? "gubb-dialog-prompt-action"
+            : TestingProtocol.GeneratedDialogPartId(dialogPart);
         if (!string.Equals(id, expectedId, StringComparison.Ordinal))
             throw new ArgumentException("The generated dialog-part locator ID is invalid.", nameof(id));
         return new TestingRequest(id)

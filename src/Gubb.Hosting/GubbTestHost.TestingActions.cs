@@ -341,8 +341,10 @@ public static partial class GubbTestHost
 
         if (target.ExpectRelease)
         {
-            bool released = view.IsTestingResizeReleased(coordinator, attachment,
-                target.ExpectedOperationIdentity!.Value) && view.Columns.Count == view.ColumnWidths.Widths.Count &&
+            bool releaseObserved = view.TryGetTestingResizeRelease(coordinator, attachment, out long releasedOperation);
+            bool released = releaseObserved &&
+                releasedOperation == target.ExpectedOperationIdentity &&
+                view.Columns.Count == view.ColumnWidths.Widths.Count &&
                 view.Columns[target.ColumnIndex].Caption == target.ColumnCaption &&
                 view.ColumnWidths.Widths[target.ColumnIndex] == target.TargetWidth &&
                 NeighbourWidth(view.ColumnWidths) == target.NeighbourWidth;
@@ -352,7 +354,7 @@ public static partial class GubbTestHost
                     return new("not-ready", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
                         target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                         CurrentWidth: view.ColumnWidths.Widths[target.ColumnIndex], CurrentNeighbourWidth: NeighbourWidth(view.ColumnWidths),
-                        OperationIdentity: target.ExpectedOperationIdentity, Detail: "The ListView divider release is still pending.");
+                        Detail: "The ListView divider release is still pending.");
                 return new("stale", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
                     target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                     CurrentWidth: view.ColumnWidths.Widths[target.ColumnIndex], CurrentNeighbourWidth: NeighbourWidth(view.ColumnWidths),
@@ -361,7 +363,7 @@ public static partial class GubbTestHost
             return new("released", true, identity, attachment, target.ColumnIndex, target.ColumnCaption,
                 target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                 CurrentWidth: view.ColumnWidths.Widths[target.ColumnIndex], CurrentNeighbourWidth: NeighbourWidth(view.ColumnWidths),
-                OperationIdentity: target.ExpectedOperationIdentity);
+                OperationIdentity: releasedOperation);
         }
 
         if (target.ContinueCapture)

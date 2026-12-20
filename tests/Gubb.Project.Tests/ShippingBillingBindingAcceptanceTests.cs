@@ -3083,6 +3083,61 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Picker_host_accepts_current_part_id_and_rejects_mismatched_part_envelopes()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open));
+            (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            using var connection = new GubbTestHost.Connection(owner, owner.Posts);
+            MethodInfo observeDialog = typeof(GubbTestHost.Connection).GetMethod("ObserveDialog",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            TestingObservation binding = (TestingObservation)observeDialog.Invoke(connection,
+                [new TestingRequest
+                {
+                    DialogProtocol = "gubb-dialog-v1",
+                    DialogRole = OwnerModalTestingRole.FilePicker.ToString(),
+                    DialogTitle = child.TestingWindowTitle
+                }, CancellationToken.None])!;
+            Assert.That(binding.Status, Is.EqualTo("ok"));
+            Assert.That(binding.DialogToken, Is.Not.Null.And.Not.Empty);
+
+            MethodInfo observeScopedDialog = typeof(GubbTestHost.Connection).GetMethod("ObserveScopedDialog",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            TestingObservation ObserveScoped(TestingRequest request) =>
+                (TestingObservation)observeScopedDialog.Invoke(connection, [request, CancellationToken.None])!;
+
+            var locationRequest = new TestingRequest
+            {
+                DialogToken = binding.DialogToken,
+                Id = "gubb-dialog-file-picker-location",
+                DialogPart = "FilePickerLocation"
+            };
+            TestingObservation location = ObserveScoped(locationRequest);
+            Assert.That(location.Status, Is.EqualTo("ok"), location.Detail);
+
+            TestingObservation wrongId = ObserveScoped(locationRequest with { Id = "gubb-dialog-file-name" });
+            Assert.That(wrongId.Status, Is.EqualTo("invalid"), wrongId.Detail);
+
+            TestingObservation forbiddenLabel = ObserveScoped(locationRequest with { DialogLabel = "unexpected" });
+            Assert.That(forbiddenLabel.Status, Is.EqualTo("invalid"), forbiddenLabel.Detail);
+
+            TestingObservation currentAfterRefusals = ObserveScoped(locationRequest);
+            Assert.That(currentAfterRefusals.Status, Is.EqualTo("ok"), currentAfterRefusals.Detail);
+
+            Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+            Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+            Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Close(owner);
+        });
+    }
+
+    [Test]
     public void Built_in_file_picker_reset_to_empty_owner_theme_tracks_later_owner_changes()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-empty-owner-theme-");
@@ -3124,6 +3179,111 @@ public sealed class ShippingBillingBindingAcceptanceTests
             });
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void File_picker_cancellation_during_vetoed_owner_close_uses_one_deferred_child_close()
+    {
+        using var cancellation = new CancellationTokenSource();
+        RunActualForm((UiForm)CreateOwnerFixture(), (owner, drainPosted) =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open), cancellation.Token);
+            (UiWindow child, _) = GetCurrentPickerChild(owner);
+
+            EventHandler<CancelEventArgs> vetoOwnerClose = (_, args) =>
+            {
+                cancellation.Cancel();
+                args.Cancel = true;
+            };
+            owner.CloseRequested += vetoOwnerClose;
+            try { owner.RequestClose(); }
+            finally { owner.CloseRequested -= vetoOwnerClose; }
+
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Open), "The owner close remains vetoed.");
+            Assert.That(operation.IsCompleted, Is.False,
+                "Cancellation is deferred until the owner has finished checking whether it may close.");
+
+            TestNativeWindow childNative = child.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(childNative.WaitAndDrainPosted(), Is.EqualTo(1),
+                "The picker receives one posted cancellation after the veto returns.");
+            Assert.That(operation.IsCompleted, Is.True);
+            Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+            Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void File_picker_cancellation_before_during_and_after_open_retires_child_and_allows_reopen()
+    {
+        using var beforeOpen = new CancellationTokenSource();
+        using var duringShow = new CancellationTokenSource();
+        using var afterOpen = new CancellationTokenSource();
+        beforeOpen.Cancel();
+
+        UiWindow? childCancelledDuringShow = null;
+        int showCount = 0;
+        CancellationTokenSource? cancelNextShow = null;
+        Action<UiWindow> observeShow = window =>
+        {
+            showCount++;
+            if (cancelNextShow is not { } cancellation) return;
+
+            cancelNextShow = null;
+            childCancelledDuringShow = window;
+            cancellation.Cancel();
+        };
+
+        RunActualForm((UiForm)CreateOwnerFixture(), (owner, drainPosted) =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            int ownerShowCount = showCount;
+
+            ValueTask<UiFilePickerResult> cancelledBeforeOpen = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open), beforeOpen.Token);
+            Assert.That(cancelledBeforeOpen.IsCompleted, Is.True);
+            Assert.That(cancelledBeforeOpen.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Assert.That(showCount, Is.EqualTo(ownerShowCount),
+                "A token cancelled before Open does not show a child window.");
+
+            cancelNextShow = duringShow;
+            ValueTask<UiFilePickerResult> cancelledDuringShow = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open), duringShow.Token);
+            Assert.That(cancelNextShow, Is.Null, "The native Show hook observed and cancelled the child.");
+            Assert.That(childCancelledDuringShow, Is.Not.Null);
+            Assert.That(cancelledDuringShow.IsCompleted, Is.True);
+            Assert.That(cancelledDuringShow.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+            Assert.That(childCancelledDuringShow!.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+            ValueTask<UiFilePickerResult> cancelledFromWorker = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open), afterOpen.Token);
+            (UiWindow workerCancelledChild, _) = GetCurrentPickerChild(owner);
+            Task.Run(afterOpen.Cancel).GetAwaiter().GetResult();
+            Assert.That(cancelledFromWorker.IsCompleted, Is.False,
+                "Worker cancellation is delivered through the owner's normal posted work.");
+            Assert.That(drainPosted(), Is.GreaterThan(0));
+            Assert.That(cancelledFromWorker.IsCompleted, Is.True);
+            Assert.That(cancelledFromWorker.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+            Assert.That(workerCancelledChild.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+            ValueTask<UiFilePickerResult> reopened = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open));
+            (UiWindow reopenedChild, long revision) = GetCurrentPickerChild(owner);
+            Assert.That(reopenedChild.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(reopenedChild.TryInvoke(PickerPart<Button>(owner, reopenedChild, revision,
+                "ButtonLabel", "Cancel")), Is.True);
+            Assert.That(reopened.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+            Assert.That(reopenedChild.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Close(owner);
+        }, nativeShowObserved: observeShow);
     }
 
     [Test]

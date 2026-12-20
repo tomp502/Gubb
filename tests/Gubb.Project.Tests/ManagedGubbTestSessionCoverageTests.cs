@@ -1292,8 +1292,35 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     }
 
     [Test]
-    public void FilePickerGeneratedPartLocatorsMatchSupportedPartsAndExactActions()
+    public async Task FilePickerGeneratedPartLocatorsMatchSupportedPartsAndExactActions()
     {
+        const string dialogToken = "0123456789abcdef0123456789abcdef";
+        var session = new ScriptedSession(new TestingObservation("ok", Window("picker", 41, "Open"))
+        {
+            DialogProtocol = "gubb-dialog-v1",
+            DialogToken = dialogToken,
+            DialogRole = GubbTestDialogRole.FilePicker.ToString()
+        });
+        GubbTestDialog dialog = await session.WaitForDialogAsync(
+            GubbTestDialogRole.FilePicker, "Open", NoCancellation);
+        session.CaptureClicks = true;
+        await dialog.ByFileName().ClickAsync();
+        await dialog.ByLocation().ClickAsync();
+        await dialog.FileRow("source.cs").ClickAsync();
+        await dialog.ByButtonLabel("Open").ClickAsync();
+        await dialog.OverwriteAction("Replace").ClickAsync();
+
+        Assert.That(session.ClickCalls, Is.EqualTo(new[]
+        {
+            ("gubb-dialog-file-name", dialogToken, "FileName", (string?)null),
+            ("gubb-dialog-file-picker-location", dialogToken, "FilePickerLocation", (string?)null),
+            ("gubb-dialog-file-row", dialogToken, "FileRow", "source.cs"),
+            ("gubb-dialog-button-label", dialogToken, "ButtonLabel", "Open"),
+            ("gubb-dialog-picker-overwrite-action", dialogToken, "PickerOverwriteAction", "Replace")
+        }));
+        Assert.That(TestingProtocol.GeneratedDialogPartId("PromptAction"), Is.Null);
+        Assert.That(TestingProtocol.GeneratedDialogPartId("Unknown"), Is.Null);
+
         TestingRequest location = ScriptedSession.MakeElementRequest(
             "gubb-dialog-file-picker-location", "FilePickerLocation", null);
         Assert.That(location.DialogPart, Is.EqualTo("FilePickerLocation"));
@@ -1312,6 +1339,8 @@ internal sealed class ManagedGubbTestSessionCoverageTests
             "gubb-dialog-file-picker-location", "FilePickerLocation", "Downloads"));
         Assert.Throws<ArgumentException>(() => ScriptedSession.MakeElementRequest(
             "gubb-dialog-file-name", "PickerOverwriteAction", "Cancel"));
+        Assert.Throws<ArgumentException>(() => ScriptedSession.MakeElementRequest(
+            "gubb-dialog-file-name", "Unknown", null));
     }
 
     [Test]
@@ -1378,6 +1407,8 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         }
 
         internal List<TestingRequest> Requests { get; } = [];
+        internal List<(string Id, string? DialogToken, string? DialogPart, string? DialogLabel)> ClickCalls { get; } = [];
+        internal bool CaptureClicks { get; set; }
         internal List<string> RetiredTokens { get; } = [];
         internal (string Id, long Handle)? ExpectedWindowIdentity { get; init; }
         internal nint ReadDialogHandle(string token) => base.DialogHandle(token);
@@ -1418,6 +1449,11 @@ internal sealed class ManagedGubbTestSessionCoverageTests
             long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
             GubbTestDataGridCellLocator? dataGridCell = null)
         {
+            if (CaptureClicks)
+            {
+                ClickCalls.Add((id, dialogToken, dialogPart, dialogLabel));
+                return Task.CompletedTask;
+            }
             if (dialogToken is not null) _ = ReadDialogHandle(dialogToken);
             throw Unsupported();
         }

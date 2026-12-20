@@ -162,7 +162,7 @@ public sealed partial class UiWindow
             shell.AddChild(actionRow);
             Root.AddChild(shell);
             Root.SetStyleSheets(options.AuthorStyleSheets);
-            Root.SetOwnerInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets);
+            Root.SetInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets, inheritOwner: true);
             Preparation = new MessageDialogPreparation(shell, message, actionRow,
                 options.Actions.Select(action => _buttonsByAction[action.Id]).ToArray());
         }

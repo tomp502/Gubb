@@ -2613,10 +2613,18 @@ internal sealed class ControlCoordinator : IDisposable
                             PrepareTextBox: _prepareTextBox);
                         if (placement.Control.HasCustomContentDrawing)
                         {
-                            CustomContentDrawingCapture extension = placement.Control.CaptureContentDrawing(contentBounds,
+                            CustomContentPadding? extensionPadding = placement.Control is CustomControl
+                                ? placement.Control.CaptureExtensionPadding() : null;
+                            LogicalBounds extensionBounds = contentBounds;
+                            if (extensionPadding is { } padding)
+                            {
+                                LogicalBounds displayedContent = GetManualCustomContentBounds(placement.Bounds, padding);
+                                extensionBounds = new LogicalBounds(0, 0, displayedContent.Width, displayedContent.Height);
+                            }
+                            CustomContentDrawingCapture extension = placement.Control.CaptureContentDrawing(extensionBounds,
                                 _prepareTextBox, focused, placement.Control.IsPressedForContentDrawing,
                                 ControlEnabledState.IsEnabled(placement.Control),
-                                presentationCapture ? paintTimestamp : null);
+                                presentationCapture ? paintTimestamp : null, extensionPadding);
                             if (presentationCapture && extension.RequestsNextFrame &&
                                 ControlEnabledState.IsEnabled(placement.Control))
                             {
@@ -6007,8 +6015,8 @@ internal sealed class ControlCoordinator : IDisposable
             int index = _placements.FindIndex(value => ReferenceEquals(value.Control, target));
             if (index < 0) return false;
             drawingBounds = GetContentBounds(target);
-            bounds = drawingBounds;
-            clip = _hasHostViewport ? _viewport : drawingBounds;
+            bounds = _placements[index].Bounds;
+            clip = _hasHostViewport ? _viewport : bounds;
         }
         if (_hasHostViewport) clip = IntersectBounds(clip, _viewport);
         geometry = new(bounds, drawingBounds, clip);
@@ -8640,12 +8648,14 @@ internal sealed class ControlCoordinator : IDisposable
             if (ordinaryOwnership && !lifecycleOwner.ReconcileOwnedPointerOperation(lifecycleToken, candidate,
                 afterLayout, validatePointerOwnerGeometry: candidate is not null || !_updating, root: this))
             {
+                long modelRevisionBeforeCancellation = _modelRevision;
                 if (!CancelAndContinueFocusReconciliation(ordinaryOwner, sourceAtStart,
                     sourceAttachmentAtStart, ref ordinaryCancellationCompleted)) return false;
                 if (_disposed || lifecycleOwnership && (_activePhysicalPointerOwner is not null ||
                     _activePhysicalPointerToken is not null || _inputOwner != InputOwner.None) ||
                     !lifecycleOwnership && ReferenceEquals(_activePhysicalPointerOwner, lifecycleOwner) &&
                     ReferenceEquals(_activePhysicalPointerToken, lifecycleToken)) return false;
+                if (candidate is not null && _modelRevision != modelRevisionBeforeCancellation) return false;
             }
         }
         if (_activeControl is not null &&
@@ -9929,8 +9939,18 @@ internal sealed class ControlCoordinator : IDisposable
     {
         if (_usesBlockLayout && _completedBlockLayout is { } layout && layout.TryGetDisplayBounds(control, out LayoutBox box))
             return box.ContentBox;
+        if (!_usesBlockLayout && control is CustomControl)
+        {
+            LogicalBounds placementBounds = GetBounds(control);
+            return GetManualCustomContentBounds(placementBounds, control.CaptureExtensionPadding());
+        }
         return GetBounds(control);
     }
+
+    private static LogicalBounds GetManualCustomContentBounds(LogicalBounds placement, CustomContentPadding padding) =>
+        new(placement.X + padding.Left, placement.Y + padding.Top,
+            Math.Max(0, placement.Width - padding.Left - padding.Right),
+            Math.Max(0, placement.Height - padding.Top - padding.Bottom));
 
     internal bool RefreshOwnedButtonCheckboxCompletion(DisableRevisionStamp? disableStamp)
     {

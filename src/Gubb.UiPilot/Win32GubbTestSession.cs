@@ -3303,7 +3303,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 }
                 if (ordinaryTextBoxContinuation)
                     throw new InvalidOperationException($"The ordinary TextBox continuation was refused by the host (status={observation.Status}, detail={observation.Detail ?? "none"}); remaining text was not sent.");
-                bool scopedFileNameRetry = offset > 0 && id == "gubb-dialog-file-name" &&
+                bool scopedFileNameRetry = offset > 0 && id == TestingProtocol.GeneratedDialogPartId("FileName") &&
                     dialogPart == "FileName" && dialogLabel is null && dialogToken is not null &&
                     observation.DialogProtocol == "gubb-dialog-v1" && observation.DialogToken == dialogToken &&
                     observation.DialogRole == GubbTestDialogRole.FilePicker.ToString();

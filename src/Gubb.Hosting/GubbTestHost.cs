@@ -1498,15 +1498,7 @@ public static partial class GubbTestHost
             TestingDialogPartLookup? partLookup = null;
             if (request.DialogPart is not null)
             {
-                string? expectedId = request.DialogPart switch
-                {
-                    "FileName" => "gubb-dialog-file-name",
-                    "FilePickerLocation" => "gubb-dialog-file-picker-location",
-                    "FileRow" => "gubb-dialog-file-row",
-                    "PickerOverwriteAction" => "gubb-dialog-picker-overwrite-action",
-                    "ButtonLabel" => "gubb-dialog-button-label",
-                    _ => null
-                };
+                string? expectedId = TestingProtocol.GeneratedDialogPartId(request.DialogPart);
                 bool labelRequired = request.DialogPart is "FileRow" or "PickerOverwriteAction" or "ButtonLabel";
                 if (expectedId is null || request.Id != expectedId ||
                     labelRequired != (request.DialogLabel is not null) ||

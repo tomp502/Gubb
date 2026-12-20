@@ -1810,11 +1810,11 @@ public class UiElement : UiNode
 
     internal CustomContentDrawingCapture CaptureContentDrawing(LogicalBounds contentBounds,
         TextBoxGeometryPreparer? prepareTextBox, bool hasFocus, bool isPressed, bool isEnabled,
-        long? paintTimestamp = null)
+        long? paintTimestamp = null, CustomContentPadding? capturedPadding = null)
     {
         VerifyOwnerThread();
         VerifyExtensionLeaf();
-        CustomContentPadding padding = CaptureExtensionPadding();
+        CustomContentPadding padding = capturedPadding ?? CaptureExtensionPadding();
         CustomControlStyleSnapshot styles = CaptureExtensionStyles();
         var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId, prepareTextBox, styles);
         var input = new CustomControlPaintInput(contentBounds, PaddingBounds(contentBounds, padding),
@@ -2160,27 +2160,14 @@ public sealed class UiRoot : UiElement
     internal bool ThemeStyleSheetsInheritOwner => _themeStyleSheetsInheritOwner;
     internal long ThemeStyleSheetWriteVersion => _themeStyleSheetWriteVersion;
 
-    internal long SetInheritedThemeStyleSheets(IEnumerable<StyleSheet> styleSheets)
+    internal long SetInheritedThemeStyleSheets(IEnumerable<StyleSheet> styleSheets, bool inheritOwner)
     {
         VerifyOwnerThread();
         var sheets = ValidateThemeStyleSheets(styleSheets);
         bool changed = !HaveSameThemeStyleSheetReferences(_themeStyleSheets, sheets);
         _themeStyleSheets = sheets;
         _themeStyleSheetsPinned = false;
-        _themeStyleSheetsInheritOwner = false;
-        long version = ++_themeStyleSheetWriteVersion;
-        if (changed) NotifyChanged(UiChangeKind.Style);
-        return version;
-    }
-
-    internal long SetOwnerInheritedThemeStyleSheets(IEnumerable<StyleSheet> styleSheets)
-    {
-        VerifyOwnerThread();
-        var sheets = ValidateThemeStyleSheets(styleSheets);
-        bool changed = !HaveSameThemeStyleSheetReferences(_themeStyleSheets, sheets);
-        _themeStyleSheets = sheets;
-        _themeStyleSheetsPinned = false;
-        _themeStyleSheetsInheritOwner = true;
+        _themeStyleSheetsInheritOwner = inheritOwner;
         long version = ++_themeStyleSheetWriteVersion;
         if (changed) NotifyChanged(UiChangeKind.Style);
         return version;

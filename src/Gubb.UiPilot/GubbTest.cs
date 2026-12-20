@@ -1219,14 +1219,16 @@ public sealed class GubbTestDialog
     public GubbTestElement ByFileName()
     {
         RequireFilePicker();
-        return new GubbTestElement(_session, "gubb-dialog-file-name", _token, "FileName");
+        return new GubbTestElement(_session,
+            TestingProtocol.GeneratedDialogPartId("FileName")!, _token, "FileName");
     }
 
     /// <summary>Locates the current file picker's Location text box.</summary>
     public GubbTestElement ByLocation()
     {
         RequireFilePicker();
-        return new GubbTestElement(_session, "gubb-dialog-file-picker-location", _token, "FilePickerLocation");
+        return new GubbTestElement(_session,
+            TestingProtocol.GeneratedDialogPartId("FilePickerLocation")!, _token, "FilePickerLocation");
     }
 
     /// <summary>Creates a locator for the file row with this exact visible label.</summary>
@@ -1235,7 +1237,8 @@ public sealed class GubbTestDialog
     {
         RequireFilePicker();
         ValidateVisibleLabel(exactVisibleLabel);
-        return new GubbTestElement(_session, "gubb-dialog-file-row", _token, "FileRow", exactVisibleLabel);
+        return new GubbTestElement(_session, TestingProtocol.GeneratedDialogPartId("FileRow")!, _token,
+            "FileRow", exactVisibleLabel);
     }
 
     /// <summary>Creates a view for the unique current dialog button with this exact label.</summary>
@@ -1243,7 +1246,8 @@ public sealed class GubbTestDialog
     public GubbTestElement ByButtonLabel(string exactVisibleLabel)
     {
         ValidateVisibleLabel(exactVisibleLabel);
-        return new GubbTestElement(_session, "gubb-dialog-button-label", _token, "ButtonLabel", exactVisibleLabel);
+        return new GubbTestElement(_session, TestingProtocol.GeneratedDialogPartId("ButtonLabel")!, _token,
+            "ButtonLabel", exactVisibleLabel);
     }
 
     /// <summary>Locates an exact action in the current file-picker overwrite prompt.</summary>
@@ -1253,7 +1257,7 @@ public sealed class GubbTestDialog
         ValidateVisibleLabel(exactLabel);
         if (exactLabel is not ("Cancel" or "Replace"))
             throw new ArgumentException("The overwrite action must be exactly Cancel or Replace.", nameof(exactLabel));
-        return new GubbTestElement(_session, "gubb-dialog-picker-overwrite-action", _token,
+        return new GubbTestElement(_session, TestingProtocol.GeneratedDialogPartId("PickerOverwriteAction")!, _token,
             "PickerOverwriteAction", exactLabel);
     }
     /// <summary>Sends one supported key to the current target in this exact dialog.</summary>

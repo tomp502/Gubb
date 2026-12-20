@@ -242,7 +242,7 @@ public sealed class LayoutTailCoverageTests
         invalidPane.AddChild(Block());
         invalidPane.AddChild(Block());
         root.AddChild(invalidPane);
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport))!;
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(viewport))!;
         Assert.That(error.Message, Does.Contain("one ordinary block content element"));
         Assert.That(root.TryGetLayoutBounds(child, out LayoutBox retained), Is.True);
         Assert.That(retained.BorderBox, Is.EqualTo(prior.BorderBox));
@@ -253,6 +253,60 @@ public sealed class LayoutTailCoverageTests
         Assert.That(recovered.BorderBox.Height, Is.EqualTo(40));
         Assert.That(root.TryGetLayoutBounds(child, out LayoutBox stillPresent), Is.True);
         Assert.That(stillPresent.BorderBox, Is.EqualTo(prior.BorderBox));
+    }
+
+    [Test]
+    public void Unsupported_overflow_layouts_report_the_failing_element_and_authored_property()
+    {
+        var structuralRoot = new UiRoot();
+        UiElement structuralPane = Block(height: 40);
+        structuralPane.Id = "results";
+        structuralPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        structuralPane.AddChild(Block());
+        structuralPane.AddChild(Block());
+        structuralRoot.AddChild(structuralPane);
+        using var structuralCoordinator = new ControlCoordinator(structuralRoot, static () => { });
+        FlexRowLayoutException structuralError = Assert.Throws<FlexRowLayoutException>(
+            () => structuralCoordinator.Update(new LogicalBounds(0, 0, 100, 100)))!;
+        Assert.That(structuralError.Message, Does.Contain("one ordinary block content element"));
+        Assert.That(LayoutDiagnostics.TryGetFailureDetails(structuralError, out LayoutFailureDetails? structuralDetails), Is.True);
+        Assert.That(structuralDetails!.TreePath, Is.EqualTo(new[] { 0 }));
+        Assert.That(structuralDetails.StyleSource, Is.Null,
+            "A child-structure error identifies the pane without attributing it to a CSS declaration.");
+
+        var paneRoot = new UiRoot();
+        paneRoot.SetStyleSheets([new StyleSheet([new StyleRule("#results",
+            new StyleDeclaration<double>(StyleProperties.BorderRadius, StyleValue<double>.From(4)))])]);
+        UiElement invalidPane = Block(height: 40);
+        invalidPane.Id = "results";
+        invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        invalidPane.AddChild(Block());
+        paneRoot.AddChild(invalidPane);
+        using var paneCoordinator = new ControlCoordinator(paneRoot, static () => { });
+        FlexRowLayoutException paneError = Assert.Throws<FlexRowLayoutException>(
+            () => paneCoordinator.Update(new LogicalBounds(0, 0, 100, 100)))!;
+        Assert.That(LayoutDiagnostics.TryGetFailureDetails(paneError, out LayoutFailureDetails? paneDetails), Is.True);
+        Assert.That(paneDetails!.TreePath, Is.EqualTo(new[] { 0 }));
+        Assert.That(paneDetails.StyleSource, Is.EqualTo(new StyleSource(StyleOrigin.Author, "#results", 0, 0)));
+
+        var contentRoot = new UiRoot();
+        contentRoot.SetStyleSheets([new StyleSheet([new StyleRule("#results-content",
+            new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(20))))])]);
+        UiElement validPane = Block(height: 40);
+        validPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement invalidContent = Block();
+        invalidContent.Id = "results-content";
+        validPane.AddChild(invalidContent);
+        contentRoot.AddChild(validPane);
+        using var contentCoordinator = new ControlCoordinator(contentRoot, static () => { });
+        FlexRowLayoutException contentError = Assert.Throws<FlexRowLayoutException>(
+            () => contentCoordinator.Update(new LogicalBounds(0, 0, 100, 100)))!;
+        Assert.That(contentError.Message, Does.Contain("Overflow content must"));
+        Assert.That(LayoutDiagnostics.TryGetFailureDetails(contentError, out LayoutFailureDetails? contentDetails), Is.True);
+        Assert.That(contentDetails!.TreePath, Is.EqualTo(new[] { 0, 0 }));
+        Assert.That(contentDetails.StyleSource,
+            Is.EqualTo(new StyleSource(StyleOrigin.Author, "#results-content", 0, 0)));
     }
 
     private static (UiRoot Root, UiElement Column, UiElement Pane, UiElement Footer) AllocatedPane()

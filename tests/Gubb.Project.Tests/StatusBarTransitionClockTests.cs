@@ -935,6 +935,133 @@ public sealed class StatusBarTransitionClockTests
             "A target from a different popup generation is refused even while the owner remains attached.");
     }
 
+    [TestCase(200d)]
+    [TestCase(280d)]
+    [TestCase(235d)]
+    public void UiPilot_list_view_resize_release_requires_the_latest_real_operation(double viewWidth)
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            Id = "resizable-list"
+        };
+        view.AddItem(new ListViewItem(["alpha", "one"]));
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(viewWidth));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        fixture.Root.AddChild(view);
+        fixture.Window.Paint();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(view.Header, out LogicalBounds header), Is.True);
+        double firstStartX = header.X + view.ColumnWidths.Widths[0];
+        double startY = header.Y + header.Height / 2;
+        double firstEndX = firstStartX + 30;
+        bool firstPressed = false;
+        fixture.Window.HandleInput(windowCoordinator =>
+            firstPressed = windowCoordinator.PointerPressed(firstStartX, startY));
+        Assert.That(firstPressed, Is.True, "The current first divider starts an ordinary ListView resize.");
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out long firstOperation, out _, out _,
+            out _, out _, out _), Is.True);
+
+        fixture.Window.HandleInput(windowCoordinator => windowCoordinator.PointerMoved(firstEndX, startY));
+        fixture.Window.Paint();
+        fixture.Window.HandleInput(windowCoordinator => windowCoordinator.PointerReleased(firstEndX, startY));
+        fixture.Window.Paint();
+        Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 150d, 100d }));
+
+        var originalReleaseRequest = new TestingRequest("resizable-list")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ListViewResizeTarget = new TestingListViewResizeTarget(
+                GubbTestHost.TestingIdentity(view), view.AttachmentVersion, 0, "Name", 120, 100, 150)
+            {
+                ExpectRelease = true,
+                ExpectedOperationIdentity = firstOperation
+            }
+        };
+
+        TestingObservation firstRelease = fixture.Window.ObserveForTesting("test-window", originalReleaseRequest,
+            CancellationToken.None);
+        Assert.That(firstRelease.Status, Is.EqualTo("ok"));
+        Assert.That(firstRelease.ControlState?.ListViewResizeAction?.Status, Is.EqualTo("released"));
+        Assert.That(firstRelease.ControlState?.ListViewResizeAction?.OperationIdentity, Is.EqualTo(firstOperation));
+        Assert.That(firstRelease.ControlState?.ListViewResizeAction?.CurrentWidth, Is.EqualTo(150));
+        Assert.That(firstRelease.ControlState?.ListViewResizeAction?.CurrentNeighbourWidth, Is.EqualTo(100));
+
+        fixture.Window.Paint();
+        Assert.That(coordinator.TryGetDisplayBounds(view.Header, out header), Is.True);
+        double secondStartX = header.X + view.ColumnWidths.Widths[0];
+        double widthsBeforeSecondGesture = view.ColumnWidths.Widths[0];
+        bool secondPressed = false;
+        fixture.Window.HandleInput(windowCoordinator =>
+            secondPressed = windowCoordinator.PointerPressed(secondStartX, startY));
+        Assert.That(secondPressed, Is.True, "The same divider remains available for a later ordinary resize.");
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out long laterOperation, out _, out _,
+            out _, out _, out _), Is.True);
+        Assert.That(laterOperation, Is.GreaterThan(firstOperation));
+        fixture.Window.HandleInput(windowCoordinator => windowCoordinator.PointerReleased(secondStartX, startY));
+        fixture.Window.Paint();
+        Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { widthsBeforeSecondGesture, 100d }),
+            "The second press and release leaves both column widths unchanged.");
+
+        TestingObservation repeatedRelease = fixture.Window.ObserveForTesting("test-window", originalReleaseRequest,
+            CancellationToken.None);
+        Assert.That(repeatedRelease.Status, Is.EqualTo("ok"));
+        Assert.That(repeatedRelease.ControlState?.ListViewResizeAction?.Status, Is.EqualTo("stale"),
+            "A later resize cannot make the earlier release observation current again just because widths match.");
+        Assert.That(repeatedRelease.ControlState?.ListViewResizeAction?.Admitted, Is.False);
+        Assert.That(repeatedRelease.ControlState?.ListViewResizeAction?.CurrentWidth, Is.EqualTo(150));
+        Assert.That(repeatedRelease.ControlState?.ListViewResizeAction?.CurrentNeighbourWidth, Is.EqualTo(100));
+    }
+
+    [Test]
+    public void UiPilot_list_view_resize_cancelled_by_viewport_clip_restores_width_and_allows_a_fresh_gesture()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var view = new ListView([new ListViewColumn("Name", 120), new ListViewColumn("Value", 100)])
+        {
+            Id = "resizable-list"
+        };
+        view.AddItem(new ListViewItem(["alpha", "one"]));
+        view.SelectedItem = view.Items[0];
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(280));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        fixture.Root.AddChild(view);
+        fixture.Window.Paint();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(view.Header, out LogicalBounds header), Is.True);
+        double dividerX = header.X + view.ColumnWidths.Widths[0];
+        double pointerY = header.Y + header.Height / 2;
+        fixture.Window.HandleInput(current => Assert.That(current.PointerPressed(dividerX, pointerY), Is.True));
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _, out _), Is.True);
+
+        fixture.Window.HandleInput(current => current.PointerMoved(dividerX + 20, pointerY));
+        fixture.Window.Paint();
+        Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 140d, 100d }));
+
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        fixture.Window.Paint();
+        Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 120d, 100d }),
+            "Clipping the header while the divider is held cancels the resize and restores its starting widths.");
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _, out _), Is.False);
+        Assert.That(view.SelectedItem, Is.SameAs(view.Items[0]));
+
+        fixture.Window.HandleInput(current => current.PointerReleased(dividerX + 20, pointerY));
+        fixture.Window.Paint();
+        Assert.That(coordinator.TryGetDisplayBounds(view.Header, out header), Is.True);
+        double freshDividerX = header.X + view.ColumnWidths.Widths[0];
+        fixture.Window.HandleInput(current => Assert.That(current.PointerPressed(freshDividerX, pointerY), Is.True));
+        Assert.That(view.TryGetTestingResizeCapture(coordinator, null, out _, out _, out _, out _, out _, out _), Is.True);
+        fixture.Window.HandleInput(current => current.PointerMoved(freshDividerX + 10, pointerY));
+        fixture.Window.HandleInput(current => current.PointerReleased(freshDividerX + 10, pointerY));
+        fixture.Window.Paint();
+        Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 130d, 100d }));
+        Assert.That(view.SelectedItem, Is.SameAs(view.Items[0]));
+    }
+
     [Test]
     public void UiPilot_anchored_popup_scope_pins_same_id_controls_and_rejects_a_reopened_root()
     {
@@ -1726,6 +1853,46 @@ public sealed class StatusBarTransitionClockTests
         fixture.ReportSystemAppearance(UiSystemAppearance.Light);
         AssertTheme(fixture.Root, replacementLight);
         AssertTheme(ownedRoot, replacementLight);
+    }
+
+    [Test]
+    public void Inheriting_the_current_system_theme_does_not_notify_until_appearance_changes()
+    {
+        using var fixture = new ManagedWindowFixture(UiSystemAppearance.Light, openThroughContext: true);
+        StyleSheet light = PairThemeWithStatusBar(ThemeAppearance.Light, 30,
+            new RgbaColor(220, 230, 240, 255));
+        StyleSheet dark = PairThemeWithStatusBar(ThemeAppearance.Dark, 60,
+            new RgbaColor(20, 30, 40, 255));
+        fixture.Context.SetSystemThemePair(light, dark);
+
+        var bar = new StatusBar([new StatusBarPanel("Ready")]);
+        fixture.Window.SetStatusBar(bar);
+        fixture.Window.Paint();
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> initialBarBackground), Is.True);
+        Assert.That(initialBarBackground.Value, Is.EqualTo(new RgbaColor(220, 230, 240, 255)));
+
+        fixture.Root.SetThemeStyleSheets([light]);
+        Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(light),
+            "The window is pinned to the same light sheet currently supplied by its context.");
+        int appearanceChanges = 0;
+        fixture.Window.ThemeAppearanceChanged += (_, _) => appearanceChanges++;
+
+        fixture.Context.InheritContextTheme(fixture.Window);
+
+        Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(light));
+        Assert.That(appearanceChanges, Is.Zero,
+            "Removing the pin while inheriting the same light sheet does not report an appearance change.");
+
+        fixture.ReportSystemAppearance(UiSystemAppearance.Dark);
+
+        Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(dark));
+        Assert.That(appearanceChanges, Is.EqualTo(1));
+        fixture.Window.Paint();
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> darkBarBackground), Is.True);
+        Assert.That(darkBarBackground.Value, Is.EqualTo(new RgbaColor(20, 30, 40, 255)),
+            "The attached StatusBar follows the next inherited system appearance change.");
     }
 
     [Test]

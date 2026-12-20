@@ -22,6 +22,74 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class DesignerManagedConformanceTests
 {
+    [Test]
+    public void Designer_layout_errors_point_to_the_authored_overflow_source()
+    {
+        using var directory = new TemporaryDirectory();
+        string htmlPath = Path.Combine(directory.Path, "form.html");
+        const string childrenSource = """
+            <div id="form">
+              <div id="pane" style="height: 40px; overflow-y: auto">
+                <div></div>
+                <div></div>
+              </div>
+            </div>
+            """;
+        File.WriteAllText(htmlPath, childrenSource, new UTF8Encoding(false));
+        CompiledUiDescription childrenDescription = HtmlUiCompiler.Compile(childrenSource, htmlPath,
+            includeSourceMap: true);
+        Exception childrenError = GetOverflowLayoutError(childrenDescription);
+
+        string childrenMessage = FormatSourceError(childrenError, childrenDescription);
+        Assert.That(childrenMessage, Does.StartWith($"{htmlPath}(2,"));
+        Assert.That(childrenMessage, Does.Contain("Element 'pane'"));
+
+        string cssPath = Path.Combine(directory.Path, "form.css");
+        const string cssSource = """
+            #pane { height: 40px; overflow-y: auto; }
+            #content { min-height: 1px; }
+            """;
+        File.WriteAllText(cssPath, cssSource, new UTF8Encoding(false));
+        const string cssHtml = """
+            <link rel="stylesheet" href="form.css">
+            <div id="form">
+              <div id="pane"><div id="content"><div></div></div></div>
+            </div>
+            """;
+        File.WriteAllText(htmlPath, cssHtml, new UTF8Encoding(false));
+        CompiledUiDescription cssDescription = HtmlUiCompiler.CompileWithRelativeCss(cssHtml, htmlPath,
+            includeSourceMap: true, projectRoot: directory.Path).Description;
+        Exception cssError = GetOverflowLayoutError(cssDescription);
+
+        string cssMessage = FormatSourceError(cssError, cssDescription);
+        Assert.That(cssMessage, Does.StartWith($"{cssPath}(2,"));
+        Assert.That(cssMessage, Does.Contain("Element 'content', property 'min-height'"));
+
+        CompiledUiDescription unannotatedDescription = HtmlUiCompiler.Compile(childrenSource, htmlPath,
+            includeSourceMap: false);
+        Exception unannotatedError = GetOverflowLayoutError(unannotatedDescription);
+        Assert.That(FormatSourceError(unannotatedError, unannotatedDescription),
+            Is.EqualTo(unannotatedError.Message));
+
+        static Exception GetOverflowLayoutError(CompiledUiDescription description)
+        {
+            using var root = new UiRoot();
+            using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+            root.SetStyleSheets([prepared.StyleSheet]);
+            root.AddChild(prepared.Instance);
+            using var coordinator = new ControlCoordinator(root, static () => { });
+            return Assert.Throws<FlexRowLayoutException>(() =>
+                coordinator.Update(new LogicalBounds(0, 0, 100, 80)))!;
+        }
+
+        static string FormatSourceError(Exception error, CompiledUiDescription description)
+        {
+            Type editorType = DesignerProgramType().GetNestedType("DesignerEditor", BindingFlags.NonPublic)!;
+            MethodInfo format = editorType.GetMethod("FormatSourceError", BindingFlags.Static | BindingFlags.NonPublic)!;
+            return (string)format.Invoke(null, [error, description])!;
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Designer_compiled_file_reader_preserves_bytes_and_releases_file(bool malformed)

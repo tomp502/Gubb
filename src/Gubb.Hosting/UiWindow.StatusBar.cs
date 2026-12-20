@@ -65,7 +65,7 @@ public sealed partial class UiWindow
             {
                 SetStatusBarHostingLayout(statusBar, edge);
                 root.SetStyleSheets(Content.Root.StyleSheets);
-                root.SetInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
+                root.SetInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets, inheritOwner: false);
                 root.AddChild(statusBar);
                 nextRoot = root;
                 nextCoordinator = new ControlCoordinator(root, () => StatusBarBandChanged(root),
@@ -170,7 +170,7 @@ public sealed partial class UiWindow
         IReadOnlyList<StyleSheet> current = Content.Root.ThemeStyleSheets;
         IReadOnlyList<StyleSheet> existing = root.ThemeStyleSheets;
         if (current.Count == existing.Count && current.Zip(existing).All(pair => ReferenceEquals(pair.First, pair.Second))) return;
-        root.SetInheritedThemeStyleSheets(current);
+        root.SetInheritedThemeStyleSheets(current, inheritOwner: false);
     }
 
     private void UpdateStatusBarStyleSheets()
