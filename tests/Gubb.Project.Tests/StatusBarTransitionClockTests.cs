@@ -4650,6 +4650,241 @@ public sealed class StatusBarTransitionClockTests
             borderColour, pagePixelColour, renderer + " hidden close");
     }
 
+    [TestCase(false, false, "GDI Light")]
+    [TestCase(false, true, "GDI Dark")]
+    [TestCase(true, false, "Vulkan Light")]
+    [TestCase(true, true, "Vulkan Dark")]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Captures stock Win32 tab title and close outline pixels; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeTabTitleAndCloseKeepTheStockOutlineContinuousAcrossHoverAndSelection(
+        bool useVulkanRendering, bool useDarkTheme, string label)
+    {
+        using var fixture = new Win32NativeMessageFixture(
+            $"native tab outline {label}", useGdiRendering: !useVulkanRendering,
+            useVulkanRendering: useVulkanRendering);
+        fixture.Root.SetThemeStyleSheets([useDarkTheme ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight]);
+
+        var earlierPage = new UiElement { Tag = "div", Id = "earlier-tab-page" };
+        var targetPage = new UiElement { Tag = "div", Id = "target-tab-page" };
+        var pageEditor = new TextBox();
+        pageEditor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        targetPage.AddChild(pageEditor);
+        var tabs = new TabView([("Earlier tab", earlierPage), ("Current tab", targetPage)])
+        {
+            ShowCloseButtons = true
+        };
+        tabs.PageCloseRequested += (_, args) => tabs.RemovePage(args.Page);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(360));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(250));
+        tabs.LocalStyle.Set(LayoutProperties.MarginLeft, 0.25);
+        fixture.Root.AddChild(tabs);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(Win32TestDesktop.TryActivate(fixture.Handle, (uint)Environment.ProcessId), Is.True,
+            $"{label}: the test window must be foreground before native pointer input.");
+        fixture.PaintAndDrainAccessibility();
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(tabs, out LogicalBounds tabBounds), Is.True);
+        Assert.That(tabBounds.X - Math.Floor(tabBounds.X), Is.EqualTo(0.25).Within(0.01),
+            $"{label}: the tab strip starts at a fractional logical position.");
+        Button targetHeader = tabs.Headers[1];
+        Button targetClose = tabs.TestingCloseButton(1);
+
+        MoveNativePointer(fixture, targetHeader);
+        nint titlePoint = fixture.ContentPoint(targetHeader);
+        SendMouse(fixture, WmMouseMove, 0, titlePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(targetHeader.IsHovered, Is.True, $"{label}: the inactive title hover state is active.");
+        AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
+            new RgbColor(97, 156, 232), label + " title hover", checkInactiveBottomEdge: true);
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, titlePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(targetHeader.IsPressed, Is.True, $"{label}: the title press state is active.");
+        AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
+            useDarkTheme ? new RgbColor(96, 165, 250) : new RgbColor(37, 99, 235), label + " title press");
+        SendMouse(fixture, WmLeftButtonUp, 0, titlePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), $"{label}: title release ends native capture.");
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(1), $"{label}: releasing the title selects its page.");
+
+        MoveNativePointer(fixture, pageEditor);
+        SendMouse(fixture, WmMouseMove, 0, fixture.ContentPoint(pageEditor));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(fixture.Window.TryFocus(pageEditor), Is.True, $"{label}: the page editor can receive focus.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(pageEditor));
+        Assert.That(targetHeader.IsHovered, Is.False, $"{label}: focus is in the page after leaving the title.");
+        AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
+            new RgbColor(255, 191, 77), label + " selected page focus");
+
+        MoveNativePointer(fixture, targetClose);
+        nint closePoint = fixture.ContentPoint(targetClose);
+        SendMouse(fixture, WmMouseMove, 0, closePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(targetClose.IsHovered, Is.True, $"{label}: close hover is visible.");
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(1), $"{label}: hovering close preserves selection.");
+        AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
+            new RgbColor(255, 191, 77), label + " close hover", closeFace: new RgbColor(196, 43, 28));
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, closePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(targetClose.IsPressed, Is.True, $"{label}: close press is visible.");
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(1), $"{label}: pressing close preserves the selected rim.");
+        AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
+            new RgbColor(255, 191, 77), label + " close press", closeFace: new RgbColor(142, 28, 19));
+        nint outsidePoint = fixture.ContentPoint(8, 320);
+        SendMouse(fixture, WmMouseMove, MkLeftButton, outsidePoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, outsidePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), $"{label}: close release ends native capture.");
+        Assert.That(tabs.PageCount, Is.EqualTo(2), $"{label}: outside release does not remove a page.");
+
+        Assert.That(coordinator.TryGetDisplayBounds(targetHeader, out LogicalBounds beforeEarlierClose), Is.True);
+        Button earlierClose = tabs.TestingCloseButton(0);
+        MoveNativePointer(fixture, earlierClose);
+        nint earlierClosePoint = fixture.ContentPoint(earlierClose);
+        SendMouse(fixture, WmMouseMove, 0, earlierClosePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(earlierClose.IsHovered, Is.True, $"{label}: earlier close is hovered.");
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, earlierClosePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(earlierClose.IsPressed, Is.True, $"{label}: earlier close press is visible.");
+        SendMouse(fixture, WmLeftButtonUp, 0, earlierClosePoint);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), $"{label}: earlier close release ends capture.");
+        Assert.That(tabs.PageCount, Is.EqualTo(1), $"{label}: close event removes the earlier page.");
+        Assert.That(tabs.SelectedIndex, Is.Zero, $"{label}: the target remains selected after earlier close.");
+        Assert.That(tabs.Headers[0], Is.SameAs(targetHeader));
+        Assert.That(coordinator.TryGetDisplayBounds(targetHeader, out LogicalBounds afterEarlierClose), Is.True);
+        Assert.That(afterEarlierClose.X, Is.LessThan(beforeEarlierClose.X),
+            $"{label}: closing the earlier page shifts the target title left.");
+        MoveNativePointer(fixture, pageEditor);
+        SendMouse(fixture, WmMouseMove, 0, fixture.ContentPoint(pageEditor));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(fixture.Window.TryFocus(pageEditor), Is.True,
+            $"{label}: focus returns to the selected page after removal.");
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(pageEditor));
+        AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
+            new RgbColor(255, 191, 77), label + " shifted selected title");
+
+        Assert.That(coordinator.TryGetDisplayBounds(targetClose, out LogicalBounds oldCloseBounds), Is.True);
+        tabs.ShowCloseButtons = false;
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(coordinator.TryGetDisplayPlacement(targetClose, out _, out _), Is.False,
+            $"{label}: a hidden close button has no display placement.");
+        Assert.That(coordinator.TryGetDisplayBounds(targetHeader, out LogicalBounds remainingBounds), Is.True);
+        Assert.That(targetHeader.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> remainingBorder), Is.True);
+        Assert.That(remainingBorder.Value, Is.Not.Null);
+        RgbColor expectedRightEdge = remainingBorder.Value
+            ?? throw new InvalidOperationException($"{label}: selected title border colour is null.");
+        UiGeometrySnapshot hiddenGeometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException($"{label}: no geometry after hiding close.");
+        var hiddenCapture = CaptureTabWitness(fixture, hiddenGeometry,
+            oldCloseBounds.X + oldCloseBounds.Width / 2, oldCloseBounds.Y,
+            pixel => ColourDistance(pixel, new RgbColor(255, 191, 77)) > 12,
+            "a pixel other than the selected orange rim", label + " hidden close witness");
+        double outerEdgeX = remainingBounds.Right - 1 / hiddenGeometry.Public.Scale;
+        double outerEdgeY = remainingBounds.Y + remainingBounds.Height / 2;
+        RgbColor outerEdge = ReadScreenshotPixel(fixture, hiddenGeometry, hiddenCapture.Screenshot,
+            hiddenCapture.Frame, outerEdgeX, outerEdgeY);
+        Assert.That(ColourDistance(outerEdge, expectedRightEdge), Is.LessThanOrEqualTo(48),
+            $"{label}: exposed title edge at ({outerEdgeX:F2}, {outerEdgeY:F2}) remained {outerEdge}; " +
+            $"expected {expectedRightEdge} in the same frame as the hidden-close witness.");
+    }
+
+    private static void AssertTabTitleCloseTopEdge(Win32NativeMessageFixture fixture, Button header,
+        Button closeButton, RgbColor expected, string label, bool checkInactiveBottomEdge = false,
+        RgbColor? closeFace = null)
+    {
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetLayoutPlacementForOwner(header, null,
+            out LayoutBox headerBox, out LogicalBounds headerClip), Is.True,
+            $"{label}: title geometry is current.");
+        Assert.That(coordinator.TryGetLayoutPlacementForOwner(closeButton, null,
+            out LayoutBox closeBox, out LogicalBounds closeClip), Is.True,
+            $"{label}: close geometry is current.");
+        LogicalBounds visibleHeader = headerBox.BorderBox.Intersect(headerClip);
+        LogicalBounds visibleClose = closeBox.BorderBox.Intersect(closeClip);
+        Assert.That(visibleHeader.Width, Is.GreaterThan(0), $"{label}: title is visible.");
+        Assert.That(visibleClose.Width, Is.GreaterThan(0), $"{label}: close is visible.");
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException($"{label}: no completed window geometry.");
+        Assert.That(Math.Abs(visibleHeader.Right - visibleClose.X),
+            Is.LessThanOrEqualTo(1 / geometry.Public.Scale), $"{label}: title and close meet without a layout gap.");
+        double seamX = (visibleHeader.Right + visibleClose.X) / 2;
+        double witnessX = closeFace is null ? visibleHeader.X + visibleHeader.Width / 2 : visibleClose.X + 5;
+        double witnessY = closeFace is null ? visibleHeader.Y : visibleClose.Y + visibleClose.Height / 2;
+        RgbColor expectedWitness = closeFace ?? expected;
+        var capture = CaptureTabWitness(fixture, geometry, witnessX, witnessY,
+            pixel => ColourDistance(pixel, expectedWitness) <= 12,
+            $"{expectedWitness} within 12 RGB steps", label);
+        for (int pixelOffset = -3; pixelOffset <= 3; pixelOffset++)
+        {
+            RgbColor actual = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame,
+                seamX + pixelOffset / geometry.Public.Scale, visibleHeader.Y);
+            Assert.That(ColourDistance(actual, expected), Is.LessThanOrEqualTo(48),
+                $"{label}: top-edge seam pixel {pixelOffset} is {actual}, expected {expected}.");
+
+            if (checkInactiveBottomEdge)
+            {
+                double bottomY = visibleHeader.Bottom - 1 / geometry.Public.Scale;
+                RgbColor bottomPixel = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame,
+                    seamX + pixelOffset / geometry.Public.Scale, bottomY);
+                Assert.That(ColourDistance(bottomPixel, expected), Is.LessThanOrEqualTo(48),
+                    $"{label}: bottom-edge seam pixel {pixelOffset} is {bottomPixel}, expected {expected}.");
+            }
+        }
+    }
+
+    private static (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) CaptureTabWitness(
+        Win32NativeMessageFixture fixture, UiGeometrySnapshot geometry, double x, double y,
+        Func<RgbColor, bool> matches, string expected, string label)
+    {
+        NativeMethods.Rect frame = default;
+        GubbTestScreenshot? screenshot = null;
+        RgbColor actual = default;
+        var wait = Stopwatch.StartNew();
+        while (wait.Elapsed < TimeSpan.FromSeconds(1))
+        {
+            frame = ReadVisibleDwmFrame(fixture.Handle);
+            screenshot = Win32TestDesktop.CaptureScreenshot(fixture.Handle,
+                (uint)Environment.ProcessId, checked((int)geometry.PixelWidth),
+                checked((int)geometry.PixelHeight), geometry.Public.Scale);
+            Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frame));
+            actual = ReadScreenshotPixel(fixture, geometry, screenshot, frame, x, y);
+            if (matches(actual)) return (screenshot, frame);
+            System.Threading.Thread.Sleep(20);
+        }
+        Assert.Fail($"{label}: witness at ({x:F2}, {y:F2}) remained {actual}; expected {expected} within one second.");
+        return (screenshot!, frame);
+    }
+
+    private static void MoveNativePointer(Win32NativeMessageFixture fixture, Control control)
+    {
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(control, out LogicalBounds bounds), Is.True,
+            "The native pointer target has current display bounds.");
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The native pointer target has no current window geometry.");
+        (double originX, double originY) = fixture.Window.ContentSurfaceOrigin(geometry);
+        var clientPoint = new NativeMethods.Point
+        {
+            X = checked((int)Math.Round((bounds.X + bounds.Width / 2 + originX) * geometry.Public.Scale,
+                MidpointRounding.AwayFromZero)),
+            Y = checked((int)Math.Round((bounds.Y + bounds.Height / 2 + originY) * geometry.Public.Scale,
+                MidpointRounding.AwayFromZero))
+        };
+        if (!ClientToScreen(fixture.Handle, ref clientPoint))
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "ClientToScreen failed while placing the native test pointer.");
+
+        Win32TestDesktop.MovePointer(fixture.Handle, (uint)Environment.ProcessId,
+            new Win32TestDesktop.PixelPoint(clientPoint.X, clientPoint.Y));
+    }
+
     private static UiElement FindTabPageWrapper(TabView tabs, UiElement page) =>
         UiNode.EnumerateAllElements(tabs).Single(element => element.Classes.Contains("gubb-tab-page-container") &&
             element.InternalChildren.Count == 1 && ReferenceEquals(element.InternalChildren[0], page));

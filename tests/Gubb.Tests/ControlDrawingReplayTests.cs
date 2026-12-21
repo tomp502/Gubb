@@ -2561,6 +2561,197 @@ public sealed class ControlDrawingReplayTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void GubbTabThemeKeepsSelectedOutlineAndJoinsOnlyTheVisibleCloseButton(bool dark)
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([dark ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight]);
+        var tabs = new TabView([("Selected", new UiElement()), ("Other", new UiElement())])
+        {
+            ShowCloseButtons = true
+        };
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline,
+            measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 320, 180);
+        coordinator.Update(viewport);
+
+        Button selected = tabs.TestingHeader(0);
+        Button selectedClose = tabs.TestingCloseButton(0);
+        Button inactive = tabs.TestingHeader(1);
+        Button inactiveCloseButton = tabs.TestingCloseButton(1);
+        RgbColor selection = new(255, 191, 77);
+        Assert.That(inactive.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> inactiveTop), Is.True);
+        Assert.That(inactiveTop.Value, Is.Not.EqualTo(selection));
+        Assert.That(selected.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> selectedTop), Is.True);
+        Assert.That(selectedTop.Value, Is.EqualTo(selection));
+        Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> closeTop), Is.True);
+        Assert.That(closeTop.Value, Is.EqualTo(selection));
+        Assert.That(coordinator.TryGetDisplayPlacement(inactive, out LogicalBounds inactiveBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(inactiveCloseButton, out LogicalBounds inactiveCloseBounds, out _), Is.True);
+
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            CapturedBoxDecoration inactiveHeader = frame.DrawOrder.Single(control =>
+                control.Bounds == inactiveBounds && control.Decoration is not null).Decoration!;
+            CapturedBoxDecoration inactiveClose = frame.DrawOrder.Single(control =>
+                control.Bounds == inactiveCloseBounds && control.Decoration is not null).Decoration!;
+            Assert.That(inactiveHeader.Right.Width, Is.Zero,
+                $"The stock shared seam is suppressed; title={inactiveHeader.Right}, close={inactiveClose.Left}.");
+            Assert.That(inactiveClose.Left.Width, Is.Zero);
+        }
+
+        coordinator.PointerMoved(inactiveBounds.X + inactiveBounds.Width / 2,
+            inactiveBounds.Y + inactiveBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(inactive.IsHovered, Is.True);
+        Assert.That(inactive.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> hoveredTitleTop), Is.True);
+        Assert.That(hoveredTitleTop.Value, Is.EqualTo(new RgbColor(97, 156, 232)));
+        Assert.That(inactiveCloseButton.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> hoveredCloseTop), Is.True);
+        Assert.That(hoveredCloseTop.Value, Is.EqualTo(hoveredTitleTop.Value));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out LogicalBounds selectedBounds, out _), Is.True);
+        coordinator.PointerMoved(selectedBounds.X + selectedBounds.Width / 2,
+            selectedBounds.Y + selectedBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(selected.IsHovered, Is.True);
+        AssertSelectedCloseKeepsOrangeRim(coordinator, selectedClose, selection);
+
+        Assert.That(coordinator.PointerPressed(selectedBounds.X + selectedBounds.Width / 2,
+            selectedBounds.Y + selectedBounds.Height / 2), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(selected.IsActive, Is.True);
+        AssertSelectedCloseKeepsOrangeRim(coordinator, selectedClose, selection);
+        coordinator.PointerReleased(selectedBounds.X + selectedBounds.Width / 2,
+            selectedBounds.Y + selectedBounds.Height / 2);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out LogicalBounds selectedCloseBounds, out _), Is.True);
+        coordinator.PointerMoved(selectedCloseBounds.X + selectedCloseBounds.Width / 2,
+            selectedCloseBounds.Y + selectedCloseBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(selectedClose.IsHovered, Is.True);
+        Assert.That(selectedClose.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> hoveredCloseFace), Is.True);
+        Assert.That(hoveredCloseFace.Value, Is.EqualTo(new RgbaColor(196, 43, 28, 255)));
+        Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> hoveredSelectedTop), Is.True);
+        Assert.That(hoveredSelectedTop.Value, Is.EqualTo(selection));
+        Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
+            out EffectiveStyle<RgbColor?> hoveredSelectedRight), Is.True);
+        Assert.That(hoveredSelectedRight.Value, Is.EqualTo(selection));
+
+        selectedClose.IsEnabled = false;
+        coordinator.Update(viewport);
+        Assert.That(selectedClose.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> disabledCloseFace), Is.True);
+        Assert.That(disabledCloseFace.Value, Is.EqualTo(dark
+            ? new RgbaColor(37, 42, 49, 255)
+            : new RgbaColor(240, 242, 245, 255)));
+        Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> disabledSelectedTop), Is.True);
+        Assert.That(disabledSelectedTop.Value, Is.EqualTo(dark
+            ? new RgbColor(67, 74, 85)
+            : new RgbColor(223, 227, 233)));
+        Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
+            out EffectiveStyle<RgbColor?> disabledSelectedRight), Is.True);
+        Assert.That(disabledSelectedRight.Value, Is.EqualTo(disabledSelectedTop.Value));
+
+        static void AssertSelectedCloseKeepsOrangeRim(ControlCoordinator coordinator,
+            Button selectedClose, RgbColor expected)
+        {
+            Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+                out EffectiveStyle<RgbColor?> top), Is.True);
+            Assert.That(top.Value, Is.EqualTo(expected));
+            Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
+                out EffectiveStyle<RgbColor?> right), Is.True);
+            Assert.That(right.Value, Is.EqualTo(expected));
+
+            Assert.That(coordinator.TryGetDisplayPlacement(selectedClose,
+                out LogicalBounds closeBounds, out _), Is.True);
+            using ControlFrame frame = coordinator.Capture();
+            CapturedBoxDecoration closeDecoration = frame.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(closeDecoration.Top.Colour, Is.EqualTo(expected));
+            Assert.That(closeDecoration.Right.Colour, Is.EqualTo(expected));
+        }
+
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-tab-header-row > .tab-header",
+            new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(3))))])]);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(inactive, out inactiveBounds, out _), Is.True);
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            CapturedBoxDecoration authoredInactiveHeader = frame.DrawOrder.Single(control =>
+                control.Bounds == inactiveBounds && control.Decoration is not null).Decoration!;
+            Assert.That(authoredInactiveHeader.Right.Width, Is.EqualTo(3),
+                "An application-authored inward edge remains visible as requested.");
+        }
+
+        root.SetStyleSheets([]);
+        tabs.ShowCloseButtons = false;
+        coordinator.PointerMoved(viewport.Right + 20, viewport.Bottom + 20);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            CapturedBoxDecoration selectedWithoutClose = frame.DrawOrder.Single(control =>
+                control.Bounds == selectedBounds && control.Decoration is not null).Decoration!;
+            Assert.That(selectedWithoutClose.Right.Width, Is.GreaterThan(0),
+                "A selected title keeps its outer right edge when no close button is visible.");
+
+            if (dark)
+            {
+                Assert.That(coordinator.TryGetDisplayPlacement(inactive, out LogicalBounds inactiveWithoutCloseBounds, out _), Is.True);
+                CapturedBoxDecoration darkInactiveWithoutClose = frame.DrawOrder.Single(control =>
+                    control.Bounds == inactiveWithoutCloseBounds && control.Decoration is not null).Decoration!;
+                Assert.That(darkInactiveWithoutClose.Right.Colour, Is.EqualTo(new RgbColor(89, 98, 112)));
+                Assert.That(darkInactiveWithoutClose.Right.Colour, Is.Not.EqualTo(darkInactiveWithoutClose.Background));
+            }
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LegacyTabThemesKeepTheirDeliberateInactiveCloseDivider(bool windows7)
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([windows7 ? SuppliedThemes.Windows7 : SuppliedThemes.WindowsXpBlue]);
+        var tabs = new TabView([("Selected", new UiElement()), ("Other", new UiElement())])
+        {
+            ShowCloseButtons = true
+        };
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline,
+            measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 320, 180);
+        coordinator.Update(viewport);
+        Button inactive = tabs.TestingHeader(1);
+        Button close = tabs.TestingCloseButton(1);
+        Assert.That(coordinator.TryGetDisplayPlacement(inactive, out LogicalBounds headerBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(close, out LogicalBounds closeBounds, out _), Is.True);
+
+        using ControlFrame frame = coordinator.Capture();
+        CapturedBoxDecoration header = frame.DrawOrder.Single(control =>
+            control.Bounds == headerBounds && control.Decoration is not null).Decoration!;
+        CapturedBoxDecoration closeButton = frame.DrawOrder.Single(control =>
+            control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+        Assert.That(header.Right.Width, Is.GreaterThan(0));
+        Assert.That(closeButton.Left.Width, Is.GreaterThan(0));
+        Assert.That(header.Right.Colour, Is.Not.EqualTo(closeButton.Left.Colour),
+            "The existing legacy theme uses different inward edge colours for its divider.");
+    }
+
     [Test]
     [TestCase(false, false, false)]
     [TestCase(false, true, false)]

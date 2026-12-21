@@ -8,6 +8,7 @@ internal interface IControlDrawingContext
 {
     bool SupportsRasterImages => false;
     double? PixelScale => null;
+    LogicalBounds AlignToPixels(LogicalBounds bounds) => bounds;
     IDisposable BeginControl(LogicalBounds bounds);
     IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) =>
         throw new NotSupportedException("This drawing context does not implement clipped control scopes.");

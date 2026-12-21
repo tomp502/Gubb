@@ -365,6 +365,82 @@ public sealed class VulkanDrawingContextContractTests
     }
 
     [Test]
+    public void RoundedTabContoursAlignTheirTranslatedEdgesBeforeDrawing()
+    {
+        const double scale = 1.25;
+        const double offsetX = 0.4;
+        const double offsetY = 0.35;
+        var titleBounds = new LogicalBounds(101.4, 10.2, 100.375, 30.4);
+        var closeBounds = new LogicalBounds(titleBounds.Right, titleBounds.Y, 28, titleBounds.Height);
+        var edge = new CapturedBorderEdge(1, RgbColor.White);
+        var titleDecoration = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255), edge, edge, edge, edge,
+            Radius: 6, TabHeaderContour: true);
+        var clip = new LogicalBounds(0, 0, 400, 120);
+        using var frame = new ControlFrame([
+            new CapturedControl(null, titleBounds, titleBounds, titleDecoration, false, clip),
+            new CapturedControl(null, closeBounds, closeBounds, titleDecoration, false, clip)
+        ]);
+        using var context = new VulkanDrawingContext(scale, offsetX, offsetY,
+            new LogicalBounds(0, 0, 400, 120));
+
+        frame.Draw(context, clip);
+
+        VulkanRoundedBox[] contours = context.Operations.OfType<VulkanRoundedBox>().ToArray();
+        Assert.That(contours, Has.Length.EqualTo(2));
+        Assert.That(contours[0].Area.X + contours[0].Area.Width, Is.EqualTo(contours[1].Area.X),
+            "The title's painted right edge and the close button's left edge must round from the same absolute boundary.");
+        Assert.That(contours[0].Area, Is.EqualTo(new PixelBounds(127, 13, 126, 38)));
+        Assert.That(contours[1].Area, Is.EqualTo(new PixelBounds(253, 13, 35, 38)));
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void GdiRoundedTabJoinKeepsOpaqueTopAndBottomRunsAtFractionalOffsets()
+    {
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 120, 400, 120);
+        surface.FillPixels(0, 0, surface.Width, surface.Height, 0);
+        using var renderer = new GdiRenderSession(0);
+        using var context = CreateGdiContourContext(surface, renderer, 120, 0.4, 0.35);
+
+        var titleBounds = new LogicalBounds(101.4, 10.2, 100.375, 30.4);
+        var closeBounds = new LogicalBounds(titleBounds.Right, titleBounds.Y, 28, titleBounds.Height);
+        var edge = new CapturedBorderEdge(1, RgbColor.White);
+        var title = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255), edge, edge, edge, edge,
+            Radius: 6, RoundedCorners: GradientPainter.RoundedCorners.TopLeft, TabHeaderContour: true);
+        var close = title with { RoundedCorners = GradientPainter.RoundedCorners.TopRight };
+        var clip = new LogicalBounds(0, 0, 320, 96);
+        using var frame = new ControlFrame([
+            new CapturedControl(null, titleBounds, titleBounds, title, false, clip),
+            new CapturedControl(null, closeBounds, closeBounds, close, false, clip)
+        ]);
+
+        frame.Draw(context, clip);
+
+        uint[] pixels = surface.ReadPixels();
+        const uint white = 0x00FFFFFF;
+        const int left = 160;
+        const int rightExclusive = 276;
+        const int top = 13;
+        const int bottomExclusive = 51;
+        for (int row = 0; row < 6; row++)
+        {
+            AssertOpaqueRun(top + row);
+            AssertOpaqueRun(bottomExclusive - 1 - row);
+        }
+        for (int y = top; y < bottomExclusive; y++)
+        {
+            Assert.That(pixels[y * surface.Width + 252] & 0x00FFFFFF, Is.EqualTo(white), $"Pixel before the seam at y={y}.");
+            Assert.That(pixels[y * surface.Width + 253] & 0x00FFFFFF, Is.EqualTo(white), $"Pixel after the seam at y={y}.");
+        }
+
+        void AssertOpaqueRun(int y)
+        {
+            for (int x = left; x < rightExclusive; x++)
+                Assert.That(pixels[y * surface.Width + x] & 0x00FFFFFF, Is.EqualTo(white), $"Opaque tab run breaks at ({x},{y}).");
+        }
+    }
+
+    [Test]
     public void VisibleEditorRowsUsePartialPhysicalClipScrollAndOneRowOverhang()
     {
         const double scale = 1.25;
@@ -411,6 +487,32 @@ public sealed class VulkanDrawingContextContractTests
         SetCoordinate("Bottom", surface.Height);
         return (GdiDrawingContext)constructor.Invoke([
             surface.DeviceContext, 96u, clientRect, null, null, null, 0d, 0d, null, null
+        ]);
+
+        void SetCoordinate(string name, int value)
+        {
+            FieldInfo field = clientRectType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException($"The GDI client rectangle has no {name} field.");
+            field.SetValue(clientRect, value);
+        }
+    }
+
+    private static GdiDrawingContext CreateGdiContourContext(GdiTextProofSurface surface, GdiRenderSession renderer,
+        uint dpi, double offsetX, double offsetY)
+    {
+        ConstructorInfo constructor = typeof(GdiDrawingContext).GetConstructors(
+            BindingFlags.Instance | BindingFlags.Public).Single();
+        ParameterInfo[] parameters = constructor.GetParameters();
+        Type clientRectType = parameters[2].ParameterType;
+        object clientRect = Activator.CreateInstance(clientRectType, nonPublic: true)
+            ?? throw new InvalidOperationException("The GDI client rectangle could not be created.");
+        SetCoordinate("Left", 0);
+        SetCoordinate("Top", 0);
+        SetCoordinate("Right", surface.Width);
+        SetCoordinate("Bottom", surface.Height);
+        return (GdiDrawingContext)constructor.Invoke([
+            surface.DeviceContext, dpi, clientRect, null, renderer, null, offsetX, offsetY,
+            new LogicalBounds(0, 0, surface.Width * 96d / dpi, surface.Height * 96d / dpi), null
         ]);
 
         void SetCoordinate(string name, int value)

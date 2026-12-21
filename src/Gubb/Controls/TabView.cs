@@ -1094,6 +1094,10 @@ public partial class TabView : UiElement
     {
         bool selected = _selectedIndex == index;
         bool hasVisibleCloseButton = HasVisibleCloseButtonForPage(index);
+        CapturedBorderEdge right = decoration.Right;
+        if (!selected && hasVisibleCloseButton && _closeButtonsByPage is not null &&
+            IsUnstyledSharedJoin(header, _closeButtonsByPage[index]))
+            right = new CapturedBorderEdge(0, null);
         double radius = decoration.Radius;
         GradientPainter.RoundedCorners roundedCorners = GradientPainter.RoundedCorners.All;
         if (radius > 0)
@@ -1103,7 +1107,7 @@ public partial class TabView : UiElement
         return decoration with
         {
             Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
-            Right = selected && hasVisibleCloseButton ? new CapturedBorderEdge(0, null) : decoration.Right,
+            Right = selected && hasVisibleCloseButton ? new CapturedBorderEdge(0, null) : right,
             RoundedCorners = roundedCorners,
             TabHeaderContour = true
         };
@@ -1112,6 +1116,10 @@ public partial class TabView : UiElement
     private CapturedBoxDecoration AdjustCloseButtonChrome(Button closeButton, int index, CapturedBoxDecoration decoration)
     {
         bool selected = _selectedIndex == index;
+        CapturedBorderEdge left = decoration.Left;
+        if (!selected && HasVisibleCloseButtonForPage(index) && _headersByPage is not null &&
+            IsUnstyledSharedJoin(_headersByPage[index], closeButton))
+            left = new CapturedBorderEdge(0, null);
         CapturedBorderEdge top = decoration.Top, right = decoration.Right;
         if (selected && !closeButton.IsHovered && !closeButton.IsActive && !closeButton.IsFocused &&
             TryGetSelectedHeaderParts(out _, out Button? focusedHeader, out Button? selectedClose) &&
@@ -1132,12 +1140,33 @@ public partial class TabView : UiElement
         {
             Top = top,
             Right = right,
-            Left = selected ? new CapturedBorderEdge(0, null) : decoration.Left,
+            Left = selected ? new CapturedBorderEdge(0, null) : left,
             Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
             RoundedCorners = radius > 0 ? GradientPainter.RoundedCorners.TopRight : GradientPainter.RoundedCorners.All,
             TabHeaderContour = true
         };
     }
+
+    private static bool IsUnstyledSharedJoin(Button header, Button closeButton)
+    {
+        if (!header.IsEnabled || !closeButton.IsEnabled) return false;
+        if (HasAuthoredBorderEdge(header, right: true) || HasAuthoredBorderEdge(closeButton, right: false)) return false;
+        RgbColor headerForeground = DrawingStyleCapture.GetEffective(header, StyleProperties.Color);
+        RgbColor closeForeground = DrawingStyleCapture.GetEffective(closeButton, StyleProperties.Color);
+        CapturedBorderEdge headerRight = DrawingStyleCapture.CaptureEdge(header, headerForeground,
+            LayoutProperties.BorderRightWidth, LayoutProperties.BorderRightStyle, LayoutProperties.BorderRightColor);
+        CapturedBorderEdge closeLeft = DrawingStyleCapture.CaptureEdge(closeButton, closeForeground,
+            LayoutProperties.BorderLeftWidth, LayoutProperties.BorderLeftStyle, LayoutProperties.BorderLeftColor);
+        return headerRight.Width > 0 && headerRight == closeLeft;
+    }
+
+    private static bool HasAuthoredBorderEdge(UiElement element, bool right) => right
+        ? DrawingStyleCapture.IsAuthored(element, LayoutProperties.BorderRightWidth) ||
+          DrawingStyleCapture.IsAuthored(element, LayoutProperties.BorderRightStyle) ||
+          DrawingStyleCapture.IsAuthored(element, LayoutProperties.BorderRightColor)
+        : DrawingStyleCapture.IsAuthored(element, LayoutProperties.BorderLeftWidth) ||
+          DrawingStyleCapture.IsAuthored(element, LayoutProperties.BorderLeftStyle) ||
+          DrawingStyleCapture.IsAuthored(element, LayoutProperties.BorderLeftColor);
 
     private CapturedBoxDecoration AdjustPageChrome(UiElement pageWrapper, CapturedBoxDecoration decoration,
         BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds)

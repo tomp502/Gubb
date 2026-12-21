@@ -30,6 +30,9 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
 
     public double? PixelScale => _dpi / 96d;
 
+    public LogicalBounds AlignToPixels(LogicalBounds bounds) =>
+        DrawingPixelEdge.Align(bounds, _offsetX, _offsetY, _dpi / 96d);
+
     public IDisposable BeginControl(LogicalBounds bounds)
         => BeginControl(bounds, bounds);
 

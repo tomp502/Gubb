@@ -1198,9 +1198,15 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
             replayCount++;
             if (control.Decoration is { } decoration)
             {
-                using (BeginScope(context, control.Bounds, control.Clip))
-                    DrawDecoration(context, new LogicalBounds(0, 0, control.Bounds.Width, control.Bounds.Height),
-                        decoration);
+                LogicalBounds decorationBounds = decoration.TabHeaderContour && decoration.Radius > 0
+                    ? context.AlignToPixels(control.Bounds)
+                    : control.Bounds;
+                if (decorationBounds.Width > 0 && decorationBounds.Height > 0)
+                {
+                    using (BeginScope(context, decorationBounds, control.Clip))
+                        DrawDecoration(context, new LogicalBounds(0, 0, decorationBounds.Width, decorationBounds.Height),
+                            decoration);
+                }
             }
             if (control.Drawing is { } drawing)
             {

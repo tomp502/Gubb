@@ -78,6 +78,9 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     public bool SupportsRasterImages => true;
     public double? PixelScale => _publicScale;
 
+    public LogicalBounds AlignToPixels(LogicalBounds bounds) =>
+        DrawingPixelEdge.Align(bounds, _offsetX, _offsetY, _publicScale);
+
     public IDisposable BeginControl(LogicalBounds bounds)
         => BeginControl(bounds, bounds);
 
