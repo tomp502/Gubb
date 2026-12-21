@@ -27,6 +27,47 @@ namespace Gubb.Project.Tests;
 public sealed class StatusBarTransitionClockTests
 {
     [Test]
+    public void Colour_picker_first_slider_click_applies_after_committing_hex_draft()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var picker = new ColourPicker(new RgbColor(0, 0, 0));
+        picker.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        picker.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        picker.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
+        fixture.Root.AddChild(picker);
+        fixture.Window.Paint();
+
+        ControlCoordinator controls = fixture.Window.Coordinator!;
+        controls.SetKeyboardFocus(true);
+        TextBox editor = picker.InternalChildren.OfType<TextBox>().Single();
+        Assert.That(controls.SetKeyboardTarget(editor), Is.True);
+        editor.Text = " #804020 ";
+        Slider red = picker.TestingRedChannel;
+        Assert.That(controls.TryGetDisplayBounds(red, out LogicalBounds sliderBounds), Is.True);
+        double x = sliderBounds.X + sliderBounds.Width * 0.75;
+        double y = sliderBounds.Y + sliderBounds.Height / 2;
+        var changes = new List<RgbColor>();
+        picker.SelectedColourChanged += (_, args) =>
+        {
+            changes.Add(args.NewColour);
+            Assert.That(editor.Text,
+                Is.EqualTo($"#{picker.SelectedColour.R:X2}{picker.SelectedColour.G:X2}{picker.SelectedColour.B:X2}"));
+            Assert.That(picker.InternalChildren.OfType<Rectangle>().Single().Colour, Is.EqualTo(picker.SelectedColour));
+        };
+
+        fixture.Window.HandleInput(coordinator => Assert.That(coordinator.PointerPressed(x, y), Is.True));
+        fixture.Window.HandleInput(coordinator => coordinator.PointerReleased(x, y));
+
+        Assert.That(picker.SelectedColour.R, Is.GreaterThan(128));
+        Assert.That(picker.SelectedColour.G, Is.EqualTo(64));
+        Assert.That(picker.SelectedColour.B, Is.EqualTo(32));
+        Assert.That(editor.Text, Is.EqualTo($"#{picker.SelectedColour.R:X2}4020"));
+        Assert.That(changes, Has.Count.EqualTo(2));
+        Assert.That(changes[0], Is.EqualTo(new RgbColor(128, 64, 32)));
+        Assert.That(changes[1], Is.EqualTo(picker.SelectedColour));
+    }
+
+    [Test]
     public void Public_anchored_popup_routes_choice_commits_after_release_and_direct_commit_can_open_successor()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);

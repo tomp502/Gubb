@@ -21,6 +21,13 @@ public sealed class ColourControlTests
             Is.EqualTo([(18, 0, 255, 1, 16), (52, 0, 255, 1, 16), (86, 0, 255, 1, 16)]));
         Assert.That(labels.Select(label => label.Text), Does.Contain("18").And.Contain("52").And.Contain("86"));
         Assert.That(Descendants(picker).OfType<Rectangle>().Single().Colour, Is.EqualTo(initial));
+        TextBox editor = picker.InternalChildren.OfType<TextBox>().Single();
+        Assert.That(editor.Text, Is.EqualTo("#123456"));
+        Assert.That(picker.InternalChildren.OfType<UiElement>().TakeLast(2), Is.EqualTo(new UiElement[]
+        {
+            Descendants(picker).OfType<Label>().Single(label => label.Text == "Hex colour (#RRGGBB)"),
+            editor
+        }));
     }
 
     [Test]
@@ -30,12 +37,56 @@ public sealed class ColourControlTests
         var picker = new ColourPicker(colour);
         int notifications = 0;
         picker.SelectedColourChanged += (_, _) => notifications++;
+        TextBox editor = picker.InternalChildren.OfType<TextBox>().Single();
+        editor.Text = "#";
 
         picker.SelectedColour = colour;
 
         Assert.That(notifications, Is.Zero);
         Assert.That(picker.SelectedColour, Is.EqualTo(colour));
         Assert.That(Descendants(picker).OfType<Slider>().Select(slider => slider.Value), Is.EqualTo([1, 2, 3]));
+        Assert.That(editor.Text, Is.EqualTo("#010203"));
+    }
+
+    [Test]
+    public void ColourPickerHexDraftCommitsOnEnterAndEscapeRestoresCommittedColour()
+    {
+        var picker = new ColourPicker(new RgbColor(1, 2, 3));
+        TextBox editor = picker.InternalChildren.OfType<TextBox>().Single();
+        int notifications = 0;
+        picker.SelectedColourChanged += (_, _) => notifications++;
+
+        editor.Text = " #804020 ";
+        Assert.That(picker.HandleFocusedKey(null!, editor, EditorKey.Enter, false, false, false, false, false, false), Is.True);
+
+        Assert.That(picker.SelectedColour, Is.EqualTo(new RgbColor(128, 64, 32)));
+        Assert.That(editor.Text, Is.EqualTo("#804020"));
+        Assert.That(notifications, Is.EqualTo(1));
+
+        editor.Text = "#80";
+        Assert.That(picker.HandleFocusedKey(null!, editor, EditorKey.Enter, false, false, false, false, false, false), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("#80"), "Enter consumes an invalid draft without discarding it.");
+        Assert.That(picker.HandleOwnedPartFocusLeaving(editor, ControlCoordinator.NumericFocusDisposition.Commit, null), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("#804020"), "Ordinary focus departure restores an invalid draft.");
+
+        editor.Text = "#112233";
+        Assert.That(picker.HandleOwnedPartFocusLeaving(editor, ControlCoordinator.NumericFocusDisposition.Preserve, null), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("#112233"), "Temporary focus suspension preserves the draft.");
+        Assert.That(picker.HandleOwnedPartFocusLeaving(editor, ControlCoordinator.NumericFocusDisposition.Cancel, null), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("#804020"), "Cancellation restores the committed colour.");
+        Assert.That(notifications, Is.EqualTo(1));
+
+        editor.Text = "#a0b0c0";
+        Assert.That(picker.HandleOwnedPartFocusLeaving(editor, ControlCoordinator.NumericFocusDisposition.Commit, null), Is.True);
+        Assert.That(picker.SelectedColour, Is.EqualTo(new RgbColor(0xA0, 0xB0, 0xC0)));
+        Assert.That(editor.Text, Is.EqualTo("#A0B0C0"));
+        Assert.That(notifications, Is.EqualTo(2));
+
+        editor.Text = "#FFFFFF";
+        Assert.That(picker.HandleFocusedKey(null!, editor, EditorKey.Escape, false, false, false, false, false, false), Is.True);
+        Assert.That(picker.SelectedColour, Is.EqualTo(new RgbColor(0xA0, 0xB0, 0xC0)));
+        Assert.That(editor.Text, Is.EqualTo("#A0B0C0"));
+        Assert.That(notifications, Is.EqualTo(2));
     }
 
     [Test]
@@ -128,6 +179,7 @@ public sealed class ColourControlTests
         Slider[] sliders = Descendants(picker).OfType<Slider>().ToArray();
 
         Assert.That(sliders.Select(slider => slider.IsEnabled), Is.EqualTo([false, false, false]));
+        Assert.That(picker.InternalChildren.OfType<TextBox>().Single().IsEnabled, Is.False);
         picker.SelectedColour = new RgbColor(4, 5, 6);
         AssertColourParts(picker, new RgbColor(4, 5, 6));
     }
@@ -181,5 +233,7 @@ public sealed class ColourControlTests
         Assert.That(Descendants(picker).OfType<Label>().Select(label => label.Text),
             Does.Contain(expected.R.ToString()).And.Contain(expected.G.ToString()).And.Contain(expected.B.ToString()));
         Assert.That(Descendants(picker).OfType<Rectangle>().Single().Colour, Is.EqualTo(expected));
+        Assert.That(picker.InternalChildren.OfType<TextBox>().Single().Text,
+            Is.EqualTo($"#{expected.R:X2}{expected.G:X2}{expected.B:X2}"));
     }
 }

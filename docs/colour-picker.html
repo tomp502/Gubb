@@ -108,7 +108,7 @@
 
 <section aria-labelledby="place">
   <h2 id="place">Place the ColourPicker</h2>
-  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Set the window size in <code>StarterForm.cs</code> to 660 by 280. Start with a six-digit hex colour. Give the picker enough height for its three channel rows and swatch, then put the preview strip directly below it.</p>
+  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Set the window size in <code>StarterForm.cs</code> to 660 by 280. Start with a six-digit hex colour. The picker has three channel rows, a swatch and a labelled hex editor; put the preview strip below it.</p>
   <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
 &lt;div class="form"&gt;
   &lt;label id="heading"&gt;Accent colour&lt;/label&gt;
@@ -121,7 +121,7 @@
   box-sizing: border-box; width: 100%; height: 100%; padding: 16px;
 }
 #heading { height: 24px; }
-#accent { width: 600px; height: 128px; min-height: 128px; flex-basis: 128px; }
+#accent { width: 600px; height: 184px; min-height: 184px; flex-basis: 184px; }
 #preview { width: 600px; height: 28px; }</code></pre>
 </section>
 
@@ -138,12 +138,13 @@ void Show(RgbColor colour) =&gt;
 Show(accent.SelectedColour);
 accent.SelectedColourChanged += (_, e) =&gt; Show(e.NewColour);</code></pre>
   <p>The strip starts blue and follows the sliders. Each channel runs from 0 to 255. The final 255 makes the strip opaque. If the application needs a before-and-after comparison, <code>e.OldColour</code> and <code>e.NewColour</code> contain the two RGB values.</p>
+  <p>The picker also accepts a pasted <code>#RRGGBB</code> value. Outer whitespace is ignored and either hex case is accepted. Enter commits a valid value; invalid text stays available for correction. Escape restores the selected colour. Leaving the field commits valid text and restores invalid text. A slider edit replaces the draft, and the swatch, channel values and uppercase text are updated before the change event runs.</p>
   <figure><img src="assets/36-starter-colour-picker.png" alt="the starter app with the red slider raised and the preview strip matching the swatch"><figcaption>the starter app with the red slider raised and the preview strip matching the swatch</figcaption></figure>
 </section>
 
 <section aria-labelledby="construct">
   <h2 id="construct">Build it in C#</h2>
-  <p>Create <code>new ColourPicker(new RgbColor(74, 145, 207))</code> for the same initial colour. Change the complete value with <code>SelectedColour</code>. For a user who already has a hex code, offer a <a href="colour-field.html">ColourField</a>.</p>
+  <p>Create <code>new ColourPicker(new RgbColor(74, 145, 207))</code> for the same initial colour. Change the complete value with <code>SelectedColour</code>. Use the integrated editor for an exact RGB code, or a standalone <a href="colour-field.html">ColourField</a> when the swatch preview is useful without sliders.</p>
   <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ColourPicker</code> element. Use the HTML above or the <a href="form-authoring.html">C# form setup</a>.</p>
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredPickers/authored-pickers.html">the sample markup</a> and the <a href="api/Gubb.Controls.ColourPicker.html">ColourPicker API reference</a>.</p>
 </section>

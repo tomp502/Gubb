@@ -1605,7 +1605,7 @@ public static class XamlUiCompiler
 
             void AddColour(XAttribute attribute)
             {
-                if (!CompiledUiCodec.TryParseHexColour(attribute.Value, out RgbColor colour))
+                if (!RgbHexParser.TryParse(attribute.Value, out RgbColor colour))
                     Fail(attribute, "SelectedColour must be exactly #RRGGBB.");
                 AddProperty("selected-colour", CompiledValue.From(colour), attribute);
             }

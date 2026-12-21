@@ -592,6 +592,7 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<LayoutLength> ColourPickerValueWidth = Read("colour-picker-value-width", LayoutProperties.Width);
     internal static readonly StyleDeclaration<LayoutLength> ColourPickerValueMinWidth = Read("colour-picker-value-min-width", LayoutProperties.MinWidth);
     internal static readonly StyleDeclaration<LayoutLength> ColourPickerLabelHeight = Read("colour-picker-label-height", LayoutProperties.Height);
+    internal static readonly StyleDeclaration<LayoutLength> ColourPickerHexEditorHeight = Read("colour-picker-hex-editor-height", LayoutProperties.Height);
     internal static readonly StyleDeclaration<double> ColourPickerLabelFlexGrow = Read("colour-picker-label-flex-grow", LayoutProperties.FlexGrow);
     internal static readonly StyleDeclaration<double> ColourPickerLabelFlexShrink = Read("colour-picker-label-flex-shrink", LayoutProperties.FlexShrink);
     internal static readonly StyleDeclaration<LayoutDisplay> ColourPickerSwatchDisplay = Read("colour-picker-swatch-display", LayoutProperties.Display);

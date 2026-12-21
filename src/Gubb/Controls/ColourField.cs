@@ -1,4 +1,3 @@
-using System.Globalization;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -128,12 +127,9 @@ public partial class ColourField : UiElement
     private static RgbaColor? ParseSwatchBackground(string rawText)
     {
         string candidate = rawText.Trim();
-        return candidate.Length == 7 && candidate[0] == '#' &&
-            byte.TryParse(candidate.AsSpan(1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte red) &&
-            byte.TryParse(candidate.AsSpan(3, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte green) &&
-            byte.TryParse(candidate.AsSpan(5, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out byte blue)
-                ? new RgbaColor(red, green, blue, byte.MaxValue)
-                : null;
+        return RgbHexParser.TryParse(candidate, out RgbColor colour)
+            ? new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue)
+            : null;
     }
 
     private void EnsurePartsAvailable()

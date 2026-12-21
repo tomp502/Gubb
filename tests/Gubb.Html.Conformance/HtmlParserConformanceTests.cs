@@ -349,7 +349,7 @@ public sealed class HtmlParserConformanceTests
                 <DatePicker x:Name="date" SelectedDate="2026-12-19" PickerMode="masked" />
                 <TimePicker x:Name="time" SelectedTime="08:15:30" PickerMode="masked" />
                 <ColourField x:Name="colour-field" Text="#123456" />
-                <ColourPicker x:Name="colour" SelectedColour="#123456" />
+                <ColourPicker x:Name="colour" SelectedColour="#aBcD12" />
               </Panel>
             </View>
             """;
@@ -387,7 +387,7 @@ public sealed class HtmlParserConformanceTests
         Assert.That(prepared.Instance.Find<DatePicker>("date")!.SelectedDate, Is.EqualTo(new DateOnly(2026, 12, 19)));
         Assert.That(prepared.Instance.Find<TimePicker>("time")!.SelectedTime, Is.EqualTo(new TimeOnly(8, 15, 30)));
         Assert.That(prepared.Instance.Find<ColourField>("colour-field")!.Editor.Text, Is.EqualTo("#123456"));
-        Assert.That(prepared.Instance.Find<ColourPicker>("colour")!.SelectedColour, Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+        Assert.That(prepared.Instance.Find<ColourPicker>("colour")!.SelectedColour, Is.EqualTo(new RgbColor(0xAB, 0xCD, 0x12)));
 
         prepared.Instance.Find<TextBox>("entry")!.Text = "changed";
         Assert.That(calls["entry.changed"], Is.EqualTo(1));

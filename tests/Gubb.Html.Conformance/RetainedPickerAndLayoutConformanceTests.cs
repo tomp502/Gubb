@@ -22,7 +22,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         const string html = """
             <div>
               <div id="time" data-gubb-timepicker="true" data-gubb-selected-time="09:30:45"></div>
-              <div id="colour" data-gubb-colourpicker="true" data-gubb-selected-colour="#ABCDEF"></div>
+              <div id="colour" data-gubb-colourpicker="true" data-gubb-selected-colour="#aBcDeF"></div>
               <div id="calendar" data-gubb-calendar="true" data-gubb-calendar-model='{"displayMonth":"2024-02-01","selectedDate":"2024-02-29"}'></div>
               <div id="empty-calendar" data-gubb-calendar="true" data-gubb-calendar-model='{"displayMonth":"2024-03-01","selectedDate":null}'></div>
             </div>

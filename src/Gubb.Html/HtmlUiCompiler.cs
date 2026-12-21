@@ -1511,7 +1511,7 @@ public static class HtmlUiCompiler
                 {
                     if (!e.Attributes.TryGetValue("data-gubb-selected-colour", out var selectedColourAttribute))
                         Fail(marker.Offset, "A ColourPicker requires data-gubb-selected-colour.");
-                    if (!CompiledUiCodec.TryParseHexColour(selectedColourAttribute!.Value, out RgbColor colour))
+                    if (!RgbHexParser.TryParse(selectedColourAttribute!.Value, out RgbColor colour))
                         Fail(selectedColourAttribute!.Offset, "data-gubb-selected-colour must be exactly #RRGGBB.");
                     selectedColour = colour;
                 }

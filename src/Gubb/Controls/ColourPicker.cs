@@ -5,10 +5,12 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-/// <summary>A three-channel RGB colour picker.</summary>
+/// <summary>A three-channel RGB colour picker with an editable hexadecimal value.</summary>
 /// <remarks>The picker owns its channel rows, sliders, labels and swatch. Treat its inherited
 /// children as implementation details: do not add, remove, reorder, reparent or dispose them. Each channel
-/// ranges from 0 to 255; the selected colour is also available as an <see cref="RgbColor"/> value.</remarks>
+/// ranges from 0 to 255; the selected colour is also available as an <see cref="RgbColor"/> value. Hex text is a
+/// temporary draft until valid text is committed with Enter or focus leaves the editor. Escape restores the
+/// selected colour. Invalid or incomplete text is restored on focus departure.</remarks>
 public class ColourPicker : UiElement
 {
     internal override string TestingControlKind => "ColourPicker";
@@ -55,6 +57,18 @@ public class ColourPicker : UiElement
             contribution.Add(FrameworkStyleDefaults.ColourPickerLabelFlexGrow);
             contribution.Add(FrameworkStyleDefaults.ColourPickerLabelFlexShrink);
         }
+        else if (element is Label hexLabelPart && OwnsStyleHexLabel(hexLabelPart))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ColourPickerLabelDisplay);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerLabelHeight);
+        }
+        else if (element is TextBox editor && OwnsStyleHexEditor(editor))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ColourPickerLabelDisplay);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerHexEditorHeight);
+        }
         else if (element is Rectangle swatch && OwnsStyleSwatch(swatch))
         {
             contribution.DiscoverLayoutProperties();
@@ -82,6 +96,8 @@ public class ColourPicker : UiElement
     private readonly Label _greenValue;
     private readonly Label _blueValue;
     private readonly Rectangle _swatch;
+    private readonly Label _hexLabel;
+    private readonly TextBox _hexEditor;
     private EventHandler<ColourPickerSelectedColourChangedEventArgs>? _selectedColourChanged;
     private RgbColor _selectedColour;
     private long _revision;
@@ -99,11 +115,17 @@ public class ColourPicker : UiElement
         (_blueRow, _blueName, _blueSlider, _blueValue) = CreateChannel("B");
         _swatch = new Rectangle();
         _swatch.AddClass("colour-picker-swatch");
+        _hexEditor = new TextBox();
+        _hexEditor.AddClass("colour-picker-hex-editor");
+        _hexLabel = new Label { Text = "Hex colour (#RRGGBB)", Target = _hexEditor, IsTabStop = false };
+        _hexLabel.AddClass("colour-picker-hex-label");
 
         base.AddChild(_redRow);
         base.AddChild(_greenRow);
         base.AddChild(_blueRow);
         base.AddChild(_swatch);
+        base.AddChild(_hexLabel);
+        base.AddChild(_hexEditor);
 
         _selectedColour = initialColour;
         _redSlider.SetRange(0, byte.MaxValue);
@@ -120,14 +142,18 @@ public class ColourPicker : UiElement
     }
 
     /// <summary>Gets or sets the current RGB colour.</summary>
-    /// <remarks>Setting a different colour updates all three channel sliders and raises <see cref="SelectedColourChanged"/>.</remarks>
+    /// <remarks>Setting a different colour updates all three channel sliders and the canonical hexadecimal text, then raises <see cref="SelectedColourChanged"/>.</remarks>
     public RgbColor SelectedColour
     {
         get { VerifyPartsAvailable(); return _selectedColour; }
         set
         {
             VerifyPartsAvailable();
-            if (_selectedColour == value) return;
+            if (_selectedColour == value)
+            {
+                RestoreHexDraft();
+                return;
+            }
 
             RgbColor oldColour = _selectedColour;
             EventHandler<ColourPickerSelectedColourChangedEventArgs>? handler = _selectedColourChanged;
@@ -164,12 +190,45 @@ public class ColourPicker : UiElement
         }
     }
 
+    internal override bool OwnsInputPart(Control part) =>
+        !_partsReleased && !IsDisposed && ReferenceEquals(part, _hexEditor) &&
+        !_hexEditor.IsDisposed && ReferenceEquals(_hexEditor.Parent, this);
+
+    internal override bool HandleOwnedPartFocusLeaving(Control part, ControlCoordinator.NumericFocusDisposition disposition,
+        Control? nextFocusTarget)
+    {
+        if (!ReferenceEquals(part, _hexEditor) || !OwnsInputPart(part)) return false;
+        if (ReferenceEquals(nextFocusTarget, _hexEditor) || disposition == ControlCoordinator.NumericFocusDisposition.Preserve)
+            return true;
+        if (disposition == ControlCoordinator.NumericFocusDisposition.Cancel || !CommitHexDraft())
+            RestoreHexDraft();
+        return true;
+    }
+
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (!ReferenceEquals(focusedPart, _hexEditor) || !OwnsInputPart(focusedPart) ||
+            repeat || shift || control || alt || super || shortcut) return false;
+        if (key == EditorKey.Enter)
+        {
+            CommitHexDraft();
+            return true;
+        }
+        if (key == EditorKey.Escape)
+        {
+            RestoreHexDraft();
+            return true;
+        }
+        return false;
+    }
+
     internal bool OwnsStylePart(UiElement part) =>
         ReferenceEquals(part, _redRow) || ReferenceEquals(part, _greenRow) || ReferenceEquals(part, _blueRow) ||
         ReferenceEquals(part, _redName) || ReferenceEquals(part, _greenName) || ReferenceEquals(part, _blueName) ||
         ReferenceEquals(part, _redSlider) || ReferenceEquals(part, _greenSlider) || ReferenceEquals(part, _blueSlider) ||
         ReferenceEquals(part, _redValue) || ReferenceEquals(part, _greenValue) || ReferenceEquals(part, _blueValue) ||
-        ReferenceEquals(part, _swatch);
+        ReferenceEquals(part, _swatch) || ReferenceEquals(part, _hexLabel) || ReferenceEquals(part, _hexEditor);
 
     internal bool OwnsStyleRow(UiElement part) => part.HasClass("colour-picker-row") && ReferenceEquals(part.Parent, this) && OwnsStylePart(part);
 
@@ -185,11 +244,19 @@ public class ColourPicker : UiElement
     internal bool OwnsStyleSwatch(Rectangle part) => ReferenceEquals(part, _swatch) && part.HasClass("colour-picker-swatch") &&
         ReferenceEquals(part.Parent, this) && OwnsStylePart(part);
 
+    internal bool OwnsStyleHexLabel(Label part) => ReferenceEquals(part, _hexLabel) &&
+        part.HasClass("colour-picker-hex-label") && ReferenceEquals(part.Parent, this) && OwnsStylePart(part);
+
+    internal bool OwnsStyleHexEditor(TextBox part) => ReferenceEquals(part, _hexEditor) &&
+        part.HasClass("colour-picker-hex-editor") && ReferenceEquals(part.Parent, this) && OwnsStylePart(part);
+
     private bool IsStyleRow(UiNode? row) => row is UiElement element && element.HasClass("colour-picker-row") &&
         ReferenceEquals(element.Parent, this);
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {
+        if (IsCurrentHexEditor() && _hexEditor.IsEnabled != current)
+            _hexEditor.IsEnabled = current;
         if (CanSetSliderEnabled(_redSlider, _redRow, current) && _redSlider.IsEnabled != current)
             _redSlider.IsEnabled = current;
         if (CanSetSliderEnabled(_greenSlider, _greenRow, current) && _greenSlider.IsEnabled != current)
@@ -199,14 +266,14 @@ public class ColourPicker : UiElement
         base.OnEnabledChanged(previous, current);
     }
 
-    private static (UiElement Row, Label Name, Slider Slider, Label Value) CreateChannel(string name)
+    private (UiElement Row, Label Name, Slider Slider, Label Value) CreateChannel(string name)
     {
         var row = new UiElement();
         row.AddClass("colour-picker-row");
 
         var label = new Label { Text = name, Target = null, IsTabStop = false };
         label.AddClass("colour-picker-name");
-        var slider = new Slider();
+        var slider = new PickerChannelSlider(this);
         slider.AddClass("colour-picker-slider");
         var value = new Label { Text = "0", Target = null, IsTabStop = false };
         value.AddClass("colour-picker-value");
@@ -215,6 +282,11 @@ public class ColourPicker : UiElement
         row.AddChild(slider);
         row.AddChild(value);
         return (row, label, slider, value);
+    }
+
+    private sealed class PickerChannelSlider(ColourPicker picker) : Slider
+    {
+        internal override bool IsPointerGestureAdmissionCurrent(long revision) => picker.IsCurrentChannelSlider(this);
     }
 
     private void OnChannelValueChanged(object? sender, SliderValueChangedEventArgs args)
@@ -226,6 +298,30 @@ public class ColourPicker : UiElement
             ReferenceEquals(sender, _blueSlider) ? current with { B = (byte)args.Value } : current;
         if (next != current) SelectedColour = next;
     }
+
+    private bool IsCurrentChannelSlider(Slider slider) =>
+        !_partsReleased && !IsDisposed &&
+        (ReferenceEquals(slider, _redSlider) || ReferenceEquals(slider, _greenSlider) || ReferenceEquals(slider, _blueSlider)) &&
+        IsPartsCurrent(expectedRevision: null);
+
+    private bool CommitHexDraft()
+    {
+        string candidate = _hexEditor.Text.Trim();
+        if (!RgbHexParser.TryParse(candidate, out RgbColor colour)) return false;
+        SelectedColour = colour;
+        return true;
+    }
+
+    private void RestoreHexDraft()
+    {
+        if (!IsPartsCurrent(expectedRevision: null)) return;
+        string canonical = FormatColour(_selectedColour);
+        if (_hexEditor.Text == canonical) return;
+        _hexEditor.Text = canonical;
+    }
+
+    private static string FormatColour(RgbColor colour) =>
+        string.Create(CultureInfo.InvariantCulture, $"#{colour.R:X2}{colour.G:X2}{colour.B:X2}");
 
     private void SetPartValues(RgbColor colour, long? expectedRevision)
     {
@@ -246,6 +342,9 @@ public class ColourPicker : UiElement
             _blueValue.Text = colour.B.ToString(CultureInfo.InvariantCulture);
             if (!IsPartsCurrent(expectedRevision)) return;
             _swatch.Colour = colour;
+            if (!IsPartsCurrent(expectedRevision)) return;
+            _hexEditor.Text = FormatColour(colour);
+            if (!IsPartsCurrent(expectedRevision)) return;
         }
         finally { _synchronisationDepth--; }
     }
@@ -256,14 +355,20 @@ public class ColourPicker : UiElement
         !IsDisposed && IsEnabled == enabled && IsPartsCurrent(expectedRevision: null) && !slider.IsDisposed &&
         ReferenceEquals(slider.Parent, row);
 
+    private bool IsCurrentHexEditor() =>
+        !IsDisposed && IsPartsCurrent(expectedRevision: null) && ReferenceEquals(_hexEditor.Parent, this);
+
     private bool IsPartsCurrent(long? expectedRevision)
     {
         if (_partsReleased || IsDisposed || expectedRevision is { } revision && _revision != revision ||
             _redRow.IsDisposed || _greenRow.IsDisposed || _blueRow.IsDisposed || _redSlider.IsDisposed ||
             _greenSlider.IsDisposed || _blueSlider.IsDisposed || _redName.IsDisposed || _greenName.IsDisposed ||
-            _blueName.IsDisposed || _redValue.IsDisposed || _greenValue.IsDisposed || _blueValue.IsDisposed || _swatch.IsDisposed) return false;
+            _blueName.IsDisposed || _redValue.IsDisposed || _greenValue.IsDisposed || _blueValue.IsDisposed || _swatch.IsDisposed ||
+            _hexLabel.IsDisposed || _hexEditor.IsDisposed) return false;
         return ReferenceEquals(_redRow.Parent, this) && ReferenceEquals(_greenRow.Parent, this) &&
             ReferenceEquals(_blueRow.Parent, this) && ReferenceEquals(_swatch.Parent, this) &&
+            ReferenceEquals(_hexLabel.Parent, this) && ReferenceEquals(_hexEditor.Parent, this) &&
+            ReferenceEquals(_hexLabel.Target, _hexEditor) &&
             ReferenceEquals(_redName.Parent, _redRow) && ReferenceEquals(_redSlider.Parent, _redRow) && ReferenceEquals(_redValue.Parent, _redRow) &&
             ReferenceEquals(_greenName.Parent, _greenRow) && ReferenceEquals(_greenSlider.Parent, _greenRow) && ReferenceEquals(_greenValue.Parent, _greenRow) &&
             ReferenceEquals(_blueName.Parent, _blueRow) && ReferenceEquals(_blueSlider.Parent, _blueRow) && ReferenceEquals(_blueValue.Parent, _blueRow);
