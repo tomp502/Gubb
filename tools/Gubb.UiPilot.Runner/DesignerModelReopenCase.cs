@@ -126,7 +126,7 @@ internal static class DesignerModelReopenCase
     private static async Task<GubbTestReceipt> RunProgressOmissionAsync(string executable,
         Action<GubbTestReceipt> emitReceipt, CancellationToken token)
     {
-        const string initialHtml = "<div id=\"form\" style=\"display: block; width: 420px; height: 180px\"><progress id=\"busy\" max=\"100\"></progress></div>";
+        const string initialHtml = "<div id=\"form\" style=\"display: block; width: 420px; height: 180px\"><progress id=\"busy\" max=\"100\" style=\"display: block; height: 16px\"></progress></div>";
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-progress-omission-");
         string root = fixture.FullName;
         string htmlPath = Path.Combine(root, "progress.html");
