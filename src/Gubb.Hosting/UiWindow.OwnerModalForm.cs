@@ -28,7 +28,7 @@ public sealed partial class UiWindow
             throw new InvalidOperationException("This window cannot open an owner-modal form now.");
 
         var session = new OwnerModalFormSession(this, completed);
-        var reservation = new OwnerModalReservation(null, null, session);
+        var reservation = new OwnerModalReservation(OwnerModalTestingRole.UiForm, null, session);
         _ownerModalReservation = reservation;
         OwnerModalInputRevision = unchecked(OwnerModalInputRevision + 1);
         bool started = false;

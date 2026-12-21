@@ -139,6 +139,18 @@ public class UiElement : UiNode
     internal virtual bool TryArrangeLayoutChildren(double contentWidth, double? definiteContentHeight,
         BlockLayout.OwnedChildBuilder children, out double naturalHeight)
     { naturalHeight = 0; return false; }
+    internal virtual UiElement? PassiveInputOwner => null;
+    internal virtual bool TryGetIntrinsicContentWidths(Func<UiElement, (double Min, double Max)> measureChild,
+        out (double Min, double Max) widths)
+    { widths = default; return false; }
+    internal virtual LogicalBounds ClipOwnedLayoutChildren(LogicalBounds contentBounds, LogicalBounds inheritedClip) =>
+        inheritedClip;
+    internal static bool IsPassiveInputDescendant(UiElement element)
+    {
+        for (UiNode? parent = element.Parent; parent is not null; parent = parent.Parent)
+            if (parent is UiElement owner && ReferenceEquals(owner.PassiveInputOwner, owner)) return true;
+        return false;
+    }
     internal virtual void ObserveLayoutPreparationChange(UiNode? origin, UiChangeKind kind,
         bool classifiedReentry, bool rootAllowsPendingReuse) { }
     internal virtual LayoutPreparationStyles GetPreparedLayoutStyles() =>

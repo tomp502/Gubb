@@ -94,13 +94,24 @@ public partial class ListBox
         return true;
     }
 
-    private bool IsValidItemRow(Button row, string text, bool isSelected, bool isTabCandidate) =>
-        !row.IsDisposed && ReferenceEquals(row.Parent, _content) && row.Tag == "button" &&
-        row.Id is null && row.Classes.Count == (isSelected ? 2 : 1) && row.Classes.Contains("listbox-item", StringComparer.Ordinal) &&
+    private bool IsValidItemRow(Button row, string text, bool isSelected, bool isTabCandidate)
+    {
+        bool isTemplateRow = row is TemplateRowButton;
+        bool validBase = !row.IsDisposed && ReferenceEquals(row.Parent, _content) && row.Tag == "button" &&
+        row.Id is null && row.Classes.Count == (isSelected ? 2 : 1) + (isTemplateRow ? 1 : 0) &&
+        row.Classes.Contains("listbox-item", StringComparer.Ordinal) &&
+        row.Classes.Contains("listbox-template-row", StringComparer.Ordinal) == isTemplateRow &&
         row.Classes.Contains("listbox-selected", StringComparer.Ordinal) == isSelected && row.IsEnabled &&
         row.IsTabStop == isTabCandidate &&
-        HasLocalStyle(row, (LayoutProperties.Display, LayoutDisplay.Block), (LayoutProperties.Width, LayoutLength.Auto)) &&
-        IsPlainButton(row, text);
+        HasLocalStyle(row, (LayoutProperties.Display, LayoutDisplay.Block), (LayoutProperties.Width, LayoutLength.Auto));
+        if (!validBase) return false;
+        if (row is TemplateRowButton templateRow)
+            return ReferenceEquals(templateRow.CollectionOwner, this) && !templateRow.Content.IsDisposed &&
+                ReferenceEquals(templateRow.Content.Parent, templateRow) &&
+                templateRow.TextLabels.All(label => label.Text == text) &&
+                templateRow.HasValidPassiveContent();
+        return IsPlainButton(row, text);
+    }
 
     private static bool IsPlainButton(Button button, string text)
     {

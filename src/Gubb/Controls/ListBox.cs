@@ -1,5 +1,6 @@
 using Gubb.Drawing;
 using Gubb.Layout;
+using Gubb.Compilation;
 using Gubb.Styling;
 using Gubb.Ui;
 using System.Diagnostics;
@@ -148,6 +149,123 @@ public partial class ListBox : UiElement
         }
     }
 
+    private sealed class TemplateRowButton(ListItem item, UiInstance content, IReadOnlyList<Label> textLabels, IReadOnlyList<string> textLabelIds) : Button(string.Empty)
+    {
+        internal ListItem Item { get; } = item;
+        internal UiInstance Content { get; } = content;
+        internal IReadOnlyList<Label> TextLabels { get; } = textLabels;
+        private IReadOnlyList<string> TextLabelIds { get; } = textLabelIds;
+        internal override bool SuppressCaptionDrawing => true;
+
+        internal override UiElement? PassiveInputOwner => this;
+
+        internal override LogicalBounds ClipOwnedLayoutChildren(LogicalBounds contentBounds, LogicalBounds inheritedClip)
+        {
+            double checkSlot = CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(contentBounds.Width) : 0;
+            var contentArea = new LogicalBounds(contentBounds.X + checkSlot, contentBounds.Y,
+                Math.Max(0, contentBounds.Width - checkSlot), contentBounds.Height);
+            return inheritedClip.Intersect(contentArea);
+        }
+
+        internal override bool TryGetIntrinsicContentWidths(
+            Func<UiElement, (double Min, double Max)> measureChild, out (double Min, double Max) widths)
+        {
+            widths = measureChild(Content);
+            if (CheckState.HasValue)
+                widths = (widths.Min + 24, widths.Max + 24);
+            return true;
+        }
+
+        internal override bool TryArrangeLayoutChildren(double contentWidth, double? definiteContentHeight,
+            BlockLayout.OwnedChildBuilder children, out double naturalHeight)
+        {
+            double checkSlot = CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(contentWidth) : 0;
+            double availableWidth = Math.Max(0, contentWidth - checkSlot);
+            (double childWidth, _) = children.ResolveCappedContentWidth(Content, availableWidth);
+            BlockLayout.OwnedChildCandidate candidate = children.BuildNaturalHeight(Content, childWidth);
+            naturalHeight = Math.Max(candidate.OuterHeight, CheckState.HasValue ? 24 : 0);
+            children.Append(candidate, checkSlot + candidate.MarginLeft, candidate.MarginTop);
+            return true;
+        }
+
+        internal override void ValidateLayoutContent()
+        {
+            VerifyOwnerThread();
+            if (InternalChildren.Count != 1 || !ReferenceEquals(InternalChildren[0], Content) ||
+                Content.IsDisposed || Content.IsDetaching || !ReferenceEquals(Content.Parent, this))
+                throw new InvalidOperationException("A templated ListBox row must own exactly one live content instance.");
+            foreach (UiElement element in UiNode.EnumerateAllElements(Content))
+            {
+                if (element is Label { Target: not null })
+                    throw new NotSupportedException("Templated ListBox labels cannot be associated with input targets.");
+                if (element is Control control && control.IsTabStop && control.IsTabTraversalCandidate ||
+                    element is Control and not (Label or Image))
+                    throw new NotSupportedException("Templated ListBox content cannot contain interactive controls.");
+                if (element is ScrollViewport ||
+                    element.LocalStyle.TryGet(LayoutProperties.OverflowX, out OverflowMode localOverflowX) &&
+                    localOverflowX == OverflowMode.Auto ||
+                    element.LocalStyle.TryGet(LayoutProperties.OverflowY, out OverflowMode localOverflowY) &&
+                    localOverflowY == OverflowMode.Auto)
+                    throw new NotSupportedException("Templated ListBox content cannot contain scrolling descendants.");
+                if (element.TryGetEffectiveStyle(LayoutProperties.OverflowX, out EffectiveStyle<OverflowMode> overflowX) &&
+                    overflowX.Value == OverflowMode.Auto ||
+                    element.TryGetEffectiveStyle(LayoutProperties.OverflowY, out EffectiveStyle<OverflowMode> overflowY) &&
+                    overflowY.Value == OverflowMode.Auto)
+                    throw new NotSupportedException("Templated ListBox content cannot contain scrolling descendants.");
+            }
+            if (TextLabels.Count != TextLabelIds.Count)
+                throw new InvalidOperationException("A templated ListBox primary label mapping changed.");
+            for (int index = 0; index < TextLabels.Count; index++)
+            {
+                Label label = TextLabels[index];
+                string labelId = TextLabelIds[index];
+                if (label.IsDisposed || label.Target is not null || label.Id != labelId ||
+                    !ReferenceEquals(label, Content.Find<Label>(labelId)))
+                    throw new InvalidOperationException("A templated ListBox primary label must remain a live, unassociated label in its instance.");
+            }
+        }
+
+        internal override void ValidateAdmittedLayout() => ValidateLayoutContent();
+
+        internal bool HasValidPassiveContent()
+        {
+            try
+            {
+                ValidateLayoutContent();
+                return true;
+            }
+            catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
+            {
+                return false;
+            }
+        }
+
+        internal void UpdateText(string value, Func<bool>? isCurrent = null)
+        {
+            VerifyOwnerThread();
+            SetSemanticNameOverride(value);
+            UiElement? originalParent = Parent;
+            for (int index = 0; index < TextLabels.Count; index++)
+            {
+                if (IsDisposed || !ReferenceEquals(Parent, originalParent) || !ReferenceEquals(Content.Parent, this) ||
+                    isCurrent is not null && !isCurrent()) return;
+                Label label = TextLabels[index];
+                if (!ReferenceEquals(Content.Find<Label>(TextLabelIds[index]), label)) return;
+                if (!StringComparer.Ordinal.Equals(label.Text, value)) label.Text = value;
+            }
+        }
+
+        internal override void ReleaseOwnedResources()
+        {
+            try { base.ReleaseOwnedResources(); }
+            finally
+            {
+                if (!Content.IsDisposed && Content.Parent is null && !Content.OwnerThreadId.HasValue)
+                    Content.Dispose();
+            }
+        }
+    }
+
     internal override string TestingControlKind => "ListBox";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -195,6 +313,12 @@ public partial class ListBox : UiElement
     private readonly Button _emptyRow = new("Empty list");
     private ScrollBar? _composedVerticalScrollBar;
     private readonly Dictionary<ListItem, Button> _rows = new(ReferenceEqualityComparer.Instance);
+    private Func<ListItem, UiInstance>? _itemTemplate;
+    private string? _itemTemplateTextLabelId;
+    private CompiledUiTemplate? _authoredTemplate;
+    private string? _authoredTemplateKey;
+    private string? _authoredPrimaryField;
+    private bool _creatingTemplateRow;
     private bool _useFlexAssignedViewportHeight;
     private ListItem[] _selectedItems = [];
     private ListItem? _selectedItem => _selectedItems.Length == 0 ? null : _selectedItems[0];
@@ -341,6 +465,23 @@ public partial class ListBox : UiElement
     }
     /// <summary>Gets the local style of the internal scrolling viewport.</summary>
     public LocalStyle ViewportStyle { get { VerifyOwnerThread(); return _viewport.LocalStyle; } }
+
+    /// <summary>Sets an optional factory for passive content retained inside each item row.</summary>
+    /// <param name="createContent">Returns a fresh, detached instance for the specified item, or <see langword="null"/> to use text rows.</param>
+    /// <param name="textLabelId">The optional instance-local label ID kept in sync with <see cref="ListItem.Text"/>.</param>
+    /// <exception cref="InvalidOperationException">The list is populated, collection-bound, or currently creating or staging rows.</exception>
+    public void SetItemTemplate(Func<ListItem, UiInstance>? createContent, string? textLabelId = null)
+    {
+        VerifyOwnerThread();
+        if (_authoredTemplate is not null)
+            throw new InvalidOperationException($"ListBox '{Id}' uses authored template '{_authoredTemplateKey}' and cannot set a competing item factory.");
+        if (_items.Count != 0 || _collectionBinding is not null || _activeSnapshotStage is not null || _creatingTemplateRow)
+            throw new InvalidOperationException("A ListBox item template can only be changed while the list is empty and idle.");
+        if (createContent is null && textLabelId is not null)
+            throw new ArgumentException("A primary text label requires an item template.", nameof(textLabelId));
+        _itemTemplate = createContent;
+        _itemTemplateTextLabelId = textLabelId;
+    }
 
     internal bool UseFlexAssignedViewportHeight
     {
@@ -490,6 +631,14 @@ public partial class ListBox : UiElement
         if (!CompleteRetainedSnapshotRows() || _revision != requestRevision || _structureRevision != requestStructureRevision ||
             (uint)index > (uint)_items.Count || item.RawListBox is not null || _rows.ContainsKey(item))
             throw new InvalidOperationException("The list changed while inserting an item.");
+        Button? row = _itemTemplate is null ? null : CreateBoundRow(item);
+        if (_revision != requestRevision || _structureRevision != requestStructureRevision ||
+            _collectionBinding is not null || (uint)index > (uint)_items.Count ||
+            item.RawListBox is not null || _rows.ContainsKey(item))
+        {
+            if (row is not null) DisposeUncommittedRow(row);
+            throw new InvalidOperationException("The list changed while preparing an item row.");
+        }
         bool moveEmptyFocus = _items.Count == 0 && HasListFocus() &&
             (ReferenceEquals(LogicalFocusedControl(), _emptyRow) ||
              _focusIntentPending && _focusIntentKind == FocusIntentKind.Structural && _focusIntentItem is null);
@@ -498,12 +647,11 @@ public partial class ListBox : UiElement
         ResetTypeAhead();
         item.RawListBox = this;
         ++_revision;
-        Button? row = null;
         long stagedParentLink = 0, stagedAttachment = 0;
         bool insertAttempted = false, contentWasAttached = false;
         try
         {
-            row = CreateBoundRow(item);
+            row ??= CreateBoundRow(item);
             stagedParentLink = row.ParentLinkRevision;
             stagedAttachment = row.AttachmentVersion;
             _rows.Add(item, row);
@@ -702,6 +850,11 @@ public partial class ListBox : UiElement
         if (!row.IsDisposed && row.Parent is null && !row.OwnerThreadId.HasValue &&
             row.ParentLinkRevision == detachedLink && row.AttachmentVersion == detachedAttachment)
             try { row.Dispose(); } catch (Exception error) { errors?.Add(error); }
+    }
+
+    private static void DisposeUncommittedRow(Button row)
+    {
+        if (!row.IsDisposed && row.Parent is null && !row.OwnerThreadId.HasValue) row.Dispose();
     }
 
     /// <summary>Requests that the selected item be brought into the visible viewport.</summary>
@@ -908,9 +1061,15 @@ public partial class ListBox : UiElement
     {
         item = null;
         if (ReferenceEquals(button, _emptyRow)) return true;
-        if (button is not DecoratedRowButton row || !_rows.TryGetValue(row.Item, out Button? current) ||
+        ListItem? rowItem = button switch
+        {
+            DecoratedRowButton row => row.Item,
+            TemplateRowButton templateRow => templateRow.Item,
+            _ => null
+        };
+        if (rowItem is null || !_rows.TryGetValue(rowItem, out Button? current) ||
             !ReferenceEquals(current, button)) return false;
-        item = row.Item;
+        item = rowItem;
         return true;
     }
     internal bool TryGetOwnedButton(Button button, out ListItem? item, out bool empty)
@@ -1564,12 +1723,26 @@ public partial class ListBox : UiElement
         ResetTypeAhead();
         ++_revision;
         if (!_rows.TryGetValue(item, out Button? row)) return;
+        if (row is TemplateRowButton templateRow)
+        {
+            string text = item.RawText;
+            templateRow.UpdateText(text, () => StringComparer.Ordinal.Equals(item.RawText, text) && Owns(item) &&
+                _rows.TryGetValue(item, out Button? current) && ReferenceEquals(current, templateRow));
+            return;
+        }
         if (item.RawText.Length != 0 && !row.IsDisposed && ReferenceEquals(row.Parent, _content) &&
             row.InternalChildren.Count == 1 && row.InternalChildren[0] is UiText { IsDisposed: false, IsDetaching: false } run &&
             ReferenceEquals(run.Parent, row))
             run.Text = item.RawText;
         else
             row.Caption = item.RawText;
+    }
+
+    internal void ValidateItemTextChange(ListItem item, string value)
+    {
+        if (!Owns(item) || !_rows.TryGetValue(item, out Button? row) || row is not TemplateRowButton templateRow ||
+            templateRow.TextLabels.Count == 0) return;
+        PlainLabelAdmission.ValidateText(value, nameof(value));
     }
 
     internal void OnItemCheckedChanged(ListItem item, bool oldValue, bool newValue)
@@ -1662,11 +1835,61 @@ public partial class ListBox : UiElement
 
     internal bool IsCollectionBindingCurrent(object binding) => ReferenceEquals(_collectionBinding, binding) && !IsDisposed;
 
-    internal void ApplyBoundItems(object binding, IReadOnlyList<ListItem> nextItems)
+    internal bool IsBoundItemCurrent(object binding, ListItem item) => IsCollectionBindingCurrent(binding) &&
+        ReferenceEquals(item.RawListBox, this) && _rows.ContainsKey(item);
+
+    internal bool TryGetBoundTemplateContent(object binding, ListItem item, out UiInstance? content)
+    {
+        content = null;
+        if (!IsBoundItemCurrent(binding, item) || !_rows.TryGetValue(item, out Button? row) || row is not TemplateRowButton templateRow)
+            return false;
+        content = templateRow.Content;
+        return true;
+    }
+
+    internal void ValidateTemplateBinding(CompiledUiTemplate template, string primaryField)
     {
         VerifyOwnerThread();
-        if (!IsCollectionBindingCurrent(binding)) return;
-        _ = ApplyItemsSnapshot(nextItems, () => IsCollectionBindingCurrent(binding), afterLogicalCommit: null);
+        ArgumentNullException.ThrowIfNull(template);
+        if (_collectionBinding is not null || _items.Count != 0 || _rows.Count != 0 || _selectedItems.Length != 0 ||
+            _activeSnapshotStage is not null || _creatingTemplateRow)
+            throw new InvalidOperationException("A compiled ListBox template binding requires an empty, idle ListBox.");
+        if (_itemTemplate is not null)
+            throw new InvalidOperationException("A compiled ListBox template binding cannot use a manual item factory.");
+        if (_authoredTemplate is not null &&
+            (!ReferenceEquals(_authoredTemplate, template) || !StringComparer.Ordinal.Equals(_authoredPrimaryField, primaryField)))
+            throw new InvalidOperationException($"ListBox '{Id}' is authored for template '{_authoredTemplateKey}' and field '{_authoredPrimaryField}'.");
+        template.ValidateListBoxSuitability(primaryField);
+    }
+
+    internal void SetAuthoredTemplate(string key, CompiledUiTemplate template, string primaryField)
+    {
+        VerifyOwnerThread();
+        if (_authoredTemplate is not null)
+            throw new InvalidOperationException($"ListBox '{Id}' already has an authored item template.");
+        _authoredTemplateKey = key;
+        _authoredTemplate = template;
+        _authoredPrimaryField = primaryField;
+    }
+
+    internal (CompiledUiTemplate Template, string PrimaryField)? AuthoredTemplateBinding
+    {
+        get
+        {
+            VerifyOwnerThread();
+            return _authoredTemplate is null || _authoredPrimaryField is null
+                ? null
+                : (_authoredTemplate, _authoredPrimaryField);
+        }
+    }
+
+    internal bool ApplyBoundItems(object binding, IReadOnlyList<ListItem> nextItems,
+        Func<int, UiInstance>? createTemplateContent = null, IReadOnlyList<string>? primaryLabelIds = null)
+    {
+        VerifyOwnerThread();
+        if (!IsCollectionBindingCurrent(binding)) return false;
+        return ApplyItemsSnapshot(nextItems, () => IsCollectionBindingCurrent(binding), afterLogicalCommit: null,
+            createTemplateContent: createTemplateContent, primaryLabelIds: primaryLabelIds);
     }
 
     internal bool ApplyUnboundItemsSnapshot(IReadOnlyList<ListItem> nextItems, Func<bool> isCurrent,
@@ -1686,8 +1909,11 @@ public partial class ListBox : UiElement
 
     private bool ApplyItemsSnapshot(IReadOnlyList<ListItem> nextItems, Func<bool> isCurrent,
         Action? afterLogicalCommit, IReadOnlyDictionary<ListItem, ListBoxRowDecorationKind>? rowDecorations = null,
-        bool completeCommittedSnapshotWhenOwnerChanges = false)
+        bool completeCommittedSnapshotWhenOwnerChanges = false,
+        Func<int, UiInstance>? createTemplateContent = null, IReadOnlyList<string>? primaryLabelIds = null)
     {
+        if (createTemplateContent is not null && primaryLabelIds is null)
+            throw new ArgumentNullException(nameof(primaryLabelIds));
         long committedStructureRevision = -1;
         bool IsCurrent() => committedStructureRevision >= 0
             ? _structureRevision == committedStructureRevision && !IsDisposed && !_content.IsDisposed &&
@@ -1725,22 +1951,72 @@ public partial class ListBox : UiElement
         HashSet<ListItem> previousSelectionSet = new(previousSelection, ReferenceEqualityComparer.Instance);
         List<ListItem> orderedSelection = [];
         Dictionary<ListItem, Button> nextRows = new(ReferenceEqualityComparer.Instance);
-        foreach (ListItem item in nextItems)
+        List<Button> uncommittedRows = [];
+        try
         {
-            nextRows.Add(item, _rows.TryGetValue(item, out Button? row) ? row : CreateBoundRow(item));
-            if (previousSelectionSet.Contains(item)) orderedSelection.Add(item);
-        }
-        if (rowDecorations is not null)
-        {
-            if (rowDecorations.Count != nextItems.Count)
-                throw new InvalidOperationException("The unbound ListBox snapshot requires one decoration for each item.");
-            foreach (ListItem item in nextItems)
+            for (int itemIndex = 0; itemIndex < nextItems.Count; itemIndex++)
             {
-                if (!rowDecorations.TryGetValue(item, out ListBoxRowDecorationKind decoration) ||
-                    decoration is not (ListBoxRowDecorationKind.File or ListBoxRowDecorationKind.Folder))
-                    throw new InvalidOperationException("The unbound ListBox snapshot contains a missing or invalid row decoration.");
-                ((DecoratedRowButton)nextRows[item]).SetDecoration(null, decoration);
+                ListItem item = nextItems[itemIndex];
+                if (_rows.TryGetValue(item, out Button? row))
+                    nextRows.Add(item, row);
+                else
+                {
+                    int currentIndex = itemIndex;
+                    row = createTemplateContent is null
+                        ? CreateBoundRow(item)
+                        : CreateBoundRow(item, () => createTemplateContent(currentIndex), primaryLabelIds);
+                    uncommittedRows.Add(row);
+                    nextRows.Add(item, row);
+                    if (!IsCurrent())
+                        throw new InvalidOperationException("The ListBox binding changed while creating an item row.");
+                }
+                if (previousSelectionSet.Contains(item)) orderedSelection.Add(item);
             }
+            foreach (var pair in nextRows)
+            {
+                bool isNewRow = !_rows.TryGetValue(pair.Key, out Button? currentRow);
+                if (!isNewRow)
+                {
+                    if (!ReferenceEquals(pair.Value, currentRow) || !ReferenceEquals(pair.Key.RawListBox, this))
+                        throw new InvalidOperationException("The ListBox changed ownership while preparing its item rows.");
+                }
+                else if (pair.Key.RawListBox is not null)
+                {
+                    throw new InvalidOperationException("A new ListBox item was adopted by another owner while its row was being created.");
+                }
+                if (isNewRow && (!ReferenceEquals(pair.Value.Parent, null) || pair.Value.OwnerThreadId.HasValue ||
+                    pair.Value is TemplateRowButton stagedTemplate && !ReferenceEquals(stagedTemplate.Content.Parent, stagedTemplate)))
+                    throw new InvalidOperationException("A staged ListBox row changed ownership while preparing the snapshot.");
+                if (!isNewRow) continue;
+                if (pair.Value is TemplateRowButton stagedContent && !stagedContent.HasValidPassiveContent())
+                    throw new InvalidOperationException("A staged ListBox template changed to an invalid passive shape before publication.");
+                if (pair.Value is TemplateRowButton templateRow) templateRow.UpdateText(pair.Key.RawText);
+                else pair.Value.Caption = pair.Key.RawText;
+                pair.Value.CheckState = _checkBoxes ? pair.Key.RawIsChecked : null;
+            }
+            if (rowDecorations is not null)
+            {
+                if (rowDecorations.Count != nextItems.Count)
+                    throw new InvalidOperationException("The unbound ListBox snapshot requires one decoration for each item.");
+                foreach (ListItem item in nextItems)
+                {
+                    if (!rowDecorations.TryGetValue(item, out ListBoxRowDecorationKind decoration) ||
+                        decoration is not (ListBoxRowDecorationKind.File or ListBoxRowDecorationKind.Folder))
+                        throw new InvalidOperationException("The unbound ListBox snapshot contains a missing or invalid row decoration.");
+                    ((DecoratedRowButton)nextRows[item]).SetDecoration(null, decoration);
+                }
+            }
+            if (!IsCurrent())
+                throw new InvalidOperationException("The ListBox changed while preparing its item rows.");
+        }
+        catch (Exception error)
+        {
+            List<Exception>? cleanupErrors = null;
+            foreach (Button row in uncommittedRows)
+                try { DisposeUncommittedRow(row); } catch (Exception cleanupError) { (cleanupErrors ??= []).Add(cleanupError); }
+            if (cleanupErrors is null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+            throw new AggregateException("ListBox snapshot row creation failed and cleanup encountered errors.",
+                new[] { error }.Concat(cleanupErrors));
         }
         Dictionary<Button, SnapshotRowStamp> snapshotRows = new(ReferenceEqualityComparer.Instance);
         foreach (ListItem item in previousItems)
@@ -2173,8 +2449,93 @@ public partial class ListBox : UiElement
             throw new InvalidOperationException("This ListBox is collection-bound; change its source collection instead of editing ListBox.Items.");
     }
 
-    private Button CreateBoundRow(ListItem item)
+    private Button CreateBoundRow(ListItem item, Func<UiInstance>? createTemplateContent = null,
+        IReadOnlyList<string>? primaryLabelIds = null)
     {
+        if (_itemTemplate is not null || createTemplateContent is not null)
+        {
+            if (_creatingTemplateRow)
+                throw new InvalidOperationException("A ListBox item template cannot recursively create another row.");
+            _creatingTemplateRow = true;
+            UiInstance? content = null;
+            bool ownContent = false;
+            Button? stagedRow = null;
+            Exception? creationError = null;
+            try
+            {
+                long revision = _revision;
+                long structureRevision = _structureRevision;
+                ListBox? initialOwner = item.RawListBox;
+                Func<ListItem, UiInstance>? configuredTemplate = _itemTemplate;
+                string? labelId = _itemTemplateTextLabelId;
+                content = createTemplateContent is not null
+                    ? createTemplateContent() ?? throw new InvalidOperationException("The ListBox item template returned null.")
+                    : configuredTemplate!(item) ?? throw new InvalidOperationException("The ListBox item template returned null.");
+                if (content.IsDisposed || content.IsDetaching || content.Parent is not null || content.OwnerThreadId.HasValue)
+                    throw new InvalidOperationException("The ListBox item template must return a fresh, detached instance.");
+                ownContent = true;
+                if (_revision != revision || _structureRevision != structureRevision ||
+                    !ReferenceEquals(_itemTemplate, configuredTemplate) || !ReferenceEquals(item.RawListBox, initialOwner))
+                    throw new InvalidOperationException("The ListBox changed while its item template was creating a row.");
+                IReadOnlyList<string> textLabelIds = primaryLabelIds ??
+                    (labelId is null ? Array.Empty<string>() : [labelId]);
+                Label[] textLabels = textLabelIds.Select(textLabelId => content.Find<Label>(textLabelId) ??
+                    throw new InvalidOperationException($"The ListBox primary text label '{textLabelId}' must be a Label in the returned instance.")).ToArray();
+                if (textLabels.Any(textLabel => textLabel.Target is not null))
+                    throw new InvalidOperationException("The ListBox primary text labels must be non-associated Labels in the returned instance.");
+                var templateRow = new TemplateRowButton(item, content, textLabels, textLabelIds);
+                stagedRow = templateRow;
+                templateRow.CollectionOwner = this;
+                templateRow.SetFrameworkThemeFace(false);
+                templateRow.AddClass("listbox-item");
+                templateRow.AddClass("listbox-template-row");
+                templateRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                templateRow.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+                templateRow.IsTabStop = false;
+                templateRow.CheckState = _checkBoxes ? item.RawIsChecked : null;
+                templateRow.AddChild(content);
+                templateRow.UpdateText(item.RawText);
+                templateRow.ValidateLayoutContent();
+                templateRow.OwnerClick += (_, _) =>
+                {
+                    if (!Owns(item)) return;
+                    var pointerSelection = ConsumePointerSelection(item, templateRow);
+                    FocusAndSelect(item, pointerSelection.Shift, pointerSelection.Control, pointerSelection.Shift && pointerSelection.Control);
+                };
+                ownContent = false;
+                stagedRow = null;
+                return templateRow;
+            }
+            catch (Exception error)
+            {
+                creationError = error;
+                throw;
+            }
+            finally
+            {
+                List<Exception>? cleanupErrors = null;
+                try
+                {
+                    if (stagedRow is { IsDisposed: false, Parent: null } && !stagedRow.OwnerThreadId.HasValue)
+                        stagedRow.Dispose();
+                }
+                catch (Exception error) { (cleanupErrors ??= []).Add(error); }
+                try
+                {
+                    if (ownContent && content is { IsDisposed: false, Parent: null } && !content.OwnerThreadId.HasValue)
+                        content.Dispose();
+                }
+                catch (Exception error) { (cleanupErrors ??= []).Add(error); }
+                finally { _creatingTemplateRow = false; }
+                if (cleanupErrors is { Count: > 0 })
+                {
+                    if (creationError is not null)
+                        throw new AggregateException("ListBox template row creation failed and cleanup encountered errors.",
+                            new[] { creationError }.Concat(cleanupErrors));
+                    throw new AggregateException("ListBox template row cleanup encountered errors.", cleanupErrors);
+                }
+            }
+        }
         var row = new DecoratedRowButton(item);
         row.CollectionOwner = this;
         row.SetFrameworkThemeFace(false);
@@ -2287,6 +2648,11 @@ public partial class ListBox : UiElement
         foreach (Button row in _rows.Values.ToArray())
             if (!row.IsDisposed && !row.OwnerThreadId.HasValue && row.Parent is null) row.Dispose();
         _rows.Clear(); _items.Clear(); _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
+        _itemTemplate = null;
+        _itemTemplateTextLabelId = null;
+        _authoredTemplate = null;
+        _authoredTemplateKey = null;
+        _authoredPrimaryField = null;
         _compiledSeedItems = null; _compiledSeedRows = null;
         if (!_emptyRow.IsDisposed && !_emptyRow.OwnerThreadId.HasValue && _emptyRow.Parent is null) _emptyRow.Dispose();
         base.ReleaseOwnedResources();

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -1060,6 +1061,144 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.Paint();
         Assert.That(view.ColumnWidths.Widths, Is.EqualTo(new[] { 130d, 100d }));
         Assert.That(view.SelectedItem, Is.SameAs(view.Items[0]));
+    }
+
+    [Test]
+    public void UiPilot_ListBox_rows_are_scoped_by_occurrence_and_guarded_by_identity()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
+            nativeWindow: new FakeClipboardNativeWindow());
+        var list = new ListBox { Id = "contacts" };
+        list.CheckBoxes = true;
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(140));
+        var emailsByItem = new Dictionary<ListItem, string>(ReferenceEqualityComparer.Instance);
+        list.SetItemTemplate(item =>
+        {
+            var card = new UiInstance();
+            card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            foreach ((string id, string value) in new[]
+            {
+                ("name", item.Text),
+                ("email", emailsByItem[item]),
+                ("telephone", "020 5550 0101")
+            })
+            {
+                var label = new Label { Id = id, Text = value };
+                label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                card.AddChild(label);
+            }
+            return card;
+        });
+        var source = new ObservableCollection<(string Name, string Email)>();
+        using IDisposable binding = UiBinding.BindItems(list, source, contact =>
+        {
+            var item = new ListItem(contact.Name);
+            emailsByItem.Add(item, contact.Email);
+            return item;
+        });
+        var details = new UiElement { Id = "selected-contact", Tag = "div" };
+        details.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        details.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+        details.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var detailsCard = new UiInstance();
+        detailsCard.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var detailsEmail = new Label { Id = "email", Text = "second@example.test" };
+        detailsEmail.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        detailsCard.AddChild(detailsEmail);
+        details.AddChild(detailsCard);
+        fixture.Root.AddChild(list);
+        fixture.Root.AddChild(details);
+        fixture.Window.Paint();
+
+        TestingObservation empty = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
+        {
+            ListBoxProtocol = TestingProtocol.ListBoxProtocolName
+        }, CancellationToken.None);
+        Assert.That(empty.Status, Is.EqualTo("ok"));
+        Assert.That(empty.ListBox?.Count, Is.Zero,
+            "ListBox state does not require a fabricated row when the collection is empty.");
+
+        source.Add(("Alex Morgan", "first@example.test"));
+        source.Add(("Alex Morgan", "second@example.test"));
+        fixture.Window.Paint();
+        ListItem first = list.Items[0];
+        ListItem second = list.Items[1];
+        second.IsChecked = true;
+        list.SelectedItem = second;
+        fixture.Window.Paint();
+
+        TestingObservation row = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
+        {
+            ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+            ListBoxTarget = new TestingListBoxTarget(1, 0, "email")
+        }, CancellationToken.None);
+        Assert.That(row.Status, Is.EqualTo("ok"));
+        Assert.That(row.ListBox?.Row, Is.Not.Null);
+        Assert.That(row.ListBox!.Row!.LabelText, Is.EqualTo("second@example.test"));
+        Assert.That(row.ListBox.Row.Selected, Is.True);
+        Assert.That(row.ListBox.Row.Checked, Is.True);
+        Assert.That(row.ListBox.Row.Visible, Is.True);
+        Assert.That(row.ListBox.Row.Identity, Is.Not.EqualTo(GubbTestHost.TestingIdentity(list.Row(first)!)));
+        Assert.That(row.ListBox.Admitted, Is.True);
+        Assert.That(row.Element?.HitX, Is.Not.Null);
+        Assert.That(row.Element?.HitY, Is.Not.Null);
+        Assert.That(fixture.Window.Coordinator!.TryGetActualHitPlacement(row.Element!.HitX!.Value,
+            row.Element.HitY!.Value, out Control? actualHit, out _, out _, out _, completedLayoutOnly: true), Is.True);
+        Assert.That(actualHit, Is.SameAs(list.Row(second)),
+            "The reported native hit remains the actual owning ListBox row Button.");
+
+        list.IsEnabled = false;
+        fixture.Window.Paint();
+        TestingObservation disabled = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
+        {
+            ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+            ListBoxTarget = new TestingListBoxTarget(1, row.ListBox.Row.Identity, "email")
+        }, CancellationToken.None);
+        Assert.That(disabled.ListBox?.Row?.LabelText, Is.EqualTo("second@example.test"));
+        Assert.That(disabled.ListBox?.Row?.Visible, Is.True);
+        Assert.That(disabled.ListBox?.Row?.Width, Is.GreaterThan(0));
+        Assert.That(disabled.ListBox?.Row?.HitX, Is.Null);
+        Assert.That(disabled.ListBox?.Admitted, Is.False);
+        list.IsEnabled = true;
+        fixture.Window.Paint();
+
+        TestingObservation scoped = fixture.Window.ObserveForTesting("test-window", new TestingRequest("selected-contact")
+        {
+            ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+            ScopedLabelId = "email"
+        }, CancellationToken.None);
+        Assert.That(scoped.ScopedLabel?.Text, Is.EqualTo("second@example.test"));
+        Assert.That(fixture.Window.ObserveForTesting("test-window", new TestingRequest("email"), CancellationToken.None).Status,
+            Is.EqualTo("ambiguous"), "Ordinary ById retains its existing ambiguity when row-local IDs repeat.");
+
+        long movedIdentity = row.ListBox.Row.Identity;
+        source.Move(1, 0);
+        fixture.Window.Paint();
+        TestingObservation moved = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
+        {
+            ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+            ListBoxTarget = new TestingListBoxTarget(0, movedIdentity, "email")
+        }, CancellationToken.None);
+        Assert.That(moved.Status, Is.EqualTo("ok"));
+        Assert.That(moved.ListBox?.Row?.Identity, Is.EqualTo(movedIdentity),
+            "A collection move retains the same row identity at its new occurrence index.");
+
+        source.RemoveAt(0);
+        fixture.Window.Paint();
+        TestingObservation stale = fixture.Window.ObserveForTesting("test-window", new TestingRequest("contacts")
+        {
+            ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+            ListBoxTarget = new TestingListBoxTarget(0, movedIdentity, "email")
+        }, CancellationToken.None);
+        Assert.That(stale.Status, Is.EqualTo("stale"),
+            "Removing the occurrence cannot redirect a previously captured row identity to its replacement.");
+        Assert.That(fixture.Window.ObserveForTesting("test-window", new TestingRequest("selected-contact")
+        {
+            ScopedLabelId = "email"
+        }, CancellationToken.None).Status, Is.EqualTo("invalid"),
+            "A scoped Label target cannot bypass its typed observation protocol.");
     }
 
     [Test]

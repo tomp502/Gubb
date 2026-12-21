@@ -8,6 +8,7 @@
   <UsingTask TaskName="ValidateGubbStarterForms" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
       <Compilers ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <ComponentDeclarationsFile ParameterType="System.String" />
       <Forms ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
       <IntermediateOutputPath ParameterType="System.String" Required="true" />
       <IntermediateRoot ParameterType="System.String" Required="true" />
@@ -39,6 +40,7 @@
             !String.IsNullOrWhiteSpace(value) && value.Split('.').All(validIdentifier);
         var tools = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var reportingCompilers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var declarationCompilers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var compiler in Compilers ?? new ITaskItem[0])
         {
             var extension = compiler.ItemSpec;
@@ -60,6 +62,11 @@
                 if (reports.Length != 0 && !String.Equals(reports, "true", StringComparison.OrdinalIgnoreCase) && !String.Equals(reports, "false", StringComparison.OrdinalIgnoreCase))
                     errors.Add("ReportsBuildResult must be 'true' or 'false' for compiler '" + extension + "'.");
                 if (String.Equals(reports, "true", StringComparison.OrdinalIgnoreCase)) reportingCompilers.Add(extension);
+                var acceptsDeclarations = compiler.GetMetadata("AcceptsComponentDeclarations");
+                if (acceptsDeclarations.Length != 0 && !String.Equals(acceptsDeclarations, "true", StringComparison.OrdinalIgnoreCase) &&
+                    !String.Equals(acceptsDeclarations, "false", StringComparison.OrdinalIgnoreCase))
+                    errors.Add("AcceptsComponentDeclarations must be 'true' or 'false' for compiler '" + extension + "'.");
+                if (String.Equals(acceptsDeclarations, "true", StringComparison.OrdinalIgnoreCase)) declarationCompilers.Add(extension);
             }
         }
 
@@ -214,6 +221,7 @@
             item.SetMetadata("OutputDirectory", outputDirectories[i]);
             item.SetMetadata("BindingOutputPath", bindingPaths[i]);
             var options = String.Empty;
+            bool external = tools.ContainsKey(Path.GetExtension(inputPaths[i]));
             if (bindingPaths[i].Length != 0)
                 options = " --bindings \"" + bindingClasses[i] + "\" \"" + bindingPaths[i] + "\"";
             string tool;
@@ -226,13 +234,46 @@
                 if (styleSheet.Length != 0)
                     options += " --style-sheet \"" + styleSheet + "\"";
             }
-            item.SetMetadata("PreflightArgs", "--form \"" + inputPaths[i] + "\" \"" + outputPaths[i] + "\"" + options);
+            if (!String.IsNullOrEmpty(ComponentDeclarationsFile) &&
+                (!external || declarationCompilers.Contains(Path.GetExtension(inputPaths[i]))))
+                options += " --component-declarations \"" + ComponentDeclarationsFile + "\"";
+            item.SetMetadata("PreflightArgs", "--form \"" + inputPaths[i] + "\" \"" + outputPaths[i] + "\" --resource-name \"" + resourceNames[i] + "\"" + options);
             item.SetMetadata("CompilerArgs", options);
             validated.Add(item);
             if (bindingPaths[i].Length != 0) bound.Add(item);
         }
         ValidatedForms = validated.ToArray();
         BoundForms = bound.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <UsingTask TaskName="ReadGubbLooseAssetManifest" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <FileName ParameterType="System.String" Required="true" />
+      <Assets ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="Microsoft.Build.Framework" />
+      <Using Namespace="Microsoft.Build.Utilities" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var assets = new List<ITaskItem>();
+        foreach (string line in File.ReadLines(FileName))
+        {
+            string[] fields = line.Split(new[] { '\t' }, 2);
+            if (fields.Length != 2 || String.IsNullOrWhiteSpace(fields[0]) || String.IsNullOrWhiteSpace(fields[1]))
+            {
+                Log.LogError("Gubb.Build wrote an invalid loose asset row to '" + FileName + "'.");
+                return false;
+            }
+            var item = new TaskItem(fields[0]);
+            item.SetMetadata("ResourceName", fields[1]);
+            assets.Add(item);
+        }
+        Assets = assets.ToArray();
       ]]></Code>
     </Task>
   </UsingTask>
@@ -250,7 +291,22 @@
       </GubbStarterForm>
     </ItemGroup>
 
+    <PropertyGroup>
+      <_GubbStarterComponentDeclarationsFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'gubb-component-declarations.json'))</_GubbStarterComponentDeclarationsFile>
+      <_GubbStarterComponentAssembliesFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'gubb-component-assemblies.txt'))</_GubbStarterComponentAssembliesFile>
+      <_GubbStarterComponentAliasesFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'gubb-component-aliases.txt'))</_GubbStarterComponentAliasesFile>
+      <_GubbStarterEmbeddedResourcesFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'gubb-embedded-resources.txt'))</_GubbStarterEmbeddedResourcesFile>
+      <_GubbStarterLooseAssetsManifest>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'gubb-loose-assets.txt'))</_GubbStarterLooseAssetsManifest>
+    </PropertyGroup>
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(_GubbStarterComponentDeclarationsFile)'))" />
+    <WriteLinesToFile File="$(_GubbStarterComponentAssembliesFile)" Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(_GubbStarterComponentAliasesFile)" Lines="@(GubbComponentAlias->'%(Identity)&#x9;%(Compiler)&#x9;%(Name)')" Overwrite="true" />
+    <WriteLinesToFile File="$(_GubbStarterEmbeddedResourcesFile)" Lines="@(EmbeddedResource->'%(FullPath)&#x9;%(LogicalName)')" Overwrite="true" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="$(GubbBuildCommand) prepare-component-declarations &quot;$(_GubbStarterComponentDeclarationsFile)&quot; --assemblies-file &quot;$(_GubbStarterComponentAssembliesFile)&quot; --aliases-file &quot;$(_GubbStarterComponentAliasesFile)&quot;" />
+
     <ValidateGubbStarterForms Forms="@(GubbStarterForm)" Compilers="@(GubbFormCompiler)"
+                              ComponentDeclarationsFile="$(_GubbStarterComponentDeclarationsFile)"
                               IntermediateOutputPath="$(IntermediateOutputPath)"
                               IntermediateRoot="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))">
       <Output TaskParameter="ValidatedForms" ItemName="_GubbStarterFormValidated" />
@@ -258,19 +314,24 @@
     </ValidateGubbStarterForms>
 
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="$(GubbBuildCommand) preflight-html --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; --intermediate-root &quot;$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)')).&quot; @(_GubbStarterFormValidated->'%(PreflightArgs)', ' ')" />
+          Command="$(GubbBuildCommand) preflight-html --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; --intermediate-root &quot;$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)')).&quot; --write-outputs --loose-assets-manifest &quot;$(_GubbStarterLooseAssetsManifest)&quot; --embedded-resources-file &quot;$(_GubbStarterEmbeddedResourcesFile)&quot; --root-namespace &quot;$(RootNamespace)&quot; @(_GubbStarterFormValidated->'%(PreflightArgs)', ' ')" />
 
-    <MakeDir Directories="@(_GubbStarterFormValidated->'%(OutputDirectory)')" />
-    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="$(GubbBuildCommand) compile-html &quot;%(_GubbStarterFormValidated.InputPath)&quot; &quot;%(_GubbStarterFormValidated.OutputPath)&quot; --no-source-map --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; %(_GubbStarterFormValidated.CompilerArgs)" />
+    <ReadGubbLooseAssetManifest FileName="$(_GubbStarterLooseAssetsManifest)">
+      <Output TaskParameter="Assets" ItemName="_GubbResolvedLooseAsset" />
+    </ReadGubbLooseAssetManifest>
 
     <ItemGroup>
+      <UpToDateCheckInput Include="$(_GubbStarterComponentDeclarationsFile);$(_GubbStarterComponentAssembliesFile);$(_GubbStarterComponentAliasesFile);$(_GubbStarterEmbeddedResourcesFile);$(_GubbStarterLooseAssetsManifest);@(ReferencePath);@(EmbeddedResource)" />
       <EmbeddedResource Include="@(_GubbStarterFormValidated->'%(OutputPath)')">
         <LogicalName>%(_GubbStarterFormValidated.ResourceName)</LogicalName>
+      </EmbeddedResource>
+      <EmbeddedResource Include="@(_GubbResolvedLooseAsset)">
+        <LogicalName>%(_GubbResolvedLooseAsset.ResourceName)</LogicalName>
       </EmbeddedResource>
       <Compile Include="@(_GubbStarterBoundForm->'%(BindingOutputPath)')" />
       <FileWrites Include="@(_GubbStarterFormValidated->'%(OutputPath)')" />
       <FileWrites Include="@(_GubbStarterBoundForm->'%(BindingOutputPath)')" />
+      <FileWrites Include="$(_GubbStarterComponentDeclarationsFile);$(_GubbStarterComponentAssembliesFile);$(_GubbStarterComponentAliasesFile);$(_GubbStarterEmbeddedResourcesFile);$(_GubbStarterLooseAssetsManifest)" />
     </ItemGroup>
   </Target>
 

@@ -234,6 +234,8 @@ public sealed partial class UiWindow
 
     private void RecordFormActionKeyDebt(bool cancel, bool characterFollows)
     {
+        if (IsOwnerModalInputBlocked) return;
+
         if (cancel) _formEscapeReleaseDebt = true;
         else
         {

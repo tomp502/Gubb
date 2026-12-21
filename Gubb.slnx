@@ -143,6 +143,9 @@
     <Project Path="samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj">
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
+    <Project Path="samples/Contacts/Gubb.Contacts.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
     <Project Path="samples/ShippingBilling.Qt/Gubb.ShippingBilling.Qt.csproj">
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>

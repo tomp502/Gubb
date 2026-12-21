@@ -41,6 +41,196 @@ public sealed class HtmlBindingPlanConformanceTests
     }
 
     [Test]
+    public void Public_build_result_binds_caption_and_enabled_independently_on_one_button()
+    {
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("button", id: "save")
+        ]);
+        var source = new FormSourceLocation("form.html", 2, 3);
+        var bindings = new FormBindings("Samples.FormModel", new FormSourceLocation("form.html", 1, 1),
+        [
+            new FormBinding("save", "caption", "SaveCaption", "one-way", source),
+            new FormBinding("save", "enabled", "CanSave", "one-way", source),
+            new FormBinding("save", "command", "SaveCommand", "one-way", source),
+            new FormBinding("save", "command-parameter", "SaveParameter", "one-way", source)
+        ]);
+
+        string generated = bindings.GenerateCSharp(description, "Example.FormBindings");
+
+        Assert.That(generated, Does.Contain("m => m.SaveCaption, (t, v) => t.Caption = v"));
+        Assert.That(generated, Does.Contain("m => m.CanSave, (t, v) => t.IsEnabled = v"));
+        Assert.That(generated, Does.Contain("t.Command = bound_target_2_command = v"));
+        Assert.That(generated, Does.Contain("t.CommandParameter = bound_target_3_parameter = v"));
+        Assert.That(generated, Does.Contain("Find<global::Gubb.Controls.Button>(\"save\")"));
+        Assert.Throws<HtmlCompilationException>(() => new FormBindings("Samples.FormModel", bindings.Source,
+            [new FormBinding("save", "caption", "SaveCaption", "one-way", source),
+             new FormBinding("save", "caption", "OtherCaption", "one-way", source)])
+            .GenerateCSharp(description, "Example.FormBindings"));
+        var clickedDescription = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("button", id: "save", events: [new CompiledEventBinding("Click", "OnSave")])
+        ]);
+        Assert.Throws<HtmlCompilationException>(() => new FormBindings("Samples.FormModel", bindings.Source,
+            [new FormBinding("save", "command", "SaveCommand", "one-way", source)])
+            .GenerateCSharp(clickedDescription, "Example.FormBindings"));
+    }
+
+    [Test]
+    public void Public_build_result_rejects_template_items_without_field_metadata()
+    {
+        CompiledUiDescription description = HtmlUiCompiler.Compile(
+            "<div id=\"form\"><ul id=\"contacts\" data-gubb-listbox=\"true\"></ul></div>", "form.html", includeSourceMap: false);
+        var source = new FormSourceLocation("form.html", 2, 3);
+        var bindings = new FormBindings("Samples.FormModel", new FormSourceLocation("form.html", 1, 1),
+            [new FormBinding("contacts", "items", "Contacts", "one-way", source)]);
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            bindings.GenerateCSharp(description, "Example.FormBindings"))!;
+
+        Assert.That(error.Message, Does.Contain("template field metadata"));
+    }
+
+    [Test]
+    public void Compiled_template_component_exports_round_trip_as_node_data()
+    {
+        const string source = "<div data-gubb-template=\"true\" class=\"search-box\"><input id=\"query\" type=\"text\" data-gubb-property-value=\"Text\" data-gubb-property-placeholder=\"Placeholder\" /><button id=\"submit\" data-gubb-action-click=\"Search\">Search</button></div>";
+        CompiledUiDescription description = HtmlUiCompiler.Compile(source, "SearchBox.html", includeSourceMap: false);
+        using var stream = new MemoryStream();
+
+        CompiledUiCodec.Write(stream, description);
+        stream.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(stream);
+
+        Assert.That(decoded.Nodes.SelectMany(node => node.Properties)
+            .Where(property => property.Key.StartsWith("component-", StringComparison.Ordinal))
+            .Select(property => (property.Key, property.Value.Value)),
+            Is.EquivalentTo(new[]
+            {
+                ("component-property-value", "Text"),
+                ("component-property-placeholder", "Placeholder"),
+                ("component-action-click", "Search")
+            }));
+    }
+
+    [Test]
+    public void Html_data_src_uses_component_resource_for_a_static_compiled_control()
+    {
+        CompiledUiDescription component = new(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "status", tag: "label", content: [CompiledContent.TextRun("Ready")])
+        ]);
+        const string source = "<div id=\"form\"><div id=\"notice\" data-gubb-src=\"Notice.gubb\"></div></div>";
+
+        CompiledUiDescription host = HtmlUiCompiler.CompileWithBindings(source, "forms/form.html", includeSourceMap: false, bindings: null,
+            resolveAsset: (file, reference) =>
+            {
+                Assert.That(file, Is.EqualTo("forms/form.html"));
+                Assert.That(reference, Is.EqualTo("Notice.gubb"));
+                return ("Example.Notice", component);
+            });
+
+        Assert.That(host.Nodes.Single(node => node.Id == "notice").Properties,
+            Does.Contain(new CompiledPropertyValue("component-resource", CompiledValue.From("Example.Notice"))));
+    }
+
+    [Test]
+    public void Html_bindings_allow_multiple_button_properties_and_property_specific_modes()
+    {
+        const string source = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><button id=\"save\" data-gubb-bind-caption=\"Caption\" data-gubb-bind-enabled=\"CanSave\" data-gubb-bind-command=\"SaveCommand\" data-gubb-bind-command-parameter=\"SaveParameter\"></button></div>";
+        HtmlBindingPlan? plan = null;
+
+        CompiledUiDescription description = HtmlUiCompiler.CompileWithBindings(source, "form.html", includeSourceMap: false, bindings: value => plan = value);
+        string generated = plan!.GenerateCSharp("Example.FormBindings");
+
+        Assert.That(plan.Declarations.Select(declaration => (declaration.TargetKind, declaration.PropertyName, declaration.Mode)),
+            Is.EqualTo(new[] { ("button-caption", "Caption", "one-way"), ("enabled", "CanSave", "one-way"),
+                ("button-command", "SaveCommand", "one-way"), ("button-command-parameter", "SaveParameter", "one-way") }));
+        Assert.That(generated, Does.Contain("t.Caption = v"));
+        Assert.That(generated, Does.Contain("t.IsEnabled = v"));
+        Assert.That(description.Nodes.Count, Is.GreaterThan(0));
+
+        const string modes = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"name\" type=\"text\" data-gubb-bind-value=\"Name\" data-gubb-bind-value-mode=\"one-way\" /></div>";
+        _ = HtmlUiCompiler.CompileWithBindings(modes, "form.html", includeSourceMap: false, bindings: value => plan = value);
+        Assert.That(plan!.Declarations.Single().Mode, Is.EqualTo("one-way"));
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithBindings(
+            source.Replace("data-gubb-bind-enabled=\"CanSave\"", "data-gubb-bind-enabled=\"CanSave\" data-gubb-bind-mode=\"one-way\"", StringComparison.Ordinal),
+            "form.html", includeSourceMap: false, bindings: null));
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithBindings(
+            source.Replace("data-gubb-bind-command=\"SaveCommand\"", "data-gubb-bind-command=\"SaveCommand\" onclick=\"Save\"", StringComparison.Ordinal),
+            "form.html", includeSourceMap: false, bindings: null));
+    }
+
+    [Test]
+    public void Html_button_bindings_reject_split_buttons_and_accept_button_inputs()
+    {
+        const string splitButton = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><button id=\"more\" data-gubb-splitbutton=\"true\" data-gubb-bind-caption=\"Caption\"></button></div>";
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithBindings(splitButton,
+            "form.html", includeSourceMap: false, bindings: null));
+
+        const string inputButton = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"save\" type=\"button\" onclick=\"save\" data-gubb-bind-caption=\"Caption\" /></div>";
+        HtmlBindingPlan? plan = null;
+        _ = HtmlUiCompiler.CompileWithBindings(inputButton, "form.html", includeSourceMap: false,
+            bindings: value => plan = value);
+        Assert.That(plan!.Declarations.Select(declaration => declaration.TargetKind), Is.EqualTo(new[] { "button-caption" }));
+    }
+
+    [Test]
+    public void Html_compiled_template_bindings_share_one_asset_and_generate_items_before_selection()
+    {
+        CompiledUiDescription template = new(
+        [
+            new CompiledNodeDefinition("element", id: "card", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "name", properties: [new CompiledPropertyValue("text-field", CompiledValue.From("Name"))])
+        ]);
+        var resolutions = new List<(string File, string Reference)>();
+        HtmlBindingPlan? plan = null;
+        const string source = "<div id=\"form\" data-gubb-model=\"Samples.ContactsModel\"><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"ContactCard.gubb\" data-gubb-item-text=\"Name\" data-gubb-bind-selected-item=\"SelectedContact\" data-gubb-bind-items=\"Contacts\"></ul><div id=\"details\" data-gubb-src=\"ContactCard.gubb\" data-gubb-bind-item=\"SelectedContact\"></div></div>";
+
+        _ = HtmlUiCompiler.CompileWithBindings(source, "forms/contacts.html", includeSourceMap: false,
+            bindings: value => plan = value,
+            resolveAsset: (file, reference) =>
+            {
+                resolutions.Add((file, reference));
+                return ("forms.ContactCard", template);
+            });
+
+        Assert.That(resolutions, Is.EqualTo(new[] { ("forms/contacts.html", "ContactCard.gubb"), ("forms/contacts.html", "ContactCard.gubb") }));
+        Assert.That(plan!.Declarations.Select(declaration => declaration.TargetKind),
+            Is.EqualTo(new[] { "listbox-selection", "listbox-items", "template-item" }));
+        string generated = plan.GenerateCSharp("Example.ContactsBindings");
+        Assert.That(generated.IndexOf("BindTemplateItems", StringComparison.Ordinal), Is.LessThan(generated.IndexOf("BindSelectedItem", StringComparison.Ordinal)));
+        Assert.That(generated, Does.Contain("item => new global::System.Collections.Generic.Dictionary<string, string> { [\"Name\"] = item.Name }"));
+        Assert.That(generated, Does.Contain("BindTemplate(target_2, model, \"SelectedContact\""));
+    }
+
+    [Test]
+    public void Xaml_bindings_allow_multiple_button_properties_and_share_html_binding_generation()
+    {
+        DirectoryInfo project = Directory.CreateTempSubdirectory("gubb-xaml-binding-");
+        try
+        {
+            string file = Path.Combine(project.FullName, "form.xaml");
+            File.WriteAllText(file, "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Samples.FormModel'><Button x:Name='save' BindCaption='Caption' BindIsEnabled='CanSave' BindCommand='SaveCommand' BindCommandParameter='SaveParameter'/></View>");
+            HtmlBindingPlan? plan = null;
+
+            _ = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(file, "form.xaml", includeSourceMap: false,
+                projectRoot: project.FullName, bindings: value => plan = value);
+            string generated = plan!.GenerateCSharp("Example.FormBindings");
+
+            Assert.That(plan.Declarations.Select(declaration => (declaration.TargetKind, declaration.PropertyName, declaration.Mode)),
+                Is.EqualTo(new[] { ("button-caption", "Caption", "one-way"), ("enabled", "CanSave", "one-way"),
+                    ("button-command", "SaveCommand", "one-way"), ("button-command-parameter", "SaveParameter", "one-way") }));
+            Assert.That(generated, Does.Contain("t.Caption = v"));
+            Assert.That(generated, Does.Contain("t.IsEnabled = v"));
+        }
+        finally { project.Delete(recursive: true); }
+    }
+
+    [Test]
     public void Public_build_result_validation_rejects_cyclic_and_out_of_range_trees_and_blank_target_ids()
     {
         var cycle = new CompiledUiDescription(
@@ -64,8 +254,9 @@ public sealed class HtmlBindingPlanConformanceTests
         var description = new CompiledUiDescription(
         [
             new CompiledNodeDefinition("element", id: "form", content: [CompiledContent.Child(1)]),
-            new CompiledNodeDefinition("element", id: "shipping", content: [CompiledContent.Child(2)], isInstanceBoundary: true),
-            new CompiledNodeDefinition("textbox", id: "postcode")
+            new CompiledNodeDefinition("element", id: "shipping", content: [CompiledContent.Child(2), CompiledContent.Child(3)], isInstanceBoundary: true),
+            new CompiledNodeDefinition("textbox", id: "postcode"),
+            new CompiledNodeDefinition("button", id: "save")
         ]);
         var bindings = new FormBindings("Samples.FormModel", new FormSourceLocation("form.html", 1, 1), [])
         {
@@ -73,7 +264,9 @@ public sealed class HtmlBindingPlanConformanceTests
             [
                 new FormBindingPlacement("shipping", "ShippingAddress", new FormSourceLocation("form.html", 2, 4),
                     "Samples.AddressModel", new FormSourceLocation("parts/address.html", 1, 20),
-                    [new FormBinding("postcode", "value", "Postcode", "two-way", new FormSourceLocation("parts/address.html", 2, 5))])
+                    [new FormBinding("postcode", "value", "Postcode", "two-way", new FormSourceLocation("parts/address.html", 2, 5)),
+                     new FormBinding("postcode", "enabled", "CanEditPostcode", "one-way", new FormSourceLocation("parts/address.html", 2, 40)),
+                     new FormBinding("save", "command", "SaveCommand", "one-way", new FormSourceLocation("parts/address.html", 3, 5))])
             ]
         };
         var result = new FormBuildResult(["parts/address.html"], bindings);
@@ -89,6 +282,9 @@ public sealed class HtmlBindingPlanConformanceTests
         Assert.That(generated, Does.Contain("ShippingAddress"));
         Assert.That(generated, Does.Contain("Postcode"));
         Assert.That(generated, Does.Contain("parts/address.html"));
+        Assert.That(generated, Does.Contain("TryReplacePartial_Shipping"));
+        Assert.That(generated, Does.Contain("t.Command = bound_target_2_command = v"));
+        Assert.That(generated, Does.Contain("t.IsEnabled = v"));
     }
 
     [Test]
@@ -260,7 +456,7 @@ public sealed class HtmlBindingPlanConformanceTests
     {
         HtmlBindingPlan? plan = null;
         HtmlUiCompiler.CompileWithBindings(
-            "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"active\" type=\"checkbox\" data-gubb-bind-checked=\"Active\" /></div>",
+            "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"active\" type=\"checkbox\" data-gubb-bind-checked=\"Active\" data-gubb-bind-mode=\"one-way\" /></div>",
             "one-way-checkbox.html", includeSourceMap: false, value => plan = value);
 
         string generated = plan!.GenerateCSharp("Example.CheckboxBindings");
@@ -304,7 +500,7 @@ public sealed class HtmlBindingPlanConformanceTests
             string mainPath = Path.Combine(directory.FullName, "form.html");
             File.WriteAllText(Path.Combine(directory.FullName, "parts", "shipping.html"),
                 "<div data-gubb-model=\"Samples.Address\"><input id=\"postcode\" type=\"text\" data-gubb-bind-value=\"Postcode\" data-gubb-bind-mode=\"two-way\" /></div>");
-            const string source = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"user-name\" type=\"text\" data-gubb-bind-value=\"Name\" data-gubb-bind-mode=\"two-way\" /><input id=\"legacy\" type=\"text\" data-gubb-bind-value=\"Legacy\" /><input id=\"active\" type=\"checkbox\" data-gubb-bind-checked=\"Active\" data-gubb-bind-mode=\"two-way\" /><div id=\"shipping\" data-gubb-include=\"parts/shipping.html\" data-gubb-bind-model=\"ShippingAddress\"></div></div>";
+            const string source = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"user-name\" type=\"text\" data-gubb-bind-value=\"Name\" data-gubb-bind-mode=\"two-way\" /><input id=\"legacy\" type=\"text\" data-gubb-bind-value=\"Legacy\" data-gubb-bind-mode=\"one-way\" /><input id=\"active\" type=\"checkbox\" data-gubb-bind-checked=\"Active\" data-gubb-bind-mode=\"two-way\" /><div id=\"shipping\" data-gubb-include=\"parts/shipping.html\" data-gubb-bind-model=\"ShippingAddress\"></div></div>";
             File.WriteAllText(mainPath, source);
             HtmlBindingPlan? plan = null;
             _ = HtmlUiCompiler.CompileWithRelativeCss(source, mainPath, includeSourceMap: false, projectRoot: directory.FullName,
@@ -319,7 +515,7 @@ public sealed class HtmlBindingPlanConformanceTests
             Assert.That(generated, Does.Contain("UiTextDraftBinding? Draft_user_name"));
             Assert.That(generated, Does.Contain("UiTextDraftBinding? Draft_shipping_postcode"));
 
-            const string noDraftSource = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"legacy\" type=\"text\" data-gubb-bind-value=\"Legacy\" /><input id=\"active\" type=\"checkbox\" data-gubb-bind-checked=\"Active\" data-gubb-bind-mode=\"two-way\" /></div>";
+            const string noDraftSource = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"legacy\" type=\"text\" data-gubb-bind-value=\"Legacy\" data-gubb-bind-mode=\"one-way\" /><input id=\"active\" type=\"checkbox\" data-gubb-bind-checked=\"Active\" data-gubb-bind-mode=\"two-way\" /></div>";
             HtmlBindingPlan? noDraftPlan = null;
             _ = HtmlUiCompiler.CompileWithBindings(noDraftSource, "immediate.html", includeSourceMap: false, plan => noDraftPlan = plan);
             string immediateOnly = noDraftPlan!.GenerateCSharp("Example.ImmediateBindings");

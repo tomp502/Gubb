@@ -12,6 +12,17 @@ public static class CompiledUiCodec
 {
     private const ushort SchemaVersion = 8;
     private const int MaximumFileBytes = 16 * 1024 * 1024;
+
+    internal static bool IsValidTemplateFieldName(string value) => value.Length > 0 && IsTemplateIdentifierStart(value[0]) &&
+        value.Skip(1).All(IsTemplateIdentifierPart);
+
+    private static bool IsTemplateIdentifierStart(char value) => value == '_' || char.GetUnicodeCategory(value) is
+        UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter or
+        UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter or UnicodeCategory.LetterNumber;
+
+    private static bool IsTemplateIdentifierPart(char value) => IsTemplateIdentifierStart(value) ||
+        char.GetUnicodeCategory(value) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or
+        UnicodeCategory.DecimalDigitNumber or UnicodeCategory.ConnectorPunctuation or UnicodeCategory.Format;
     private const int MaximumStringBytes = 1024 * 1024;
     private const int MaximumRecords = 100_000;
     private const int MaximumDepth = 256;
@@ -422,12 +433,42 @@ public static class CompiledUiCodec
         if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "ul", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0)
             throw new InvalidDataException("A compiled ListBox requires a nested ul, a non-blank id, one valid model, and no content, events, or instance boundary.");
-        if (node.Properties.FirstOrDefault(property => property?.Key == "model")?.Value is not
+        CompiledPropertyValue[] models = node.Properties.Where(property => property?.Key == "model").ToArray();
+        if (models.Length != 1 || models[0]?.Value is not
             { Kind: CompiledValueKind.String, Value: string json } || !ListBoxCompiledModel.IsValidCompiledModel(json))
             throw new InvalidDataException("A compiled ListBox requires one valid String model.");
+        CompiledPropertyValue[] templateKeys = node.Properties.Where(property => property?.Key == "item-template").ToArray();
+        CompiledPropertyValue[] templateResources = node.Properties.Where(property => property?.Key == "item-template-resource").ToArray();
+        CompiledPropertyValue[] primaryFields = node.Properties.Where(property => property?.Key == "item-text").ToArray();
+        CompiledPropertyValue[] checkBoxes = node.Properties.Where(property => property?.Key == "check-boxes").ToArray();
+        bool hasTemplate = templateKeys.Length == 1 || templateResources.Length == 1;
+        bool hasNamedTemplate = templateKeys.Length == 1;
+        bool hasResourceTemplate = templateResources.Length == 1;
+        bool hasCheckBoxes = checkBoxes.Length == 1;
+        if (templateKeys.Length > 1 || templateResources.Length > 1 || primaryFields.Length > 1 || checkBoxes.Length > 1)
+            throw new InvalidDataException("A compiled ListBox permits at most one of each item-template, item-template-resource, item-text and check-boxes property.");
+        if (templateKeys.Length + templateResources.Length != primaryFields.Length || hasNamedTemplate && hasResourceTemplate)
+            throw new InvalidDataException("A compiled ListBox item template requires exactly one item-text field and either one item-template key or one item-template-resource value.");
+        if (hasCheckBoxes && checkBoxes[0].Value is not { Kind: CompiledValueKind.Boolean, Value: bool })
+            throw new InvalidDataException("A compiled ListBox check-boxes property must be Boolean.");
+        if (hasNamedTemplate && (templateKeys[0].Value is not { Kind: CompiledValueKind.String, Value: string key } ||
+            !CompiledComponentRegistration.IsValidKey(key)))
+            throw new InvalidDataException("A compiled ListBox item-template key is invalid.");
+        if (hasResourceTemplate && (templateResources[0].Value is not { Kind: CompiledValueKind.String, Value: string resourceName } ||
+            string.IsNullOrWhiteSpace(resourceName)))
+            throw new InvalidDataException("A compiled ListBox item-template-resource value is invalid.");
+        if (hasTemplate)
+        {
+            if (primaryFields[0].Value is not { Kind: CompiledValueKind.String, Value: string field } ||
+                !IsValidTemplateFieldName(field))
+                throw new InvalidDataException("A compiled ListBox item-text field is invalid.");
+            if (ListBoxCompiledModel.Parse((string)models[0].Value.Value!) is not { Items.Count: 0, SelectedIndex: null })
+                throw new InvalidDataException("A compiled ListBox item template requires an empty model.");
+        }
         foreach (CompiledPropertyValue? property in node.Properties)
-            if (property is not { Key: "model" } and not { Key: "is-enabled" or "is-tab-stop", Value: { Kind: CompiledValueKind.Boolean, Value: bool } })
-                throw new InvalidDataException("A compiled ListBox supports only model, Boolean is-enabled and Boolean is-tab-stop properties.");
+            if (property is not { Key: "model" or "item-template" or "item-template-resource" or "item-text" } and
+                not { Key: "is-enabled" or "is-tab-stop" or "check-boxes", Value: { Kind: CompiledValueKind.Boolean, Value: bool } })
+                throw new InvalidDataException("A compiled ListBox supports only model, template declarations, and Boolean is-enabled, is-tab-stop or check-boxes properties.");
     }
 
     private static void ValidateComboBoxNode(CompiledNodeDefinition node, int index, int rootIndex)
@@ -485,19 +526,33 @@ public static class CompiledUiCodec
         Dictionary<int, IReadOnlyDictionary<string, string>>? componentParameters = null;
         HashSet<int>? directTabViewPages = null;
         int autofocusCandidates = 0;
+        int defaultButtonCandidates = 0;
+        int cancelButtonCandidates = 0;
         bool IsRootOrDirectTabViewPage(int index) => index == description.RootNodeIndex ||
             (directTabViewPages ??= CollectDirectTabViewPages(description)).Contains(index);
 
         var customPropertyNames = new HashSet<string>(StringComparer.Ordinal);
+        var templateTargetIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var rule in description.Rules)
             if (rule is null || rule.MinWidth is double width && (!double.IsFinite(width) || width < 0) ||
                 rule.ViewportRanges is { Count: > 16 })
                 throw new InvalidDataException("A compiled style rule has an invalid viewport condition.");
+        var componentExportNames = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < description.Nodes.Count; i++)
         {
             var node = description.Nodes[i] ?? throw new InvalidDataException("A node record is null.");
             if (!registry.Kinds.ContainsKey(node.Kind)) throw new InvalidDataException($"Unknown compiled element kind '{node.Kind}'.");
             if (node.IsInstanceBoundary && (i == description.RootNodeIndex || node.Kind != "element")) throw new InvalidDataException("Only a nested generic element can establish a compiled UI instance boundary.");
+            CompiledPropertyValue[] componentResources = node.Properties.Where(property => property?.Key == "component-resource").ToArray();
+            if (componentResources.Length != 0 && (componentResources.Length != 1 || node.Kind != "element" ||
+                i == description.RootNodeIndex || node.IsInstanceBoundary || node.Events.Count != 0 ||
+                node.Properties.Any(property => property?.Key == "item-template-resource") ||
+                node.Content.Any(content => content is CompiledContent.Node || content is CompiledContent.Text { Value: var text } && !string.IsNullOrWhiteSpace(text))))
+                throw new InvalidDataException("A compiled data-only component host must be a nested empty generic element with one component-resource and no events.");
+            foreach (CompiledPropertyValue export in node.Properties.Where(property => property?.Key is
+                "component-property-value" or "component-property-placeholder" or "component-action-click"))
+                if (export.Value.Value is not string name || !componentExportNames.Add(name))
+                    throw new InvalidDataException($"Compiled component export name '{export.Value.Value}' is blank or repeated.");
             if (node.Kind == "component")
             {
                 if (i == description.RootNodeIndex || node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0)
@@ -634,6 +689,14 @@ public static class CompiledUiCodec
                 if (property.Key == "label-for" && (node.Kind != "label" ||
                     node.Tag is not null && !string.Equals(node.Tag, "label", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("Property 'label-for' is supported only on a label element.");
+                if (property.Key == "text-field")
+                {
+                    if (node.Kind != "label" || !string.Equals(node.Tag, "label", StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(node.Id) || node.Content.Any(item => item is not CompiledContent.Text { Value.Length: 0 }))
+                        throw new InvalidDataException("A compiled template text field requires an empty Label with a non-blank id.");
+                    if (!templateTargetIds.Add(node.Id))
+                        throw new InvalidDataException($"Compiled template text field target id '{node.Id}' is repeated.");
+                }
                 ValidateValue(property.Value, definition.Kind);
                 if (!definition.IsValid(property.Value))
                     throw new InvalidDataException($"Invalid value for property '{property.Key}'.");
@@ -644,6 +707,13 @@ public static class CompiledUiCodec
                 }
                 if (definition.IsAutofocusMarker && ++autofocusCandidates > 1)
                     throw new InvalidDataException("A compiled form can have only one autofocus control.");
+                if (definition.FormButtonRole is { } formButtonRole)
+                {
+                    if (formButtonRole == CompiledUiRegistry.CompiledFormButtonRole.Default && ++defaultButtonCandidates > 1)
+                        throw new InvalidDataException("A compiled form can have only one default button.");
+                    if (formButtonRole == CompiledUiRegistry.CompiledFormButtonRole.Cancel && ++cancelButtonCandidates > 1)
+                        throw new InvalidDataException("A compiled form can have only one Cancel button.");
+                }
                 if (registry.SupportsAuthoredMenus && property.Key == "authored-menu-layout")
                 {
                     if (node.Kind != "element" || property.Value.Value is not string layoutRole || layoutRole is not ("bar" or "item"))
@@ -713,6 +783,9 @@ public static class CompiledUiCodec
                 if (binding is null || !registry.Events.ContainsKey((node.Kind, binding.EventKey)) || string.IsNullOrWhiteSpace(binding.HandlerKey))
                     throw new InvalidDataException($"Unknown event or invalid handler key on kind '{node.Kind}'.");
         }
+        if (description.Nodes.Any(node => node.Properties.Any(property => property.Key == "text-field")) &&
+            description.Nodes.Any(node => node.IsInstanceBoundary))
+            throw new InvalidDataException("A compiled template cannot cross a nested UiInstance scope.");
         var checkedRadioGroups = new HashSet<string>(StringComparer.Ordinal);
         foreach (CompiledNodeDefinition radio in description.Nodes.Where(node => node.Kind == "radiobutton"))
         {

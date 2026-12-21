@@ -668,6 +668,23 @@ public sealed class HtmlParserConformanceTests
     }
 
     [Test]
+    public void Xaml_structural_items_are_not_resolved_as_named_components()
+    {
+        DirectoryInfo project = Directory.CreateTempSubdirectory("gubb-xaml-structural-");
+        try
+        {
+            string path = Path.Combine(project.FullName, "form.xaml");
+            File.WriteAllText(path, "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'><ListBox x:Name='choices'><Item>First</Item></ListBox></View>");
+
+            CompiledUiDescription result = XamlUiCompiler.CompileRelativeXamlFile(path, "form.xaml", includeSourceMap: false,
+                projectRoot: project.FullName, componentDeclarations: new GubbComponentDeclarations([])).Description;
+
+            Assert.That(result.Nodes.Single(node => node.Id == "choices").Kind, Is.EqualTo("listbox"));
+        }
+        finally { project.Delete(recursive: true); }
+    }
+
+    [Test]
     public void Xaml_instance_panels_scope_names_and_components_keep_registered_keys_and_parameters()
     {
         const string source = """

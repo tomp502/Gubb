@@ -81,6 +81,8 @@ public class Label : Control
         set
         {
             VerifyOwnerThread();
+            if (UiElement.IsPassiveInputDescendant(this) && value is not null)
+                throw new ArgumentException("A label in a passive ListBox row cannot be associated with an input target.", nameof(value));
             if (!IsSupportedTarget(value))
                 throw new ArgumentException("A label target must be a CheckBox, RadioButton, TextBox, TextEditor, Slider, Button, DropDownList, NumericUpDown, or ComboBox.", nameof(value));
             if (ReferenceEquals(_target, value)) return;

@@ -501,8 +501,9 @@ public sealed class CompiledUiRegistry
         internal UiElement Create(CompiledControlConstruction construction) =>
             DerivedFactory is { } derived ? derived(construction) : Factory();
     }
+    internal enum CompiledFormButtonRole { Default, Cancel }
     internal sealed record PropertyDefinition(CompiledValueKind Kind, Action<UiElement, CompiledValue> Set,
-        Func<CompiledValue, bool> IsValid, bool IsAutofocusMarker = false);
+        Func<CompiledValue, bool> IsValid, bool IsAutofocusMarker = false, CompiledFormButtonRole? FormButtonRole = null);
     internal sealed record EventDefinition(Action<UiElement, EventHandler> Subscribe);
     internal sealed class StyleDefinition
     {
@@ -765,6 +766,35 @@ public sealed class CompiledUiRegistry
         return this;
     }
 
+    private readonly Dictionary<string, CompiledUiTemplate> _templates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CompiledUiTemplate> _templateResources = new(StringComparer.Ordinal);
+
+    internal IReadOnlyDictionary<string, CompiledUiTemplate> Templates => _templates;
+    internal IReadOnlyDictionary<string, CompiledUiTemplate> TemplateResources => _templateResources;
+
+    internal void RegisterTemplateResource(string logicalName, CompiledUiTemplate template)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(logicalName);
+        ArgumentNullException.ThrowIfNull(template);
+        if (!_templateResources.TryAdd(logicalName, template))
+            throw new InvalidOperationException($"Compiled template resource '{logicalName}' was resolved more than once.");
+    }
+
+    /// <summary>Registers a compiled UI template for authored ListBox rows.</summary>
+    /// <param name="key">A namespaced lowercase template key.</param>
+    /// <param name="template">The compiled template definition.</param>
+    /// <returns>This registry, for chaining registrations.</returns>
+    /// <exception cref="ArgumentException">The key is invalid or already registered.</exception>
+    public CompiledUiRegistry RegisterTemplate(string key, CompiledUiTemplate template)
+    {
+        if (!CompiledComponentRegistration.IsValidKey(key))
+            throw new ArgumentException("A template key must be a valid namespaced lowercase key.", nameof(key));
+        ArgumentNullException.ThrowIfNull(template);
+        if (!_templates.TryAdd(key, template))
+            throw new ArgumentException($"Template key '{key}' is already registered.", nameof(key));
+        return this;
+    }
+
     /// <summary>Registers a compiled property setter and optional value validator for an element kind.</summary>
     /// <param name="kind">The previously registered element kind.</param>
     /// <param name="key">The property key stored in compiled nodes.</param>
@@ -794,6 +824,17 @@ public sealed class CompiledUiRegistry
             static value => value.Kind == CompiledValueKind.String && value.Value is string marker &&
                 string.Equals(marker, "autofocus", StringComparison.Ordinal), IsAutofocusMarker: true)))
             throw new ArgumentException($"Property 'autofocus' is already registered for kind '{kind}'.", nameof(kind));
+        return this;
+    }
+
+    internal CompiledUiRegistry RegisterFormButtonMarker(string key, CompiledFormButtonRole role)
+    {
+        const string kind = "button";
+        if (!Kinds.ContainsKey(kind)) throw new InvalidOperationException("The built-in Button kind is not registered.");
+        if (!Properties.TryAdd((kind, key), new PropertyDefinition(CompiledValueKind.Boolean, static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is true,
+            FormButtonRole: role)))
+            throw new ArgumentException($"Property '{key}' is already registered for kind '{kind}'.", nameof(key));
         return this;
     }
 
@@ -889,6 +930,12 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("element", "authored-menu-layout", CompiledValueKind.String,
             static (element, value) => ((UiElement)element).AuthoredMenuLayoutRole = (string)value.Value!,
             static value => value.Kind == CompiledValueKind.String && value.Value is string role && role is "bar" or "item");
+        registry.RegisterProperty("element", "item-template-resource", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string resourceName && !string.IsNullOrWhiteSpace(resourceName));
+        registry.RegisterProperty("element", "component-resource", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string resourceName && !string.IsNullOrWhiteSpace(resourceName));
         registry.RegisterKind("groupbox", static () => new GroupBox());
         registry.RegisterProperty("groupbox", "caption", CompiledValueKind.String,
             static (element, value) => ((GroupBox)element).Caption = (string)value.Value!,
@@ -902,6 +949,11 @@ public sealed class CompiledUiRegistry
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("label", static () => new Label());
         registry.RegisterKind("button", static () => new Button(string.Empty));
+        registry.RegisterProperty("button", "component-action-click", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string name && CompiledUiCodec.IsValidTemplateFieldName(name));
+        registry.RegisterFormButtonMarker("default-button", CompiledFormButtonRole.Default);
+        registry.RegisterFormButtonMarker("cancel-button", CompiledFormButtonRole.Cancel);
         registry.RegisterKind("togglebutton", static () => new ToggleButton(string.Empty));
         registry.RegisterKind("toolbar", static () => new ToolBar());
         registry.RegisterKind("linklabel", static () => new LinkLabel());
@@ -1059,6 +1111,15 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("listbox", "model", CompiledValueKind.String,
             static (element, value) => ((ListBox)element).SetCompiledModel((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string json && ListBoxCompiledModel.IsValidCompiledModel(json));
+        registry.RegisterProperty("listbox", "item-template", CompiledValueKind.String, static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string key && CompiledComponentRegistration.IsValidKey(key));
+        registry.RegisterProperty("listbox", "item-text", CompiledValueKind.String, static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string field && CompiledUiCodec.IsValidTemplateFieldName(field));
+        registry.RegisterProperty("listbox", "item-template-resource", CompiledValueKind.String, static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string resourceName && !string.IsNullOrWhiteSpace(resourceName));
+        registry.RegisterProperty("listbox", "check-boxes", CompiledValueKind.Boolean,
+            static (element, value) => ((ListBox)element).CheckBoxes = (bool)value.Value!,
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterProperty("listbox", "is-enabled", CompiledValueKind.Boolean,
             static (element, value) => ((ListBox)element).IsEnabled = (bool)value.Value!,
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
@@ -1123,6 +1184,9 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("label", "is-enabled", CompiledValueKind.Boolean,
             static (e, v) => ((Label)e).IsEnabled = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
+        registry.RegisterProperty("label", "text-field", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string name && CompiledUiCodec.IsValidTemplateFieldName(name));
         registry.RegisterProperty("togglebutton", "is-checked", CompiledValueKind.Boolean,
             static (element, value) => ((ToggleButton)element).IsChecked = (bool)value.Value!,
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
@@ -1246,6 +1310,12 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("textbox", "text", CompiledValueKind.String,
             static (e, v) => ((TextBox)e).Text = (string)v.Value!,
             static v => v.Value is string text && IsValidTextBoxText(text));
+        registry.RegisterProperty("textbox", "component-property-value", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string name && CompiledUiCodec.IsValidTemplateFieldName(name));
+        registry.RegisterProperty("textbox", "component-property-placeholder", CompiledValueKind.String,
+            static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string name && CompiledUiCodec.IsValidTemplateFieldName(name));
         registry.RegisterProperty("textarea", "text", CompiledValueKind.String,
             static (e, v) => ((TextEditor)e).Text = (string)v.Value!,
             static v => v.Value is string);

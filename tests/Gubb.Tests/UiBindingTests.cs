@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -1128,8 +1129,16 @@ public sealed class UiBindingTests
         internal int ListenerCount { get; private set; }
         public event PropertyChangedEventHandler? PropertyChanged
         {
-            add { _propertyChanged += value; ListenerCount++; }
-            remove { _propertyChanged -= value; ListenerCount--; }
+            add
+            {
+                _propertyChanged += value;
+                ListenerCount++;
+            }
+            remove
+            {
+                _propertyChanged -= value;
+                ListenerCount--;
+            }
         }
         internal BindingValue Value
         {
@@ -1505,6 +1514,300 @@ public sealed class UiBindingTests
     }
 
     [Test]
+    public void Template_binding_tracks_duplicate_occurrences_and_updates_each_card_in_place()
+    {
+        var repeated = new TemplateContactModel("same", "first@example.test");
+        var other = new TemplateContactModel("same", "other@example.test");
+        var source = new ObservableCollection<TemplateContactModel> { repeated, repeated, other };
+        var target = new ListBox { SelectionMode = ListBoxSelectionMode.Extended };
+        CompiledUiTemplate template = CreateContactTemplate();
+        using ListBoxBinding<TemplateContactModel> binding = UiBinding.BindTemplateItems(target, source,
+            template, "Name", contact => new Dictionary<string, string>
+            {
+                ["Name"] = contact.Name,
+                ["Email"] = contact.Email
+            });
+
+        ListItem firstOccurrence = target.Items[0];
+        ListItem secondOccurrence = target.Items[1];
+        ListItem otherOccurrence = target.Items[2];
+        Button firstRow = target.Row(firstOccurrence)!;
+        Button secondRow = target.Row(secondOccurrence)!;
+        Button otherRow = target.Row(otherOccurrence)!;
+        UiInstance firstCard = (UiInstance)firstRow.InternalChildren.Single();
+        UiInstance secondCard = (UiInstance)secondRow.InternalChildren.Single();
+        Assert.That(firstOccurrence, Is.Not.SameAs(secondOccurrence));
+        Assert.That(firstCard, Is.Not.SameAs(secondCard));
+        Assert.That(repeated.ListenerCount, Is.EqualTo(2));
+        Assert.That(binding.TryGetValue(firstOccurrence, out TemplateContactModel? firstModel), Is.True);
+        Assert.That(firstModel, Is.SameAs(repeated));
+        Assert.That(binding.TryGetValue(secondOccurrence, out TemplateContactModel? secondModel), Is.True);
+        Assert.That(secondModel, Is.SameAs(repeated));
+
+        target.SelectedItem = otherOccurrence;
+        source.Move(2, 0);
+        Assert.That(binding.TryGetValue(target.SelectedItem!, out TemplateContactModel? otherModel), Is.True);
+        Assert.That(otherModel, Is.SameAs(other));
+        Assert.That(target.Row(otherOccurrence), Is.SameAs(otherRow));
+
+        target.SelectedItem = secondOccurrence;
+        source.Move(2, 1);
+        Assert.That(target.SelectedItem, Is.SameAs(secondOccurrence));
+        Assert.That(binding.TryGetValue(target.SelectedItem!, out TemplateContactModel? selectedModel), Is.True);
+        Assert.That(selectedModel, Is.SameAs(repeated));
+        Assert.That(target.Row(firstOccurrence), Is.SameAs(firstRow));
+        Assert.That(target.Row(secondOccurrence), Is.SameAs(secondRow));
+
+        repeated.Name = "renamed";
+        Assert.That(firstOccurrence.Text, Is.EqualTo("renamed"));
+        Assert.That(secondOccurrence.Text, Is.EqualTo("renamed"));
+        foreach (UiInstance card in new[] { firstCard, secondCard })
+        {
+            Assert.That(card.Find<Label>("name-short")!.Text, Is.EqualTo("renamed"));
+            Assert.That(card.Find<Label>("name-heading")!.Text, Is.EqualTo("renamed"));
+        }
+
+        repeated.Email = "updated@example.test";
+        Assert.That(target.Row(firstOccurrence), Is.SameAs(firstRow));
+        Assert.That(target.Row(secondOccurrence), Is.SameAs(secondRow));
+        Assert.That(firstCard.Find<Label>("email")!.Text, Is.EqualTo("updated@example.test"));
+        Assert.That(secondCard.Find<Label>("email")!.Text, Is.EqualTo("updated@example.test"));
+
+        source.RemoveAt(1);
+        Assert.That(binding.TryGetValue(secondOccurrence, out _), Is.False);
+        Assert.That(repeated.ListenerCount, Is.EqualTo(1));
+        binding.Dispose();
+        Assert.That(repeated.ListenerCount, Is.Zero);
+        Assert.That(binding.TryGetValue(firstOccurrence, out _), Is.False);
+
+        firstOccurrence.Text = "manual caption";
+        Assert.That(firstCard.Find<Label>("name-short")!.Text, Is.EqualTo("manual caption"));
+        Assert.That(firstCard.Find<Label>("name-heading")!.Text, Is.EqualTo("manual caption"));
+        repeated.Name = "after disconnect";
+        Assert.That(firstOccurrence.Text, Is.EqualTo("manual caption"));
+        target.Dispose();
+    }
+
+    [Test]
+    public void Template_binding_checks_primary_field_and_factory_conflicts_before_connecting()
+    {
+        var source = new ObservableCollection<TemplateContactModel>();
+        CompiledUiTemplate template = CreateContactTemplate();
+        var listWithManualTemplate = new ListBox();
+        listWithManualTemplate.SetItemTemplate(_ => new UiInstance());
+
+        Assert.Throws<InvalidOperationException>(() => UiBinding.BindTemplateItems(listWithManualTemplate,
+            source, template, "Name", contact => new Dictionary<string, string>
+            {
+                ["Name"] = contact.Name,
+                ["Email"] = contact.Email
+            }));
+        Assert.That(listWithManualTemplate.Items, Is.Empty);
+        listWithManualTemplate.Dispose();
+
+        var listWithMissingField = new ListBox();
+        Assert.Throws<ArgumentException>(() => UiBinding.BindTemplateItems(listWithMissingField,
+            source, template, "Unknown", contact => new Dictionary<string, string>()));
+        Assert.That(listWithMissingField.Items, Is.Empty);
+        listWithMissingField.Dispose();
+    }
+
+    [Test]
+    public void Template_binding_reprojects_survivors_after_a_projection_moves_the_source()
+    {
+        var first = new TemplateContactModel("first", "first@example.test");
+        var second = new TemplateContactModel("second", "second@example.test");
+        var source = new ObservableCollection<TemplateContactModel> { first, second };
+        var target = new ListBox();
+        bool moveDuringProjection = false;
+        using ListBoxBinding<TemplateContactModel> binding = UiBinding.BindTemplateItems(target, source,
+            CreateContactTemplate(), "Name", contact =>
+            {
+                if (moveDuringProjection && ReferenceEquals(contact, first))
+                {
+                    moveDuringProjection = false;
+                    source.Move(0, 1);
+                }
+                return new Dictionary<string, string>
+                {
+                    ["Name"] = contact.Name,
+                    ["Email"] = contact.Email
+                };
+            });
+        ListItem firstItem = target.Items[0];
+        ListItem secondItem = target.Items[1];
+        Button firstRow = target.Row(firstItem)!;
+        UiInstance firstCard = (UiInstance)firstRow.InternalChildren.Single();
+
+        first.SetNameWithoutNotification("updated first");
+        moveDuringProjection = true;
+        first.Raise(nameof(first.Name));
+
+        Assert.That(target.Items, Is.EqualTo(new[] { secondItem, firstItem }));
+        Assert.That(firstItem.Text, Is.EqualTo("updated first"));
+        Assert.That(target.Row(firstItem), Is.SameAs(firstRow));
+        Assert.That(((UiInstance)target.Row(firstItem)!.InternalChildren.Single()), Is.SameAs(firstCard));
+        Assert.That(firstCard.Find<Label>("name-short")!.Text, Is.EqualTo("updated first"));
+        Assert.That(first.ListenerCount, Is.EqualTo(1));
+        Assert.That(second.ListenerCount, Is.EqualTo(1));
+        target.Dispose();
+    }
+
+    [Test]
+    public void Template_selection_preserves_duplicate_occurrence_and_clears_removed_occurrence()
+    {
+        EqualContactModel first = new("same", "same@example.test");
+        EqualContactModel repeated = new("same", "same@example.test");
+        var source = new ObservableCollection<EqualContactModel> { first, repeated, repeated };
+        var list = new ListBox();
+        using ListBoxBinding<EqualContactModel> items = UiBinding.BindTemplateItems(list, source,
+            CreateContactTemplate(), "Name", contact => new Dictionary<string, string>
+            {
+                ["Name"] = contact.Name,
+                ["Email"] = contact.Email
+            });
+        Exception? disposeError = null;
+        var wrongThread = new Thread(() =>
+        {
+            try { items.Dispose(); }
+            catch (Exception error) { disposeError = error; }
+        });
+        wrongThread.Start();
+        wrongThread.Join();
+        Assert.That(disposeError, Is.TypeOf<InvalidOperationException>());
+        Assert.That(items.TryGetValue(list.Items[0], out EqualContactModel? stillMapped), Is.True);
+        Assert.That(stillMapped, Is.SameAs(first));
+
+        var model = new SelectedContactModel<EqualContactModel>(repeated);
+        using IDisposable selection = UiBinding.BindSelectedItem(items, model,
+            nameof(model.Selected), viewModel => viewModel.Selected,
+            (viewModel, value) => viewModel.Selected = value);
+
+        ListItem firstOccurrence = list.Items[1];
+        ListItem secondOccurrence = list.Items[2];
+        Assert.That(list.SelectedItem, Is.SameAs(firstOccurrence),
+            "An initial model match must use the first occurrence by reference.");
+
+        list.SelectedItem = secondOccurrence;
+        Assert.That(model.Selected, Is.SameAs(repeated));
+        Assert.That(list.SelectedItem, Is.SameAs(secondOccurrence),
+            "Selecting another occurrence of the same model must keep that row.");
+
+        source.RemoveAt(2);
+
+        Assert.That(model.Selected, Is.Null,
+            "Removing the selected occurrence must clear the model even while another row still represents the same model.");
+        Assert.That(list.SelectedItem, Is.Null);
+        Assert.Throws<InvalidOperationException>(() => model.Selected =
+            new EqualContactModel("missing", "missing@example.test"));
+        Assert.That(list.SelectedItem, Is.Null);
+        items.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => UiBinding.BindSelectedItem(items, model,
+            nameof(model.Selected), viewModel => viewModel.Selected,
+            (viewModel, value) => viewModel.Selected = value));
+        model.Selected = first;
+        Assert.That(list.SelectedItem, Is.Null, "Disposing the row mapping must disconnect selection synchronisation.");
+    }
+
+    [Test]
+    public void Template_selection_disconnects_when_collection_projection_fails()
+    {
+        var first = new TemplateContactModel("first", "first@example.test");
+        var source = new ObservableCollection<TemplateContactModel> { first };
+        var list = new ListBox();
+        using ListBoxBinding<TemplateContactModel> items = UiBinding.BindTemplateItems(list, source,
+            CreateContactTemplate(), "Name", contact =>
+            {
+                if (contact.Name == "fail") throw new InvalidOperationException("projection failed");
+                return new Dictionary<string, string> { ["Name"] = contact.Name, ["Email"] = contact.Email };
+            });
+        var model = new SelectedContactModel<TemplateContactModel>(first);
+        using IDisposable selection = UiBinding.BindSelectedItem(items, model,
+            nameof(model.Selected), viewModel => viewModel.Selected,
+            (viewModel, value) => viewModel.Selected = value);
+        ListItem selectedRow = list.SelectedItem!;
+
+        Assert.Throws<InvalidOperationException>(() => source.Add(new TemplateContactModel("fail", "fail@example.test")));
+
+        Assert.That(list.SelectedItem, Is.SameAs(selectedRow));
+        Assert.That(model.Selected, Is.SameAs(first), "Retired rows must not clear the selected model after collection projection fails.");
+        Assert.Throws<ObjectDisposedException>(() => UiBinding.BindSelectedItem(items, model,
+            nameof(model.Selected), viewModel => viewModel.Selected,
+            (viewModel, value) => viewModel.Selected = value));
+    }
+
+    [Test]
+    public void Current_template_binding_updates_in_place_replaces_and_disconnects_models()
+    {
+        var first = new TemplateContactModel("first", "first@example.test");
+        var second = new TemplateContactModel("second", "second@example.test");
+        var model = new SelectedContactModel<TemplateContactModel>(first);
+        var host = new UiInstance();
+        CompiledUiTemplate template = CreateContactTemplate();
+        using IDisposable binding = UiBinding.BindTemplate(host, template, model,
+            nameof(model.Selected), viewModel => viewModel.Selected,
+            contact => new Dictionary<string, string>
+            {
+                ["Name"] = contact.Name,
+                ["Email"] = contact.Email
+            });
+
+        UiInstance firstInstance = (UiInstance)host.InternalChildren.Single();
+        Assert.That(first.ListenerCount, Is.EqualTo(1));
+        first.Name = "updated first";
+        Assert.That(host.InternalChildren.Single(), Is.SameAs(firstInstance));
+        Assert.That(firstInstance.Find<Label>("name-heading")!.Text, Is.EqualTo("updated first"));
+
+        model.Selected = second;
+        UiInstance secondInstance = (UiInstance)host.InternalChildren.Single();
+        Assert.That(secondInstance, Is.Not.SameAs(firstInstance));
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(second.ListenerCount, Is.EqualTo(1));
+
+        model.Selected = null;
+        Assert.That(host.InternalChildren, Is.Empty);
+        Assert.That(second.ListenerCount, Is.Zero);
+        model.Selected = second;
+        Assert.That(second.ListenerCount, Is.EqualTo(1));
+        host.Dispose();
+        Assert.That(second.ListenerCount, Is.Zero, "Disposing the host must detach the current item's subscription.");
+    }
+
+    [Test]
+    public void Current_template_binding_reconciles_selection_changed_during_initial_projection()
+    {
+        var first = new TemplateContactModel("first", "first@example.test");
+        var second = new TemplateContactModel("second", "second@example.test");
+        var model = new SelectedContactModel<TemplateContactModel>(first);
+        var host = new UiInstance();
+        bool changeSelectionDuringProjection = true;
+        using IDisposable binding = UiBinding.BindTemplate(host, CreateContactTemplate(), model,
+            nameof(model.Selected), viewModel => viewModel.Selected,
+            contact =>
+            {
+                if (changeSelectionDuringProjection && ReferenceEquals(contact, first))
+                {
+                    changeSelectionDuringProjection = false;
+                    model.Selected = second;
+                }
+                return new Dictionary<string, string>
+                {
+                    ["Name"] = contact.Name,
+                    ["Email"] = contact.Email
+                };
+            });
+
+        UiInstance current = (UiInstance)host.InternalChildren.Single();
+        Assert.That(current.Find<Label>("name-heading")!.Text, Is.EqualTo("second"));
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(second.ListenerCount, Is.EqualTo(1));
+        model.Selected = null;
+        Assert.That(host.InternalChildren, Is.Empty);
+        Assert.That(second.ListenerCount, Is.Zero);
+        host.Dispose();
+    }
+
+    [Test]
     public void Item_text_binding_retires_reset_rows_and_reconnects_readded_items()
     {
         var first = new TextModel("first");
@@ -1768,6 +2071,14 @@ public sealed class UiBindingTests
         UiBinding.BindDraftText(target, model, nameof(model.Value), source => source.Value,
             setValue ?? ((source, value) => source.Value = value), policy);
 
+    private static CompiledUiTemplate CreateContactTemplate() => CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+    [
+        new("element", tag: "div", content: [CompiledContent.Child(1), CompiledContent.Child(2), CompiledContent.Child(3)]),
+        new("label", id: "name-short", tag: "label", properties: [new("text-field", CompiledValue.From("Name"))]),
+        new("label", id: "name-heading", tag: "label", properties: [new("text-field", CompiledValue.From("Name"))]),
+        new("label", id: "email", tag: "label", properties: [new("text-field", CompiledValue.From("Email"))])
+    ]));
+
     private static Exception? RunOnWorker(Action action)
     {
         Exception? error = null;
@@ -1792,8 +2103,16 @@ public sealed class UiBindingTests
         public Exception? ReadFailure { get; set; }
         public event PropertyChangedEventHandler? PropertyChanged
         {
-            add { _propertyChanged += value; ListenerCount++; }
-            remove { _propertyChanged -= value; ListenerCount--; }
+            add
+            {
+                _propertyChanged += value;
+                ListenerCount++;
+            }
+            remove
+            {
+                _propertyChanged -= value;
+                ListenerCount--;
+            }
         }
         public string Value
         {
@@ -1809,6 +2128,74 @@ public sealed class UiBindingTests
         public void SetWithoutNotification(string value) => _value = value;
         public void Raise(string? propertyName) => _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         public void Dispose() => DisposeCount++;
+    }
+
+    private sealed class TemplateContactModel(string name, string email) : INotifyPropertyChanged
+    {
+        private string _name = name;
+        private string _email = email;
+        private PropertyChangedEventHandler? _propertyChanged;
+
+        public int ListenerCount { get; private set; }
+
+        public event PropertyChangedEventHandler? PropertyChanged
+        {
+            add { _propertyChanged += value; ListenerCount++; }
+            remove { _propertyChanged -= value; ListenerCount--; }
+        }
+
+        public string Name
+        {
+            get => _name;
+            set
+            {
+                _name = value;
+                _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+            }
+        }
+
+        public void SetNameWithoutNotification(string value) => _name = value;
+
+        public void Raise(string? propertyName) => _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
+        public string Email
+        {
+            get => _email;
+            set
+            {
+                _email = value;
+                _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Email)));
+            }
+        }
+    }
+
+    private sealed record EqualContactModel(string Name, string Email) : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+    }
+
+    private sealed class SelectedContactModel<TItem>(TItem? selected) : INotifyPropertyChanged
+        where TItem : class
+    {
+        private PropertyChangedEventHandler? _propertyChanged;
+        private TItem? _selected = selected;
+
+        public event PropertyChangedEventHandler? PropertyChanged
+        {
+            add => _propertyChanged += value;
+            remove => _propertyChanged -= value;
+        }
+
+        public TItem? Selected
+        {
+            get => _selected;
+            set
+            {
+                if (ReferenceEquals(_selected, value)) return;
+                _selected = value;
+                _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
+            }
+        }
     }
 
     private sealed class ReentrantFailingNotification(TextBox target, Exception setupError, Exception cleanupError)

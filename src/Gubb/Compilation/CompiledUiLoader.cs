@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Calendar = Gubb.Controls.Calendar;
 using Gubb.Controls;
@@ -18,14 +19,36 @@ public sealed class PreparedUi : IDisposable
     public StyleSheet StyleSheet { get; }
     internal UiElement? InitialFocusTarget { get; }
     internal IReadOnlyList<AuthoredMenuBinding> AuthoredMenus { get; }
+    internal Button? DefaultButton { get; }
+    internal Button? CancelButton { get; }
     internal IReadOnlyList<UiElement>? DesignerNodeIndex { get; }
     private bool _disposed;
 
     internal PreparedUi(UiInstance instance, StyleSheet styleSheet, UiElement? initialFocusTarget,
-        List<AuthoredMenuBinding>? authoredMenus = null, IReadOnlyList<UiElement>? designerNodeIndex = null) =>
-        (Instance, StyleSheet, InitialFocusTarget, AuthoredMenus, DesignerNodeIndex) = (instance, styleSheet, initialFocusTarget,
-            authoredMenus is null ? Array.Empty<AuthoredMenuBinding>() : Array.AsReadOnly(authoredMenus.ToArray()),
-            designerNodeIndex);
+        List<AuthoredMenuBinding>? authoredMenus = null, IReadOnlyList<UiElement>? designerNodeIndex = null,
+        Button? defaultButton = null, Button? cancelButton = null)
+    {
+        Instance = instance;
+        StyleSheet = styleSheet;
+        InitialFocusTarget = initialFocusTarget;
+        AuthoredMenus = authoredMenus is null ? Array.Empty<AuthoredMenuBinding>() : Array.AsReadOnly(authoredMenus.ToArray());
+        DesignerNodeIndex = designerNodeIndex;
+        DefaultButton = defaultButton;
+        CancelButton = cancelButton;
+    }
+
+    internal UiInstance TakeInstance()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _disposed = true;
+        return Instance;
+    }
+
+    internal void DisposeIfUnadopted()
+    {
+        if (_disposed || Instance.IsDisposed || Instance.OwnerThreadId.HasValue || Instance.Parent is not null) return;
+        Dispose();
+    }
 
     /// <summary>Disposes the prepared tree and its elements. Repeated calls have no effect.</summary>
     public void Dispose()
@@ -36,9 +59,228 @@ public sealed class PreparedUi : IDisposable
     }
 }
 
+internal sealed record CompiledTemplateFieldTarget(string FieldName, string TargetId);
+internal sealed record CompiledTemplateValueTarget(string FieldName, string TargetId, string Text);
+
+/// <summary>A compiled UI template that creates independent trees and applies named text values.</summary>
+public sealed class CompiledUiTemplate
+{
+    private readonly CompiledUiDescription _description;
+    private readonly CompiledUiRegistry? _registry;
+    private readonly IReadOnlyList<CompiledTemplateFieldTarget> _targets;
+    private readonly IReadOnlyList<string> _fieldNames;
+
+    /// <summary>Gets the reusable style sheet compiled with this template.</summary>
+    public StyleSheet StyleSheet { get; }
+
+    internal IReadOnlyList<string> FieldNames => _fieldNames;
+    internal bool HasTextFields => _fieldNames.Count != 0;
+    internal bool HasComponentResources => _description.Nodes.Any(node => node.Properties.Any(property => property.Key == "component-resource"));
+
+    internal IReadOnlyList<string> GetFieldTargetIds(string fieldName)
+    {
+        ValidatePrimaryField(fieldName);
+        return Array.AsReadOnly(_targets.Where(target => StringComparer.Ordinal.Equals(target.FieldName, fieldName))
+            .Select(target => target.TargetId).ToArray());
+    }
+
+    internal void ValidatePrimaryField(string fieldName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(fieldName);
+        if (!_fieldNames.Contains(fieldName, StringComparer.Ordinal))
+            throw new ArgumentException($"Template field '{fieldName}' is not declared by this template.", nameof(fieldName));
+    }
+
+    internal void ValidateListBoxSuitability(string primaryField)
+    {
+        ValidatePrimaryField(primaryField);
+        if (_description.Nodes.Any(node => node.Kind is not ("element" or "label" or "image") || node.Events.Count != 0 ||
+            node.Properties.Any(property => property.Key == "label-for")))
+            throw new NotSupportedException("A compiled ListBox template can contain only passive elements, Labels and Images.");
+    }
+
+    internal CompiledUiTemplate(CompiledUiDescription description, CompiledUiRegistry? registry,
+        StyleSheet styleSheet, IReadOnlyList<CompiledTemplateFieldTarget> targets)
+    {
+        _description = description;
+        _registry = registry;
+        StyleSheet = styleSheet;
+        _targets = Array.AsReadOnly(targets.ToArray());
+        _fieldNames = Array.AsReadOnly(targets.Select(target => target.FieldName)
+            .Distinct(StringComparer.Ordinal).ToArray());
+    }
+
+    /// <summary>Creates a fresh, unattached instance with the supplied text values.</summary>
+    /// <param name="values">Text keyed by the template's declared field names.</param>
+    /// <param name="handlers">Application callbacks keyed by compiled event handler names.</param>
+    /// <returns>A fresh instance owned by the caller until adopted by another element.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="values"/> is null.</exception>
+    /// <exception cref="ArgumentException">A required field is missing, null or invalid.</exception>
+    /// <exception cref="InvalidDataException">A required event handler was not supplied.</exception>
+    public UiInstance Create(IReadOnlyDictionary<string, string> values,
+        IReadOnlyDictionary<string, EventHandler>? handlers = null)
+    {
+        return CreateValidated(ValidateValues(values), handlers);
+    }
+
+    internal UiInstance CreateValidated(IReadOnlyList<CompiledTemplateValueTarget> validated,
+        IReadOnlyDictionary<string, EventHandler>? handlers = null)
+    {
+        PreparedUi prepared = CompiledUiLoader.PrepareTemplate(_description, handlers, _registry, StyleSheet);
+        try
+        {
+            if (!ApplyValidated(prepared.Instance, validated))
+                throw new InvalidOperationException("A template Label target changed while its initial values were applied.");
+            _ = ResolveTargets(prepared.Instance, validated);
+            if (prepared.Instance.IsDisposed || prepared.Instance.OwnerThreadId.HasValue || prepared.Instance.Parent is not null)
+                throw new InvalidOperationException("A template instance changed ownership while its initial values were applied.");
+            return prepared.TakeInstance();
+        }
+        catch (Exception operationError)
+        {
+            try { prepared.DisposeIfUnadopted(); }
+            catch (Exception cleanupError)
+            {
+                throw new AggregateException("Template creation failed and its unadopted instance could not be disposed.",
+                    operationError, cleanupError);
+            }
+            throw;
+        }
+    }
+
+    /// <summary>Updates the text fields in one live instance, leaving its tree and styles intact.</summary>
+    /// <param name="instance">The instance returned by this template or an independent copy of it.</param>
+    /// <param name="values">Text keyed by the template's declared field names.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="instance"/> or <paramref name="values"/> is null.</exception>
+    /// <exception cref="ArgumentException">A required field is missing, null or invalid.</exception>
+    /// <exception cref="InvalidOperationException">The instance no longer contains every template Label target.</exception>
+    public void ApplyValues(UiInstance instance, IReadOnlyDictionary<string, string> values)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        IReadOnlyList<CompiledTemplateValueTarget> validated = ValidateValues(values);
+        instance.VerifyOwnerThread();
+        ObjectDisposedException.ThrowIf(instance.IsDisposed, instance);
+
+        var labels = ResolveTargets(instance, validated);
+        _ = ApplyValidatedValues(instance, validated, labels, excludedField: null, static () => true);
+    }
+
+    internal static bool ApplyValidatedValues(UiInstance instance,
+        IReadOnlyList<CompiledTemplateValueTarget> values, IReadOnlyList<Label> labels,
+        string? excludedField, Func<bool> isCurrent)
+    {
+        if (values.Count != labels.Count) throw new ArgumentException("Every template value must have one resolved Label.", nameof(labels));
+        UiElement? originalParent = instance.Parent;
+        for (int index = 0; index < values.Count; index++)
+        {
+            if (!isCurrent() || instance.IsDisposed || !ReferenceEquals(instance.Parent, originalParent)) return false;
+            CompiledTemplateValueTarget target = values[index];
+            if (excludedField is not null && StringComparer.Ordinal.Equals(target.FieldName, excludedField)) continue;
+            Label label = labels[index];
+            if (!ReferenceEquals(instance.Find<Label>(target.TargetId), label)) return false;
+            if (StringComparer.Ordinal.Equals(label.Text, target.Text)) continue;
+            label.Text = target.Text;
+        }
+        return true;
+    }
+
+    internal IReadOnlyList<CompiledTemplateValueTarget> ValidateValues(IReadOnlyDictionary<string, string> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var supplied = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, string> pair in values)
+            if (pair.Key is not null && !supplied.TryAdd(pair.Key, pair.Value))
+                throw new ArgumentException($"Template field '{pair.Key}' was supplied more than once.", nameof(values));
+
+        var fieldValues = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string fieldName in _fieldNames)
+        {
+            if (!supplied.TryGetValue(fieldName, out string? text) || text is null)
+            {
+                string targetId = _targets.First(target => string.Equals(target.FieldName, fieldName, StringComparison.Ordinal)).TargetId;
+                throw new ArgumentException($"Template field '{fieldName}' for Label '{targetId}' requires a non-null text value.", nameof(values));
+            }
+            try { PlainLabelAdmission.ValidateText(text, $"template field '{fieldName}'"); }
+            catch (ArgumentException error)
+            {
+                string targetId = _targets.First(target => string.Equals(target.FieldName, fieldName, StringComparison.Ordinal)).TargetId;
+                throw new ArgumentException($"Template field '{fieldName}' for Label '{targetId}' is invalid: {error.Message}", nameof(values), error);
+            }
+            fieldValues.Add(fieldName, text);
+        }
+
+        return Array.AsReadOnly(_targets.Select(target => new CompiledTemplateValueTarget(
+            target.FieldName, target.TargetId, fieldValues[target.FieldName])).ToArray());
+    }
+
+    internal static Label[] ResolveTargets(UiInstance instance, IReadOnlyList<CompiledTemplateValueTarget> values)
+    {
+        var labels = new Label[values.Count];
+        for (int index = 0; index < values.Count; index++)
+        {
+            CompiledTemplateValueTarget target = values[index];
+            labels[index] = instance.Find<Label>(target.TargetId) ??
+                throw new InvalidOperationException($"Template field '{target.FieldName}' requires Label '{target.TargetId}' in this instance.");
+        }
+        return labels;
+    }
+
+    private static bool ApplyValidated(UiInstance instance, IReadOnlyList<CompiledTemplateValueTarget> values)
+    {
+        Label[] labels = ResolveTargets(instance, values);
+        for (int index = 0; index < values.Count; index++)
+        {
+            if (instance.IsDisposed || instance.OwnerThreadId.HasValue || instance.Parent is not null) return false;
+            Label label = labels[index];
+            if (!ReferenceEquals(instance.Find<Label>(values[index].TargetId), label)) return false;
+            if (!string.Equals(label.Text, values[index].Text, StringComparison.Ordinal))
+                label.Text = values[index].Text;
+        }
+        return true;
+    }
+}
+
 /// <summary>Loads styles and builds compiled definitions into a fresh tree before the caller attaches it.</summary>
 public static class CompiledUiLoader
 {
+    private static readonly ConditionalWeakTable<UiElement, CompiledUiTemplate> AuthoredTemplates = new();
+
+    internal static CompiledUiTemplate GetAuthoredTemplate(UiElement target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        target.VerifyOwnerThread();
+        return AuthoredTemplates.TryGetValue(target, out CompiledUiTemplate? template)
+            ? template
+            : throw new InvalidOperationException($"Element '{target.Id}' has no resolved compiled template resource.");
+    }
+
+    /// <summary>Loads a compiled template and its style sheet without creating elements or requiring field values.</summary>
+    /// <param name="description">A compiled description with named template text fields.</param>
+    /// <param name="registry">The registrations used to validate the description; defaults to Gubb's built-in registry.</param>
+    /// <returns>A reusable template with an immutable field map and style sheet.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="description"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The description contains invalid metadata.</exception>
+    public static CompiledUiTemplate LoadTemplate(CompiledUiDescription description, CompiledUiRegistry? registry = null)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        registry ??= CompiledUiRegistry.CreateDefault();
+        CompiledUiCodec.ValidateForStyleSheetLoading(description, registry);
+        if (description.Nodes.Any(node => node.Properties.Any(property =>
+            registry.Properties.TryGetValue((node.Kind, property.Key), out CompiledUiRegistry.PropertyDefinition? definition) &&
+            definition.FormButtonRole is not null)))
+            throw new InvalidDataException("A reusable compiled UI template cannot declare form default or Cancel button roles.");
+        var targets = description.Nodes.SelectMany(node => node.Properties
+                .Where(property => property.Key == "text-field")
+                .Select(property => new CompiledTemplateFieldTarget((string)property.Value.Value!, node.Id!)))
+            .ToArray();
+        StyleSheet styleSheet = CreateStyleSheet(description, registry, IndexStyleSources(description.SourceMap));
+        return new CompiledUiTemplate(description, registry, styleSheet, targets);
+    }
+
+    internal static PreparedUi PrepareTemplate(CompiledUiDescription description,
+        IReadOnlyDictionary<string, EventHandler>? handlers, CompiledUiRegistry? registry, StyleSheet styleSheet) =>
+        PrepareCore(null, description, handlers, registry, hostedFileBrowserFactory: null, preparedStyleSheet: styleSheet,
+            allowTemplateFields: true);
     /// <summary>Loads compiled rules as a reusable style sheet without creating UI elements; inline node declarations are not extracted.</summary>
     /// <param name="description">The compiled description containing style rules.</param>
     /// <param name="registry">The registry used to resolve typed style properties; defaults to Gubb's built-in registry.</param>
@@ -130,7 +372,8 @@ public static class CompiledUiLoader
     private static PreparedUi PrepareCore(UiRoot? radioOwner, CompiledUiDescription description,
         IReadOnlyDictionary<string, EventHandler>? handlers, CompiledUiRegistry? registry,
         Func<Func<UiElement>?, UiElement>? hostedFileBrowserFactory, bool knownDefaultRegistry = false, bool includeDesignerNodeIndex = false,
-        Dictionary<string, EventHandler>? handlerSnapshot = null)
+        Dictionary<string, EventHandler>? handlerSnapshot = null, StyleSheet? preparedStyleSheet = null,
+        bool allowTemplateFields = false)
     {
         ArgumentNullException.ThrowIfNull(description);
         // Caller-provided factories and subscriptions can expose or reparent the new elements.
@@ -138,6 +381,9 @@ public static class CompiledUiLoader
         registry ??= CompiledUiRegistry.CreateDefault();
         Dictionary<string, EventHandler> handlerMap = handlerSnapshot ?? SnapshotEventHandlers(handlers);
         var loadingMetadata = CompiledUiCodec.ValidateForLoading(description, handlerMap, registry);
+        bool hasTemplateFields = description.Nodes.Any(node => node.Properties.Any(property => property.Key == "text-field"));
+        if (hasTemplateFields && !allowTemplateFields)
+            throw new InvalidDataException("A compiled description with template text fields must be loaded with LoadTemplate and supplied values.");
         var specialisedNodes = IndexSpecialisedNodes(description.Nodes);
         ReadOnlySpan<int> radioButtonIndexes = NodesOfKind("radiobutton");
         bool hasRadioButtons = !radioButtonIndexes.IsEmpty;
@@ -150,6 +396,8 @@ public static class CompiledUiLoader
         var authoredParents = loadingMetadata.AuthoredParents;
         List<AuthoredMenuBinding>? authoredMenus = null;
         UiElement? initialFocusTarget = null;
+        Button? defaultButton = null;
+        Button? cancelButton = null;
 
         UiNode?[] created = new UiNode[description.Nodes.Count];
         var colourFieldCaptures = CapturesFor<ColourField.CompiledCapture>("colourfield");
@@ -328,8 +576,39 @@ public static class CompiledUiLoader
                 }
                 if (definition.Kind == "listbox")
                 {
+                    CompiledPropertyValue? templateKeyProperty = definition.Properties.FirstOrDefault(property => property.Key is "item-template" or "item-template-resource");
+                    CompiledPropertyValue? primaryFieldProperty = definition.Properties.FirstOrDefault(property => property.Key == "item-text");
+                    if (templateKeyProperty is not null && primaryFieldProperty is not null)
+                    {
+                        string templateKey = (string)templateKeyProperty.Value.Value!;
+                        string primaryField = (string)primaryFieldProperty.Value.Value!;
+                        string host = $"ListBox '{definition.Id}'";
+                        IReadOnlyDictionary<string, CompiledUiTemplate> templateSource = templateKeyProperty.Key == "item-template"
+                            ? registry.Templates
+                            : registry.TemplateResources;
+                        if (!templateSource.TryGetValue(templateKey, out CompiledUiTemplate? template))
+                        {
+                            if (templateKeyProperty.Key == "item-template")
+                                throw new InvalidDataException($"{host} requires unregistered item template '{templateKey}' for field '{primaryField}'.");
+                            throw new InvalidDataException($"{host} requires unresolved item template resource '{templateKey}' for field '{primaryField}'.");
+                        }
+                        try { ((ListBox)element).ValidateTemplateBinding(template, primaryField); }
+                        catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException)
+                        {
+                            throw new InvalidDataException($"{host} cannot use item template '{templateKey}' with field '{primaryField}': {error.Message}", error);
+                        }
+                        ((ListBox)element).SetAuthoredTemplate(templateKey, template, primaryField);
+                    }
                     var modelProperty = definition.Properties.Single(property => property.Key == "model");
                     registry.Properties[("listbox", "model")].Set(element, modelProperty.Value);
+                }
+                else if (definition.Kind == "element" && definition.Properties.FirstOrDefault(property =>
+                    property.Key == "item-template-resource") is { } templateResourceProperty)
+                {
+                    string resourceName = (string)templateResourceProperty.Value.Value!;
+                    if (!registry.TemplateResources.TryGetValue(resourceName, out CompiledUiTemplate? authoredTemplate))
+                        throw new InvalidDataException($"Element '{definition.Id}' requires unresolved item template resource '{resourceName}'.");
+                    AuthoredTemplates.Add(element, authoredTemplate);
                 }
                 if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider &&
                     definition.Properties.Any(property => property.Key is "minimum" or "maximum"))
@@ -363,6 +642,8 @@ public static class CompiledUiLoader
                 foreach (var property in properties)
                 {
                     if ((definition.Kind is "listview" or "listbox") && property.Key == "model") continue;
+                    if (definition.Kind == "listbox" && property.Key is "item-template" or "item-template-resource" or "item-text") continue;
+                    if (definition.Kind == "element" && property.Key == "item-template-resource") continue;
                     if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
                     if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider &&
                         property.Key is "minimum" or "maximum" or "lower-value" or "upper-value") continue;
@@ -373,6 +654,13 @@ public static class CompiledUiLoader
                     }
                     var propertyDefinition = registry.Properties[(definition.Kind, property.Key)];
                     ApplyFactoryMetadataChange(element, () => propertyDefinition.Set(element, property.Value));
+                    if (propertyDefinition.FormButtonRole is { } formButtonRole)
+                    {
+                        if (element is not Button roleButton)
+                            throw new InvalidDataException("A compiled form button role requires a Button.");
+                        if (formButtonRole == CompiledUiRegistry.CompiledFormButtonRole.Default) defaultButton = roleButton;
+                        if (formButtonRole == CompiledUiRegistry.CompiledFormButtonRole.Cancel) cancelButton = roleButton;
+                    }
                     if (initialFocusTarget is null && propertyDefinition.IsAutofocusMarker)
                     {
                         if (definition.Kind == "component")
@@ -497,7 +785,7 @@ public static class CompiledUiLoader
 
             CheckSelectsAndInitialiseTabViews();
 
-            StyleSheet styleSheet = CreateStyleSheet(description, registry, styleSources);
+            StyleSheet styleSheet = preparedStyleSheet ?? CreateStyleSheet(description, registry, styleSources);
 
             CompletePendingModels();
 
@@ -536,6 +824,18 @@ public static class CompiledUiLoader
                         }
                         contentParent.AddChild(textNode);
                     }
+                }
+                if (definition.Kind == "element" && definition.Properties.FirstOrDefault(property =>
+                    property.Key == "component-resource") is { } componentResourceProperty)
+                {
+                    string resourceName = (string)componentResourceProperty.Value.Value!;
+                    if (!registry.TemplateResources.TryGetValue(resourceName, out CompiledUiTemplate? componentTemplate))
+                        throw new InvalidDataException($"Element '{definition.Id}' requires unresolved compiled component resource '{resourceName}'.");
+                    if (componentTemplate.HasTextFields || componentTemplate.HasComponentResources)
+                        throw new InvalidDataException($"Compiled component resource '{resourceName}' cannot require template text fields or contain another component resource.");
+                    UiInstance component = componentTemplate.Create(new Dictionary<string, string>(StringComparer.Ordinal));
+                    createdSet.Add(component);
+                    contentParent.AddChild(component);
                 }
             }
             foreach (int i in radioButtonIndexes)
@@ -608,6 +908,16 @@ public static class CompiledUiLoader
                     ? (bool)tabStopProperty.Value.Value! : null;
                 if (!HasCompiledClasses(list, definition) || !list.CompiledModelMatches(model, isEnabled, isTabStop))
                     throw new InvalidDataException("The loaded ListBox model or generated visual scaffold changed during preparation.");
+                if (list.AuthoredTemplateBinding is { } authoredTemplate)
+                {
+                    try { list.ValidateTemplateBinding(authoredTemplate.Template, authoredTemplate.PrimaryField); }
+                    catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException)
+                    {
+                        CompiledPropertyValue templateProperty = definition.Properties.Single(property => property.Key is "item-template" or "item-template-resource");
+                        string templateReference = (string)templateProperty.Value.Value!;
+                        throw new InvalidDataException($"Loaded ListBox '{definition.Id}' no longer has an empty, idle binding state for item template '{templateReference}' and field '{authoredTemplate.PrimaryField}'.", error);
+                    }
+                }
                 list.ReleaseCompiledSeedIdentity();
             }
             foreach (int i in NodesOfKind("listview"))
@@ -716,7 +1026,8 @@ public static class CompiledUiLoader
                     elements[i] = created[i] as UiElement ?? throw new InvalidDataException("A prepared Designer node has no runtime element.");
                 designerNodeIndex = Array.AsReadOnly(elements);
             }
-            var prepared = new PreparedUi(instance!, styleSheet, initialFocusTarget, authoredMenus, designerNodeIndex);
+            var prepared = new PreparedUi(instance!, styleSheet, initialFocusTarget, authoredMenus, designerNodeIndex,
+                defaultButton, cancelButton);
             foreach (int i in NodesOfKind("treeview"))
                 ((TreeView)created[i]!).ReleaseCompiledRollbackScaffold();
             return prepared;

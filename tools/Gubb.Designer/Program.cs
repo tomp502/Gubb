@@ -8538,8 +8538,8 @@ internal static partial class Program
                 if (index == description.RootNodeIndex || !IsTag(node.Tag, "ul") || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0 || pageTitle is not null)
                     throw new InvalidDataException("A ListBox requires a nested ul with a non-blank id, no instance boundary, content, events or TabView page marker.");
-                if (node.Properties.Count is < 1 or > 3 || node.Properties.Any(property => property is null ||
-                    property.Key is not ("model" or "is-enabled" or "is-tab-stop")) ||
+                if (node.Properties.Count is < 1 or > 5 || node.Properties.Any(property => property is null ||
+                    property.Key is not ("model" or "is-enabled" or "is-tab-stop" or "item-template" or "item-text")) ||
                     node.Properties.Select(property => property.Key).Distinct(StringComparer.Ordinal).Count() != node.Properties.Count)
                     throw new InvalidDataException("ListBox properties must contain one model and at most one of each optional Boolean state.");
                 var modelProperties = node.Properties.Where(property => property.Key == "model").ToArray();
@@ -8548,11 +8548,25 @@ internal static partial class Program
                 foreach (var stateProperty in node.Properties.Where(property => property.Key is "is-enabled" or "is-tab-stop"))
                     if (stateProperty.Value.Kind != CompiledValueKind.Boolean || stateProperty.Value.Value is not bool)
                         throw new InvalidDataException($"ListBox property '{stateProperty.Key}' must be Boolean.");
+                var templateProperties = node.Properties.Where(property => property.Key == "item-template").ToArray();
+                var textProperties = node.Properties.Where(property => property.Key == "item-text").ToArray();
+                if (templateProperties.Length != textProperties.Length)
+                    throw new InvalidDataException("ListBox item-template and item-text properties must be supplied together.");
+                if (templateProperties.Length == 1)
+                {
+                    if (templateProperties[0].Value is not { Kind: CompiledValueKind.String, Value: string templateKey } ||
+                        !CompiledComponentRegistration.IsValidKey(templateKey) ||
+                        textProperties[0].Value is not { Kind: CompiledValueKind.String, Value: string textField } ||
+                        !CompiledUiCodec.IsValidTemplateFieldName(textField))
+                        throw new InvalidDataException("ListBox item-template and item-text must contain a valid template key and field name.");
+                }
                 if (!IsWellFormedUtf16(json))
                     throw new InvalidDataException("ListBox model must contain well-formed UTF-16.");
                 if (Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
                     throw new InvalidDataException("ListBox model exceeds the compiled String byte limit.");
                 ListBoxModel model = ParseListBoxModel(json);
+                if (templateProperties.Length == 1 && (model.Items.Length != 0 || model.SelectedIndex is not null))
+                    throw new InvalidDataException("A ListBox with an item template must have an empty model.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
                 output.Append("<ul");
@@ -8564,6 +8578,11 @@ internal static partial class Program
                 }
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
                 Attribute("data-gubb-listbox", "true");
+                if (templateProperties.Length == 1)
+                {
+                    Attribute("data-gubb-item-template", (string)templateProperties[0].Value.Value!);
+                    Attribute("data-gubb-item-text", (string)textProperties[0].Value.Value!);
+                }
                 if (model.SelectedIndex is int selectedIndex)
                     Attribute("data-gubb-selected-index", selectedIndex.ToString(CultureInfo.InvariantCulture));
                 if (node.Properties.FirstOrDefault(property => property.Key == "is-enabled") is { } isEnabledProperty)

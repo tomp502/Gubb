@@ -280,7 +280,9 @@ public sealed partial class UiWindow
                 ControlStateProtocol = request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName
                     ? TestingProtocol.ControlStateProtocolName : null,
                 CalendarDateProtocol = request.CalendarDateProtocol == TestingProtocol.CalendarDateProtocolName
-                    ? TestingProtocol.CalendarDateProtocolName : null
+                    ? TestingProtocol.CalendarDateProtocolName : null,
+                ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                    ? TestingProtocol.ListBoxProtocolName : null
             };
         if (request.Win32HeaderPointerRouteTraceProtocol is not null || request.Win32HeaderPointerRouteTraceAction is not null)
             return ObserveWin32HeaderPointerRouteTrace(windowId, request, token,
@@ -308,6 +310,8 @@ public sealed partial class UiWindow
                     ? TestingProtocol.CalendarDateProtocolName : null,
                 TextEditorHighlightingProtocol = request.TextEditorHighlightingProtocol == TestingProtocol.TextEditorHighlightingProtocolName
                     ? TestingProtocol.TextEditorHighlightingProtocolName : null,
+                ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                    ? TestingProtocol.ListBoxProtocolName : null,
                 Wayland = wayland
             };
             if (_native is not null && _geometry is not null &&
@@ -326,7 +330,9 @@ public sealed partial class UiWindow
         if (!facts.HostAlive) return new TestingObservation("closed")
         {
             CalendarDateProtocol = request.CalendarDateProtocol == TestingProtocol.CalendarDateProtocolName
-                ? TestingProtocol.CalendarDateProtocolName : null
+                ? TestingProtocol.CalendarDateProtocolName : null,
+            ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                ? TestingProtocol.ListBoxProtocolName : null
         };
         bool surfaceVisible = native.IsTestingSurfaceVisible;
         if (request.Id is null && !surfaceVisible)
@@ -336,6 +342,8 @@ public sealed partial class UiWindow
                 ControlStateProtocol = request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName ? TestingProtocol.ControlStateProtocolName : null,
                 TextEditorHighlightingProtocol = request.TextEditorHighlightingProtocol == TestingProtocol.TextEditorHighlightingProtocolName
                         ? TestingProtocol.TextEditorHighlightingProtocolName : null,
+                ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                    ? TestingProtocol.ListBoxProtocolName : null,
                 Wayland = wayland
             };
 
@@ -387,6 +395,8 @@ public sealed partial class UiWindow
             {
                 CalendarDateProtocol = request.CalendarDateProtocol == TestingProtocol.CalendarDateProtocolName
                     ? TestingProtocol.CalendarDateProtocolName : null,
+                ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                    ? TestingProtocol.ListBoxProtocolName : null,
                 Wayland = wayland
             };
         UiRoot targetRoot = popupScope is null ? _content.Root : popupScope.Controls!.Root;
@@ -396,6 +406,8 @@ public sealed partial class UiWindow
         {
             CalendarDateProtocol = request.CalendarDateProtocol == TestingProtocol.CalendarDateProtocolName
                 ? TestingProtocol.CalendarDateProtocolName : null,
+            ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                ? TestingProtocol.ListBoxProtocolName : null,
             Wayland = wayland
         };
         if (targetFailure == "ambiguous") return new TestingObservation("ambiguous", window, Detail: targetDetail)
@@ -407,6 +419,8 @@ public sealed partial class UiWindow
                     ? TestingProtocol.CalendarDateProtocolName : null,
             TreeViewActionProtocol = request.TreeViewActionProtocol == TestingProtocol.TreeViewActionProtocolName
                     ? TestingProtocol.TreeViewActionProtocolName : null,
+            ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                    ? TestingProtocol.ListBoxProtocolName : null,
             Wayland = wayland
         };
         if (targetFailure == "missing") return new TestingObservation("missing", window)
@@ -416,6 +430,8 @@ public sealed partial class UiWindow
                     ? TestingProtocol.CalendarDateProtocolName : null,
             TreeViewActionProtocol = request.TreeViewActionProtocol == TestingProtocol.TreeViewActionProtocolName
                     ? TestingProtocol.TreeViewActionProtocolName : null,
+            ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                    ? TestingProtocol.ListBoxProtocolName : null,
             Wayland = wayland
         };
         if (found is null)
@@ -426,6 +442,8 @@ public sealed partial class UiWindow
                         ? TestingProtocol.CalendarDateProtocolName : null,
                 TreeViewActionProtocol = request.TreeViewActionProtocol == TestingProtocol.TreeViewActionProtocolName
                         ? TestingProtocol.TreeViewActionProtocolName : null,
+                ListBoxProtocol = request.ListBoxProtocol == TestingProtocol.ListBoxProtocolName
+                        ? TestingProtocol.ListBoxProtocolName : null,
                 Wayland = wayland
             };
 
@@ -512,6 +530,15 @@ public sealed partial class UiWindow
                     request.X is double promptX && request.Y is double promptY && hitX == promptX && hitY == promptY
                 : null
         };
+        if (request.ListBoxProtocol is not null)
+        {
+            if (resolvedDialogControl is not null)
+                return new TestingObservation("invalid", window, observedElement,
+                    "ListBox row observations require an ordinary window scope.")
+                { ListBoxProtocol = TestingProtocol.ListBoxProtocolName, Wayland = wayland };
+            return GubbTestHost.ObserveTestingListBox(window, observedElement, found, request,
+                coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+        }
         TestingTextEditorInputFocusState? inputFocus =
             request.TextEditorScrollProtocol == TestingProtocol.TextEditorScrollDriverProtocolName && found is TextEditor inputEditor
                 ? CaptureTextEditorInputFocus(inputEditor, coordinator) : null;

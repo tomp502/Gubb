@@ -551,6 +551,9 @@ public static class BlockLayout
     {
         private readonly Node _node;
         internal bool HasVerticalAutoOverflow { get; }
+        internal double OuterHeight => _node.OuterHeight;
+        internal double MarginLeft => _node.Margin.Left;
+        internal double MarginTop => _node.Margin.Top;
         internal OwnedChildCandidate(object node, bool hasVerticalAutoOverflow) =>
             (_node, HasVerticalAutoOverflow) = ((Node)node, hasVerticalAutoOverflow);
 
@@ -584,6 +587,9 @@ public static class BlockLayout
         internal OwnedChildCandidate Build(UiElement child, double assignedContentWidth,
             double assignedContentHeight, UiElement? observedViewport) => _calculation.BuildOwnedChild(child,
                 _parent.Width, _containingHeight, assignedContentWidth, assignedContentHeight, observedViewport);
+
+        internal OwnedChildCandidate BuildNaturalHeight(UiElement child, double assignedContentWidth) =>
+            _calculation.BuildNaturalHeightOwnedChild(child, _parent.Width, _containingHeight, assignedContentWidth);
 
         internal void Append(OwnedChildCandidate candidate, double x, double y) => candidate.AppendTo(_parent, x, y);
     }
@@ -1038,7 +1044,11 @@ public static class BlockLayout
                 if (HasUnsupportedIntrinsicWidthFlex(element))
                     throw Error(element, "width", "Intrinsic measurement of a subtree containing a flex, grid or table container is unsupported; supply definite sizing and an explicit minimum.");
                 (double Min, double Max) stock;
-                if (element is Control control)
+                if (element.TryGetIntrinsicContentWidths(GetIntrinsicOuterWidths, out var ownedWidths))
+                {
+                    stock = ownedWidths;
+                }
+                else if (element is Control control)
                 {
                     if (control is CustomControl)
                     {
@@ -1121,6 +1131,15 @@ public static class BlockLayout
             if (!double.IsFinite(result.Min) || !double.IsFinite(result.Max) || result.Min < 0 || result.Max < result.Min)
                 throw new InvalidOperationException("Intrinsic sizing produced invalid dimensions.");
             _intrinsic[element] = result; return result;
+        }
+
+        internal (double Min, double Max) GetIntrinsicOuterWidths(UiElement element)
+        {
+            (double Min, double Max) content = Intrinsic(element);
+            Edges edges = Padding(element) + Border(element);
+            Edges margins = Margin(element);
+            return (Finite(content.Min + edges.Horizontal + margins.Horizontal),
+                Finite(content.Max + edges.Horizontal + margins.Horizontal));
         }
 
         private bool HasUnsupportedIntrinsicWidthFlex(UiElement element)
@@ -1307,6 +1326,12 @@ public static class BlockLayout
                 _scrollStates.TryGetValue(observedViewport, out var scroll) &&
                 scroll.ModeY == OverflowMode.Auto && scroll.ExtentY > scroll.Height;
             return new OwnedChildCandidate(candidate, hasOverflow);
+        }
+        internal OwnedChildCandidate BuildNaturalHeightOwnedChild(UiElement child, double availableWidth,
+            double? containingHeight, double assignedContentWidth)
+        {
+            Node candidate = Build(child, availableWidth, containingHeight, assignedContentWidth, boundary: true);
+            return new OwnedChildCandidate(candidate, hasVerticalAutoOverflow: false);
         }
         private Node BuildOwnedHeightChild(UiElement parent, UiElement child, double availableWidth,
             double? containingHeight, double? parentContentHeight, UiElement? heightOwner,
@@ -3625,6 +3650,7 @@ public static class BlockLayout
                 childTranslateX -= node.ScrollOffsetX;
                 childTranslateY -= node.ScrollOffset;
             }
+            childClip = node.Element.ClipOwnedLayoutChildren(displayContent, childClip);
             if (node.PositionedChildren.Count != 0)
             {
                 _emitContexts ??= new(ReferenceEqualityComparer.Instance);

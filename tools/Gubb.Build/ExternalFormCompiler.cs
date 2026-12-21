@@ -7,7 +7,9 @@ internal static class ExternalFormCompiler
     internal static (CompiledUiDescription Description, string InputPath, string ToolPath, RelativeCssSource Inputs,
         FormBuildResult? BuildResult, HtmlBindingPlan? BindingPlan, IReadOnlyList<string> ReportedInputs)
         Compile(string declaredInput, string? projectRoot, string tool, string? styleSheet, bool includeSourceMap,
-            bool reportsBuildResult = false)
+            bool reportsBuildResult = false, string? componentDeclarationsPath = null,
+            GubbComponentDeclarations? componentDeclarations = null,
+            Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null)
     {
         if (projectRoot is null)
             throw new ArgumentException("--compiler requires --project-root.");
@@ -23,7 +25,8 @@ internal static class ExternalFormCompiler
         string inputPath = RelativeCssSource.ValidateProjectRootAndHtml(projectRoot, Path.Combine(projectRoot, declaredInput));
         var inputs = new RelativeCssSource(inputPath, string.Empty, null, false, projectRoot, captureProvenance: false);
         var (description, buildResult, bindingPlan, reportedInputs) = Run(
-            toolPath, inputPath, projectRoot, includeSourceMap, reportsBuildResult);
+            toolPath, inputPath, projectRoot, includeSourceMap, reportsBuildResult, componentDeclarationsPath,
+            componentDeclarations, resolveAsset);
         if (styleSheet is not null)
             description = GubbCssCompiler.AppendStyleSheet(description, inputs, styleSheet);
         return (description, inputPath, toolPath, inputs, buildResult, bindingPlan, reportedInputs);
@@ -31,7 +34,9 @@ internal static class ExternalFormCompiler
 
     private static (CompiledUiDescription Description, FormBuildResult? BuildResult, HtmlBindingPlan? BindingPlan,
         IReadOnlyList<string> ReportedInputs) Run(string tool, string input, string root,
-        bool includeSourceMap, bool reportsBuildResult)
+        bool includeSourceMap, bool reportsBuildResult, string? componentDeclarationsPath,
+        GubbComponentDeclarations? componentDeclarations,
+        Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset)
     {
         string output = Path.Combine(Path.GetTempPath(), $"gubb-{Guid.NewGuid():N}.gubb");
         string resultPath = Path.Combine(Path.GetTempPath(), $"gubb-{Guid.NewGuid():N}.json");
@@ -51,6 +56,11 @@ internal static class ExternalFormCompiler
             start.ArgumentList.Add("--build-result");
             start.ArgumentList.Add(resultPath);
         }
+        if (componentDeclarationsPath is not null)
+        {
+            start.ArgumentList.Add("--component-declarations");
+            start.ArgumentList.Add(Path.GetFullPath(componentDeclarationsPath));
+        }
 
         try
         {
@@ -69,6 +79,18 @@ internal static class ExternalFormCompiler
             {
                 using var stream = File.OpenRead(output);
                 var description = CompiledUiCodec.Read(stream);
+                var resolvedAssets = new Dictionary<string, (string ResourceName, CompiledUiDescription Description)>(StringComparer.Ordinal);
+                (string ResourceName, CompiledUiDescription Description) ResolveComponentAsset(string reference)
+                {
+                    if (resolveAsset is null)
+                        throw new InvalidDataException("A compiled component resource requires Gubb.Build project asset resolution. Use the Gubb starter preflight/build route.");
+                    if (!resolvedAssets.TryGetValue(reference, out var resolved))
+                        resolvedAssets.Add(reference, resolved = resolveAsset(input, reference));
+                    if (string.IsNullOrWhiteSpace(resolved.ResourceName))
+                        throw new InvalidDataException($"Compiled component resource '{reference}' has no resolved resource name.");
+                    return resolved;
+                }
+
                 FormBuildResult? buildResult = null;
                 HtmlBindingPlan? bindingPlan = null;
                 IReadOnlyList<string> reportedInputs = [];
@@ -77,9 +99,12 @@ internal static class ExternalFormCompiler
                     if (!File.Exists(resultPath)) throw new InvalidDataException("External form compiler produced no build result.");
                     using var resultStream = File.OpenRead(resultPath);
                     buildResult = FormBuildResult.Read(resultStream);
-                    bindingPlan = buildResult.ValidateAndCreateBindingPlan(description, root);
+                    bindingPlan = buildResult.ValidateAndCreateBindingPlan(description, root, componentDeclarations,
+                        resolveComponentResource: reference => ResolveComponentAsset(reference).Description);
                     reportedInputs = ValidateSourceFiles(buildResult, input, root);
                 }
+                if (description.Nodes.Any(node => node.Properties.Any(property => property.Key == "component-resource")))
+                    description = ResolveComponentResourceNames(description, ResolveComponentAsset);
                 if (!includeSourceMap && description.SourceMap is not null)
                     description = new CompiledUiDescription(description.Nodes, description.Rules, description.RootNodeIndex);
                 return (description, buildResult, bindingPlan, reportedInputs);
@@ -98,6 +123,35 @@ internal static class ExternalFormCompiler
             File.Delete(output);
             File.Delete(resultPath);
         }
+    }
+
+    private static CompiledUiDescription ResolveComponentResourceNames(CompiledUiDescription description,
+        Func<string, (string ResourceName, CompiledUiDescription Description)> resolveAsset)
+    {
+        var nodes = new CompiledNodeDefinition[description.Nodes.Count];
+        for (int index = 0; index < description.Nodes.Count; index++)
+        {
+            CompiledNodeDefinition node = description.Nodes[index];
+            CompiledPropertyValue[] resourceProperties = node.Properties
+                .Where(property => property.Key == "component-resource").ToArray();
+            if (resourceProperties.Length == 0)
+            {
+                nodes[index] = node;
+                continue;
+            }
+            if (resourceProperties.Length != 1 || resourceProperties[0].Value.Value is not string reference)
+                throw new InvalidDataException("A compiled component host must have one string component-resource reference.");
+
+            string resourceName = resolveAsset(reference).ResourceName;
+            CompiledPropertyValue[] properties = node.Properties.Select(property =>
+                property.Key == "component-resource"
+                    ? new CompiledPropertyValue(property.Key, CompiledValue.From(resourceName))
+                    : property).ToArray();
+            nodes[index] = new CompiledNodeDefinition(node.Kind, node.Id, node.Tag, node.Classes, properties,
+                node.InlineStyle, node.Content, node.Events, node.IsInstanceBoundary);
+        }
+
+        return new CompiledUiDescription(nodes, description.Rules, description.RootNodeIndex, description.SourceMap);
     }
 
     private static IReadOnlyList<string> ValidateSourceFiles(FormBuildResult result, string primaryInput, string root)

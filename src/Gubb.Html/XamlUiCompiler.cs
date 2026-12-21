@@ -39,13 +39,14 @@ public static class XamlUiCompiler
     internal static (CompiledUiDescription Description, IReadOnlyList<RelativeCssInput> Inputs,
         IReadOnlyList<RelativeImageInput> Images) CompileRelativeXamlFile(string xamlPath, string label,
         bool includeSourceMap, string? projectRoot, Action<IReadOnlyList<RelativeFragmentInput>>? fragmentsRead = null,
-        Action<HtmlBindingPlan>? bindings = null)
+        Action<HtmlBindingPlan>? bindings = null, GubbComponentDeclarations? componentDeclarations = null,
+        Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null)
     {
         if (!File.Exists(xamlPath)) throw new FileNotFoundException("Input file was not found.", xamlPath);
         var reader = new CssCatalogueFileReader(totalLimitMessage: RelativeCssSource.InputByteLimitMessage);
         string source = reader.Read(xamlPath, label);
         var cssSource = new RelativeCssSource(xamlPath, source, null, false, projectRoot, reader, captureProvenance: false);
-        var description = new Parser(source, cssSource.HtmlPath, includeSourceMap, cssSource).Parse(bindings);
+        var description = new Parser(source, cssSource.HtmlPath, includeSourceMap, cssSource, componentDeclarations, resolveAsset).Parse(bindings);
         fragmentsRead?.Invoke(cssSource.XamlFragments);
         return (description, cssSource.Inputs, cssSource.Images);
     }
@@ -61,6 +62,8 @@ public static class XamlUiCompiler
 
         private string source, file;
         private readonly RelativeCssSource? relativeCssSource;
+        internal GubbComponentDeclarations? ComponentDeclarations { get; }
+        private readonly Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset;
         private readonly List<CompiledNodeDefinition> nodes = [];
         private readonly List<CompiledSourceLocation>? locations;
         private readonly HashSet<string> checkedRadioGroups = new(StringComparer.Ordinal);
@@ -72,13 +75,18 @@ public static class XamlUiCompiler
         private int[] lineStarts;
         private readonly Dictionary<string, (RelativeFragmentInput Input, XDocument Document)> xamlFragments =
             new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        private readonly Dictionary<XElement, (string ResourceName, CompiledUiDescription Description)> componentAssets = [];
 
-        internal Parser(string source, string file, bool includeSourceMap, RelativeCssSource? relativeCssSource)
+        internal Parser(string source, string file, bool includeSourceMap, RelativeCssSource? relativeCssSource,
+            GubbComponentDeclarations? componentDeclarations = null,
+            Func<string, string, (string ResourceName, CompiledUiDescription Description)>? resolveAsset = null)
         {
             this.source = source;
             this.file = file;
             locations = includeSourceMap ? [] : null;
             this.relativeCssSource = relativeCssSource;
+            ComponentDeclarations = componentDeclarations;
+            this.resolveAsset = resolveAsset;
             lineStarts = BuildLineStarts(source);
             css = new CssCompiler(source, file, null, null, null, relativeCssSource, locations, lineStarts);
         }
@@ -263,7 +271,8 @@ public static class XamlUiCompiler
                 foreach (XAttribute attribute in element.Attributes())
                 {
                     if (!IsNamespaceDeclaration(attribute)) continue;
-                    if (attribute.Value is XamlNamespaceUri or "urn:gubb") continue;
+                    if (attribute.Value is XamlNamespaceUri or "urn:gubb" ||
+                        ComponentDeclarations is not null && IsComponentNamespace(attribute.Value)) continue;
                     Fail(attribute, "Only the urn:gubb default namespace and standard x namespace are supported.");
                 }
                 foreach (XAttribute attribute in element.Attributes())
@@ -274,6 +283,59 @@ public static class XamlUiCompiler
                         Fail(child, "Comments and processing instructions are unsupported.");
             }
         }
+
+        private void NormalizeNamedComponent(XElement element)
+        {
+            if (element.Name == GubbNamespace + "Component" ||
+                element.Name.Namespace == GubbNamespace &&
+                (VisualKinds.ContainsKey(element.Name.LocalName) || element.Name.LocalName is
+                    "View" or "View.Resources" or "View.Stylesheet" or "Style" or "Setter" or "Include" or "Parameter"))
+                return;
+
+            if (ComponentDeclarations is null)
+            {
+                if (element.Name.Namespace == GubbNamespace) return;
+                Fail(element, "Named XAML component elements require component declarations.");
+            }
+
+            string shortName = HtmlBindingPlan.ComponentBindingName(element.Name.LocalName);
+            string? prefix = element.Name.NamespaceName.StartsWith("urn:gubb:", StringComparison.Ordinal)
+                ? element.Name.NamespaceName["urn:gubb:".Length..]
+                : null;
+            if (element.Name.Namespace != GubbNamespace && prefix is null)
+                Fail(element, "Visual elements must use namespace urn:gubb or a declared urn:gubb:<component-prefix> namespace.");
+            if (prefix is not null && !IsComponentKeyPrefix(prefix))
+                Fail(element, $"Component namespace '{element.Name.NamespaceName}' must end in one lowercase key prefix.");
+            GubbComponentDeclaration[] matches = ComponentDeclarations!.Components.Where(component =>
+            {
+                bool keyMatch = !(component.ShortNameOverrides ?? []).Contains("xaml", StringComparer.Ordinal) &&
+                    component.Key[(component.Key.LastIndexOf('.') + 1)..] == shortName;
+                bool markupMatch = component.MarkupNames.Any(markup =>
+                    StringComparer.Ordinal.Equals(markup.Compiler, "xaml") &&
+                    StringComparer.Ordinal.Equals(markup.Name, element.Name.LocalName));
+                bool prefixMatch = prefix is null || component.Key.StartsWith(prefix + ".", StringComparison.Ordinal);
+                return prefixMatch && (keyMatch || markupMatch);
+            }).ToArray();
+            if (matches.Length == 0)
+                Fail(element, prefix is null
+                    ? $"No declared XAML component matches element '{element.Name.LocalName}'."
+                    : $"No declared XAML component in key prefix '{prefix}' matches element '{element.Name.LocalName}'.");
+            if (matches.Length > 1)
+            {
+                string keys = string.Join(", ", matches.Select(component => component.Key).Order(StringComparer.Ordinal));
+                Fail(element, $"XAML component name '{element.Name.LocalName}' is ambiguous. Use a component namespace prefix. Candidates: {keys}.");
+            }
+            if (element.Attribute("Key") is XAttribute explicitKey)
+                Fail(explicitKey, "A named component element already identifies its key and cannot also declare Key.");
+
+            element.Name = GubbNamespace + "Component";
+            element.SetAttributeValue("Key", matches[0].Key);
+        }
+
+        private static bool IsComponentNamespace(string value) => value.StartsWith("urn:gubb:", StringComparison.Ordinal);
+
+        private static bool IsComponentKeyPrefix(string value) => value.Length != 0 && value[0] is >= 'a' and <= 'z' &&
+            value.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
 
         private List<ImplicitStyle> ParseResources(XElement resources)
         {
@@ -348,6 +410,7 @@ public static class XamlUiCompiler
 
         private void ValidateVisualElement(XElement element, string parentTag, bool isDirectViewChild = false)
         {
+            NormalizeNamedComponent(element);
             if (element.Name.Namespace != GubbNamespace) Fail(element, "Visual elements must use namespace urn:gubb.");
             string type = element.Name.LocalName;
             bool isInclude = type == "Include";
@@ -590,10 +653,85 @@ public static class XamlUiCompiler
 
         private void ValidateComponent(XElement element)
         {
-            ValidatePropertyElementAttributes(element, allowedXName: true, allowed: ["Key", "Class", "Style"], allowStyleAliases: true);
+            string[] allowed = ["Key", "Source", "Class", "Style"];
+            allowed = allowed.Concat(element.Attributes().Where(attribute =>
+                IsComponentBindingAttribute(attribute.Name) || IsComponentBindingModeAttribute(attribute.Name))
+                .Select(attribute => attribute.Name.LocalName)).ToArray();
+            ValidatePropertyElementAttributes(element, allowedXName: true, allowed, allowStyleAliases: true);
             RequireNamedElement(element, "Component");
-            XAttribute key = RequiredAttribute(element, "Key");
-            if (!CompiledComponentRegistration.IsValidKey(key.Value)) Fail(key, "Component Key must be a valid namespaced lowercase key.");
+            XAttribute? key = element.Attribute("Key");
+            XAttribute? source = element.Attribute("Source");
+            if ((key is null) == (source is null))
+                Fail(element, "Component must declare exactly one of Key or Source.");
+            if (source is not null)
+            {
+                if (!IsRelativeGubbPath(source.Value))
+                    Fail(source, "Component Source must be a relative .gubb path using forward slashes.");
+                if (resolveAsset is null)
+                    Fail(source, "Component Source requires relative file-backed compilation with a project asset resolver.");
+                if (element.Nodes().Any(node => node is not XText whitespace || !IsFormattingWhitespace(whitespace.Value)))
+                    Fail(element, "A compiled Component Source does not accept child content or Parameter elements.");
+                try { componentAssets[element] = resolveAsset!(file, source.Value); }
+                catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+                {
+                    Fail(source, $"Could not resolve compiled component '{source.Value}': {error.Message}");
+                }
+                if (!HtmlBindingPlan.TryValidateTemplateExportNames(componentAssets[element].Description, out string? exportError))
+                    Fail(source, $"Compiled component '{source.Value}': {exportError}");
+                var providedBindings = element.Attributes().Where(attribute => IsComponentBindingAttribute(attribute.Name))
+                    .Select(attribute => HtmlBindingPlan.ComponentBindingName(attribute.Name.LocalName["Bind".Length..]))
+                    .ToHashSet(StringComparer.Ordinal);
+                string[] missingActions = HtmlBindingPlan.MissingTemplateActionSlots(componentAssets[element].Description, providedBindings).ToArray();
+                if (missingActions.Length != 0)
+                {
+                    string[] bindingNames = missingActions.Select(slot => "Bind" + string.Concat(
+                        slot.Split('-').Select(part => char.ToUpperInvariant(part[0]) + part[1..]))).ToArray();
+                    Fail(source, $"Compiled component action exports must be bound on the host: {string.Join(", ", bindingNames)}.");
+                }
+                return;
+            }
+            XAttribute keyAttribute = key!;
+            if (ComponentDeclarations is null)
+            {
+                if (!CompiledComponentRegistration.IsValidKey(keyAttribute.Value)) Fail(keyAttribute, "Component Key must be a valid namespaced lowercase key or a declared short name.");
+                return;
+            }
+            try { _ = ComponentDeclarations.Resolve(keyAttribute.Value, "xaml"); }
+            catch (InvalidOperationException error) { Fail(keyAttribute, error.Message); }
+            catch (KeyNotFoundException error)
+            {
+                if (!CompiledComponentRegistration.IsValidKey(keyAttribute.Value)) Fail(keyAttribute, error.Message);
+            }
+        }
+
+        private static bool IsRelativeGubbPath(string value) => value.Length > 5 && value[0] != '/' && !value.Contains('\\') &&
+            !Path.IsPathRooted(value) && value.EndsWith(".gubb", StringComparison.OrdinalIgnoreCase) &&
+            value.Split('/').All(part => part.Length != 0 && part is not ("." or ".."));
+
+        private static bool IsComponentBindingAttribute(XName name)
+        {
+            if (name.NamespaceName.Length != 0 || !name.LocalName.StartsWith("Bind", StringComparison.Ordinal) ||
+                name.LocalName is "BindMode" || name.LocalName.EndsWith("Mode", StringComparison.Ordinal)) return false;
+            return HtmlBindingPlan.IsIdentifier(name.LocalName["Bind".Length..]);
+        }
+
+        private static bool IsComponentBindingModeAttribute(XName name)
+        {
+            if (name.NamespaceName.Length != 0 || !name.LocalName.StartsWith("Bind", StringComparison.Ordinal) ||
+                !name.LocalName.EndsWith("Mode", StringComparison.Ordinal) || name.LocalName == "BindMode") return false;
+            return HtmlBindingPlan.IsIdentifier(name.LocalName["Bind".Length..^"Mode".Length]);
+        }
+
+        private GubbComponentDeclaration? ResolveDeclaredComponent(XAttribute key)
+        {
+            if (ComponentDeclarations is null) return null;
+            try { return ComponentDeclarations.Resolve(key.Value, "xaml"); }
+            catch (InvalidOperationException error) { Fail(key, error.Message); }
+            catch (KeyNotFoundException error)
+            {
+                if (!CompiledComponentRegistration.IsValidKey(key.Value)) Fail(key, error.Message);
+            }
+            return null;
         }
 
         private void AddComponentParameters(XElement element, List<CompiledPropertyValue> properties)
@@ -859,6 +997,8 @@ public static class XamlUiCompiler
             string type = element.Name.LocalName;
             (string kind, string defaultTag) = VisualKinds.TryGetValue(type, out var visualKind)
                 ? visualKind : throw new InvalidOperationException("Unvalidated XAML element.");
+            bool compiledComponentSource = type == "Component" && componentAssets.ContainsKey(element);
+            if (compiledComponentSource) kind = "element";
             bool explicitInstance = type == "Panel" && element.Attribute("Instance")?.Value == "true";
             if (explicitInstance && parentScope != formScope && parentScope.Bindings is not null)
                 Fail(element.Attribute("Instance")!, "A model fragment cannot contain a nested instance.");
@@ -885,7 +1025,9 @@ public static class XamlUiCompiler
             bool hasWrapping = false;
             bool checkBoxThreeState = false, checkBoxIndeterminate = false, checkBoxSwitch = false;
             XAttribute? checkBoxIsChecked = null, checkedRadio = null;
-            XAttribute? binding = null, mode = null;
+            XAttribute? legacyBindingMode = null;
+            var bindings = new List<XAttribute>();
+            var bindingModes = new Dictionary<string, XAttribute>(StringComparer.Ordinal);
             bool? numericEnabled = null, numericTabStop = null;
             DateOnly? selectedDate = null, displayMonth = null;
             foreach (XAttribute attribute in element.Attributes())
@@ -898,12 +1040,15 @@ public static class XamlUiCompiler
                     id = attribute.Value;
                 }
                 else if (attribute.Name == "Model" && (isRoot || placementId is not null)) continue;
-                else if (attribute.Name == "BindMode") mode = attribute;
-                else if (attribute.Name.NamespaceName.Length == 0 && attribute.Name.LocalName is "BindText" or "BindValue" or "BindChecked")
+                else if (attribute.Name == "BindMode") legacyBindingMode = attribute;
+                else if (attribute.Name.NamespaceName.Length == 0 && attribute.Name.LocalName is "BindText" or "BindValue" or "BindChecked" or "BindCaption" or "BindIsEnabled" or "BindCommand" or "BindCommandParameter" ||
+                    type == "Component" && IsComponentBindingAttribute(attribute.Name))
                 {
-                    if (binding is not null) Fail(attribute, "A target can declare only one binding.");
-                    binding = attribute;
+                    bindings.Add(attribute);
                 }
+                else if (attribute.Name.NamespaceName.Length == 0 && attribute.Name.LocalName is "BindTextMode" or "BindValueMode" or "BindCheckedMode" or "BindCaptionMode" or "BindIsEnabledMode" or "BindCommandMode" or "BindCommandParameterMode" ||
+                    type == "Component" && IsComponentBindingModeAttribute(attribute.Name))
+                    bindingModes.Add(attribute.Name.LocalName[..^"Mode".Length], attribute);
                 else if (attribute.Name == "Class")
                 {
                     classes = attribute.Value.Split([' ', '\t', '\r', '\n', '\f'], StringSplitOptions.RemoveEmptyEntries)
@@ -921,7 +1066,9 @@ public static class XamlUiCompiler
                     AddTableSpan("table-column-span", attribute, 1000);
                 }
                 else if (attribute.Name == "Key" && kind == "component")
-                    AddString("component-key", attribute.Value, attribute);
+                    AddString("component-key", ResolveDeclaredComponent(attribute)?.Key ?? attribute.Value, attribute);
+                else if (attribute.Name == "Source" && compiledComponentSource && componentAssets.TryGetValue(element, out var componentAsset))
+                    AddString("component-resource", componentAsset.ResourceName, attribute);
                 else if (type == "MenuBar" && attribute.Name.NamespaceName.Length == 0 && attribute.Name.LocalName is "Label" or "LabelledBy")
                 {
                 }
@@ -1281,10 +1428,19 @@ public static class XamlUiCompiler
             if (kind == "textbox" && properties.FirstOrDefault(property => property.Key == "text") is { } textboxText &&
                 !IsValidTextBoxText((string)textboxText.Value.Value!))
                 Fail(element, "TextBox value must contain well-formed UTF-16 without control characters or Unicode line separators.");
-            if (binding is not null)
-                AddBinding(scope, element, kind, id, binding, mode);
-            else if (mode is not null)
-                Fail(mode, "BindMode requires a binding declaration.");
+            if (legacyBindingMode is not null && bindings.Count != 1)
+                Fail(legacyBindingMode, "BindMode is ambiguous when a target declares multiple properties; use a per-property mode.");
+            foreach (XAttribute binding in bindings)
+            {
+                bindingModes.TryGetValue(binding.Name.LocalName, out XAttribute? propertyMode);
+                if (propertyMode is not null && legacyBindingMode is not null)
+                    Fail(propertyMode, $"{propertyMode.Name} cannot be combined with BindMode.");
+                AddBinding(scope, element, kind, id, binding, propertyMode ?? legacyBindingMode);
+            }
+            if (bindings.Count == 0 && legacyBindingMode is not null)
+                Fail(legacyBindingMode, "BindMode requires a binding declaration.");
+            foreach (var (name, propertyMode) in bindingModes)
+                if (!bindings.Any(binding => binding.Name.LocalName == name)) Fail(propertyMode, $"{propertyMode.Name} requires its matching binding declaration.");
             int index = nodes.Count;
             nodes.Add(null!);
             locations?.Add(Location(CompiledSourceRecordKind.Node, index, 0, Offset(element)));
@@ -1555,23 +1711,67 @@ public static class XamlUiCompiler
             if (scope.Bindings is null) Fail(binding, "Bindings require Model on the enclosing View or fragment root and cannot cross an instance boundary.");
             if (id is null) Fail(binding, "A bound control requires x:Name.");
             if (!HtmlBindingPlan.IsIdentifier(binding.Value)) Fail(binding, "A binding must name one C# property.");
-            if (mode is not null && mode.Value is not ("one-way" or "two-way")) Fail(mode, "BindMode must be one-way or two-way.");
-
-            bool supported = binding.Name.LocalName switch
+            string propertyName = binding.Name.LocalName["Bind".Length..];
+            bool isCompiledComponentSource = componentAssets.TryGetValue(element, out var componentAsset);
+            if (mode is not null && mode.Value is not ("one-way" or "two-way"))
+                Fail(mode, "BindMode must be one-way or two-way.");
+            if (isCompiledComponentSource && propertyName != "IsEnabled")
             {
-                "BindText" => kind == "label",
-                "BindChecked" => kind == "checkbox",
-                "BindValue" => kind is "textbox" or "textarea" or "slider" or "rating" or "datepicker",
-                _ => false
-            };
-            if (!supported) Fail(binding, $"{element.Name.LocalName} does not support {binding.Name}.");
-            if (kind == "label")
-            {
-                if (mode?.Value == "two-way") Fail(mode, "Label text bindings are one-way.");
-                if (element.HasElements) Fail(binding, "Bound Label text must be literal text only.");
+                string exportSlot = HtmlBindingPlan.ComponentBindingName(propertyName);
+                if (!HtmlBindingPlan.TryResolveTemplateExport(componentAsset.Description, exportSlot,
+                    out HtmlBindingPlan.TemplateExport? export, out string? exportError))
+                    Fail(binding, $"Compiled component does not declare binding '{exportSlot}': {exportError}");
+                if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, mode?.Value,
+                    out string exportMode, out string? exportModeError))
+                    Fail(mode ?? (XObject)binding, exportModeError!);
+                if (scope.Bindings!.Any(existing => existing.TargetId == id &&
+                    StringComparer.Ordinal.Equals(existing.Export?.Name, export!.Name)))
+                    Fail(binding, $"Compiled component export '{export!.Name}' is bound more than once through different aliases.");
+                var (exportLine, exportColumn) = Position(Offset(binding));
+                scope.Bindings.Add(new(id, export!.TargetKind, binding.Value, exportMode, file,
+                    exportLine, exportColumn, Export: export));
+                return;
             }
+            if (kind == "component" && propertyName != "IsEnabled")
+            {
+                XAttribute key = RequiredAttribute(element, "Key");
+                GubbComponentDeclaration? component = ResolveDeclaredComponent(key);
+                if (component is null)
+                    Fail(binding, "Library component property bindings require a matching Gubb component declaration.");
+                if (!HtmlBindingPlan.TryResolveComponentBinding(component!, propertyName, mode?.Value,
+                    out GubbBindableProperty? bindable, out string componentMode, out string? modeError))
+                    Fail(mode ?? (XObject)binding, modeError!);
+                if (scope.Bindings!.Any(existing => existing.TargetId == id &&
+                    StringComparer.Ordinal.Equals(existing.ComponentPropertyName, bindable!.Name)))
+                    Fail(binding, $"Component property '{bindable!.Name}' is bound more than once through different aliases.");
+                var (componentLine, componentColumn) = Position(Offset(binding));
+                scope.Bindings.Add(new(id, "component-property", binding.Value, componentMode, file,
+                    componentLine, componentColumn, ComponentPropertyName: bindable!.Name,
+                    ComponentTypeName: component!.TypeName, ComponentDescriptorName: bindable!.PropertyDescriptorName));
+                return;
+            }
+            string slot = binding.Name.LocalName switch
+            {
+                "BindText" => "text",
+                "BindValue" => "value",
+                "BindChecked" => "checked",
+                "BindCaption" => "caption",
+                "BindIsEnabled" => "enabled",
+                "BindCommand" => "command",
+                "BindCommandParameter" => "command-parameter",
+                _ => ""
+            };
+            string bindingMode = mode?.Value ?? HtmlBindingPlan.DefaultModeForSlot(slot);
+            if (slot == "command" && element.Attribute("Click") is { } click)
+                Fail(click, "A Button cannot declare both a Click handler and a bound command.");
+            string bindingKind = kind == "component" && slot == "enabled" ? "element" : kind;
+            if (slot == "enabled" && scope.Bindings!.Any(existing => existing.TargetId == id && existing.TargetKind == "enabled"))
+                Fail(binding, "The inherited IsEnabled property is bound more than once through different aliases.");
+            if (!HtmlBindingPlan.TryResolveTargetKind(slot, bindingKind, bindingMode, out string targetKind))
+                Fail(binding, $"{element.Name.LocalName} does not support {binding.Name} in {bindingMode} mode.");
+            if (slot == "text" && element.HasElements) Fail(binding, "Bound Label text must be literal text only.");
             var (line, column) = Position(Offset(binding));
-            scope.Bindings.Add(new(id, kind, binding.Value, mode?.Value ?? "one-way", file, line, column));
+            scope.Bindings.Add(new(id, targetKind, binding.Value, bindingMode, file, line, column));
         }
 
         private int MakeIncludedPanel(XElement include, int depth, Scope parentScope)

@@ -236,6 +236,87 @@ public sealed class QtUiCompilerTests
     }
 
     [Test]
+    public void Compiled_asset_host_reports_text_placeholder_and_action_slots_for_shared_validation()
+    {
+        const string source = """
+            <ui version="4.0">
+             <class>SearchForm</class>
+             <widget class="QWidget" name="searchForm">
+              <property name="gubbModelType"><string>Example.SearchModel</string></property>
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="searchBox">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>controls/SearchBox.gubb</string></property>
+                 <property name="gubbBindQueryText"><string>Query</string></property>
+                 <property name="gubbBindHint"><string>Hint</string></property>
+                 <property name="gubbBindSubmit"><string>SearchCommand</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        var (description, result) = QtUiCompiler.CompileForBuild(input, "forms/Search.ui", "project",
+            componentDeclarations: new GubbComponentDeclarations([]));
+
+        CompiledNodeDefinition host = description.Nodes.Single(node => node.Id == "searchBox");
+        Assert.That(host.Kind, Is.EqualTo("element"));
+        Assert.That(host.Properties.Single(property => property.Key == "component-resource").Value.Value,
+            Is.EqualTo("controls/SearchBox.gubb"));
+        Assert.That(result.Bindings!.Declarations.Select(binding => (binding.Slot, binding.PropertyName, binding.Mode)),
+            Is.EqualTo(new[]
+            {
+                ("query-text", "Query", "default"),
+                ("hint", "Hint", "default"),
+                ("submit", "SearchCommand", "default")
+            }));
+
+        string explicitDefault = source.Replace(
+            "<property name=\"gubbBindQueryText\"><string>Query</string></property>",
+            "<property name=\"gubbBindQueryText\"><string>Query</string></property>" +
+            "<property name=\"gubbBindQueryTextMode\"><string>default</string></property>",
+            StringComparison.Ordinal);
+        using var invalidInput = new MemoryStream(Encoding.UTF8.GetBytes(explicitDefault));
+        XmlException error = Assert.Throws<XmlException>(() =>
+            QtUiCompiler.CompileForBuild(invalidInput, "forms/Search.ui", "project",
+                componentDeclarations: new GubbComponentDeclarations([])))!;
+        Assert.That(error.Message, Does.Contain("'default' is reported only when no mode is supplied"));
+    }
+
+    [Test]
+    public void Compiled_asset_binding_requires_the_Gubb_Build_resolution_protocol()
+    {
+        const string source = """
+            <ui version="4.0">
+             <class>SearchForm</class>
+             <widget class="QWidget" name="searchForm">
+              <property name="gubbModelType"><string>Example.SearchModel</string></property>
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="searchBox">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>SearchBox.gubb</string></property>
+                 <property name="gubbBindText"><string>Query</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        XmlException error = Assert.Throws<XmlException>(() => QtUiCompiler.CompileForBuild(input, "Search.ui", "project"))!;
+
+        Assert.That(error.Message, Does.Contain("Gubb.Build project asset resolution"));
+        Assert.That(error.LineNumber, Is.GreaterThan(0));
+    }
+
+    [Test]
     public void Pixmap_labels_compile_to_deduplicated_images_and_load_the_png()
     {
         string rootPath = Path.Combine(Path.GetTempPath(), "Gubb.Qt.Pixmap." + Guid.NewGuid().ToString("N"));
@@ -628,6 +709,117 @@ public sealed class QtUiCompilerTests
         int expectedLine = Array.FindIndex(source.Split('\n'), line => line.Contains(locationProperty, StringComparison.Ordinal)) + 1;
         Assert.That(error!.LineNumber, Is.EqualTo(expectedLine));
         Assert.That(error.Message, Does.Contain(invalidMember ? "one C# property" : "qualified C# model type"));
+    }
+
+    [Test]
+    public void Button_binding_declarations_keep_caption_enabled_command_and_parameter_independent()
+    {
+        string source = Form.Replace("<widget class=\"QWidget\" name=\"actions\">",
+                "<widget class=\"QWidget\" name=\"actions\"><property name=\"gubbModelType\"><string>Example.ActionsModel</string></property>")
+            .Replace("<property name=\"text\"><string>Left</string></property>",
+                "<property name=\"text\"><string>Left</string></property>" +
+                "<property name=\"gubbBindCaption\"><string>Caption</string></property>" +
+                "<property name=\"gubbBindIsEnabled\"><string>CanSave</string></property>" +
+                "<property name=\"gubbBindCommand\"><string>SaveCommand</string></property>" +
+                "<property name=\"gubbBindCommandParameter\"><string>SaveParameter</string></property>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        var (description, result) = QtUiCompiler.CompileForBuild(input, "Actions.ui", projectRoot: null, includeSourceMap: false);
+
+        FormBinding[] bindings = result.Bindings!.Declarations.ToArray();
+        Assert.That(bindings.Select(binding => (binding.TargetId, binding.Slot, binding.PropertyName, binding.Mode)),
+            Is.EquivalentTo(new[]
+            {
+                ("left", "caption", "Caption", "one-way"),
+                ("left", "enabled", "CanSave", "one-way"),
+                ("left", "command", "SaveCommand", "one-way"),
+                ("left", "command-parameter", "SaveParameter", "one-way")
+            }));
+        Assert.That(result.Bindings.GenerateCSharp(description, "Example.ActionBindings"),
+            Does.Contain("m => m.SaveCommand").And.Contain("CommandParameter").And.Contain("BindOneWayOwned"));
+    }
+
+    [Test]
+    public void Editable_bindings_default_to_two_way_and_legacy_mode_rejects_multiple_properties()
+    {
+        string fields = Fields.Replace("<widget class=\"QWidget\" name=\"fields\">",
+                "<widget class=\"QWidget\" name=\"fields\"><property name=\"gubbModelType\"><string>Example.QuoteModel</string></property>")
+            .Replace("<property name=\"text\"><string>2</string></property>",
+                "<property name=\"text\"><string>2</string></property><property name=\"gubbBindValue\"><string>Quantity</string></property><property name=\"gubbBindValueMode\"><string>one-way</string></property><property name=\"gubbBindIsEnabled\"><string>CanEdit</string></property>")
+            .Replace("<property name=\"checked\"><bool>true</bool></property>",
+                "<property name=\"checked\"><bool>true</bool></property><property name=\"gubbBindChecked\"><string>Gift</string></property>");
+        using (var input = new MemoryStream(Encoding.UTF8.GetBytes(fields)))
+        {
+            var (_, result) = QtUiCompiler.CompileForBuild(input, "Fields.ui", projectRoot: null, includeSourceMap: false);
+            Assert.That(result.Bindings!.Declarations.Select(binding => (binding.Slot, binding.Mode)),
+                Is.EquivalentTo(new[] { ("value", "one-way"), ("checked", "two-way"), ("enabled", "one-way") }));
+        }
+
+        string ambiguous = Form.Replace("<widget class=\"QWidget\" name=\"actions\">",
+                "<widget class=\"QWidget\" name=\"actions\"><property name=\"gubbModelType\"><string>Example.ActionsModel</string></property>")
+            .Replace("<property name=\"text\"><string>Left</string></property>",
+                "<property name=\"text\"><string>Left</string></property><property name=\"gubbBindCaption\"><string>Caption</string></property><property name=\"gubbBindIsEnabled\"><string>CanSave</string></property><property name=\"gubbBindMode\"><string>one-way</string></property>");
+        using var ambiguousInput = new MemoryStream(Encoding.UTF8.GetBytes(ambiguous));
+        var error = Assert.Throws<XmlException>(() => QtUiCompiler.CompileForBuild(
+            ambiguousInput, "Actions.ui", projectRoot: null, includeSourceMap: false));
+        Assert.That(error!.Message, Does.Contain("ambiguous when a widget declares multiple properties"));
+    }
+
+    [Test]
+    public void Button_cannot_declare_both_a_click_handler_and_bound_command()
+    {
+        string source = Form.Replace("<widget class=\"QWidget\" name=\"actions\">",
+                "<widget class=\"QWidget\" name=\"actions\"><property name=\"gubbModelType\"><string>Example.ActionsModel</string></property>")
+            .Replace("<property name=\"text\"><string>Left</string></property>",
+                "<property name=\"text\"><string>Left</string></property><property name=\"gubbClick\"><string>Save</string></property><property name=\"gubbBindCommand\"><string>SaveCommand</string></property>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        var error = Assert.Throws<XmlException>(() => QtUiCompiler.CompileForBuild(
+            input, "Actions.ui", projectRoot: null, includeSourceMap: false));
+        Assert.That(error!.Message, Does.Contain("both a Click handler and a bound command"));
+    }
+
+    [Test]
+    public void Declared_Qt_widget_class_compiles_to_its_registered_component_key()
+    {
+        var declarations = new GubbComponentDeclarations(
+        [
+            new GubbComponentDeclaration("example.indicator", "Example.Controls", "Example.Controls.IndicatorButton",
+                [new ComponentMarkupName("qt", "QIndicatorButton")], [])
+        ]);
+        string source = Form.Replace("class=\"QPushButton\" name=\"left\"", "class=\"QIndicatorButton\" name=\"left\"")
+            .Replace("<property name=\"text\"><string>Left</string></property>", "")
+            .Replace("<tabstop>right</tabstop><tabstop>left</tabstop>", "<tabstop>right</tabstop>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        var (description, result) = QtUiCompiler.CompileForBuild(input, "Actions.ui", projectRoot: null,
+            includeSourceMap: false, componentDeclarations: declarations);
+
+        CompiledNodeDefinition component = description.Nodes.Single(node => node.Id == "left");
+        Assert.That(component.Kind, Is.EqualTo("component"));
+        Assert.That(component.Properties.Single(property => property.Key == "component-key").Value.Value,
+            Is.EqualTo("example.indicator"));
+        Assert.That(result.Bindings, Is.Null);
+    }
+
+    [Test]
+    public void Declared_component_properties_use_shared_binding_slots_and_descriptor_defaults()
+    {
+        var declarations = new GubbComponentDeclarations(
+        [
+            new GubbComponentDeclaration("example.indicator", "Example.Controls", "Example.Controls.IndicatorButton",
+                [new ComponentMarkupName("qt", "QIndicatorButton")],
+                [new GubbBindableProperty("IsOn", null), new GubbBindableProperty("Value", null)])
+        ]);
+        string source = Form.Replace("<widget class=\"QWidget\" name=\"actions\">",
+                "<widget class=\"QWidget\" name=\"actions\"><property name=\"gubbModelType\"><string>Example.ActionsModel</string></property>")
+            .Replace("class=\"QPushButton\" name=\"left\"", "class=\"QIndicatorButton\" name=\"left\"")
+            .Replace("<property name=\"text\"><string>Left</string></property>",
+                "<property name=\"gubbBindIsOn\"><string>Selected</string></property><property name=\"gubbBindValue\"><string>Count</string></property><property name=\"gubbBindIsEnabled\"><string>CanEnable</string></property>")
+            .Replace("<tabstop>right</tabstop><tabstop>left</tabstop>", "<tabstop>right</tabstop>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        var (_, result) = QtUiCompiler.CompileForBuild(input, "Actions.ui", projectRoot: null,
+            includeSourceMap: false, componentDeclarations: declarations);
+
+        Assert.That(result.Bindings!.Declarations.Select(binding => (binding.Slot, binding.PropertyName, binding.Mode)),
+            Is.EquivalentTo(new[] { ("is-on", "Selected", "one-way"), ("value", "Count", "one-way"), ("enabled", "CanEnable", "one-way") }));
     }
 
     [TestCase("", new string[0])]

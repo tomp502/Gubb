@@ -4,7 +4,7 @@ using Gubb.Html;
 using Gubb.Qt;
 
 if (!TryReadArguments(args, out string? inputPath, out string? outputPath, out string? projectRoot,
-        out string? resultPath, out bool includeSourceMap, out string? usageError))
+        out string? resultPath, out string? componentDeclarationsPath, out bool includeSourceMap, out string? usageError))
 {
     Console.Error.WriteLine(usageError);
     return 2;
@@ -14,7 +14,13 @@ string file = Path.GetFullPath(inputPath!);
 try
 {
     using var input = File.OpenRead(file);
-    var (form, buildResult) = QtUiCompiler.CompileForBuild(input, file, projectRoot, includeSourceMap);
+    GubbComponentDeclarations? componentDeclarations = null;
+    if (componentDeclarationsPath is not null)
+    {
+        using FileStream declarations = File.OpenRead(componentDeclarationsPath);
+        componentDeclarations = GubbComponentDeclarations.Read(declarations);
+    }
+    var (form, buildResult) = QtUiCompiler.CompileForBuild(input, file, projectRoot, includeSourceMap, componentDeclarations);
     if (buildResult.Bindings is not null && resultPath is null)
         throw new InvalidOperationException("This form declares bindings. Pass --project-root <absolute-root> and --build-result <new.json> so the build can generate its C# binding helper.");
 
@@ -23,7 +29,8 @@ try
     if (resultPath is not null)
     {
         using var resultOutput = new FileStream(resultPath, FileMode.CreateNew, FileAccess.Write);
-        buildResult.Write(resultOutput, form);
+        if (componentDeclarations is null) buildResult.Write(resultOutput, form);
+        else buildResult.Write(resultOutput, form, componentDeclarations);
     }
     return 0;
 }
@@ -44,13 +51,13 @@ catch (Exception error) when (error is not OutOfMemoryException and not StackOve
 }
 
 static bool TryReadArguments(string[] args, out string? input, out string? output,
-    out string? root, out string? result, out bool sourceMap, out string? error)
+    out string? root, out string? result, out string? componentDeclarationsPath, out bool sourceMap, out string? error)
 {
-    input = output = root = result = error = null;
+    input = output = root = result = componentDeclarationsPath = error = null;
     sourceMap = true;
     if (args.Length < 3 || args[1] != "--output")
     {
-        error = "Usage: dotnet Gubb.Qt.Compiler.dll <input.ui> --output <new.gubb> [--no-source-map] [--project-root <absolute-root> --build-result <new.json>]";
+        error = "Usage: dotnet Gubb.Qt.Compiler.dll <input.ui> --output <new.gubb> [--no-source-map] [--project-root <absolute-root> --build-result <new.json>] [--component-declarations <file.json>]";
         return false;
     }
     input = args[0];
@@ -63,7 +70,7 @@ static bool TryReadArguments(string[] args, out string? input, out string? outpu
             sourceMap = false;
             continue;
         }
-        if ((option is "--project-root" or "--build-result") && index + 1 < args.Length)
+        if ((option is "--project-root" or "--build-result" or "--component-declarations") && index + 1 < args.Length)
         {
             string value = args[++index];
             if (string.IsNullOrWhiteSpace(value)) { error = $"{option} requires a value."; return false; }
@@ -72,10 +79,15 @@ static bool TryReadArguments(string[] args, out string? input, out string? outpu
                 if (root is not null || !Path.IsPathFullyQualified(value)) { error = "--project-root must appear once and name an absolute directory."; return false; }
                 root = value;
             }
-            else
+            else if (option == "--build-result")
             {
                 if (result is not null) { error = "--build-result must appear once."; return false; }
                 result = value;
+            }
+            else
+            {
+                if (componentDeclarationsPath is not null) { error = "--component-declarations must appear once."; return false; }
+                componentDeclarationsPath = value;
             }
             continue;
         }

@@ -265,6 +265,10 @@ public abstract class UiForm
     private void OnWindowInitialised(UiWindow window)
     {
         RegisterAuthoredMenuBar(window);
+        if (_preparedUi?.DefaultButton is { } defaultButton)
+            Own(window.RegisterDefaultButton(defaultButton));
+        if (_preparedUi?.CancelButton is { } cancelButton)
+            Own(window.RegisterCancelButton(cancelButton));
         UiElement? initialFocusTarget = _preparedUi?.InitialFocusTarget;
         long initialAttachment = initialFocusTarget?.AttachmentVersion ?? 0;
         OnLoad(window);
@@ -299,6 +303,10 @@ public abstract class UiForm
             .SelectMany(registration => registration.DefaultStyleSheets)
             .ToArray();
         CompiledUiDescription description = CompiledUiCodec.Read(resource, registry);
+        LoadTemplateResources(assembly, description, registry);
+        StyleSheet[] templateStyleSheets = registry.Templates.Values.Concat(registry.TemplateResources.Values).Distinct()
+            .Select(template => template.StyleSheet)
+            .ToArray();
         IReadOnlyDictionary<string, EventHandler> suppliedEventHandlers = GetEventHandlers() ??
             throw new InvalidOperationException($"Form '{GetType().Name}' returned a null event handler map.");
         Dictionary<string, EventHandler> eventHandlerSnapshot = CompiledUiLoader.SnapshotHostedEventHandlers(suppliedEventHandlers);
@@ -314,7 +322,34 @@ public abstract class UiForm
             throw new InvalidDataException($"Form '{GetType().Name}' could not prepare resource '{_resourceName}': {error.Message}", error);
         }
         root.AddChild(_preparedUi.Instance);
-        root.SetStyleSheets(componentStyleSheets.Append(_preparedUi.StyleSheet).ToArray());
+        root.SetStyleSheets(componentStyleSheets.Concat(templateStyleSheets).Append(_preparedUi.StyleSheet).ToArray());
+    }
+
+    private void LoadTemplateResources(Assembly assembly, CompiledUiDescription description, CompiledUiRegistry registry)
+    {
+        string[] resourceNames = description.Nodes
+            .SelectMany(node => node.Properties)
+            .Where(property => property.Key is "item-template-resource" or "component-resource")
+            .Select(property => (string)property.Value.Value!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        foreach (string resourceName in resourceNames)
+        {
+            using Stream templateResource = assembly.GetManifestResourceStream(resourceName) ??
+                throw new InvalidOperationException($"Compiled UI resource '{_resourceName}' references missing compiled template resource '{resourceName}' in {assembly.GetName().Name}.");
+            CompiledUiDescription templateDescription;
+            CompiledUiTemplate template;
+            try
+            {
+                templateDescription = CompiledUiCodec.Read(templateResource, registry);
+                template = CompiledUiLoader.LoadTemplate(templateDescription, registry);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+            {
+                throw new InvalidDataException($"Compiled UI resource '{_resourceName}' references invalid compiled template resource '{resourceName}': {error.Message}", error);
+            }
+            registry.RegisterTemplateResource(resourceName, template);
+        }
     }
 
     internal static UiElement CreateHostedFileBrowser(Func<UiElement>? selectedFactory)

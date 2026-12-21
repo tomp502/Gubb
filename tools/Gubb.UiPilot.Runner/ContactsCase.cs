@@ -1,0 +1,241 @@
+using Gubb.UiPilot;
+
+internal static class ContactsCase
+{
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestListBox contacts = window.ListBox("contacts");
+
+        await StepAsync("select the second duplicate contact by its email field", async () =>
+        {
+            GubbTestListBoxState initial = await contacts.ReadStateAsync(token);
+            Require(initial.Count == 13 && initial.SelectedIndexes.Count == 0,
+                $"Unexpected initial ListBox state: {initial}.");
+            GubbTestListBoxRow first = await contacts.ReadRowAsync(0, "email", token);
+            GubbTestListBoxRow second = await contacts.ReadRowAsync(1, "email", token);
+            Require(first.Identity != second.Identity, "Duplicate captions did not have distinct row identities.");
+            GubbTestListBoxRowLocator secondHit = await contacts.RowAsync(1, "email", token);
+            await contacts.ClickAsync(secondHit, token);
+            GubbTestListBoxRow selected = await contacts.ReadRowAsync(1, "email", token);
+            Require(selected.Selected && selected.Focused, $"Second duplicate was not selected and focused: {selected}.");
+            await ExpectScopedTextAsync(window, "name", "Alex Morgan", token);
+            await ExpectScopedTextAsync(window, "email", "alex.second@example.test", token);
+            await ExpectScopedTextAsync(window, "telephone", "020 5550 0102", token);
+            string[] rowOrder = await ReadRowFieldOrderAsync(contacts, 1, token);
+            string[] detailsOrder = await ReadDetailsFieldOrderAsync(window, token);
+            Require(rowOrder.SequenceEqual(detailsOrder),
+                $"The row and selected details use different template field orders: row={string.Join(", ", rowOrder)}; details={string.Join(", ", detailsOrder)}.");
+            Console.WriteLine($"INFO shared template field order={string.Join(", ", rowOrder)}");
+            Console.WriteLine($"INFO second-row identity={selected.Identity}; visible-label-bounds={selected.Left},{selected.Top},{selected.Width},{selected.Height}");
+        });
+
+        await StepAsync("ListBox arrows, pages and check state", async () =>
+        {
+            await window.PressAsync(GubbTestKey.Space, token);
+            Require((await contacts.ReadRowAsync(1, "name", token)).Checked, "Space did not check the selected contact.");
+            await window.PressAsync(GubbTestKey.Down, token);
+            Require((await contacts.ReadStateAsync(token)).SelectedIndexes.SequenceEqual([2]), "Down did not select occurrence 2.");
+            await window.PressAsync(GubbTestKey.Up, token);
+            Require((await contacts.ReadStateAsync(token)).SelectedIndexes.SequenceEqual([1]), "Up did not restore occurrence 1.");
+            await window.PressAsync(GubbTestKey.PageDown, token);
+            int pageDownIndex = (await contacts.ReadStateAsync(token)).SelectedIndexes.Single();
+            Require(pageDownIndex > 1, $"PageDown did not advance selection: {pageDownIndex}.");
+            await window.PressAsync(GubbTestKey.PageUp, token);
+            Require((await contacts.ReadStateAsync(token)).SelectedIndexes.Single() < pageDownIndex,
+                "PageUp did not move selection back towards the start.");
+            GubbTestListBoxRowLocator second = await contacts.RowAsync(1, "email", token);
+            await contacts.ClickAsync(second, token);
+            Require((await contacts.ReadRowAsync(1, "name", token)).Checked, "The selected row lost its check state.");
+        });
+
+        await StepAsync("Edit Cancel leaves the selected contact unchanged", async () =>
+        {
+            GubbTestListBoxRow before = await contacts.ReadRowAsync(1, "name", token);
+            await window.PressAsync(GubbTestKey.Tab, token);
+            await window.ById("edit").ExpectFocusedAsync(token);
+            await window.PressAsync(GubbTestKey.Enter, token);
+            GubbTestDialog dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Edit contact", token);
+            await dialog.ById("email").ClickAsync(token);
+            await dialog.Window.PressChordAsync(GubbTestChord.ControlA, token);
+            await dialog.ById("email").TypeTextAsync("cancelled@example.test", token);
+            await dialog.PressAsync(GubbTestKey.Escape, token);
+            await dialog.WaitForRetirementAsync(token);
+            await ExpectScopedTextAsync(window, "email", "alex.second@example.test", token);
+            Require((await contacts.ReadRowAsync(1, "name", token)).LabelText == before.LabelText,
+                "Cancel changed the row's displayed name.");
+            Require((await contacts.ReadRowAsync(1, "email", token)).LabelText == "alex.second@example.test",
+                "Cancel changed the row's displayed email.");
+        });
+
+        await StepAsync("Edit Save updates both compiled card copies", async () =>
+        {
+            GubbTestListBoxRow before = await contacts.ReadRowAsync(1, "name", token);
+            await window.ById("edit").ExpectFocusedAsync(token);
+            await window.PressAsync(GubbTestKey.Enter, token);
+            GubbTestDialog dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Edit contact", token);
+            await ReplaceAsync(dialog, "name", "Zoe Morgan", token);
+            await ReplaceAsync(dialog, "email", "zoe.morgan@example.test", token);
+            await dialog.PressAsync(GubbTestKey.Enter, token);
+            await dialog.WaitForRetirementAsync(token);
+            await ExpectScopedTextAsync(window, "name", "Zoe Morgan", token);
+            await ExpectScopedTextAsync(window, "email", "zoe.morgan@example.test", token);
+            GubbTestListBoxRow after = await contacts.ReadRowAsync(1, "name", token);
+            Require(after.LabelText == "Zoe Morgan" && after.Identity == before.Identity,
+                "The row's compiled card copy did not update after Save.");
+            Require((await contacts.ReadRowAsync(0, "name", token)).LabelText == "Alex Morgan",
+                "Editing the second duplicate changed the first contact.");
+            Require((await contacts.ReadRowAsync(1, "name", token)).Checked,
+                "Editing the model lost the selected row check state.");
+        });
+
+        await StepAsync("Move retains the selected row identity and check", async () =>
+        {
+            GubbTestListBoxRow before = await contacts.ReadRowAsync(1, "name", token);
+            await window.ById("move").ClickAsync(token);
+            GubbTestListBoxState state = await contacts.ReadStateAsync(token);
+            Require(state.Count == 13 && state.SelectedIndexes.SequenceEqual([12]), $"Move state was {state}.");
+            GubbTestListBoxRow moved = await contacts.ReadRowAsync(12, "name", token);
+            Require(moved.Identity == before.Identity && moved.Selected && moved.Checked,
+                $"Move did not retain occurrence identity, selection and check: before={before}; after={moved}.");
+            await ClickVisibleNameRowAsync(contacts, token);
+            await window.PressAsync(GubbTestKey.End, token);
+            GubbTestListBoxRow after = await contacts.ReadRowAsync(12, "name", token);
+            Require(after.Identity == before.Identity && after.Selected && after.Checked,
+                $"Move did not retain occurrence identity, selection and check: before={before}; after={after}.");
+            GubbTestListBoxRowLocator endRow = await contacts.RowAsync(12, "name", token);
+            await contacts.ClickAsync(endRow, token);
+            await window.PressAsync(GubbTestKey.Home, token);
+            await window.PressAsync(GubbTestKey.Z, token);
+            Require((await contacts.ReadStateAsync(token)).SelectedIndexes.SequenceEqual([12]),
+                "Z type-ahead did not find the renamed Zoe row.");
+            await ExpectScopedTextAsync(window, "name", "Zoe Morgan", token);
+        });
+
+        await StepAsync("narrow resize keeps a visible clickable card Label", async () =>
+        {
+            GubbTestWindowGeometry before = await window.ReadGeometryAsync(token);
+            GubbTestWindowGeometry after = await window.ResizeRightEdgeAsync(before.ContentWidth - 140, token);
+            Require(after.Id == before.Id && after.Handle == before.Handle && after.ContentWidth < before.ContentWidth &&
+                after.Revision > before.Revision, $"Resize did not publish fresh geometry: before={before}; after={after}.");
+            GubbTestScopedLabelState? detailsName = await window.ReadScopedLabelAsync("selected-contact", "name", token);
+            GubbTestScopedLabelState? detailsEmail = await window.ReadScopedLabelAsync("selected-contact", "email", token);
+            Require(detailsName is { Visible: true, Text: "Zoe Morgan", Left: double nameLeft, Width: double nameWidth, Height: > 0 } &&
+                nameLeft >= 0 && nameLeft + nameWidth <= after.ContentWidth,
+                $"The selected name details were clipped or changed after resize: {detailsName}; geometry={after}.");
+            Require(detailsEmail is { Visible: true, Text: "zoe.morgan@example.test", Left: double emailLeft, Width: double emailWidth, Height: > 0 } &&
+                emailLeft >= 0 && emailLeft + emailWidth <= after.ContentWidth,
+                $"The selected email details were clipped or changed after resize: {detailsEmail}; geometry={after}.");
+            GubbTestListBoxRow row = await contacts.ReadRowAsync(12, "email", token);
+            Require(row.Visible && row.Width is > 0 && row.Height is > 0,
+                $"The email Label has no visible clipped area after resize: {row}.");
+            GubbTestListBoxRowLocator hit = await contacts.RowAsync(12, "email", token);
+            await contacts.ClickAsync(hit, token);
+            Require((await contacts.ReadStateAsync(token)).SelectedIndexes.SequenceEqual([12]),
+                "The visible clipped Label hit did not select its occurrence.");
+            await window.PressAsync(GubbTestKey.Home, token);
+            GubbTestListBoxRow first = await contacts.ReadRowAsync(0, "name", token);
+            Require(first.Visible && first.HitX is not null && first.HitY is not null,
+                $"Home did not reveal a clickable first row before removal: {first}.");
+        });
+
+        await StepAsync("Remove through empty and Add one contact back", async () =>
+        {
+            GubbTestListBoxState state = await contacts.ReadStateAsync(token);
+            while (state.Count > 0)
+            {
+                int previousCount = state.Count;
+                GubbTestListBoxRowLocator first = await contacts.RowAsync(0, "name", token);
+                await contacts.ClickAsync(first, token);
+                await window.ById("remove").ClickAsync(token);
+                state = await contacts.ReadStateAsync(token);
+                Require(state.Count == previousCount - 1,
+                    $"Remove did not decrease the source collection exactly once: {previousCount} -> {state.Count}.");
+                Require(state.SelectedIndexes.Count == 0,
+                    $"Selection after Remove was {state}.");
+            }
+            Require(state.SelectedIndexes.Count == 0, $"Empty ListBox retained selection: {state}.");
+            Require(await window.ReadScopedLabelAsync("selected-contact", "name", token) is null,
+                "The details card remained mounted after removing the last contact.");
+            await window.ById("edit").ExpectStateAsync(new GubbTestControlStateExpectation(Enabled: false), token);
+            await window.ById("add").ClickAsync(token);
+            state = await contacts.ReadStateAsync(token);
+            Require(state.Count == 1, $"Add did not repopulate the empty ListBox: {state}.");
+            GubbTestListBoxRowLocator row = await contacts.RowAsync(0, "name", token);
+            await contacts.ClickAsync(row, token);
+            await ExpectScopedTextAsync(window, "name", "New contact 1", token);
+        });
+
+        static async Task ReplaceAsync(GubbTestDialog dialog, string id, string value, CancellationToken token)
+        {
+            GubbTestElement field = dialog.ById(id);
+            await field.ClickAsync(token);
+            await dialog.Window.PressChordAsync(GubbTestChord.ControlA, token);
+            await field.TypeTextAsync(value, token);
+        }
+
+        static async Task ClickVisibleNameRowAsync(GubbTestListBox contacts, CancellationToken token)
+        {
+            GubbTestListBoxState state = await contacts.ReadStateAsync(token);
+            for (int index = 0; index < state.Count; index++)
+            {
+                GubbTestListBoxRow row = await contacts.ReadRowAsync(index, "name", token);
+                if (!row.Visible || row.HitX is null || row.HitY is null) continue;
+
+                GubbTestListBoxRowLocator locator = await contacts.RowAsync(index, "name", token);
+                await contacts.ClickAsync(locator, token);
+                return;
+            }
+
+            throw new InvalidOperationException("No visible clickable name Label was available to focus the ListBox.");
+        }
+
+        static async Task ExpectScopedTextAsync(GubbTestWindow window, string id, string text, CancellationToken token)
+        {
+            GubbTestScopedLabelState? label = await window.ReadScopedLabelAsync("selected-contact", id, token);
+            Require(label is { Visible: true } && label.Text == text, $"Expected scoped Label '{id}'='{text}', observed {label}.");
+        }
+
+        static async Task<string[]> ReadRowFieldOrderAsync(GubbTestListBox contacts, int index, CancellationToken token)
+        {
+            var fields = new List<(string Id, double Top)>();
+            foreach (string id in new[] { "name", "email", "telephone" })
+            {
+                GubbTestListBoxRow row = await contacts.ReadRowAsync(index, id, token);
+                Require(row.Top is double top && row.Height is > 0, $"Row field '{id}' has no visible vertical position: {row}.");
+                fields.Add((id, row.Top!.Value));
+            }
+            return fields.OrderBy(field => field.Top).Select(field => field.Id).ToArray();
+        }
+
+        static async Task<string[]> ReadDetailsFieldOrderAsync(GubbTestWindow window, CancellationToken token)
+        {
+            var fields = new List<(string Id, double Top)>();
+            foreach (string id in new[] { "name", "email", "telephone" })
+            {
+                GubbTestScopedLabelState? label = await window.ReadScopedLabelAsync("selected-contact", id, token);
+                Require(label is { Visible: true, Top: not null, Height: > 0 }, $"Details field '{id}' has no visible vertical position: {label}.");
+                fields.Add((id, label!.Top!.Value));
+            }
+            return fields.OrderBy(field => field.Top).Select(field => field.Id).ToArray();
+        }
+
+        static void Require(bool condition, string detail)
+        {
+            if (!condition) throw new InvalidOperationException(detail);
+        }
+
+        static async Task StepAsync(string name, Func<Task> action)
+        {
+            try
+            {
+                await action();
+                Console.WriteLine($"PASS {name}");
+            }
+            catch (Exception error)
+            {
+                throw new InvalidOperationException($"{name} failed: {error.Message}", error);
+            }
+        }
+    }
+}

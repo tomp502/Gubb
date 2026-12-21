@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
@@ -43,6 +44,268 @@ public sealed class CompiledLeafControlCoverageTests
         InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, description))!;
         Assert.That(error.Message, Does.Contain("one valid String model"));
     }
+
+    [Test]
+    public void Compiled_listbox_template_resolves_before_rows_exist_and_registry_keys_are_ordinal()
+    {
+        CompiledUiTemplate template = CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "name", tag: "label", properties:
+                [new("text-field", CompiledValue.From("Name"))])
+        ]));
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .RegisterTemplate("contacts.card", template);
+        Assert.Throws<ArgumentException>(() => registry.RegisterTemplate("contacts.card", template));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(TemplateListDescription("Name"), registry: registry);
+        ListBox list = UiNode.EnumerateAllElements(prepared.Instance).OfType<ListBox>().Single();
+        Assert.That(list.Items, Is.Empty);
+        var contacts = new ObservableCollection<string>();
+        using ListBoxBinding<string> binding = UiBinding.BindTemplateItems(list, contacts,
+            name => new Dictionary<string, string> { ["Name"] = name });
+        contacts.Add("Ada");
+        Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "Ada" }));
+
+        InvalidDataException missingField = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare(TemplateListDescription("Missing"), registry: registry))!;
+        Assert.That(missingField.Message, Does.Contain("contacts.card"));
+    }
+
+    [Test]
+    public void Compiled_listbox_template_reports_missing_registration_and_rejects_interactive_template_when_empty()
+    {
+        InvalidDataException missing = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare(TemplateListDescription("Name")))!;
+        Assert.That(missing.Message, Does.Contain("contacts"));
+        Assert.That(missing.Message, Does.Contain("contacts.card"));
+
+        CompiledUiTemplate interactive = CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("label", id: "name", tag: "label", properties:
+                [new("text-field", CompiledValue.From("Name"))]),
+            new CompiledNodeDefinition("button", id: "edit", tag: "button")
+        ]));
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .RegisterTemplate("contacts.card", interactive);
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare(TemplateListDescription("Name"), registry: registry))!;
+        Assert.That(error.Message, Does.Contain("contacts"));
+        Assert.That(error.Message, Does.Contain("contacts.card"));
+    }
+
+    [Test]
+    public void Compiled_template_resource_is_shared_by_list_and_host_and_applies_list_check_boxes()
+    {
+        const string resourceName = "Gubb.Tests.ContactCard.gubb";
+        CompiledUiTemplate template = CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "name", tag: "label", properties:
+                [new("text-field", CompiledValue.From("Name"))])
+        ]));
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
+        registry.RegisterTemplateResource(resourceName, template);
+        CompiledUiDescription description = ResourceTemplateHostDescription(resourceName);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+        ListBox list = prepared.Instance.Find<ListBox>("contacts")!;
+        UiElement details = prepared.Instance.Find<UiElement>("details")!;
+        Assert.That(list.CheckBoxes, Is.True);
+        Assert.That(list.AuthoredTemplateBinding!.Value.Template, Is.SameAs(template));
+        Assert.That(CompiledUiLoader.GetAuthoredTemplate(details), Is.SameAs(template));
+
+        var contacts = new ObservableCollection<string> { "Ada" };
+        using ListBoxBinding<string> items = UiBinding.BindTemplateItems(list, contacts,
+            name => new Dictionary<string, string> { ["Name"] = name });
+        var selected = new SelectedTemplateText("Grace");
+        using IDisposable detailBinding = UiBinding.BindTemplate(details, selected,
+            nameof(selected.Value), model => model.Value,
+            name => new Dictionary<string, string> { ["Name"] = name });
+        UiInstance firstCard = (UiInstance)details.InternalChildren.Single();
+        Assert.That(firstCard.Find<Label>("name")!.Text, Is.EqualTo("Grace"));
+
+        selected.Value = "Lin";
+        UiInstance replacementCard = (UiInstance)details.InternalChildren.Single();
+        Assert.That(replacementCard, Is.Not.SameAs(firstCard));
+        Assert.That(replacementCard.Find<Label>("name")!.Text, Is.EqualTo("Lin"));
+        selected.Value = null;
+        Assert.That(details.InternalChildren, Is.Empty);
+    }
+
+    [Test]
+    public void Compiled_template_resource_rejects_missing_resource_before_creating_controls()
+    {
+        int factoryCalls = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<ListBox>("listbox", _ => { factoryCalls++; return new ListBox(); });
+        CompiledUiDescription description = ResourceTemplateHostDescription("Gubb.Tests.Missing.gubb");
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare(description, registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("Missing.gubb"));
+        Assert.That(error.Message, Does.Contain("details"));
+        Assert.That(factoryCalls, Is.Zero);
+    }
+
+    [Test]
+    public void Compiled_data_only_component_resources_create_independent_owned_instances()
+    {
+        const string componentResource = "Gubb.Tests.SearchBox.gubb";
+        const string staticResource = "Gubb.Tests.StaticNotice.gubb";
+        CompiledUiTemplate component = CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("textbox", id: "query", tag: "input", properties:
+            [
+                new("component-property-value", CompiledValue.From("Text")),
+                new("component-property-placeholder", CompiledValue.From("Placeholder"))
+            ]),
+            new CompiledNodeDefinition("button", id: "submit", tag: "button",
+                properties: [new("component-action-click", CompiledValue.From("Search"))])
+        ]));
+        CompiledUiTemplate staticNotice = CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "notice", tag: "label", content: [CompiledContent.TextRun("Ready")])
+        ]));
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
+        registry.RegisterTemplateResource(componentResource, component);
+        registry.RegisterTemplateResource(staticResource, staticNotice);
+        CompiledUiDescription hostDescription = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content:
+                [CompiledContent.Child(1), CompiledContent.Child(2), CompiledContent.Child(3)]),
+            new CompiledNodeDefinition("element", id: "shipping", tag: "div",
+                properties: [new("component-resource", CompiledValue.From(componentResource))]),
+            new CompiledNodeDefinition("element", id: "billing", tag: "div",
+                properties: [new("component-resource", CompiledValue.From(componentResource))]),
+            new CompiledNodeDefinition("element", id: "notice", tag: "div",
+                properties: [new("component-resource", CompiledValue.From(staticResource))])
+        ]));
+
+        PreparedUi prepared = CompiledUiLoader.Prepare(hostDescription, registry: registry);
+        UiElement shipping = prepared.Instance.Find<UiElement>("shipping")!;
+        UiElement billing = prepared.Instance.Find<UiElement>("billing")!;
+        UiElement notice = prepared.Instance.Find<UiElement>("notice")!;
+        UiInstance shippingScope = shipping.Children.OfType<UiInstance>().Single();
+        UiInstance billingScope = billing.Children.OfType<UiInstance>().Single();
+        UiInstance noticeScope = notice.Children.OfType<UiInstance>().Single();
+
+        Assert.That(shippingScope, Is.Not.SameAs(billingScope));
+        Assert.That(shippingScope.Find<TextBox>("query"), Is.Not.Null);
+        Assert.That(billingScope.Find<TextBox>("query"), Is.Not.Null);
+        Assert.That(noticeScope.Find<Label>("notice")!.Text, Is.EqualTo("Ready"));
+
+        prepared.Dispose();
+
+        Assert.That(shippingScope.IsDisposed, Is.True);
+        Assert.That(billingScope.IsDisposed, Is.True);
+        Assert.That(noticeScope.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Compiled_template_resource_rejects_blank_logical_name_before_creating_controls()
+    {
+        int factoryCalls = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<ListBox>("listbox", _ => { factoryCalls++; return new ListBox(); });
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare(ResourceTemplateHostDescription(" "), registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("item-template-resource"));
+        Assert.That(factoryCalls, Is.Zero);
+    }
+
+    private static CompiledUiDescription ResourceTemplateHostDescription(string resourceName) => new(
+    [
+        new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+        new CompiledNodeDefinition("element", id: "details", tag: "div", properties:
+            [new("item-template-resource", CompiledValue.From(resourceName))]),
+        new CompiledNodeDefinition("listbox", id: "contacts", tag: "ul", properties:
+        [
+            new("model", CompiledValue.From("{\"items\":[],\"selectedIndex\":null}")),
+            new("item-template-resource", CompiledValue.From(resourceName)),
+            new("item-text", CompiledValue.From("Name")),
+            new("check-boxes", CompiledValue.From(true))
+        ])
+    ]);
+
+    private sealed class SelectedTemplateText(string? value) : System.ComponentModel.INotifyPropertyChanged
+    {
+        private string? _value = value;
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public string? Value
+        {
+            get => _value;
+            set
+            {
+                if (StringComparer.Ordinal.Equals(_value, value)) return;
+                _value = value;
+                PropertyChanged?.Invoke(this, new(nameof(Value)));
+            }
+        }
+    }
+
+    [Test]
+    public void Compiled_listbox_template_rejects_a_factory_that_binds_it_during_preparation()
+    {
+        CompiledUiTemplate template = CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "name", tag: "label", properties:
+                [new("text-field", CompiledValue.From("Name"))])
+        ]));
+        ListBox? createdList = null;
+        ListBoxBinding<string>? lateBinding = null;
+        var emptyContacts = new ObservableCollection<string>();
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .RegisterTemplate("contacts.card", template)
+            .UseControlFactory<ListBox>("listbox", _ => createdList = new ListBox())
+            .UseControlFactory<Rating>("rating", _ =>
+            {
+                lateBinding = UiBinding.BindTemplateItems(createdList!, emptyContacts,
+                    name => new Dictionary<string, string> { ["Name"] = name });
+                return new Rating();
+            });
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("listbox", id: "contacts", tag: "ul", properties:
+            [
+                new("model", CompiledValue.From("{\"items\":[],\"selectedIndex\":null}")),
+                new("item-template", CompiledValue.From("contacts.card")),
+                new("item-text", CompiledValue.From("Name"))
+            ]),
+            new CompiledNodeDefinition("rating", id: "trigger", tag: "div")
+        ]);
+
+        try
+        {
+            InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+                CompiledUiLoader.Prepare(description, registry: registry))!;
+            Assert.That(error.Message, Does.Contain("contacts"));
+            Assert.That(error.Message, Does.Contain("contacts.card"));
+        }
+        finally
+        {
+            lateBinding?.Dispose();
+        }
+    }
+
+    private static CompiledUiDescription TemplateListDescription(string primaryField) => new(
+    [
+        new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+        new CompiledNodeDefinition("listbox", id: "contacts", tag: "ul", properties:
+        [
+            new("model", CompiledValue.From("{\"items\":[],\"selectedIndex\":null}")),
+            new("item-template", CompiledValue.From("contacts.card")),
+            new("item-text", CompiledValue.From(primaryField))
+        ])
+    ]);
 
     [Test]
     public void Compiled_rating_applies_maximum_before_value_for_stock_and_derived_factories()

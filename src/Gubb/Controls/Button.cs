@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Gubb.Drawing;
 using Gubb.Assets;
 using Gubb.Hosting;
@@ -63,6 +64,8 @@ public class Button : Control
     private bool _frameworkDefaultActionCue;
     internal string? AuthoredMenuJson { get; set; }
     private EventHandler? _click;
+    private ICommand? _command;
+    private object? _commandParameter;
     private UiElement? _registeredInputFocusOwner;
     private Button? _registeredInputFocusTarget;
     internal event EventHandler? OwnerClick;
@@ -1019,6 +1022,29 @@ public class Button : Control
         remove { VerifyOwnerThread(); _click -= value; }
     }
 
+    /// <summary>Gets or sets the command invoked after an admitted click notification.</summary>
+    /// <remarks>The command is checked at activation time. Its availability does not change button input or focus.</remarks>
+    public ICommand? Command
+    {
+        get { VerifyOwnerThread(); return _command; }
+        set
+        {
+            VerifyOwnerThread();
+            _command = value;
+        }
+    }
+
+    /// <summary>Gets or sets the parameter passed to <see cref="Command"/>.</summary>
+    public object? CommandParameter
+    {
+        get { VerifyOwnerThread(); return _commandParameter; }
+        set
+        {
+            VerifyOwnerThread();
+            _commandParameter = value;
+        }
+    }
+
     private string? EffectiveFontFamily => TryGetEffectiveStyle(StyleProperties.FontFamily, out var family) ? family.Value : null;
     private FontWeight EffectiveFontWeight => TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal;
 
@@ -1061,6 +1087,8 @@ public class Button : Control
             throw new NotSupportedException("Button controls can contain text runs only.");
     }
 
+    internal virtual bool SuppressCaptionDrawing => false;
+
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
         CaptureDrawingCore(context, captureChoiceArtwork: true);
 
@@ -1071,7 +1099,7 @@ public class Button : Control
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font) ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
-        string caption = DisplayCaption(GetPlainTextContent());
+        string caption = SuppressCaptionDrawing ? string.Empty : DisplayCaption(GetPlainTextContent());
         ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(foreground);
         CapturedIcon? icon = _icon is not null && !IsTreeDisclosure && leadingArtwork is null ? _icon.Capture(foreground) : null;
         bool reserveIconSlot = _reserveIconSlot || icon is not null;
@@ -1084,8 +1112,8 @@ public class Button : Control
         CapturedIcon? buttonArtworkImage = null;
         bool hasButtonArtworkStyle = TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage,
             out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
-        bool usesButtonArtwork = HasClass(ButtonArtworkRoleClassName) ||
-            hasButtonArtworkStyle && buttonArtworkStyle.Source.Origin != StyleOrigin.Initial;
+        bool usesButtonArtwork = !SuppressCaptionDrawing && (HasClass(ButtonArtworkRoleClassName) ||
+            hasButtonArtworkStyle && buttonArtworkStyle.Source.Origin != StyleOrigin.Initial);
         if (usesButtonArtwork && hasButtonArtworkStyle && buttonArtworkStyle.Value is { } artwork)
             buttonArtworkImage = artwork.Capture(foreground);
         return new ButtonDrawing(caption, foreground, fontSize,
@@ -1141,6 +1169,7 @@ public class Button : Control
         {
             OwnerClick?.Invoke(this, EventArgs.Empty);
             OnClick(EventArgs.Empty);
+            ExecuteCurrentCommand();
             completed = true;
         }
         finally { dispatched?.Invoke(this, dispatchId, completed); }
@@ -1154,6 +1183,22 @@ public class Button : Control
     {
         ArgumentNullException.ThrowIfNull(args);
         _click?.Invoke(this, args);
+    }
+
+    private void ExecuteCurrentCommand()
+    {
+        if (IsDisposed) return;
+
+        ICommand? command = _command;
+        if (command is null) return;
+
+        object? parameter = _commandParameter;
+        if (!command.CanExecute(parameter)) return;
+
+        if (IsDisposed || !ReferenceEquals(_command, command) ||
+            !ReferenceEquals(_commandParameter, parameter)) return;
+
+        command.Execute(parameter);
     }
 
     internal void Cancel() => Release(activate: false);
@@ -1177,6 +1222,8 @@ public class Button : Control
         finally
         {
             _click = null;
+            _command = null;
+            _commandParameter = null;
             OwnerClick = null;
             ClickDispatching = null;
             ClickDispatched = null;

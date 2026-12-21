@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbContactsPlatform Condition="'$(Configuration)' == 'WaylandDebug'">Wayland</GubbContactsPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <GubbContactsPlatform Condition="'$(GubbContactsPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbContactsPlatform>
+    <GubbContactsPlatform Condition="'$(GubbContactsPlatform)' == ''">Wayland</GubbContactsPlatform>
+    <TargetFramework Condition="'$(GubbContactsPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbContactsPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore"
+          Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion explicitly to a matched package containing the compiled template APIs." />
+  </Target>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbContactsPlatform)' == 'Win32'">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbContactsPlatform)' == 'Wayland'">
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbContactsPlatform)' == 'Win32'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbContactsPlatform)' == 'Wayland'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
+    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.Contacts.Form.gubb" BindingClass="Gubb.Contacts.ContactsFormBindings" />
+    <GubbForm Include="EditForm.html" OutputFile="EditForm.gubb" ResourceName="Gubb.Contacts.EditForm.gubb" BindingClass="Gubb.Contacts.EditFormBindings" />
+    <GubbForm Include="ContactCard.html" OutputFile="ContactCard.gubb" ResourceName="Gubb.Contacts.ContactCard.gubb" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.Contacts.Form.gubb" BindingClass="Gubb.Contacts.ContactsFormBindings" />
+    <GubbStarterForm Include="EditForm.html" OutputFile="EditForm.gubb" ResourceName="Gubb.Contacts.EditForm.gubb" BindingClass="Gubb.Contacts.EditFormBindings" />
+    <GubbStarterForm Include="ContactCard.html" OutputFile="ContactCard.gubb" ResourceName="Gubb.Contacts.ContactCard.gubb" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
+</Project>

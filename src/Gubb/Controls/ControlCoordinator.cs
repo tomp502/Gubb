@@ -615,7 +615,8 @@ internal sealed class ControlCoordinator : IDisposable
             for (int i = drawOrder.Count - 1; i >= 0; i--)
             {
                 UiElement candidate = drawOrder[i];
-                if (!layout.TryGetDisplayBounds(candidate, out LayoutBox box) || !layout.TryGetClip(candidate, out LogicalBounds candidateClip) ||
+                if (UiElement.IsPassiveInputDescendant(candidate) ||
+                    !layout.TryGetDisplayBounds(candidate, out LayoutBox box) || !layout.TryGetClip(candidate, out LogicalBounds candidateClip) ||
                     !box.BorderBox.Contains(x, y) || !candidateClip.Contains(x, y) ||
                     !IsCurrentDragElementEligible(candidate)) continue;
                 element = candidate; bounds = box.BorderBox; clip = candidateClip; return true;
@@ -627,7 +628,7 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 ControlPlacement placement = _placements[i];
                 Control candidate = placement.Control;
-                if (!placement.Bounds.Contains(x, y) || !placement.Clip.Contains(x, y) ||
+                if (UiElement.IsPassiveInputDescendant(candidate) || !placement.Bounds.Contains(x, y) || !placement.Clip.Contains(x, y) ||
                     !IsCurrentDragElementEligible(candidate)) continue;
                 element = candidate; bounds = placement.Bounds; clip = placement.Clip; return true;
             }
@@ -8998,7 +8999,8 @@ internal sealed class ControlCoordinator : IDisposable
                 layout.TryGetDisplayBounds(element, out LayoutBox inlineBox) &&
                 FindInlineHoverOwner(layout, preparedInline, inlineBox.ContentBox.X, inlineBox.ContentBox.Y, x, y) is { } preparedTarget)
                 return preparedTarget;
-            if (candidate is { ExcludeFromPointerSelfHit: false } && IsCurrentHoverElement(candidate) && IsVisible(candidate) &&
+            if (candidate is { ExcludeFromPointerSelfHit: false } && !UiElement.IsPassiveInputDescendant(candidate) &&
+                IsCurrentHoverElement(candidate) && IsVisible(candidate) &&
                 layout.TryGetDisplayBounds(candidate, out LayoutBox display) && display.BorderBox.Contains(x, y) &&
                 layout.TryGetClip(candidate, out LogicalBounds candidateClip) && candidateClip.Contains(x, y)) return candidate;
         }
@@ -9011,7 +9013,7 @@ internal sealed class ControlCoordinator : IDisposable
         for (int ownerIndex = inline.Owners.Count - 1; ownerIndex > 0; ownerIndex--)
         {
             UiElement owner = inline.Owners[ownerIndex];
-            if (!IsCurrentHoverElement(owner) || !IsVisible(owner) ||
+            if (UiElement.IsPassiveInputDescendant(owner) || !IsCurrentHoverElement(owner) || !IsVisible(owner) ||
                 !layout.TryGetClip(owner, out LogicalBounds clip) || !clip.Contains(x, y) ||
                 !inline.Text.Fragments.TryGetValue(ownerIndex, out IReadOnlyList<LogicalBounds>? fragments)) continue;
             if (fragments.Any(fragment => LayoutBox.Shift(fragment, originX, originY).Contains(x, y))) return owner;
@@ -9374,6 +9376,7 @@ internal sealed class ControlCoordinator : IDisposable
         for (var i = _placements.Count - 1; i >= 0; i--)
         {
             Control control = _placements[i].Control;
+            if (UiElement.IsPassiveInputDescendant(control)) continue;
             if (!IsVisibleForInput(control) || !_placements[i].Bounds.Contains(x, y) || !_placements[i].Clip.Contains(x, y)) continue;
             if (pointerAction && !control.IsPrimaryActionHitTarget) continue;
             return control;
@@ -9392,6 +9395,7 @@ internal sealed class ControlCoordinator : IDisposable
             {
                 LayoutPaintEntry entry = layout.PaintOrder[index];
                 if (entry.Element is not { } candidate || ReferenceEquals(candidate, _root) ||
+                    UiElement.IsPassiveInputDescendant(candidate) ||
                     entry.ContentOnly && candidate is not Control ||
                     !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) || !IsVisible(candidate) ||
                     !layout.TryGetClip(candidate, out LogicalBounds clip) || !clip.Contains(x, y)) continue;

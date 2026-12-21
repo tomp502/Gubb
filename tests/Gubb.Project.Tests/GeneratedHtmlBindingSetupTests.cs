@@ -69,6 +69,116 @@ public sealed class GeneratedHtmlBindingSetupTests
         """;
 
     [Test]
+    public void Generated_library_component_binding_attaches_and_disposes_its_typed_descriptor()
+    {
+        using var directory = new TemporaryDirectory();
+        string htmlPath = Path.Combine(directory.Path, "rating.html");
+        const string source = "<div id=\"form\" data-gubb-model=\"Samples.Model\"><div id=\"rating\" data-gubb-component=\"sample.observable-rating\" data-gubb-bind-value=\"Count\"></div></div>";
+        File.WriteAllText(htmlPath, source);
+        var declarations = new GubbComponentDeclarations(
+        [new("sample.observable-rating", "Example", "Samples.ObservableRatingLike", [], [new("Value", "ValueProperty")])]);
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = HtmlUiCompiler.CompileRelativeHtmlFile(htmlPath, "rating.html",
+            includeSourceMap: false, projectRoot: directory.Path, bindings: observed => plan = observed,
+            componentDeclarations: declarations).Description;
+        string generated = plan!.GenerateCSharp("Samples.ComponentBindings");
+        const string componentModelSource = """
+            using System;
+            using System.ComponentModel;
+            using Gubb.Controls;
+            using Gubb.Ui;
+            namespace Samples
+            {
+                public sealed class Model : INotifyPropertyChanged
+                {
+                    private int _count = 3;
+                    public event PropertyChangedEventHandler? PropertyChanged;
+                    public int Count
+                    {
+                        get => _count;
+                        set
+                        {
+                            if (_count == value) return;
+                            _count = value;
+                            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Count)));
+                        }
+                    }
+                }
+                public sealed class ObservableRatingLike : UiElement
+                {
+                    private int _value;
+                    private long _revision;
+                    private Action? _changed;
+                    public int Value
+                    {
+                        get => _value;
+                        set
+                        {
+                            if (_value == value) return;
+                            _value = value;
+                            _revision++;
+                            _changed?.Invoke();
+                        }
+                    }
+                    public int ListenerCount => _changed?.GetInvocationList().Length ?? 0;
+                    public static UiBindingProperty<ObservableRatingLike, int> ValueProperty { get; } = new(
+                        nameof(Value), target => target.Value, (target, value) => target.Value = value,
+                        target => target._revision, (target, changed) => target.Subscribe(changed));
+                    private IDisposable Subscribe(Action changed)
+                    {
+                        _changed += changed;
+                        return new ValueSubscription(this, changed);
+                    }
+                    private sealed class ValueSubscription(ObservableRatingLike target, Action changed) : IDisposable
+                    {
+                        private ObservableRatingLike? _target = target;
+                        public void Dispose()
+                        {
+                            ObservableRatingLike? current = _target;
+                            _target = null;
+                            if (current is not null) current._changed -= changed;
+                        }
+                    }
+                }
+            }
+            """;
+
+        CSharpCompilation compilation = CreateCompilation(generated, componentModelSource);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult emitted = compilation.Emit(image);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+            emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        image.Position = 0;
+        Assembly generatedAssembly = Assembly.Load(image.ToArray());
+        Type modelType = generatedAssembly.GetType("Samples.Model", throwOnError: true)!;
+        Type controlType = generatedAssembly.GetType("Samples.ObservableRatingLike", throwOnError: true)!;
+        Type bindingType = generatedAssembly.GetType("Samples.ComponentBindings", throwOnError: true)!;
+        MethodInfo attachMethod = bindingType.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+        object model = Activator.CreateInstance(modelType)!;
+        var registration = new CompiledComponentRegistration("sample.observable-rating",
+            () => (UiElement)Activator.CreateInstance(controlType)!);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description,
+            registry: CompiledUiRegistry.CreateDefault().RegisterComponent(registration));
+        UiElement target = prepared.Instance.Find<UiElement>("rating")!;
+        Assert.That(target.GetType(), Is.EqualTo(controlType));
+
+        using (var attachment = (IDisposable)attachMethod.Invoke(null, [prepared.Instance, model])!)
+        {
+            Assert.That(controlType.GetProperty("Value")!.GetValue(target), Is.EqualTo(3));
+            Assert.That(controlType.GetProperty("ListenerCount")!.GetValue(target), Is.EqualTo(1));
+            controlType.GetProperty("Value")!.SetValue(target, 12);
+            Assert.That(modelType.GetProperty("Count")!.GetValue(model), Is.EqualTo(12));
+        }
+
+        Assert.That(controlType.GetProperty("ListenerCount")!.GetValue(target), Is.Zero);
+        controlType.GetProperty("Value")!.SetValue(target, 20);
+        modelType.GetProperty("Count")!.SetValue(model, 30);
+        Assert.That(controlType.GetProperty("Value")!.GetValue(target), Is.EqualTo(20));
+        Assert.That(modelType.GetProperty("Count")!.GetValue(model), Is.EqualTo(30));
+    }
+
+    [Test]
     public void Generated_fault_callback_reports_partial_draft_failure_with_metadata()
     {
         using PreparedUi prepared = PrepareShippingBilling(out string generated);
@@ -125,6 +235,344 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assert.That(faults, Has.Count.EqualTo(2));
         Assert.That(faults[1].Direction, Is.EqualTo(UiBindingFaultDirection.ModelToTarget));
         ((IDisposable)attachment).Dispose();
+    }
+
+    [Test]
+    public void Generated_command_bindings_clear_the_old_command_and_parameter_when_detached()
+    {
+        const string html = "<div id=\"form\" data-gubb-model=\"Samples.CommandModel\"><button id=\"action\" data-gubb-bind-command=\"SaveCommand\" data-gubb-bind-command-parameter=\"Parameter\">Save</button></div>";
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = HtmlUiCompiler.CompileWithBindings(html, "command.html", includeSourceMap: false,
+            bindings: observed => plan = observed);
+        string generated = plan!.GenerateCSharp("Samples.CommandBindings");
+        const string modelSource = """
+            using System;
+            using System.ComponentModel;
+            using System.Windows.Input;
+            namespace Samples;
+            public sealed class SaveCommand : ICommand
+            {
+                public event EventHandler? CanExecuteChanged;
+                public bool CanExecute(object? parameter) => true;
+                public void Execute(object? parameter) { }
+            }
+            public sealed class CommandModel : INotifyPropertyChanged
+            {
+                public event PropertyChangedEventHandler? PropertyChanged;
+                public ICommand SaveCommand { get; } = new SaveCommand();
+                public object Parameter { get; } = new object();
+            }
+            """;
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image);
+        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+        image.Position = 0;
+        Assembly assembly = Assembly.Load(image.ToArray());
+        Type modelType = assembly.GetType("Samples.CommandModel", throwOnError: true)!;
+        Type bindings = assembly.GetType("Samples.CommandBindings", throwOnError: true)!;
+        object model = Activator.CreateInstance(modelType)!;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+        Button button = prepared.Instance.Find<Button>("action")!;
+        MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+
+        IDisposable lifetime = (IDisposable)Invoke(attach, null, prepared.Instance, model)!;
+        Assert.That(button.Command, Is.SameAs(modelType.GetProperty("SaveCommand")!.GetValue(model)));
+        Assert.That(button.CommandParameter, Is.SameAs(modelType.GetProperty("Parameter")!.GetValue(model)));
+
+        lifetime.Dispose();
+
+        Assert.That(button.Command, Is.Null);
+        Assert.That(button.CommandParameter, Is.Null);
+
+        IDisposable replacementLifetime = (IDisposable)Invoke(attach, null, prepared.Instance, model)!;
+        var imperativeCommand = new TestCommand();
+        object imperativeParameter = new();
+        button.Command = imperativeCommand;
+        button.CommandParameter = imperativeParameter;
+        replacementLifetime.Dispose();
+
+        Assert.That(button.Command, Is.SameAs(imperativeCommand));
+        Assert.That(button.CommandParameter, Is.SameAs(imperativeParameter));
+    }
+
+    [Test]
+    public void Generated_template_bindings_replace_nonempty_models_and_clear_rows_on_detach()
+    {
+        CompiledUiDescription templateDescription = new(
+        [
+            new CompiledNodeDefinition("element", id: "card", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "name", tag: "label", properties: [new CompiledPropertyValue("text-field", CompiledValue.From("Name"))])
+        ]);
+        CompiledUiTemplate template = CompiledUiLoader.LoadTemplate(templateDescription);
+        var registry = CompiledUiRegistry.CreateDefault();
+        registry.RegisterTemplateResource("Samples.ContactCard", template);
+        const string html = "<div id=\"form\" data-gubb-model=\"Samples.ContactsModel\"><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"ContactCard.gubb\" data-gubb-item-text=\"Name\" data-gubb-bind-items=\"Contacts\" data-gubb-bind-selected-item=\"SelectedContact\"></ul><div id=\"details\" data-gubb-src=\"ContactCard.gubb\" data-gubb-bind-item=\"SelectedContact\"></div></div>";
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = HtmlUiCompiler.CompileWithBindings(html, "contacts.html", includeSourceMap: false,
+            bindings: value => plan = value,
+            resolveAsset: (_, _) => ("Samples.ContactCard", templateDescription));
+        string generated = plan!.GenerateCSharp("Samples.ContactsBindings");
+        const string modelSource = """
+            using System.Collections.ObjectModel;
+            using System.ComponentModel;
+            namespace Samples;
+            public sealed class Contact(string name)
+            {
+                public string Name => name == "fail" ? throw new System.InvalidOperationException("projection failed") : name;
+            }
+            public sealed class ContactsModel : INotifyPropertyChanged
+            {
+                private Contact? _selected;
+                public ObservableCollection<Contact> Contacts { get; } = new();
+                public Contact? SelectedContact { get => _selected; set { _selected = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedContact))); } }
+                public event PropertyChangedEventHandler? PropertyChanged;
+            }
+            """;
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image);
+        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
+        image.Position = 0;
+        Assembly assembly = Assembly.Load(image.ToArray());
+        Type modelType = assembly.GetType("Samples.ContactsModel", throwOnError: true)!;
+        Type bindings = assembly.GetType("Samples.ContactsBindings", throwOnError: true)!;
+        object model = Activator.CreateInstance(modelType)!;
+        AddContact(model, "Contacts", "Old one");
+        AddContact(model, "Contacts", "Old two");
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+        ListBox list = prepared.Instance.Find<ListBox>("contacts")!;
+        MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "AttachReplaceable" && method.GetParameters().Length == 2);
+        object lifetime = Invoke(attach, null, prepared.Instance, model)!;
+        Assert.That(list.Items.Count, Is.EqualTo(2));
+
+        object replacement = Activator.CreateInstance(modelType)!;
+        AddContact(replacement, "Contacts", "New one");
+        Assert.That(Invoke(lifetime.GetType().GetMethod("TryReplaceModel")!, lifetime, replacement), Is.EqualTo(true));
+        Assert.That(list.Items.Count, Is.EqualTo(1));
+        AddContact(model, "Contacts", "Old three");
+        Assert.That(list.Items.Count, Is.EqualTo(1), "retired collection must not write through to the ListBox");
+        AddContact(replacement, "Contacts", "New two");
+        Assert.That(list.Items.Count, Is.EqualTo(2));
+
+        ((IDisposable)lifetime).Dispose();
+        Assert.That(list.Items, Is.Empty, "generated attachment owns and clears its displayed rows after detaching selection and collection subscriptions");
+        object failedModel = Activator.CreateInstance(modelType)!;
+        IDisposable failedLifetime = (IDisposable)Invoke(attach, null, prepared.Instance, failedModel)!;
+        TargetInvocationException failure = Assert.Throws<TargetInvocationException>(
+            () => AddContact(failedModel, "Contacts", "fail"))!;
+        Assert.That(failure.InnerException, Is.TypeOf<InvalidOperationException>());
+        list.ClearItems();
+        var replacementRow = new ListItem("Replacement");
+        list.AddItem(replacementRow);
+        failedLifetime.Dispose();
+
+        Assert.That(list.Items, Is.EqualTo(new[] { replacementRow }));
+    }
+
+    [Test]
+    public void Rejected_generated_template_binding_preserves_existing_rows_and_selection()
+    {
+        CompiledUiDescription templateDescription = new(
+        [
+            new CompiledNodeDefinition("element", id: "card", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "name", tag: "label", properties: [new CompiledPropertyValue("text-field", CompiledValue.From("Name"))])
+        ]);
+        var registry = CompiledUiRegistry.CreateDefault();
+        registry.RegisterTemplateResource("Samples.ContactCard", CompiledUiLoader.LoadTemplate(templateDescription));
+        const string html = "<div id=\"form\" data-gubb-model=\"Samples.Model\"><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"ContactCard.gubb\" data-gubb-item-text=\"Name\" data-gubb-bind-items=\"Contacts\"></ul></div>";
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = HtmlUiCompiler.CompileWithBindings(html, "contacts.html", includeSourceMap: false,
+            bindings: value => plan = value,
+            resolveAsset: (_, _) => ("Samples.ContactCard", templateDescription));
+        string generated = plan!.GenerateCSharp("Samples.Bindings");
+        const string modelSource = "namespace Samples; public sealed class Contact { public string Name { get; set; } = string.Empty; } public sealed class Model { public System.Collections.ObjectModel.ObservableCollection<Contact> Contacts { get; } = new(); }";
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image);
+        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        image.Position = 0;
+        Type bindings = Assembly.Load(image.ToArray()).GetType("Samples.Bindings", throwOnError: true)!;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+        ListBox list = prepared.Instance.Find<ListBox>("contacts")!;
+        var retained = new ListItem("Keep me");
+        list.AddItem(retained);
+        list.SelectedItem = retained;
+
+        MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+        var error = Assert.Throws<TargetInvocationException>(() => attach.Invoke(null, [prepared.Instance, Activator.CreateInstance(
+            Assembly.GetAssembly(bindings)!.GetType("Samples.Model", throwOnError: true)!)!]));
+        Assert.That(error!.InnerException, Is.TypeOf<InvalidOperationException>());
+        Assert.That(list.Items, Is.EqualTo(new[] { retained }));
+        Assert.That(list.SelectedItem, Is.SameAs(retained));
+    }
+
+    [Test]
+    public void Generated_template_draft_options_distinguish_exports_on_one_host()
+    {
+        const string componentHtml = "<div id=\"card\" data-gubb-template=\"true\"><input id=\"street\" type=\"text\" data-gubb-property-value=\"Street\" /><input id=\"postcode\" type=\"text\" data-gubb-property-value=\"Postcode\" /></div>";
+        CompiledUiDescription component = HtmlUiCompiler.Compile(componentHtml, "Address.gubb", includeSourceMap: false);
+        const string consumer = "<div id=\"form\" data-gubb-model=\"Samples.AddressModel\"><div id=\"address\" data-gubb-src=\"Address.gubb\" data-gubb-bind-street=\"Street\" data-gubb-bind-postcode=\"Postcode\"></div></div>";
+        HtmlBindingPlan? plan = null;
+        _ = HtmlUiCompiler.CompileWithBindings(consumer, "Form.html", includeSourceMap: false,
+            bindings: value => plan = value,
+            resolveAsset: (_, _) => ("Forms.Address", component));
+
+        string generated = plan!.GenerateCSharp("Samples.AddressBindings");
+        const string modelSource = "using System.ComponentModel; namespace Samples; public sealed class AddressModel : INotifyPropertyChanged { public string Street { get; set; } = string.Empty; public string Postcode { get; set; } = string.Empty; public event PropertyChangedEventHandler? PropertyChanged; }";
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image);
+
+        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine,
+            result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+    }
+
+    [Test]
+    public void Generated_standalone_component_exports_bind_properties_and_command()
+    {
+        const string componentHtml = "<div id=\"search-root\" data-gubb-template=\"true\"><input id=\"internal-query-v2\" type=\"text\" data-gubb-property-value=\"Text\" data-gubb-property-placeholder=\"Hint\" /><button id=\"internal-search\" data-gubb-action-click=\"Search\">Search</button></div>";
+        CompiledUiDescription componentDescription = HtmlUiCompiler.CompileWithBindings(componentHtml, "SearchBox.html", includeSourceMap: false,
+            bindings: null);
+        var duplicateValueExport = new CompiledUiDescription(componentDescription.Nodes.Append(
+            new CompiledNodeDefinition("textbox", id: "another-private-input",
+                properties: [new("component-property-value", CompiledValue.From("Text"))])).ToArray());
+        Assert.That(HtmlBindingPlan.TryResolveTemplateExport(duplicateValueExport, "text", out _, out _), Is.False);
+        Assert.That(HtmlBindingPlan.TryResolveTemplateExport(componentDescription, "search--now", out _, out _), Is.False);
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithBindings(
+            "<div id=\"form\" data-gubb-model=\"Samples.SearchModel\"><div id=\"search\" data-gubb-src=\"SearchBox.gubb\" data-gubb-bind-text=\"Query\"></div></div>",
+            "missing-action.html", includeSourceMap: false, bindings: null, resolveAsset: (_, _) => ("Samples.SearchBox", componentDescription)));
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithBindings(
+            "<div id=\"form\" data-gubb-model=\"Samples.SearchModel\"><div id=\"search\" data-gubb-src=\"SearchBox.gubb\" data-gubb-bind-delete=\"DeleteCommand\" data-gubb-bind-search=\"SearchCommand\"></div></div>",
+            "unknown-export.html", includeSourceMap: false, bindings: null, resolveAsset: (_, _) => ("Samples.SearchBox", componentDescription)));
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithBindings(
+            "<div id=\"search\" data-gubb-src=\"SearchBox.gubb\"></div>",
+            "unbound-action.html", includeSourceMap: false, bindings: null, resolveAsset: (_, _) => ("Samples.SearchBox", componentDescription)));
+        const string html = "<div id=\"form\" data-gubb-model=\"Samples.SearchModel\"><div id=\"search\" data-gubb-src=\"SearchBox.gubb\" data-gubb-bind-text=\"Query\" data-gubb-bind-hint=\"Hint\" data-gubb-bind-search=\"SearchCommand\"></div><div id=\"other-search\" data-gubb-src=\"SearchBox.gubb\" data-gubb-bind-text=\"OtherQuery\" data-gubb-bind-hint=\"OtherHint\" data-gubb-bind-search=\"OtherCommand\"></div></div>";
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = HtmlUiCompiler.CompileWithBindings(html, "consumer.html", includeSourceMap: false,
+            bindings: value => plan = value,
+            resolveAsset: (_, _) => ("Samples.SearchBox", componentDescription));
+        var formBindings = new FormBindings("Samples.SearchModel", new("consumer.html", 1, 1),
+        [
+            new("search", "text", "Query", "default", new("consumer.html", 1, 1)),
+            new("search", "hint", "Hint", "default", new("consumer.html", 1, 1)),
+            new("search", "search", "SearchCommand", "default", new("consumer.html", 1, 1)),
+            new("other-search", "text", "OtherQuery", "default", new("consumer.html", 1, 1)),
+            new("other-search", "hint", "OtherHint", "default", new("consumer.html", 1, 1)),
+            new("other-search", "search", "OtherCommand", "default", new("consumer.html", 1, 1))
+        ]);
+        HtmlBindingPlan externalPlan = FormBuildResult.CreateBindingPlan(description, formBindings,
+            resolveComponentResource: resource => resource == "Samples.SearchBox" ? componentDescription : null);
+        using var resultReport = new MemoryStream();
+        new FormBuildResult([], formBindings).Write(resultReport, description);
+        Assert.That(resultReport.Length, Is.GreaterThan(0));
+        var missingActionBindings = formBindings with
+        {
+            Declarations = formBindings.Declarations.Where(binding => binding.Slot != "search").ToArray()
+        };
+        Assert.Throws<HtmlCompilationException>(() => FormBuildResult.CreateBindingPlan(description, missingActionBindings,
+            resolveComponentResource: resource => resource == "Samples.SearchBox" ? componentDescription : null));
+        var explicitOneWayBindings = formBindings with
+        {
+            Declarations = formBindings.Declarations.Where(binding => binding.Slot != "text")
+                .Append(new FormBinding("search", "text", "Query", "one-way", new("consumer.html", 1, 1)))
+                .Where(binding => binding.TargetId != "other-search" || binding.Slot != "text").ToArray()
+        };
+        Assert.DoesNotThrow(() => FormBuildResult.CreateBindingPlan(description, explicitOneWayBindings,
+            resolveComponentResource: resource => resource == "Samples.SearchBox" ? componentDescription : null));
+        Assert.That(plan, Is.Not.Null);
+        string generated = externalPlan.GenerateCSharp("Samples.SearchBindings");
+        const string modelSource = """
+            using System;
+            using System.ComponentModel;
+            using System.Windows.Input;
+            namespace Samples;
+            public sealed class SearchCommand : ICommand
+            {
+                public int Calls { get; private set; }
+                public event EventHandler? CanExecuteChanged;
+                public bool CanExecute(object? parameter) => true;
+                public void Execute(object? parameter) => Calls++;
+            }
+            public sealed class SearchModel : INotifyPropertyChanged
+            {
+                private string _query = "initial", _hint = "Find";
+                private string _otherQuery = "another", _otherHint = "Other";
+                public event PropertyChangedEventHandler? PropertyChanged;
+                public string Query { get => _query; set { _query = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Query))); } }
+                public string Hint { get => _hint; set { _hint = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Hint))); } }
+                public string OtherQuery { get => _otherQuery; set { _otherQuery = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OtherQuery))); } }
+                public string OtherHint { get => _otherHint; set { _otherHint = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OtherHint))); } }
+                public SearchCommand SearchCommand { get; } = new();
+                public SearchCommand OtherCommand { get; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image);
+        Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        image.Position = 0;
+        Assembly assembly = Assembly.Load(image.ToArray());
+        Type modelType = assembly.GetType("Samples.SearchModel", throwOnError: true)!;
+        Type bindings = assembly.GetType("Samples.SearchBindings", throwOnError: true)!;
+        object model = Activator.CreateInstance(modelType)!;
+        var registry = CompiledUiRegistry.CreateDefault();
+        registry.RegisterTemplateResource("Samples.SearchBox", CompiledUiLoader.LoadTemplate(componentDescription));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+        UiElement host = prepared.Instance.Find<UiElement>("search")!;
+        UiInstance component = host.Children.OfType<UiInstance>().Single();
+        TextBox query = component.Find<TextBox>("internal-query-v2")!;
+        Button search = component.Find<Button>("internal-search")!;
+        UiElement otherHost = prepared.Instance.Find<UiElement>("other-search")!;
+        UiInstance otherComponent = otherHost.Children.OfType<UiInstance>().Single();
+        TextBox otherQuery = otherComponent.Find<TextBox>("internal-query-v2")!;
+        Button otherSearch = otherComponent.Find<Button>("internal-search")!;
+        MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+        using ((IDisposable)attach.Invoke(null, [prepared.Instance, model])!)
+        {
+            Assert.That(query.Text, Is.EqualTo("initial"));
+            Assert.That(query.Placeholder, Is.EqualTo("Find"));
+            Assert.That(otherQuery.Text, Is.EqualTo("another"));
+            Assert.That(otherQuery.Placeholder, Is.EqualTo("Other"));
+            query.Text = "typed";
+            Assert.That(modelType.GetProperty("Query")!.GetValue(model), Is.EqualTo("typed"));
+            Assert.That(modelType.GetProperty("OtherQuery")!.GetValue(model), Is.EqualTo("another"));
+            otherQuery.Text = "second";
+            Assert.That(modelType.GetProperty("OtherQuery")!.GetValue(model), Is.EqualTo("second"));
+            modelType.GetProperty("Hint")!.SetValue(model, "Search now");
+            Assert.That(query.Placeholder, Is.EqualTo("Search now"));
+            search.Command!.Execute(null);
+            Assert.That(modelType.GetProperty("SearchCommand")!.GetValue(model)!.GetType().GetProperty("Calls")!.GetValue(modelType.GetProperty("SearchCommand")!.GetValue(model)), Is.EqualTo(1));
+            Assert.That(otherSearch.Command, Is.SameAs(modelType.GetProperty("OtherCommand")!.GetValue(model)));
+        }
+        modelType.GetProperty("Query")!.SetValue(model, "after detach");
+        modelType.GetProperty("OtherQuery")!.SetValue(model, "after detach");
+        Assert.That(query.Text, Is.EqualTo("typed"));
+        Assert.That(otherQuery.Text, Is.EqualTo("second"));
+        Assert.That(search.Command, Is.Null);
+        Assert.That(otherSearch.Command, Is.Null);
+    }
+
+    [Test]
+    public void Generated_partial_component_export_replacement_compiles_with_nested_scope_capture()
+    {
+        var declaration = new HtmlBindingPlan.Declaration("search", "textbox", "Query", "two-way", "partial.html", 1, 1,
+            Export: new HtmlBindingPlan.TemplateExport("Text", "private-query", "textbox", "component-property-value", "textbox"));
+        var partial = new HtmlBindingPlan.Partial("details", "Details", "Samples.SearchModel", "partial.html", 1, 1,
+            "form.html", 1, 1, [declaration]);
+        var plan = new HtmlBindingPlan("form", "Samples.SearchModel", "form.html", 1, 1, [], [partial]);
+        string generated = plan.GenerateCSharp("Samples.PartialBindings");
+        const string modelSource = "using System.ComponentModel; namespace Samples; public sealed class SearchModel : INotifyPropertyChanged { public string Query { get; set; } = \"initial\"; public SearchModel? Details { get; set; } public event PropertyChangedEventHandler? PropertyChanged; }";
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+        Diagnostic[] errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors));
+        Assert.That(generated, Does.Contain("partialTemplateScope_0_0"));
+        Assert.That(generated, Does.Contain("templateScope_0"));
     }
 
     [Test]
@@ -515,6 +963,13 @@ public sealed class GeneratedHtmlBindingSetupTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
     }
 
+    private sealed class TestCommand : System.Windows.Input.ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) { }
+    }
+
     private static GeneratedWitness CompileGenerated(string generated)
     {
         CSharpCompilation compilation = CreateCompilation(generated, ModelSource);
@@ -527,6 +982,15 @@ public sealed class GeneratedHtmlBindingSetupTests
         Type bindings = assembly.GetType("Samples.Bindings", throwOnError: true)!;
         MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
         return new GeneratedWitness(bindings, attach, modelType.GetConstructor(Type.EmptyTypes)!.Invoke(null)!);
+    }
+
+    private static void AddContact(object model, string collectionName, string name)
+    {
+        Type modelType = model.GetType();
+        object collection = modelType.GetProperty(collectionName)!.GetValue(model)!;
+        Type contactType = modelType.Assembly.GetType("Samples.Contact", throwOnError: true)!;
+        object contact = Activator.CreateInstance(contactType, name)!;
+        collection.GetType().GetMethod("Add")!.Invoke(collection, [contact]);
     }
 
     private static IDisposable Attach(GeneratedWitness witness, UiInstance form)

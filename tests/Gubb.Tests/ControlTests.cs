@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Windows.Input;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -13,6 +14,105 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class ControlTests
 {
+    [Test]
+    public void ButtonCommandRunsAfterClickAndUsesItsCurrentParameter()
+    {
+        var order = new List<string>();
+        var button = new Button();
+        var command = new RecordingCommand(
+            parameter =>
+            {
+                order.Add($"CanExecute:{parameter}");
+                return true;
+            },
+            parameter => order.Add($"Execute:{parameter}"));
+        button.Command = new RecordingCommand(_ =>
+        {
+            order.Add("old CanExecute");
+            return true;
+        }, _ => order.Add("old Execute"));
+        button.CommandParameter = "before";
+        button.Click += (_, _) =>
+        {
+            order.Add("Click");
+            button.Command = command;
+            button.CommandParameter = "current";
+        };
+
+        button.DispatchClick();
+
+        Assert.That(order, Is.EqualTo(new[] { "Click", "CanExecute:current", "Execute:current" }));
+    }
+
+    [Test]
+    public void ButtonCommandHonoursRefusalReplacementAndDisposalDuringActivation()
+    {
+        var order = new List<string>();
+        var refused = new Button();
+        refused.Command = new RecordingCommand(_ => { order.Add("refused CanExecute"); return false; },
+            _ => order.Add("refused Execute"));
+        refused.Click += (_, _) => order.Add("refused Click");
+        Assert.That(refused.IsEnabled, Is.True);
+        refused.DispatchClick();
+        Assert.That(order, Is.EqualTo(new[] { "refused Click", "refused CanExecute" }));
+        Assert.That(refused.IsEnabled, Is.True);
+
+        order.Clear();
+        var noCommand = new Button();
+        noCommand.Click += (_, _) => order.Add("null-command Click");
+        noCommand.DispatchClick();
+        Assert.That(order, Is.EqualTo(new[] { "null-command Click" }));
+
+        order.Clear();
+        var replaced = new Button();
+        var replacement = new RecordingCommand(_ =>
+        {
+            order.Add("replacement CanExecute");
+            return true;
+        },
+            _ => order.Add("replacement Execute"));
+        replaced.Command = new RecordingCommand(_ =>
+        {
+            order.Add("original CanExecute");
+            replaced.Command = replacement;
+            return true;
+        }, _ =>
+        {
+            order.Add("original Execute");
+        });
+        replaced.DispatchClick();
+        Assert.That(order, Is.EqualTo(new[] { "original CanExecute" }));
+
+        order.Clear();
+        var disposed = new Button();
+        disposed.Command = new RecordingCommand(_ =>
+        {
+            order.Add("disposed CanExecute");
+            return true;
+        },
+            _ => order.Add("disposed Execute"));
+        disposed.Click += (_, _) =>
+        {
+            order.Add("disposed Click");
+            disposed.Dispose();
+        };
+        disposed.DispatchClick();
+        Assert.That(order, Is.EqualTo(new[] { "disposed Click" }));
+    }
+
+    private sealed class RecordingCommand(Func<object?, bool> canExecute, Action<object?> execute) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public bool CanExecute(object? parameter) => canExecute(parameter);
+
+        public void Execute(object? parameter) => execute(parameter);
+    }
+
     [Test]
     public void LogicalBoundsValidateEdgesAndUseHalfOpenIntersection()
     {

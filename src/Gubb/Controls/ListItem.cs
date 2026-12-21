@@ -14,8 +14,8 @@ public sealed class ListItem
     /// <exception cref="ArgumentException">The text contains control characters, line separators, or malformed UTF-16.</exception>
     public ListItem(string text) => _text = ValidateText(text);
 
-    /// <summary>Gets or sets the single-line text displayed for the item.</summary>
-    /// <remarks>Changing the text of an inserted item updates its row immediately. Assigning the existing value does nothing.</remarks>
+    /// <summary>Gets or sets the single-line text used for type-ahead and row semantics, and optionally displayed by an item's primary template label.</summary>
+    /// <remarks>Changing the text of an inserted item updates its row immediately. Assigning the existing value does nothing. A template with no primary label leaves visible content under application control.</remarks>
     /// <exception cref="ArgumentNullException">The assigned value is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The text contains control characters, line separators, or malformed UTF-16.</exception>
     public string Text
@@ -26,6 +26,7 @@ public sealed class ListItem
             VerifyOwner();
             string valid = ValidateText(value);
             if (_text == valid) return;
+            _listBox?.ValidateItemTextChange(this, valid);
             _text = valid;
             _listBox?.OnItemTextChanged(this);
         }

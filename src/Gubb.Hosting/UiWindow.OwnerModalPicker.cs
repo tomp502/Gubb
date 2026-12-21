@@ -6,7 +6,7 @@ namespace Gubb.Hosting;
 
 internal enum OwnerModalChildRetirement { Normal, OwnerClosing, ContextRetained, CleanupFailed }
 
-internal enum OwnerModalTestingRole { FilePicker, MessageDialog, MessageBox }
+internal enum OwnerModalTestingRole { FilePicker, MessageDialog, MessageBox, UiForm }
 
 public sealed partial class UiWindow
 {

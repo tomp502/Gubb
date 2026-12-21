@@ -26,6 +26,7 @@ internal static class TestingProtocol
     internal const int MaximumTabStateTextLength = 4096;
     internal const string TabViewActionProtocolName = "gubb-tab-actions-v1";
     internal const string TreeViewActionProtocolName = "gubb-tree-row-actions-v1";
+    internal const string ListBoxProtocolName = "gubb-listbox-rows-v1";
     internal const string DataGridProtocolName = "gubb-data-grid-v1";
     internal const string WaylandKeyboardProtocolName = "gubb-wayland-keyboard-v1";
     internal const int MaximumDataGridColumns = 128;
@@ -199,6 +200,15 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
     public string? TreeViewActionProtocol { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ListBoxProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingListBoxTarget? ListBoxTarget { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ScopedLabelId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingTreeViewActionTarget? TreeViewActionTarget { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -336,6 +346,15 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TestingTreeViewActionState? TreeViewAction { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ListBoxProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingListBoxState? ListBox { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingScopedLabelState? ScopedLabel { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TreeViewActionProtocol { get; init; }
@@ -714,6 +733,19 @@ internal sealed record TestingTreeViewActionGeometry(double Left, double Top, do
 internal sealed record TestingTreeViewActionState(long TreeIdentity, long TreeAttachment, long Revision,
     IReadOnlyList<string> Path, long CaptionIdentity, long CaptionAttachment,
     TestingTreeViewActionGeometry? Geometry, bool Admitted, string? Detail = null);
+
+internal sealed record TestingListBoxTarget(int Index, long RowIdentity, string? LabelId = null,
+    double? X = null, double? Y = null);
+
+internal sealed record TestingListBoxRow(int Index, long Identity, bool Selected, bool Checked,
+    bool Focused, bool Visible, string? LabelText, double? Left, double? Top,
+    double? Width, double? Height, double? HitX, double? HitY);
+
+internal sealed record TestingListBoxState(long ListIdentity, long ListAttachment, int Count,
+    IReadOnlyList<int> SelectedIndexes, TestingListBoxRow? Row = null, bool Admitted = false, string? Detail = null);
+
+internal sealed record TestingScopedLabelState(long Identity, bool Visible, bool Focused, string? Text,
+    double? Left, double? Top, double? Width, double? Height);
 
 internal sealed record TestingDataGridCellRequest(int Row, int Column);
 

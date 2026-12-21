@@ -677,6 +677,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         ushort code = key switch
         {
             GubbTestKey.Digit7 => 0x37,
+            GubbTestKey.Z => 0x5A,
             GubbTestKey.Enter => 0x0D,
             GubbTestKey.Escape => 0x1B,
             GubbTestKey.Tab => 0x09,
@@ -691,6 +692,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             GubbTestKey.Space => 0x20,
             GubbTestKey.Home => 0x24,
             GubbTestKey.End => 0x23,
+            GubbTestKey.PageUp => 0x21,
+            GubbTestKey.PageDown => 0x22,
             _ => throw new ArgumentOutOfRangeException(nameof(key))
         };
         return StartActionAsync(new GubbTestStep("press", key.ToString()),
@@ -1169,6 +1172,109 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 return ToPublicDataGridState(id, window.Id, state);
             }
         }, token);
+    }
+
+    private async Task<TestingObservation> ObserveListBoxRequestAsync(TestingRequest request,
+        ActionAttempt attempt, CancellationToken deadline, bool allowUnsupported, bool allowAmbiguous,
+        bool allowStale = false)
+    {
+        while (true)
+        {
+            TestingObservation observation = await ObserveAsync(request, attempt, deadline,
+                allowUnsupported: allowUnsupported, allowAmbiguous: allowAmbiguous, allowStale: allowStale,
+                recordText: false).ConfigureAwait(false);
+            if (observation.Status != "not-ready") return observation;
+            await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+        }
+    }
+
+    internal Task<GubbTestListBoxState> ReadListBoxStateAsync(string id, CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("read ListBox state", clean(id)), async (attempt, deadline) =>
+        {
+            TestingObservation observation = await ObserveListBoxRequestAsync(new TestingRequest(id)
+            {
+                ListBoxProtocol = TestingProtocol.ListBoxProtocolName
+            }, attempt, deadline, allowUnsupported: true, allowAmbiguous: true).ConfigureAwait(false);
+            if (observation.ListBoxProtocol != TestingProtocol.ListBoxProtocolName)
+                throw new NotSupportedException("The application host does not support ListBox row protocol 'gubb-listbox-rows-v1'.");
+            if (observation.Status == "ambiguous") throw new InvalidOperationException(clean(observation.Detail ?? "The ListBox ID is ambiguous."));
+            if (observation.Status == "missing") throw new InvalidOperationException($"No live element has ID '{clean(id)}'.");
+            if (observation.Status == "unsupported") throw new NotSupportedException(clean(observation.Detail ?? "The element is not a ListBox."));
+            if (observation.Status != "ok" || observation.ListBox is not { } state)
+                throw new InvalidDataException("The host omitted the ListBox state.");
+            return new GubbTestListBoxState(state.ListIdentity, state.ListAttachment, state.Count,
+                Array.AsReadOnly(state.SelectedIndexes.ToArray()));
+        }, token);
+
+    internal Task<GubbTestListBoxRowLocator> ReadListBoxRowAsync(string id, int index, string labelId,
+        CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("locate ListBox occurrence", clean(id)), async (attempt, deadline) =>
+        {
+            TestingObservation observation = await ObserveListBoxRequestAsync(new TestingRequest(id)
+            {
+                ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+                ListBoxTarget = new TestingListBoxTarget(index, 0, labelId)
+            }, attempt, deadline, allowUnsupported: true, allowAmbiguous: true, allowStale: true).ConfigureAwait(false);
+            if (observation.ListBoxProtocol != TestingProtocol.ListBoxProtocolName)
+                throw new NotSupportedException("The application host does not support ListBox row protocol 'gubb-listbox-rows-v1'.");
+            if (observation.Status is "missing" or "ambiguous" or "unsupported" or "stale")
+                throw new InvalidOperationException(clean(observation.Detail ?? $"ListBox occurrence lookup returned '{observation.Status}'."));
+            if (observation.Status != "ok" || observation.Window is not { } window ||
+                observation.ListBox is not { Row: { } row, Admitted: true } state ||
+                row.HitX is not double hitX || row.HitY is not double hitY)
+                throw new InvalidOperationException(clean(observation.ListBox?.Detail ?? observation.Detail ??
+                    "The exact ListBox Label does not have a visible admitted hit."));
+            if (window.Host != "Win32" || window.Handle <= 0)
+                throw new NotSupportedException("Exact ListBox row clicks currently require the guarded Win32 input route.");
+            return new GubbTestListBoxRowLocator(id, _dataGridSessionIdentity, window.Id,
+                state.ListIdentity, state.ListAttachment, row.Index, row.Identity, labelId, hitX, hitY);
+        }, token);
+
+    internal Task<GubbTestListBoxRow> ReadListBoxRowStateAsync(string id, int index, string? labelId,
+        CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("read ListBox occurrence", clean(id)), async (attempt, deadline) =>
+        {
+            TestingObservation observation = await ObserveListBoxRequestAsync(new TestingRequest(id)
+            {
+                ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+                ListBoxTarget = new TestingListBoxTarget(index, 0, labelId)
+            }, attempt, deadline, allowUnsupported: true, allowAmbiguous: true, allowStale: true).ConfigureAwait(false);
+            if (observation.ListBoxProtocol != TestingProtocol.ListBoxProtocolName)
+                throw new NotSupportedException("The application host does not support ListBox row protocol 'gubb-listbox-rows-v1'.");
+            if (observation.Status != "ok" || observation.ListBox?.Row is not { } row)
+                throw new InvalidOperationException(clean(observation.Detail ?? $"ListBox occurrence lookup returned '{observation.Status}'."));
+            return new GubbTestListBoxRow(row.Index, row.Identity, row.Selected, row.Checked,
+                row.Focused, row.Visible, row.LabelText, row.Left, row.Top, row.Width, row.Height, row.HitX, row.HitY);
+        }, token);
+
+    internal Task<GubbTestScopedLabelState?> ReadScopedLabelAsync(string scopeHostId, string labelId,
+        CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("read scoped card Label", clean(scopeHostId)), async (attempt, deadline) =>
+        {
+            TestingObservation observation = await ObserveListBoxRequestAsync(new TestingRequest(scopeHostId)
+            {
+                ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+                ScopedLabelId = labelId
+            }, attempt, deadline, allowUnsupported: true, allowAmbiguous: true).ConfigureAwait(false);
+            if (observation.ListBoxProtocol != TestingProtocol.ListBoxProtocolName)
+                throw new NotSupportedException("The application host does not support scoped card Label observations.");
+            if (observation.Status == "missing") return null;
+            if (observation.Status != "ok" || observation.ScopedLabel is not { } state)
+                throw new InvalidOperationException(clean(observation.Detail ?? $"Scoped Label lookup returned '{observation.Status}'."));
+            return new GubbTestScopedLabelState(state.Identity, state.Visible, state.Focused, state.Text,
+                state.Left, state.Top, state.Width, state.Height);
+        }, token);
+
+    internal Task ClickListBoxRowAsync(string id, GubbTestListBoxRowLocator locator, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(locator);
+        if (locator.ListId != id || locator.SessionIdentity != _dataGridSessionIdentity ||
+            string.IsNullOrEmpty(locator.WindowId) || locator.ListIdentity <= 0 || locator.ListAttachment <= 0 ||
+            locator.Index < 0 || locator.RowIdentity <= 0 || string.IsNullOrEmpty(locator.LabelId) ||
+            !double.IsFinite(locator.HitX) || !double.IsFinite(locator.HitY))
+            throw new ArgumentException("The ListBox row locator is malformed or belongs to another tester session.", nameof(locator));
+        return StartActionAsync(new GubbTestStep("click exact ListBox occurrence", clean(id)),
+            (attempt, deadline) => ClickListBoxRowCoreAsync(locator, attempt, deadline), token);
     }
 
     internal Task<GubbTestDataGridCellLocator> FindUniqueDataGridCellAsync(string id, string keyHeader,
@@ -2570,6 +2676,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task ClickTreeViewLeafCoreAsync(GubbTestTreeViewLeafLocator locator,
         ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Exact TreeView leaf input is currently supported only by the Win32 test driver.");
+    protected virtual Task ClickListBoxRowCoreAsync(GubbTestListBoxRowLocator locator,
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("Exact ListBox occurrence input is currently supported only by the Win32 test driver.");
     protected abstract Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell,
         string text, ActionAttempt attempt, CancellationToken token);
     protected abstract Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt, CancellationToken token);
@@ -2604,7 +2713,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected async Task<TestingObservation> ResolveClickAsync(string id, ActionAttempt attempt, CancellationToken token,
         string? dialogToken = null, string? dialogPart = null, string? dialogLabel = null,
-        GubbTestDataGridCellLocator? dataGridCell = null, bool armWin32HeaderPointerRouteTrace = false,
+        GubbTestDataGridCellLocator? dataGridCell = null, GubbTestListBoxRowLocator? listBoxRow = null,
+        bool armWin32HeaderPointerRouteTrace = false,
         GubbTestPromptAction? expectedPrompt = null)
     {
         Update(attempt, step => step with { Phase = "locate click target" });
@@ -2629,8 +2739,19 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                         dataGridCell.Column, dataGridCell.Header)
                 };
             }
+            if (listBoxRow is not null)
+                request = request with
+                {
+                    ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+                    ListBoxTarget = listBoxRow.Target
+                };
             found = await ObserveAsync(request, attempt, token,
-                allowStale: dataGridCell is not null || dialogPart == "PromptAction", dialogToken: dialogToken).ConfigureAwait(false);
+                allowStale: dataGridCell is not null || listBoxRow is not null || dialogPart == "PromptAction", dialogToken: dialogToken).ConfigureAwait(false);
+            if (listBoxRow is not null && found.Status is "stale" or "missing")
+                throw new InvalidOperationException($"The exact ListBox occurrence is {found.Status}; no native input was sent.");
+            if (listBoxRow is not null && found.Status != "not-ready" &&
+                found.ListBoxProtocol != TestingProtocol.ListBoxProtocolName)
+                throw new InvalidDataException("The host omitted or changed the ListBox occurrence protocol.");
             if (found.Status == "stale" && dialogPart == "PromptAction")
                 throw new InvalidOperationException("The observed in-client prompt action is stale; no click was sent.");
             if (dialogToken is null && found.Window is { InputBlocked: true } &&

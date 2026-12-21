@@ -1,0 +1,10 @@
+.contact-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 8px;
+}
+
+.contact-card label {
+  overflow-wrap: anywhere;
+}

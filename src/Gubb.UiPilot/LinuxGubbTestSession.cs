@@ -878,6 +878,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     private static uint ResolveKey(GubbTestKey key, TestingWaylandKeyboardState keyboard)
     {
         if (key == GubbTestKey.Digit7) return RequireMappedText(keyboard, 8, "7", key);
+        if (key == GubbTestKey.Z) return RequireMappedText(keyboard, 44, "z", key);
         if (key == GubbTestKey.Space) return RequireMappedText(keyboard, 57, " ", key);
 
         (uint? Keysym, string? Text) resolved = key switch
@@ -887,6 +888,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             GubbTestKey.Up => (0xFF52, null), GubbTestKey.Right => (0xFF53, null),
             GubbTestKey.Down => (0xFF54, null), GubbTestKey.Home => (0xFF50, null),
             GubbTestKey.End => (0xFF57, null), GubbTestKey.F2 => (0xFFBF, null),
+            GubbTestKey.PageUp => (0xFF55, null), GubbTestKey.PageDown => (0xFF56, null),
             GubbTestKey.F3 => (0xFFC0, null), GubbTestKey.F6 => (0xFFC3, null),
             GubbTestKey.F8 => (0xFFC5, null),
             _ => throw new NotSupportedException($"Local Linux key '{key}' is not supported; no key was sent.")

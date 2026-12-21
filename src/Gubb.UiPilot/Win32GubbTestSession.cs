@@ -640,6 +640,10 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         ClickCoreAsync(id, dialogToken, dialogPart, dialogLabel, attempt, token, requireMenuHeader,
             expectedMenuRegistrationId, expectedMenuAttachment, dataGridCell, expectedPrompt: null);
 
+    protected override Task ClickListBoxRowCoreAsync(GubbTestListBoxRowLocator locator,
+        ActionAttempt attempt, CancellationToken token) =>
+        ClickCoreAsync(locator.ListId, null, null, null, attempt, token, listBoxRow: locator);
+
     protected override Task ClickPromptActionCoreAsync(GubbTestPromptAction action, ActionAttempt attempt,
         CancellationToken token) =>
         ClickCoreAsync("gubb-dialog-prompt-action", null, "PromptAction", action.Label, attempt, token,
@@ -656,11 +660,12 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     private async Task ClickCoreAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
-        GubbTestDataGridCellLocator? dataGridCell = null, GubbTestPromptAction? expectedPrompt = null)
+        GubbTestDataGridCellLocator? dataGridCell = null, GubbTestPromptAction? expectedPrompt = null,
+        GubbTestListBoxRowLocator? listBoxRow = null)
     {
         ClickAdmission admission = await PrepareClickAdmissionAsync(id, dialogToken, dialogPart, dialogLabel,
             attempt, token, requireMenuHeader, expectedMenuRegistrationId, expectedMenuAttachment, dataGridCell,
-            expectedPrompt: expectedPrompt).ConfigureAwait(false);
+            expectedPrompt: expectedPrompt, listBoxRow: listBoxRow).ConfigureAwait(false);
         Update(attempt, step => step with { Phase = "native click" });
         lock (InputGate)
         {
@@ -1894,7 +1899,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null, bool ensureForeground = true,
         ClickAdmission? expectedAdmission = null, GubbTestPromptAction? expectedPrompt = null,
-        TimeSpan? explicitMovementDuration = null)
+        TimeSpan? explicitMovementDuration = null, GubbTestListBoxRowLocator? listBoxRow = null)
     {
         if (dialogToken is { } retiredToken && IsExactRetiredDialogToken(retiredToken))
         {
@@ -1914,10 +1919,16 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             dataGridCell is null && expectedPrompt is null && !requireMenuHeader &&
             string.Equals(ordinaryPointerRouteTraceElementId, id, StringComparison.Ordinal);
         TestingObservation found = await ResolveClickAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
-            dataGridCell, armWin32HeaderPointerRouteTrace: requireMenuHeader || traceOrdinaryPointerRouteRequested,
+            dataGridCell, listBoxRow, armWin32HeaderPointerRouteTrace: requireMenuHeader || traceOrdinaryPointerRouteRequested,
             expectedPrompt: expectedPrompt).ConfigureAwait(false);
         TestingWindow window = found.Window!;
         TestingElement target = found.Element!;
+        if (listBoxRow is not null && (window.Id != listBoxRow.WindowId ||
+            found.ListBox is not { Admitted: true, Row: { } selectedRow } listState ||
+            listState.ListIdentity != listBoxRow.ListIdentity || listState.ListAttachment != listBoxRow.ListAttachment ||
+            selectedRow.Index != listBoxRow.Index || selectedRow.Identity != listBoxRow.RowIdentity ||
+            selectedRow.HitX != listBoxRow.HitX || selectedRow.HitY != listBoxRow.HitY))
+            throw new InvalidOperationException("The exact ListBox occurrence or its visible Label hit changed; no native input was sent.");
         bool traceOrdinaryPointerRoute = traceOrdinaryPointerRouteRequested && !target.MenuBarHeader;
         if (dialogPart == "PromptAction" && (expectedPrompt is null ||
             targetWindow != (nint)expectedPrompt.ObservationWindow.Handle ||
@@ -1994,8 +2005,21 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                         dataGridCell.GridAttachment, dataGridCell.RowGeneration, dataGridCell.RowIdentity,
                         dataGridCell.Column, dataGridCell.Header)
                 };
+            if (listBoxRow is not null)
+                exactRequest = exactRequest with
+                {
+                    X = null,
+                    Y = null,
+                    ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
+                    ListBoxTarget = listBoxRow.Target with { X = point.LogicalX, Y = point.LogicalY }
+                };
             TestingObservation exact = await ObserveAsync(exactRequest, attempt, token,
                 dialogToken: dialogToken).ConfigureAwait(false);
+            if (listBoxRow is not null && exact.Status is "stale" or "missing")
+                throw new InvalidOperationException($"The exact ListBox occurrence became {exact.Status}; no click was sent.");
+            if (listBoxRow is not null && exact.Status != "not-ready" &&
+                exact.ListBoxProtocol != TestingProtocol.ListBoxProtocolName)
+                throw new InvalidDataException("The host omitted or changed the ListBox occurrence protocol during native hit recheck.");
             if (requireMenuHeader)
             {
                 headerPollCount++;
@@ -2042,6 +2066,12 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                     (exact.DataGrid?.Action is not { } exactGridAction || found.DataGrid?.Action is not { } selectedGridAction ||
                      !SameDataGridAction(selectedGridAction, exactGridAction) || !SameDataGridWindow(window, current)))
                     throw new InvalidOperationException("The DataGrid row, column, layout, or actual hit changed before native insertion; no click was sent.");
+                if (listBoxRow is not null &&
+                    (exact.ListBox is not { Admitted: true, Row: { } exactRow } exactList ||
+                     exactList.ListIdentity != listBoxRow.ListIdentity || exactList.ListAttachment != listBoxRow.ListAttachment ||
+                     exactRow.Index != listBoxRow.Index || exactRow.Identity != listBoxRow.RowIdentity ||
+                     exactRow.HitX != point.LogicalX || exactRow.HitY != point.LogicalY || !SameGeometry(window, current)))
+                    throw new InvalidOperationException("The exact ListBox occurrence or Label hit changed before input; no click was sent.");
                 return new ClickAdmission(targetWindow, ownerWindow, current, point, found.DataGrid?.Action);
             }
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);

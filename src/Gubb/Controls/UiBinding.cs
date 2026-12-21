@@ -1,13 +1,50 @@
 using System.ComponentModel;
 using System.Collections.Specialized;
 using System.Runtime.ExceptionServices;
+using Gubb.Compilation;
+using Gubb.Ui;
 
 namespace Gubb.Controls;
 
 /// <summary>Creates explicit bindings between controls and notifying C# models.</summary>
 /// <remarks>Connection performs its initial model read and subscribes on the target's owner thread. A returned token removes the subscriptions when disposed. If setup fails, the binding attempts cleanup before throwing or invoking <c>onFault</c>. Later scalar or draft transfer failures do not disconnect an established binding automatically. The callback receives the original exception; it is rethrown when reporting and cleanup succeed, or aggregated with any cleanup or callback exception.</remarks>
-public static class UiBinding
+public static partial class UiBinding
 {
+    /// <summary>Binds a ListBox to the registered template declaration compiled into its host form.</summary>
+    public static ListBoxBinding<TItem> BindTemplateItems<TItem>(ListBox target, IReadOnlyList<TItem> source,
+        Func<TItem, IReadOnlyDictionary<string, string>> projectValues)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(projectValues);
+        target.VerifyOwnerThread();
+        if (target.AuthoredTemplateBinding is not { } declaration)
+            throw new InvalidOperationException($"ListBox '{target.Id}' has no authored item template declaration.");
+        return BindTemplateItems(target, source, declaration.Template, declaration.PrimaryField, projectValues);
+    }
+
+    /// <summary>Binds one compiled template row to each collection occurrence and resolves published ListItems to their models.</summary>
+    /// <remarks>The source must implement <see cref="INotifyCollectionChanged"/>. Observable models are reprojected on any property change. Add and Replace create rows, Move preserves rows, and Remove retires rows and model subscriptions. Disposing the result removes subscriptions but leaves the displayed rows.</remarks>
+    public static ListBoxBinding<TItem> BindTemplateItems<TItem>(ListBox target, IReadOnlyList<TItem> source,
+        CompiledUiTemplate template, string primaryField,
+        Func<TItem, IReadOnlyDictionary<string, string>> projectValues)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentException.ThrowIfNullOrEmpty(primaryField);
+        ArgumentNullException.ThrowIfNull(projectValues);
+        target.VerifyOwnerThread();
+        if (source is not INotifyCollectionChanged notifications)
+            throw new ArgumentException("The source must implement INotifyCollectionChanged.", nameof(source));
+        target.ValidateTemplateBinding(template, primaryField);
+        var binding = new ListBoxCollectionBinding<TItem>(target, source, notifications, template, primaryField, projectValues);
+        Start(binding, binding.Connect);
+        var result = new ListBoxBinding<TItem>(target, binding);
+        binding.Disconnected = result.OnUnderlyingDisconnect;
+        return result;
+    }
+
     /// <summary>Projects collection structure into ListBox rows. Item property changes are not observed.</summary>
     /// <remarks>The source must also implement <see cref="INotifyCollectionChanged"/>. Add and Replace create new rows, Move reuses the existing rows, and Remove drops the removed rows. Disposing the token removes the subscription and binding reservation but leaves the rows currently displayed in the ListBox.</remarks>
     /// <param name="target">The ListBox whose rows are replaced.</param>
@@ -651,11 +688,16 @@ public static class UiBinding
     {
         private readonly UiBindingProperty<TTarget, TValue> _property;
         private IDisposable? _subscription;
+        private readonly Func<TValue, TValue, bool>? _valuesEqual;
 
         internal DescriptorBinding(TTarget target, UiBindingProperty<TTarget, TValue> property, TSource source,
             string propertyName, Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Func<bool>? ownerCurrent = null,
-            UiBindingFaultReporter? faultReporter = null)
-            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter) => _property = property;
+            UiBindingFaultReporter? faultReporter = null, Func<TValue, TValue, bool>? valuesEqual = null)
+            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter)
+        {
+            _property = property;
+            _valuesEqual = valuesEqual;
+        }
 
         protected override void ReserveTarget(TTarget target, object binding) => BindingReservations.Reserve(target, _property.TargetPropertyName, binding);
         protected override void ReleaseTarget(TTarget target, object binding) => BindingReservations.Release(target, _property.TargetPropertyName, binding);
@@ -670,7 +712,8 @@ public static class UiBinding
         protected override TValue ReadTarget(TTarget target) => _property.Read(target);
         protected override void WriteTarget(TTarget target, TValue value) => _property.Write(target, value);
         protected override long TargetRevision(TTarget target) => _property.Revision(target);
-        protected override bool ValuesEqual(TValue left, TValue right) => EqualityComparer<TValue>.Default.Equals(left, right);
+        protected override bool ValuesEqual(TValue left, TValue right) =>
+            _valuesEqual?.Invoke(left, right) ?? EqualityComparer<TValue>.Default.Equals(left, right);
     }
     private sealed class TextBinding<TSource> : TwoWayBinding<TSource, string, TextBox>
         where TSource : class, INotifyPropertyChanged
@@ -701,12 +744,13 @@ public static class UiBinding
         protected override bool ValuesEqual(string left, string right) => StringComparer.Ordinal.Equals(left, right);
     }
 
-    private sealed class ListBoxCollectionBinding<TItem> : IDisposable
+    internal sealed class ListBoxCollectionBinding<TItem> : IDisposable
     {
         private sealed class Entry(TItem value, ListItem item)
         {
             internal TItem Value { get; } = value;
             internal ListItem Item { get; } = item;
+            internal IReadOnlyList<CompiledTemplateValueTarget>? PendingValues;
             internal PropertyChangedEventHandler? Changed;
             internal bool Active = true, SubscriptionAttempted, SubscriptionInProgress, DeferredUnsubscribe;
         }
@@ -716,12 +760,17 @@ public static class UiBinding
         private Func<TItem, ListItem>? _createItem;
         private readonly string? _itemTextProperty;
         private Func<TItem, string>? _getText;
+        private CompiledUiTemplate? _template;
+        private string? _primaryField;
+        private IReadOnlyList<string>? _primaryLabelIds;
+        private Func<TItem, IReadOnlyDictionary<string, string>>? _projectValues;
         private ListBox? _target;
         private NotifyCollectionChangedEventHandler? _changed;
         private IDisposable? _targetDisposal;
         private List<Entry> _entries = [];
         private bool _active = true, _reserved, _transferring, _pending, _pendingText;
         private bool _subscriptionAttempted, _subscriptionInProgress, _deferredUnsubscribe;
+        internal Action? Disconnected;
 
         internal ListBoxCollectionBinding(ListBox target, IReadOnlyList<TItem> source,
             INotifyCollectionChanged notifications, Func<TItem, ListItem> createItem,
@@ -729,6 +778,19 @@ public static class UiBinding
         {
             _target = target; _source = source; _notifications = notifications; _createItem = createItem;
             _itemTextProperty = itemTextProperty; _getText = getText;
+        }
+
+        internal ListBoxCollectionBinding(ListBox target, IReadOnlyList<TItem> source,
+            INotifyCollectionChanged notifications, CompiledUiTemplate template, string primaryField,
+            Func<TItem, IReadOnlyDictionary<string, string>> projectValues)
+        {
+            _target = target;
+            _source = source;
+            _notifications = notifications;
+            _template = template;
+            _primaryField = primaryField;
+            _primaryLabelIds = template.GetFieldTargetIds(primaryField);
+            _projectValues = projectValues;
         }
 
         internal void Connect()
@@ -851,7 +913,7 @@ public static class UiBinding
             List<Entry> created = new(values.Count);
             foreach (object? value in values)
             {
-                if (!_active || _createItem is null) break;
+                if (!_active || _createItem is null && _template is null) break;
                 TItem item;
                 if (value is null)
                 {
@@ -862,11 +924,7 @@ public static class UiBinding
                 else throw new InvalidOperationException("The collection notification contains an item of the wrong type.");
                 if (_itemTextProperty is not null && item is null)
                     throw new InvalidOperationException("The item-text binding does not accept null items.");
-                Func<TItem, ListItem> createItem = _createItem;
-                ListItem? listItem = createItem(item);
-                if (!_active) break;
-                if (listItem is null) throw new InvalidOperationException("The collection item factory returned null.");
-                created.Add(new Entry(item, listItem));
+                created.Add(CreateEntry(item));
             }
             return created;
         }
@@ -892,23 +950,40 @@ public static class UiBinding
             List<Entry> next = new(values.Count);
             foreach (TItem value in values)
             {
-                if (!IsCurrent(target) || _createItem is null) return;
+                if (!IsCurrent(target) || _createItem is null && _template is null) return;
                 if (_itemTextProperty is not null && value is null)
                     throw new InvalidOperationException("The item-text binding does not accept null items.");
                 if (queues.TryGetValue(new ItemIdentity(value), out Queue<Entry>? queue) && queue.Count != 0) next.Add(queue.Dequeue());
                 else
                 {
-                    Func<TItem, ListItem> createItem = _createItem;
-                    ListItem? item = createItem(value);
-                    if (!IsCurrent(target)) return;
-                    if (item is null) throw new InvalidOperationException("The collection item factory returned null.");
-                    next.Add(new Entry(value, item));
+                    next.Add(CreateEntry(value));
                 }
             }
             if (!IsCurrent(target)) return;
             if (!SnapshotMatches(next)) { _pending = true; return; }
             TryPublishCandidate(next, membershipUnchanged: false);
         }
+
+        private Entry CreateEntry(TItem value)
+        {
+            if (_template is { } template && _primaryField is { } primaryField && _projectValues is { } projectValues)
+            {
+                IReadOnlyDictionary<string, string> projected = projectValues(value) ??
+                    throw new InvalidOperationException("The template value projector returned null.");
+                IReadOnlyList<CompiledTemplateValueTarget> validated = template.ValidateValues(projected);
+                string text = GetPrimaryText(validated, primaryField);
+                var entry = new Entry(value, new ListItem(text)) { PendingValues = validated };
+                return entry;
+            }
+
+            Func<TItem, ListItem> createItem = _createItem ?? throw new InvalidOperationException("The collection row factory is unavailable.");
+            ListItem? item = createItem(value);
+            if (item is null) throw new InvalidOperationException("The collection item factory returned null.");
+            return new Entry(value, item);
+        }
+
+        private static string GetPrimaryText(IReadOnlyList<CompiledTemplateValueTarget> values, string primaryField) =>
+            values.First(value => StringComparer.Ordinal.Equals(value.FieldName, primaryField)).Text;
 
         private bool TryPublishCandidate(List<Entry> next, bool membershipUnchanged)
         {
@@ -940,7 +1015,23 @@ public static class UiBinding
             if (_pendingText) RefreshCurrentTexts();
             if (!IsCurrent(target)) return true;
             if (_pending || _pendingText || !SnapshotMatches(next)) { _pending = true; return true; }
-            target.ApplyBoundItems(this, next.Select(entry => entry.Item).ToArray());
+            bool published;
+            if (_template is { } template && _primaryField is not null && _primaryLabelIds is { } primaryLabelIds)
+            {
+                published = target.ApplyBoundItems(this, next.Select(entry => entry.Item).ToArray(), index =>
+                {
+                    IReadOnlyList<CompiledTemplateValueTarget> values = next[index].PendingValues ??
+                        throw new InvalidOperationException("A new template row has no staged field values.");
+                    return template.CreateValidated(values);
+                }, primaryLabelIds);
+            }
+            else published = target.ApplyBoundItems(this, next.Select(entry => entry.Item).ToArray());
+            if (!published)
+            {
+                _pending = true;
+                return true;
+            }
+            foreach (Entry entry in next) entry.PendingValues = null;
             if (!IsCurrent(target)) return true;
             if (_pendingText) RefreshCurrentTexts();
             return true;
@@ -948,7 +1039,7 @@ public static class UiBinding
 
         private bool PrepareNewEntries(Entry[] staged)
         {
-            if (_itemTextProperty is null) return true;
+            if (_itemTextProperty is null && _template is null) return true;
             try
             {
                 foreach (Entry entry in staged)
@@ -975,7 +1066,7 @@ public static class UiBinding
 
         private void SubscribeItem(Entry entry)
         {
-            if (entry.Value is not INotifyPropertyChanged item || _itemTextProperty is null) return;
+            if (entry.Value is not INotifyPropertyChanged item || _itemTextProperty is null && _template is null) return;
             PropertyChangedEventHandler changed = (sender, args) => OnItemChanged(entry, sender, args);
             entry.Changed = changed;
             entry.SubscriptionAttempted = true;
@@ -1005,7 +1096,7 @@ public static class UiBinding
             if (!_active || !entry.Active || !ReferenceEquals(sender, entry.Value)) return;
             VerifyThread();
             string? changedName = args.PropertyName;
-            if (!string.IsNullOrEmpty(changedName) && !StringComparer.Ordinal.Equals(changedName, _itemTextProperty)) return;
+            if (_template is null && !string.IsNullOrEmpty(changedName) && !StringComparer.Ordinal.Equals(changedName, _itemTextProperty)) return;
             if (entry.SubscriptionInProgress || !IsEntryCurrent(entry))
             {
                 if (_transferring) _pendingText = true;
@@ -1042,30 +1133,92 @@ public static class UiBinding
         private bool IsEntryCurrent(Entry entry) => _active && entry.Active && _entries.Contains(entry) &&
             _target is { IsDisposed: false } target && target.IsCollectionBindingCurrent(this);
 
+        internal bool TryGetValue(ListItem item, out TItem value)
+        {
+            ArgumentNullException.ThrowIfNull(item);
+            VerifyThread();
+            value = default!;
+            ListBox? target = _target;
+            if (!_active || target is null || !target.IsCollectionBindingCurrent(this)) return false;
+            foreach (Entry entry in _entries)
+            {
+                if (!ReferenceEquals(entry.Item, item) || !entry.Active || !target.IsBoundItemCurrent(this, item)) continue;
+                value = entry.Value;
+                return true;
+            }
+            return false;
+        }
+
+        internal ListItem? FindItem(TItem value)
+        {
+            if (!_active || _target is not { } target) return null;
+            foreach (Entry entry in _entries)
+                if (ItemIdentity.Same(entry.Value, value) && target.IsBoundItemCurrent(this, entry.Item))
+                    return entry.Item;
+            return null;
+        }
+
         private void RefreshText(Entry entry)
         {
-            if (!IsEntryCurrent(entry) || _getText is null) return;
+            if (!IsEntryCurrent(entry)) return;
             TItem value = entry.Value;
-            Func<TItem, string> getText = _getText;
-            string text = getText(value) ?? throw new InvalidOperationException("The item text getter returned null.");
+            if (_template is { } template && _primaryField is { } primaryField && _projectValues is { } projectValues)
+            {
+                IReadOnlyDictionary<string, string> projected = projectValues(value) ??
+                    throw new InvalidOperationException("The template value projector returned null.");
+                IReadOnlyList<CompiledTemplateValueTarget> values = template.ValidateValues(projected);
+                string text = GetPrimaryText(values, primaryField);
+                if (!IsEntryCurrent(entry)) return;
+                if (_pending) { _pendingText = true; return; }
+                ListBox? target = _target;
+                if (target is null || !IsCurrent(target)) return;
+                if (!target.TryGetBoundTemplateContent(this, entry.Item, out UiInstance? content) || content is null)
+                {
+                    entry.PendingValues = values;
+                    entry.Item.Text = text;
+                    return;
+                }
+
+                Label[] labels = CompiledUiTemplate.ResolveTargets(content, values);
+                bool IsCurrentTemplateRow() => IsEntryCurrent(entry) && !_pending &&
+                    target.TryGetBoundTemplateContent(this, entry.Item, out UiInstance? currentContent) &&
+                    ReferenceEquals(content, currentContent);
+                if (!IsCurrentTemplateRow())
+                {
+                    if (_active && _pending) _pendingText = true;
+                    return;
+                }
+                entry.Item.Text = text;
+                bool complete = CompiledUiTemplate.ApplyValidatedValues(content, values, labels, primaryField, IsCurrentTemplateRow);
+                if (!complete && _active && _pending) _pendingText = true;
+                entry.PendingValues = null;
+                return;
+            }
+            if (_getText is null) return;
+            string itemText = _getText(value) ?? throw new InvalidOperationException("The item text getter returned null.");
             if (!IsEntryCurrent(entry) || _pending) return;
-            entry.Item.Text = text;
+            entry.Item.Text = itemText;
         }
 
         private void RefreshCurrentTexts()
         {
+            if (_pending) return;
             _pendingText = false;
             foreach (Entry entry in _entries.ToArray())
             {
                 if (!_active) return;
                 RefreshText(entry);
-                if (_pending) return;
+                if (_pending) { _pendingText = true; return; }
             }
         }
 
         private List<Exception>? RetireEntries(IReadOnlyList<Entry> entries)
         {
-            foreach (Entry entry in entries) entry.Active = false;
+            foreach (Entry entry in entries)
+            {
+                entry.Active = false;
+                entry.PendingValues = null;
+            }
             List<Exception>? errors = null;
             foreach (Entry entry in entries)
             {
@@ -1101,10 +1254,23 @@ public static class UiBinding
 
         public void Dispose() { VerifyThread(); Disconnect(); }
 
-        private void Disconnect()
+        internal void DisposeAndClearItems()
+        {
+            VerifyThread();
+            Disconnect(clearItems: true);
+        }
+
+        private void Disconnect() => Disconnect(clearItems: false);
+
+        private void Disconnect(bool clearItems)
         {
             if (!_active) return;
             _active = false;
+            Action? disconnected = Disconnected;
+            Disconnected = null;
+            List<Exception>? errors = null;
+            try { disconnected?.Invoke(); }
+            catch (Exception error) { (errors ??= []).Add(error); }
             ListBox? target = _target;
             INotifyCollectionChanged? notifications = _notifications;
             NotifyCollectionChangedEventHandler? changed = _changed;
@@ -1114,15 +1280,23 @@ public static class UiBinding
             if (deferUnsubscribe) _deferredUnsubscribe = true;
             bool unsubscribe = _subscriptionAttempted && !deferUnsubscribe;
             _target = null; _notifications = null; _changed = null; _targetDisposal = null; _createItem = null; _getText = null;
+            _template = null; _primaryField = null; _primaryLabelIds = null; _projectValues = null;
             _reserved = false; _subscriptionAttempted = false; _source = null;
             Entry[] entries = [.. _entries]; _entries = [];
-            List<Exception>? errors = null;
             try { disposal?.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
             if (unsubscribe && notifications is not null && changed is not null)
                 try { notifications.CollectionChanged -= changed; } catch (Exception error) { (errors ??= []).Add(error); }
             if (RetireEntries(entries) is { } itemErrors) errors = errors is null ? itemErrors : [.. errors, .. itemErrors];
             if (target is not null && release)
-                try { target.ReleaseCollectionBinding(this); } catch (Exception error) { (errors ??= []).Add(error); }
+            {
+                bool clearOwnedItems = clearItems && target.IsCollectionBindingCurrent(this);
+                try
+                {
+                    target.ReleaseCollectionBinding(this);
+                    if (clearOwnedItems && !target.IsDisposed) target.ClearItems();
+                }
+                catch (Exception error) { (errors ??= []).Add(error); }
+            }
             if (errors is { Count: 1 }) ExceptionDispatchInfo.Capture(errors[0]).Throw();
             if (errors is { Count: > 1 }) throw new AggregateException("Collection binding retirement failed.", errors);
         }
@@ -1143,6 +1317,78 @@ public static class UiBinding
                 ? left is null && right is null
                 : typeof(TItem).IsValueType ? EqualityComparer<TItem>.Default.Equals(left, right) : ReferenceEquals(left, right);
         }
+    }
+}
+
+/// <summary>Owns a compiled ListBox template binding and resolves currently published rows to their source items.</summary>
+public sealed class ListBoxBinding<TItem> : IDisposable
+{
+    private readonly int _threadId = Environment.CurrentManagedThreadId;
+    private readonly ListBox _target;
+    private UiBinding.ListBoxCollectionBinding<TItem>? _binding;
+    internal event Action? Disconnected;
+
+    internal ListBoxBinding(ListBox target, UiBinding.ListBoxCollectionBinding<TItem> binding)
+    {
+        _target = target;
+        _binding = binding;
+    }
+
+    internal ListBox Target => _target;
+    internal ListItem? FindItem(TItem value) => _binding?.FindItem(value);
+
+    internal void VerifyUsable()
+    {
+        VerifyThread();
+        ObjectDisposedException.ThrowIf(_target.IsDisposed, this);
+        ObjectDisposedException.ThrowIf(_binding is null, this);
+    }
+
+    internal void OnUnderlyingDisconnect()
+    {
+        _binding = null;
+        Action? disconnected = Disconnected;
+        Disconnected = null;
+        disconnected?.Invoke();
+    }
+
+    /// <summary>Gets the source item represented by a ListItem that is still published by this binding.</summary>
+    /// <param name="item">The ListItem whose source model is requested.</param>
+    /// <param name="value">The source model when the ListItem belongs to the current published snapshot.</param>
+    /// <returns><see langword="true"/> if the ListItem is currently published by this binding.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> is null.</exception>
+    public bool TryGetValue(ListItem item, out TItem value)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        UiBinding.ListBoxCollectionBinding<TItem>? binding = _binding;
+        if (binding is null)
+        {
+            value = default!;
+            return false;
+        }
+        return binding.TryGetValue(item, out value);
+    }
+
+    /// <summary>Removes source and item subscriptions while leaving the displayed rows in the ListBox.</summary>
+    public void Dispose()
+    {
+        VerifyThread();
+        UiBinding.ListBoxCollectionBinding<TItem>? binding = _binding;
+        binding?.Dispose();
+    }
+
+    /// <summary>Disconnects the binding and clears its rows if it still owns the ListBox collection.</summary>
+    public void DisposeAndClearItems()
+    {
+        VerifyThread();
+        if (_target.IsDisposed) return;
+        _binding?.DisposeAndClearItems();
+    }
+
+    private void VerifyThread()
+    {
+        if (Environment.CurrentManagedThreadId != _threadId)
+            throw new InvalidOperationException("The ListBox binding must be used on its creating thread.");
     }
 }
 

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Layout;
@@ -12,6 +13,60 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class ListBoxAcceptanceTests
 {
+    [Test]
+    public void Template_rows_use_natural_height_under_framework_defaults_and_keep_authored_height_override()
+    {
+        using var root = new UiRoot();
+        var list = new ListBox();
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(150));
+        list.SetItemTemplate(item =>
+        {
+            var card = new UiInstance();
+            card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            foreach (string id in new[] { "Name", "Email", "Telephone" })
+            {
+                var label = new Label { Id = id, Text = $"{id}: {item.Text}" };
+                label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                card.AddChild(label);
+            }
+            return card;
+        });
+        ListItem naturalItem = new("Natural card");
+        ListItem shortItem = new("Authored short card");
+        list.AddItem(naturalItem);
+        list.AddItem(shortItem);
+        Button shortRow = list.Row(shortItem)!;
+        shortRow.AddClass("custom-short-row");
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("button:where(.custom-short-row)",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(16))))
+        ])]);
+        root.AddChild(list);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureTemplateText);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 180));
+
+        Button naturalRow = list.Row(naturalItem)!;
+        UiInstance naturalCard = (UiInstance)naturalRow.InternalChildren.Single();
+        Label telephone = naturalCard.Find<Label>("Telephone")!;
+        Assert.That(root.TryGetLayoutBounds(naturalRow, out LayoutBox naturalBounds), Is.True);
+        Assert.That(root.TryGetLayoutBounds(telephone, out LayoutBox telephoneBounds), Is.True);
+        Assert.That(telephoneBounds.ContentBox.Bottom, Is.LessThanOrEqualTo(naturalBounds.ContentBox.Bottom),
+            "The final card field fits inside the template row under the framework's ordinary button defaults.");
+        Assert.That(coordinator.GetCompletedBlockLayout()!.TryGetClip(telephone, out LogicalBounds naturalClip), Is.True);
+        Assert.That(naturalClip.Bottom, Is.GreaterThanOrEqualTo(telephoneBounds.ContentBox.Bottom));
+
+        Button authoredRow = list.Row(shortItem)!;
+        UiInstance authoredCard = (UiInstance)authoredRow.InternalChildren.Single();
+        Label clippedTelephone = authoredCard.Find<Label>("Telephone")!;
+        Assert.That(root.TryGetLayoutBounds(clippedTelephone, out LayoutBox clippedBounds), Is.True);
+        Assert.That(coordinator.GetCompletedBlockLayout()!.TryGetClip(clippedTelephone, out LogicalBounds authoredClip), Is.True);
+        Assert.That(authoredClip.Bottom, Is.LessThan(clippedBounds.ContentBox.Bottom),
+            "An explicit shorter authored row height still clips its content.");
+    }
+
     [Test]
     public void Loaded_empty_authored_listbox_accepts_collection_binding_and_preserves_row_state_on_move()
     {
@@ -254,6 +309,278 @@ public sealed class ListBoxAcceptanceTests
     }
 
     [Test]
+    public void Template_row_keeps_passive_label_input_owned_by_the_list_item()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var list = new ListBox();
+        list.CheckBoxes = true;
+        var first = new ListItem("first");
+        var second = new ListItem("second");
+        list.SetItemTemplate(item =>
+        {
+            var instance = new UiInstance();
+            instance.AddClass("template-root");
+            instance.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+            var label = new Label { Text = item.Text };
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            instance.AddChild(label);
+            return instance;
+        });
+        list.AddItem(first);
+        list.AddItem(second);
+        list.Row(second)!.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".template-root",
+                new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                    StyleValue<LayoutDisplay>.From(LayoutDisplay.Flex)))
+        ])]);
+        root.AddChild(list);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureTemplateText);
+        coordinator.Update(new LogicalBounds(0, 0, 260, 180));
+
+        Label label = (Label)list.Row(second)!.InternalChildren.Single().InternalChildren.Single();
+        Assert.That(root.TryGetLayoutBounds(label, out LayoutBox labelBounds), Is.True);
+        Assert.That(root.TryGetLayoutBounds(list.Row(second)!, out LayoutBox rowBounds), Is.True);
+        Assert.That(coordinator.GetCompletedBlockLayout()!.TryGetClip(label, out LogicalBounds labelClip), Is.True);
+        Assert.That(labelBounds.ContentBox.Height, Is.GreaterThan(rowBounds.ContentBox.Height));
+        Assert.That(labelClip.X, Is.GreaterThanOrEqualTo(rowBounds.ContentBox.X + 24));
+        Assert.That(labelClip.Right, Is.LessThanOrEqualTo(rowBounds.ContentBox.Right));
+        Assert.That(labelClip.Bottom, Is.LessThanOrEqualTo(rowBounds.ContentBox.Bottom));
+        Assert.That(((UiInstance)list.Row(second)!.InternalChildren.Single())
+            .TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(LayoutDisplay.Flex));
+        Assert.That(display.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        double x = labelClip.X + Math.Min(8, labelClip.Width / 2);
+        double y = labelClip.Y + Math.Min(8, labelClip.Height / 2);
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(list.SelectedItem, Is.SameAs(second));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(list.Row(second)));
+        Assert.That(label.IsHovered, Is.False);
+    }
+
+    [Test]
+    public void Failed_template_snapshot_retires_only_rows_created_by_that_attempt()
+    {
+        var list = new ListBox();
+        var source = new ObservableCollection<string> { "first", "second" };
+        var created = new List<UiInstance>();
+        list.SetItemTemplate(item =>
+        {
+            var instance = new UiInstance();
+            if (item.Text == "first")
+                instance.AddChild(new Label { Id = "primary", Text = item.Text });
+            created.Add(instance);
+            return instance;
+        }, "primary");
+
+        Assert.Throws<InvalidOperationException>(() => UiBinding.BindItems(list, source, text => new ListItem(text)));
+
+        Assert.That(created, Has.Count.EqualTo(2));
+        Assert.That(created.All(instance => instance.IsDisposed), Is.True);
+        Assert.That(list.Items, Is.Empty);
+        list.Dispose();
+    }
+
+    [Test]
+    public void Throwing_factory_retires_previous_rows_but_keeps_its_unreturned_instance_with_the_caller()
+    {
+        var list = new ListBox();
+        var source = new ObservableCollection<string> { "first", "second" };
+        var created = new List<UiInstance>();
+        list.SetItemTemplate(item =>
+        {
+            var instance = new UiInstance();
+            instance.AddChild(new Label { Text = item.Text });
+            created.Add(instance);
+            if (item.Text == "second") throw new InvalidOperationException("Second factory failed.");
+            return instance;
+        });
+
+        Assert.Throws<InvalidOperationException>(() => UiBinding.BindItems(list, source, text => new ListItem(text)));
+
+        Assert.That(created, Has.Count.EqualTo(2));
+        Assert.That(created[0].IsDisposed, Is.True);
+        Assert.That(created[1].IsDisposed, Is.False);
+        Assert.That(list.Items, Is.Empty);
+        created[1].Dispose();
+        list.Dispose();
+    }
+
+    [Test]
+    public void Later_factory_cannot_change_an_earlier_staged_row_to_interactive_content()
+    {
+        var list = new ListBox();
+        var source = new ObservableCollection<string> { "first", "second" };
+        var created = new List<UiInstance>();
+        list.SetItemTemplate(item =>
+        {
+            var instance = new UiInstance();
+            var label = new Label { Text = item.Text };
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            instance.AddChild(label);
+            created.Add(instance);
+            if (item.Text == "second")
+                created[0].AddChild(new Button("Edit"));
+            return instance;
+        });
+
+        Assert.Throws<InvalidOperationException>(() => UiBinding.BindItems(list, source, text => new ListItem(text)));
+
+        Assert.That(list.Items, Is.Empty);
+        Assert.That(created, Has.Count.EqualTo(2));
+        Assert.That(created.All(instance => instance.IsDisposed), Is.True);
+        list.Dispose();
+    }
+
+    [Test]
+    public void Template_rows_reject_nested_scroll_viewports_and_explicit_auto_overflow()
+    {
+        var viewportList = new ListBox();
+        UiInstance? viewportContent = null;
+        viewportList.SetItemTemplate(_ =>
+        {
+            viewportContent = new UiInstance();
+            viewportContent.AddChild(new ScrollViewport());
+            return viewportContent;
+        });
+
+        Assert.Throws<NotSupportedException>(() => viewportList.AddItem(new ListItem("viewport")));
+
+        Assert.That(viewportList.Items, Is.Empty);
+        Assert.That(viewportContent!.IsDisposed, Is.True);
+        viewportList.Dispose();
+
+        var overflowList = new ListBox();
+        UiInstance? overflowContent = null;
+        overflowList.SetItemTemplate(_ =>
+        {
+            overflowContent = new UiInstance();
+            var pane = new UiElement();
+            pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+            overflowContent.AddChild(pane);
+            return overflowContent;
+        });
+
+        Assert.Throws<NotSupportedException>(() => overflowList.AddItem(new ListItem("overflow")));
+
+        Assert.That(overflowList.Items, Is.Empty);
+        Assert.That(overflowContent!.IsDisposed, Is.True);
+        overflowList.Dispose();
+    }
+
+    [Test]
+    public void Template_primary_label_updates_and_rejects_text_outside_label_limit()
+    {
+        var list = new ListBox();
+        list.SetItemTemplate(item =>
+        {
+            var instance = new UiInstance();
+            instance.AddChild(new Label { Id = "primary", Text = item.Text });
+            return instance;
+        }, "primary");
+        var item = new ListItem("before");
+        list.AddItem(item);
+        Label label = ((UiInstance)list.Row(item)!.InternalChildren.Single()).Find<Label>("primary")!;
+
+        item.Text = "after";
+
+        Assert.That(label.Text, Is.EqualTo("after"));
+        Assert.Throws<ArgumentException>(() => item.Text = new string('x', 4097));
+        Assert.That(item.Text, Is.EqualTo("after"));
+        Assert.That(label.Text, Is.EqualTo("after"));
+        list.Dispose();
+    }
+
+    [Test]
+    public void Reentrant_primary_label_change_does_not_restore_an_older_caption_to_later_targets()
+    {
+        var list = new ListBox();
+        var contact = new ReentrantTemplateContact("before");
+        var source = new ObservableCollection<ReentrantTemplateContact> { contact };
+        CompiledUiTemplate template = CompiledUiLoader.LoadTemplate(new CompiledUiDescription(
+        [
+            new("element", tag: "div", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new("label", id: "primary-first", tag: "label", properties: [new("text-field", CompiledValue.From("Name"))]),
+            new("label", id: "primary-second", tag: "label", properties: [new("text-field", CompiledValue.From("Name"))])
+        ]));
+        using ListBoxBinding<ReentrantTemplateContact> binding = UiBinding.BindTemplateItems(list, source,
+            template, "Name", model => new Dictionary<string, string> { ["Name"] = model.Name });
+        ListItem item = list.Items.Single();
+        UiInstance card = (UiInstance)list.Row(item)!.InternalChildren.Single();
+        bool rewriteCaption = true;
+        list.AttachTreeWithChangeDetails((_, kind) =>
+        {
+            if (rewriteCaption && kind == UiChangeKind.LabelContent)
+            {
+                rewriteCaption = false;
+                item.Text = "inner";
+            }
+        });
+
+        contact.Name = "outer";
+
+        Assert.That(item.Text, Is.EqualTo("inner"));
+        Assert.That(card.Find<Label>("primary-first")!.Text, Is.EqualTo("inner"));
+        Assert.That(card.Find<Label>("primary-second")!.Text, Is.EqualTo("inner"));
+        list.DetachTree();
+        list.Dispose();
+    }
+
+    [Test]
+    public void Invalid_passive_template_is_rejected_before_item_publication()
+    {
+        var list = new ListBox();
+        var item = new ListItem("person");
+        var target = new Button("Edit");
+        UiInstance? created = null;
+        list.SetItemTemplate(_ =>
+        {
+            created = new UiInstance();
+            var label = new Label { Text = "person", Target = target };
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            created.AddChild(label);
+            return created;
+        });
+
+        Assert.Throws<NotSupportedException>(() => list.AddItem(item));
+
+        Assert.That(list.Items, Is.Empty);
+        Assert.That(item.ListBox, Is.Null);
+        Assert.That(created!.IsDisposed, Is.True);
+        Assert.That(target.IsDisposed, Is.False);
+        target.Dispose();
+        list.Dispose();
+    }
+
+    [Test]
+    public void Compiled_seed_validation_rejects_passive_content_changed_after_row_creation()
+    {
+        const string model = "{\"items\":[\"person\"],\"selectedIndex\":null}";
+        var list = new ListBox { Tag = "ul", Id = "choices" };
+        UiInstance? created = null;
+        list.SetItemTemplate(_ =>
+        {
+            created = new UiInstance();
+            var label = new Label { Text = "person" };
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            created.AddChild(label);
+            return created;
+        });
+        list.SetCompiledModel(model);
+        var nestedButton = new Button("Edit");
+        created!.AddChild(nestedButton);
+
+        Assert.That(list.CompiledModelMatches(model), Is.False);
+
+        list.Dispose();
+        Assert.That(nestedButton.IsDisposed, Is.True);
+    }
+
+    [Test]
     public void RemovingPressedRowRetiresCaptureBeforeReleaseCanReachTheReusedRow()
     {
         using var root = new UiRoot();
@@ -326,6 +653,23 @@ public sealed class ListBoxAcceptanceTests
         internal Button[] Rows { get; set; } = [];
     }
 
+    private sealed class ReentrantTemplateContact(string name) : INotifyPropertyChanged
+    {
+        private string _name = name;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public string Name
+        {
+            get => _name;
+            set
+            {
+                _name = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+            }
+        }
+    }
+
     private static (CompiledUiRegistry Registry, CompiledUiDescription Description) BuildLateListBoxLoad(
         Action<LoadCapture> afterModel, Action<LoadCapture> captureForAssertion)
     {
@@ -355,6 +699,9 @@ public sealed class ListBoxAcceptanceTests
 
     private static TextContentMetrics Measure(string text, string? family, double size, bool wrap,
         FontWeight weight = FontWeight.Normal, object? identity = null) => new(text.Length * 7, 7, 14);
+
+    private static TextContentMetrics MeasureTemplateText(string text, string? family, double size, bool wrap,
+        FontWeight weight = FontWeight.Normal, object? identity = null) => new(text.Length * 7, text.Length * 7, 14);
 
     private static CompiledUiDescription RoundTrip(CompiledUiDescription description)
     {

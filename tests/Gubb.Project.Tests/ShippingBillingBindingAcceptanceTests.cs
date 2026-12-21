@@ -31,9 +31,74 @@ public sealed class ShippingBillingBindingAcceptanceTests
     private const string SampleNamespace = "ShippingBilling.Binding";
     private const string InteractionResourceName = "HostedInteraction.Form.gubb";
     private static readonly Lazy<Assembly> SampleAssembly = new(CompileSample);
-    private static readonly Lazy<Type> HostedFormFixture = new(CompileHostedFormFixture);
+    private static readonly Lazy<Type> HostedFormFixture = new(() => CompileHostedFormFixture());
+    private static readonly Lazy<Type> AuthoredRoleFormFixture = new(() => CompileHostedFormFixture(authoredRoles: true));
     private static readonly Lazy<Type> InteractionFormFixture = new(() => CompileInteractionFormFixture());
     private static readonly Lazy<Type> ResolvedInteractionFormFixture = new(() => CompileInteractionFormFixture(extendedResolverMenu: true));
+
+    [Test]
+    public void Authored_form_button_roles_round_trip_and_reject_invalid_declarations()
+    {
+        const string html = "<div><button id=\"default\" type=\"button\" onclick=\"default-action\" data-gubb-default=\"true\">Default</button><input id=\"cancel\" type=\"button\" value=\"Cancel\" onclick=\"cancel-action\" data-gubb-cancel=\"true\"></div>";
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, "roles.html");
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, compiled);
+        encoded.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(encoded);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded,
+            new Dictionary<string, EventHandler>
+            {
+                ["default-action"] = static (_, _) => { },
+                ["cancel-action"] = static (_, _) => { }
+            });
+
+        Assert.That(prepared.DefaultButton, Is.SameAs(prepared.Instance.Find<Button>("default")));
+        Assert.That(prepared.CancelButton, Is.SameAs(prepared.Instance.Find<Button>("cancel")));
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            "<div><button data-gubb-default=\"TRUE\"></button></div>", "bad-role-value.html"));
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            "<div><div data-gubb-default=\"true\"></div></div>", "unsupported-role-target.html"));
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            "<div><button data-gubb-default=\"true\"></button><button data-gubb-default=\"true\"></button></div>", "duplicate-role.html"));
+
+        CompiledUiDescription duplicateRole = new(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("button", id: "first", tag: "button", properties: [new("default-button", CompiledValue.From(true))]),
+            new CompiledNodeDefinition("button", id: "second", tag: "input", properties: [new("default-button", CompiledValue.From(true))])
+        ]);
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, duplicateRole));
+        CompiledUiDescription invalidMarker = new(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("button", id: "invalid", tag: "button", properties: [new("cancel-button", CompiledValue.From(false))])
+        ]);
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, invalidMarker));
+        CompiledUiDescription unsupportedMarkerTarget = new(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("label", id: "invalid", tag: "label", properties: [new("default-button", CompiledValue.From(true))])
+        ]);
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, unsupportedMarkerTarget));
+        Assert.Throws<InvalidDataException>(() => CompiledUiLoader.LoadTemplate(compiled));
+    }
+
+    [Test]
+    public void Authored_form_button_roles_register_enter_and_escape_before_on_load()
+    {
+        object form = Activator.CreateInstance(AuthoredRoleFormFixture.Value, "compiled-roles", null, null, null, null)!;
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True);
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(1));
+            Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
+            Assert.That(window.TryHandleCancelButtonEscape(repeat: false), Is.True);
+            Assert.That(ReadFixtureInt(form, "CancelCalls"), Is.EqualTo(1));
+            Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Escape), Is.True);
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Open),
+                "The Cancel role invokes its Button action and does not close the form by itself.");
+        });
+    }
 
     [Test]
     public void Actual_form_snapshots_compiled_button_and_link_handlers_once_per_instance()
@@ -255,6 +320,11 @@ public sealed class ShippingBillingBindingAcceptanceTests
         {
             dialog = owner.OpenModalForm((UiForm)childForm, _ => { });
             Assert.That(childWindow, Is.Not.Null);
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow testingChild,
+                out OwnerModalTestingRole testingRole, out _), Is.True);
+            Assert.That(testingChild, Is.SameAs(childWindow));
+            Assert.That(testingRole, Is.EqualTo(OwnerModalTestingRole.UiForm),
+                "An opened UiForm must retain its own test role through the owner-modal reservation.");
             var instance = FormInstance(childWindow!);
             Button cancelButton = instance.Find<Button>("cancel-action")!;
             childWindow!.Paint();
@@ -283,6 +353,55 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(childWindow.State, Is.EqualTo(UiWindowState.Closed));
             Assert.That(dialog.Outcome, Is.EqualTo(UiFormDialogOutcome.Cancelled));
             Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Assert.That(owner.TryGetOwnerModalTestingChild(out _, out _, out _), Is.False,
+                "Retiring the UiForm child also retires its test role.");
+        });
+    }
+
+    [Test]
+    public void Hosted_form_enter_does_not_retain_release_debt_when_focused_button_opens_owner_modal()
+    {
+        object ownerForm = Activator.CreateInstance(HostedFormFixture.Value, "roles", null, null, null, null)!;
+
+        RunActualForm((UiForm)ownerForm, owner =>
+        {
+            Button openChildButton = FormInstance(owner).Find<Button>("default-action")!;
+            owner.Paint();
+            int openedChildren = 0;
+            UiWindow? childWindow = null;
+
+            openChildButton.Click += (_, _) =>
+            {
+                object childForm = Activator.CreateInstance(HostedFormFixture.Value,
+                    "roles-modal", null, null, null, null)!;
+                SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window => childWindow = window));
+                owner.OpenModalForm((UiForm)childForm, _ => { });
+                openedChildren++;
+            };
+
+            owner.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(openChildButton), Is.True);
+            });
+            Assert.That(owner.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True);
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+            Assert.That(openedChildren, Is.EqualTo(1));
+            Assert.That(childWindow, Is.Not.Null);
+            Assert.That(childWindow!.CloseOwnerModalChildOnEscape(repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+            owner.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(openChildButton), Is.True);
+            });
+            Assert.That(owner.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True,
+                "Enter must reach the focused button again after the owner-modal child closes.");
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+            Assert.That(openedChildren, Is.EqualTo(2));
+            Assert.That(childWindow, Is.Not.Null);
+            Assert.That(childWindow!.CloseOwnerModalChildOnEscape(repeat: false, UiKeyModifiers.None), Is.True);
         });
     }
 
@@ -6459,9 +6578,11 @@ public sealed class ShippingBillingBindingAcceptanceTests
         return Assembly.Load(image.ToArray()).GetType("HostedInteractionFixture.FixtureForm", throwOnError: true)!;
     }
 
-    private static Type CompileHostedFormFixture()
+    private static Type CompileHostedFormFixture(bool authoredRoles = false)
     {
-        const string html = "<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" onclick=\"button-action\">Button</button><span id=\"link\" data-gubb-linklabel=\"true\" onclick=\"link-action\">Link</span><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label><input id=\"draft\" type=\"text\" value=\"original\"><div id=\"owner-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\" style=\"display: none; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0\"><option>Alpha</option></div><button id=\"default-action\" style=\"display: none\">Default</button><button id=\"cancel-action\" style=\"display: none\">Cancel</button></div>";
+        string defaultRole = authoredRoles ? " data-gubb-default=\"true\"" : string.Empty;
+        string cancelRole = authoredRoles ? " data-gubb-cancel=\"true\"" : string.Empty;
+        string html = $"<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" onclick=\"button-action\">Button</button><span id=\"link\" data-gubb-linklabel=\"true\" onclick=\"link-action\">Link</span><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label><input id=\"draft\" type=\"text\" value=\"original\"><div id=\"owner-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\" style=\"display: none; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0\"><option>Alpha</option></div><button id=\"default-action\"{defaultRole} style=\"display: none\">Default</button><button id=\"cancel-action\"{cancelRole} style=\"display: none\">Cancel</button></div>";
         const string source = """
             using System;
             using System.Collections.Generic;
@@ -6545,7 +6666,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                         Own((Action)(() => model.PropertyChanged -= changed));
                         if (_mode == "borrowed-fail") throw _loadFailure!;
                     }
-                    if (_mode is "roles" or "roles-modal")
+                    if (_mode is "roles" or "roles-modal" or "compiled-roles")
                     {
                         Button defaultButton = GetControl<Button>("default-action");
                         Button cancelButton = GetControl<Button>("cancel-action");
@@ -6554,7 +6675,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                         defaultButton.Click += (_, _) => DefaultCalls++;
                         cancelButton.Click += (_, _) => CancelCalls++;
                         if (_mode == "roles") DefaultToken = Own(window.RegisterDefaultButton(defaultButton));
-                        else CancelToken = Own(window.RegisterCancelButton(cancelButton));
+                        else if (_mode == "roles-modal") CancelToken = Own(window.RegisterCancelButton(cancelButton));
                     }
                     GetControl<Button>("button").Click += (_, _) => DirectButtonCalls++;
                     _ = GetControl<LinkLabel>("link");

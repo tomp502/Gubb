@@ -460,6 +460,24 @@ public sealed class GubbTestWindow
         return new GubbTestDataGrid(_session, id);
     }
 
+    /// <summary>Creates typed occurrence access for one ListBox in the ordinary window.</summary>
+    public GubbTestListBox ListBox(string id)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(id);
+        if (_dialogToken is not null) throw new NotSupportedException("ListBox row testing is available on the ordinary window only.");
+        return new GubbTestListBox(_session, id);
+    }
+
+    /// <summary>Reads a Label through one container's sole direct card UiInstance.</summary>
+    public Task<GubbTestScopedLabelState?> ReadScopedLabelAsync(string scopeHostId, string labelId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scopeHostId);
+        ArgumentException.ThrowIfNullOrEmpty(labelId);
+        if (_dialogToken is not null) throw new NotSupportedException("Scoped card Labels are available on the ordinary window only.");
+        return _session.ReadScopedLabelAsync(scopeHostId, labelId, cancellationToken);
+    }
+
     internal Task<GubbTestTreeViewLeafLocator> ReadTreeViewLeafLocatorAsync(string id,
         IReadOnlyList<string> exactPath, CancellationToken cancellationToken = default)
     {
@@ -1192,6 +1210,64 @@ public sealed class GubbTestDataGrid
     }
 }
 
+/// <summary>Reads ListBox occurrence identity and admits physical clicks on a labelled row field.</summary>
+/// <remarks>Count, selection, row and scoped Label observations use the authenticated platform host. Creating a physical row locator and clicking it currently use the guarded Win32 input route; the Wayland host can report row state but this class does not claim Wayland row-click support.</remarks>
+public sealed class GubbTestListBox
+{
+    private readonly GubbTestSession _session;
+    private readonly string _id;
+    internal GubbTestListBox(GubbTestSession session, string id) => (_session, _id) = (session, id);
+
+    /// <summary>Reads the current count and all selected occurrence indexes, including when the list is empty.</summary>
+    public Task<GubbTestListBoxState> ReadStateAsync(CancellationToken cancellationToken = default) =>
+        _session.ReadListBoxStateAsync(_id, cancellationToken);
+
+    /// <summary>Resolves one zero-based occurrence and the visible hit area of one named card Label for guarded Win32 input.</summary>
+    public Task<GubbTestListBoxRowLocator> RowAsync(int index, string labelId,
+        CancellationToken cancellationToken = default)
+    {
+        if (index < 0) throw new ArgumentOutOfRangeException(nameof(index));
+        ArgumentException.ThrowIfNullOrEmpty(labelId);
+        return _session.ReadListBoxRowAsync(_id, index, labelId, cancellationToken);
+    }
+
+    /// <summary>Reads one occurrence's semantic text and visible geometry without requiring a hit.</summary>
+    public Task<GubbTestListBoxRow> ReadRowAsync(int index, string? labelId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (index < 0) throw new ArgumentOutOfRangeException(nameof(index));
+        return _session.ReadListBoxRowStateAsync(_id, index, labelId, cancellationToken);
+    }
+
+    /// <summary>Clicks the exact current row occurrence at its observed Label hit point.</summary>
+    public Task ClickAsync(GubbTestListBoxRowLocator row, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return _session.ClickListBoxRowAsync(_id, row, cancellationToken);
+    }
+}
+
+/// <summary>Current ListBox item count and selected occurrence indexes.</summary>
+public sealed record GubbTestListBoxState(long ListIdentity, long ListAttachment, int Count,
+    IReadOnlyList<int> SelectedIndexes);
+
+/// <summary>Observed state for one ListBox occurrence.</summary>
+public sealed record GubbTestListBoxRow(int Index, long Identity, bool Selected, bool Checked,
+    bool Focused, bool Visible, string? LabelText, double? Left, double? Top,
+    double? Width, double? Height, double? HitX, double? HitY);
+
+/// <summary>Label text and current visible bounds resolved inside one card instance.</summary>
+public sealed record GubbTestScopedLabelState(long Identity, bool Visible, bool Focused,
+    string? Text, double? Left, double? Top, double? Width, double? Height);
+
+/// <summary>A row occurrence tied to one current ListBox and window identity.</summary>
+public sealed record GubbTestListBoxRowLocator(string ListId, string SessionIdentity, string WindowId,
+    long ListIdentity, long ListAttachment, int Index, long RowIdentity, string LabelId,
+    double HitX, double HitY)
+{
+    internal TestingListBoxTarget Target => new(Index, RowIdentity, LabelId, HitX, HitY);
+}
+
 /// <summary>Actions scoped to one owned native dialog discovered during a test run.</summary>
 public sealed class GubbTestDialog
 {
@@ -1308,7 +1384,9 @@ public enum GubbTestDialogRole
     /// <summary>A supported message dialog owned by the application window.</summary>
     MessageDialog,
     /// <summary>A supported message box owned by the application window.</summary>
-    MessageBox
+    MessageBox,
+    /// <summary>A compiled UiForm opened as an owner-modal window.</summary>
+    UiForm
 }
 
 /// <summary>Current read-only state for an identified generated dialog part.</summary>
@@ -1349,7 +1427,13 @@ public enum GubbTestKey
     /// <summary>Home.</summary>
     Home,
     /// <summary>End.</summary>
-    End
+    End,
+    /// <summary>Page up.</summary>
+    PageUp,
+    /// <summary>Page down.</summary>
+    PageDown,
+    /// <summary>The Z key.</summary>
+    Z
 }
 
 /// <summary>A bounded read-only snapshot of a live TextBox or TextEditor.</summary>

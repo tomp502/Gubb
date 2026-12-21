@@ -1,0 +1,397 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Text.Json;
+
+namespace Gubb.Compilation;
+
+/// <summary>Describes a compiler-specific authored name for a reusable component.</summary>
+public sealed record ComponentMarkupName(string Compiler, string Name);
+
+/// <summary>Overrides or adds one compiler-specific name for a component key in an application.</summary>
+public sealed record ComponentMarkupAlias(string Key, string Compiler, string Name);
+
+/// <summary>Describes one public property declared for compiled binding.</summary>
+public sealed record GubbBindableProperty(string Name, string? PropertyDescriptorName);
+
+/// <summary>Contains metadata read from one component type without loading its assembly.</summary>
+public sealed record GubbComponentDeclaration(string Key, string AssemblyName, string TypeName,
+    IReadOnlyList<ComponentMarkupName> MarkupNames, IReadOnlyList<GubbBindableProperty> Properties,
+    IReadOnlyList<string>? ShortNameOverrides = null);
+
+/// <summary>Provides the bounded component metadata shared by form compiler processes.</summary>
+public sealed class GubbComponentDeclarations
+{
+    private const int MaximumComponents = 4096;
+    private const int MaximumJsonBytes = 4 * 1024 * 1024;
+
+    /// <summary>Creates a catalogue from component declarations read from referenced assemblies.</summary>
+    public GubbComponentDeclarations(IEnumerable<GubbComponentDeclaration> components)
+    {
+        ArgumentNullException.ThrowIfNull(components);
+        GubbComponentDeclaration?[] supplied = components.Cast<GubbComponentDeclaration?>().ToArray();
+        if (supplied.Length > MaximumComponents) throw new ArgumentException("Component declaration count exceeds 4,096.", nameof(components));
+        foreach (GubbComponentDeclaration? component in supplied)
+        {
+            if (component is null) throw new ArgumentException("A component declaration cannot be null.", nameof(components));
+            if (!CompiledComponentRegistration.IsValidKey(component.Key) ||
+                string.IsNullOrWhiteSpace(component.AssemblyName) || component.AssemblyName.Length > 512 ||
+                string.IsNullOrWhiteSpace(component.TypeName) || component.TypeName.Length > 1024 ||
+                !Gubb.Html.HtmlBindingPlan.IsQualifiedType(component.TypeName))
+                throw new ArgumentException("Every component declaration must have a valid key, assembly, qualified type and declaration collections.", nameof(components));
+            if (component.MarkupNames is null || component.Properties is null)
+                throw new ArgumentException($"Component declaration '{component.Key}' has missing declaration collections.", nameof(components));
+            if (component.MarkupNames.Count > 64 || component.Properties.Count > 512 ||
+                component.ShortNameOverrides is { Count: > 16 })
+                throw new ArgumentException($"Component declaration '{component.Key}' exceeds its metadata limits.", nameof(components));
+            if (component.MarkupNames.Any(markup => markup is null || string.IsNullOrWhiteSpace(markup.Compiler) ||
+                    markup.Compiler.Length > 128 || markup.Name.Length > 256 ||
+                    string.IsNullOrWhiteSpace(markup.Name) || markup.Compiler.Any(char.IsWhiteSpace) || markup.Name.Any(char.IsWhiteSpace)) ||
+                component.Properties.Any(property => property is null || !Gubb.Html.HtmlBindingPlan.IsIdentifier(property.Name) ||
+                    property.Name.Length > 256 || property.PropertyDescriptorName is not null &&
+                    (property.PropertyDescriptorName.Length > 256 || !Gubb.Html.HtmlBindingPlan.IsIdentifier(property.PropertyDescriptorName))) ||
+                component.ShortNameOverrides is not null && component.ShortNameOverrides.Any(value => string.IsNullOrWhiteSpace(value) || value.Length > 128))
+                throw new ArgumentException($"Component declaration '{component.Key}' has an invalid markup name, property or descriptor member.", nameof(components));
+        }
+        GubbComponentDeclaration[] copy = supplied.Select(component => component! with
+        {
+            MarkupNames = Array.AsReadOnly(component!.MarkupNames.ToArray()),
+            Properties = Array.AsReadOnly(component.Properties.ToArray()),
+            ShortNameOverrides = Array.AsReadOnly((component.ShortNameOverrides ?? []).ToArray())
+        }).ToArray();
+        string? duplicateKey = copy.GroupBy(component => component.Key, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1).Select(group => group.Key).FirstOrDefault();
+        if (duplicateKey is not null) throw new ArgumentException($"Component declaration key '{duplicateKey}' is declared more than once.", nameof(components));
+        Components = Array.AsReadOnly(copy);
+    }
+
+    /// <summary>Gets the copied component declarations.</summary>
+    public IReadOnlyList<GubbComponentDeclaration> Components { get; }
+
+    /// <summary>Resolves a compiled binding name to one declared component property and checks its requested direction.</summary>
+    /// <param name="component">The declaration whose properties are available to binding.</param>
+    /// <param name="bindingName">The C# or lowercase hyphenated property name used by the form compiler.</param>
+    /// <param name="requestedMode">The requested <c>one-way</c> or <c>two-way</c> mode, or null to use the property descriptor default.</param>
+    /// <param name="property">The matching property when resolution succeeds.</param>
+    /// <param name="mode">The resolved binding mode.</param>
+    /// <param name="error">A diagnostic when the name is unknown, ambiguous, or the direction is unsupported.</param>
+    /// <returns>True when one property and a supported direction were resolved.</returns>
+    public static bool TryResolveBinding(GubbComponentDeclaration component, string bindingName, string? requestedMode,
+        out GubbBindableProperty? property, out string mode, out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        ArgumentException.ThrowIfNullOrEmpty(bindingName);
+        GubbBindableProperty[] matches = component.Properties.Where(candidate =>
+            StringComparer.OrdinalIgnoreCase.Equals(candidate.Name, bindingName) ||
+            StringComparer.Ordinal.Equals(ToBindingName(candidate.Name), bindingName) ||
+            candidate.Name == "IsEnabled" && bindingName is ("enabled" or "Enabled")).ToArray();
+        property = null;
+        mode = "one-way";
+        if (matches.Length == 0)
+        {
+            error = $"Component '{component.Key}' does not declare bindable property '{bindingName}'.";
+            return false;
+        }
+        if (matches.Length > 1)
+        {
+            error = $"Component binding name '{bindingName}' matches multiple properties: {string.Join(", ", matches.Select(match => match.Name))}.";
+            return false;
+        }
+        property = matches[0];
+        mode = requestedMode ?? (property.PropertyDescriptorName is null ? "one-way" : "two-way");
+        if (mode is not ("one-way" or "two-way"))
+        {
+            error = "Binding mode must be one-way or two-way.";
+            return false;
+        }
+        if (mode == "two-way" && property.PropertyDescriptorName is null)
+        {
+            error = $"Component property '{property.Name}' has no two-way binding descriptor.";
+            return false;
+        }
+        error = null;
+        return true;
+
+        static string ToBindingName(string propertyName)
+        {
+            var result = new System.Text.StringBuilder(propertyName.Length + 8);
+            for (int index = 0; index < propertyName.Length; index++)
+            {
+                char character = propertyName[index];
+                if (char.IsUpper(character))
+                {
+                    if (index != 0) result.Append('-');
+                    result.Append(char.ToLowerInvariant(character));
+                }
+                else result.Append(character);
+            }
+            return result.ToString();
+        }
+    }
+
+    /// <summary>Applies application aliases before the catalogue is passed to form compilers.</summary>
+    public GubbComponentDeclarations ApplyAliases(IEnumerable<ComponentMarkupAlias> aliases)
+    {
+        ArgumentNullException.ThrowIfNull(aliases);
+        ComponentMarkupAlias[] copy = aliases.ToArray();
+        if (copy.Any(alias => alias is null)) throw new ArgumentException("A component alias cannot be null.", nameof(aliases));
+        var duplicateAlias = copy.GroupBy(alias => (alias.Key, alias.Compiler))
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicateAlias is not null)
+            throw new ArgumentException($"Component key '{duplicateAlias.Key.Key}' has more than one {duplicateAlias.Key.Compiler} alias.", nameof(aliases));
+        var updated = Components.ToDictionary(component => component.Key, StringComparer.Ordinal);
+        foreach (ComponentMarkupAlias alias in copy)
+        {
+            if (!updated.TryGetValue(alias.Key, out GubbComponentDeclaration? component))
+                throw new ArgumentException($"Component alias '{alias.Name}' refers to unknown key '{alias.Key}'.", nameof(aliases));
+            if (string.IsNullOrWhiteSpace(alias.Compiler) || string.IsNullOrWhiteSpace(alias.Name) ||
+                alias.Compiler.Any(char.IsWhiteSpace) || alias.Name.Any(char.IsWhiteSpace))
+                throw new ArgumentException($"Component alias for '{alias.Key}' has an invalid compiler or markup name.", nameof(aliases));
+            ComponentMarkupName[] names = component.MarkupNames.Where(markup =>
+                !StringComparer.Ordinal.Equals(markup.Compiler, alias.Compiler)).Append(
+                new ComponentMarkupName(alias.Compiler, alias.Name)).ToArray();
+            string[] overridden = (component.ShortNameOverrides ?? []).Append(alias.Compiler)
+                .Distinct(StringComparer.Ordinal).ToArray();
+            updated[alias.Key] = component with { MarkupNames = Array.AsReadOnly(names),
+                ShortNameOverrides = Array.AsReadOnly(overridden) };
+        }
+        return new GubbComponentDeclarations(Components.Select(component => updated[component.Key]));
+    }
+
+    /// <summary>Reads component declarations from resolved reference assemblies without loading their code.</summary>
+    public static GubbComponentDeclarations ReadAssemblies(IEnumerable<string> assemblyPaths)
+    {
+        ArgumentNullException.ThrowIfNull(assemblyPaths);
+        string[] paths = assemblyPaths.Select(Path.GetFullPath).Distinct(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
+        var components = new List<GubbComponentDeclaration>();
+        foreach (string path in paths)
+        {
+            if (!File.Exists(path)) continue;
+            try { components.AddRange(ReadAssembly(path)); }
+            catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+            {
+                throw new InvalidDataException($"Could not read Gubb component metadata from reference assembly '{path}'. {error.Message}", error);
+            }
+        }
+        return new GubbComponentDeclarations(components);
+    }
+
+    /// <summary>Writes the data-only declarations used by a compiler process.</summary>
+    public void Write(Stream destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        JsonSerializer.Serialize(destination, Components);
+    }
+
+    /// <summary>Reads a data-only declaration catalogue from a compiler input stream.</summary>
+    public static GubbComponentDeclarations Read(Stream source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        using var bounded = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = source.Read(buffer)) != 0)
+        {
+            if (bounded.Length + count > MaximumJsonBytes) throw new InvalidDataException("Component declaration input exceeds 4 MB.");
+            bounded.Write(buffer, 0, count);
+        }
+        GubbComponentDeclaration[] components;
+        try
+        {
+            components = JsonSerializer.Deserialize<GubbComponentDeclaration[]>(bounded.ToArray())
+                ?? throw new InvalidDataException("Component declaration input is null or empty.");
+        }
+        catch (JsonException error) { throw new InvalidDataException("Component declaration input is not valid JSON.", error); }
+        try { return new GubbComponentDeclarations(components); }
+        catch (ArgumentException error) { throw new InvalidDataException(error.Message, error); }
+    }
+
+    /// <summary>Resolves an explicit key or a unique short key and reports the candidates for ambiguous names.</summary>
+    public GubbComponentDeclaration Resolve(string name, string compiler)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(compiler);
+        GubbComponentDeclaration? exact = Components.SingleOrDefault(component => StringComparer.Ordinal.Equals(component.Key, name));
+        if (exact is not null) return exact;
+
+        GubbComponentDeclaration[] matches = Components.Where(component =>
+            component.MarkupNames.Any(markup => StringComparer.Ordinal.Equals(markup.Compiler, compiler) &&
+                StringComparer.Ordinal.Equals(markup.Name, name)) ||
+            (!(component.ShortNameOverrides ?? []).Contains(compiler, StringComparer.Ordinal) &&
+                StringComparer.Ordinal.Equals(component.Key[(component.Key.LastIndexOf('.') + 1)..], name))).ToArray();
+        if (matches.Length == 1) return matches[0];
+        if (matches.Length == 0) throw new KeyNotFoundException($"No component matches '{name}'.");
+        string candidates = string.Join(", ", matches.Select(component => component.Key).Order(StringComparer.Ordinal));
+        throw new InvalidOperationException($"Component name '{name}' is ambiguous. Use one of: {candidates}.");
+    }
+
+    private static IEnumerable<GubbComponentDeclaration> ReadAssembly(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        if (!pe.HasMetadata) yield break;
+        MetadataReader reader = pe.GetMetadataReader();
+        if (!ReferencesDeclarationAttributes(reader)) yield break;
+        string assemblyName = reader.IsAssembly ? reader.GetString(reader.GetAssemblyDefinition().Name) : Path.GetFileNameWithoutExtension(path);
+        foreach (TypeDefinitionHandle handle in reader.TypeDefinitions)
+        {
+            TypeDefinition type = reader.GetTypeDefinition(handle);
+            string? key = null;
+            var names = new List<ComponentMarkupName>();
+            foreach (CustomAttributeHandle attributeHandle in type.GetCustomAttributes())
+            {
+                CustomAttribute attribute = reader.GetCustomAttribute(attributeHandle);
+                string attributeName = GetAttributeName(reader, attribute.Constructor);
+                if (attributeName == "Gubb.Compilation.GubbComponentAttribute") key = ReadStringArgument(reader, attribute);
+                else if (attributeName == "Gubb.Compilation.GubbMarkupNameAttribute")
+                {
+                    (string compiler, string name) = ReadTwoStringArguments(reader, attribute);
+                    names.Add(new(compiler, name));
+                }
+            }
+            if (key is null) continue;
+            string typeName = GetTypeName(reader, handle);
+            if (!IsPubliclyAccessible(reader, handle))
+                throw new InvalidDataException($"Component '{key}' in '{path}' must be a public type to be referenced by generated code.");
+            var properties = new List<GubbBindableProperty>();
+            foreach (PropertyDefinitionHandle propertyHandle in type.GetProperties())
+            {
+                PropertyDefinition property = reader.GetPropertyDefinition(propertyHandle);
+                MethodDefinitionHandle setterHandle = property.GetAccessors().Setter;
+                foreach (CustomAttributeHandle attributeHandle in property.GetCustomAttributes())
+                {
+                    CustomAttribute attribute = reader.GetCustomAttribute(attributeHandle);
+                    if (GetAttributeName(reader, attribute.Constructor) != "Gubb.Compilation.GubbBindableAttribute") continue;
+                    string propertyName = reader.GetString(property.Name);
+                    if (setterHandle.IsNil || (reader.GetMethodDefinition(setterHandle).Attributes & System.Reflection.MethodAttributes.Public) == 0)
+                        throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' must have a public setter.");
+                    string? descriptorName = ReadOptionalStringArgument(reader, attribute);
+                    if (descriptorName is not null && !Gubb.Html.HtmlBindingPlan.IsIdentifier(descriptorName))
+                        throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' names invalid descriptor member '{descriptorName}'.");
+                    if (descriptorName is not null && !HasPublicStaticDescriptor(reader, type, descriptorName))
+                        throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' names '{descriptorName}', which is not a public static field or property on the component type.");
+                    properties.Add(new(propertyName, descriptorName));
+                    break;
+                }
+            }
+            yield return new GubbComponentDeclaration(key, assemblyName, typeName,
+                Array.AsReadOnly(names.ToArray()), Array.AsReadOnly(properties.ToArray()));
+        }
+    }
+
+    private static bool IsPubliclyAccessible(MetadataReader reader, TypeDefinitionHandle handle)
+    {
+        TypeDefinition type = reader.GetTypeDefinition(handle);
+        while (true)
+        {
+            System.Reflection.TypeAttributes visibility = type.Attributes & System.Reflection.TypeAttributes.VisibilityMask;
+            bool isTopLevel = type.GetDeclaringType().IsNil;
+            if (isTopLevel ? visibility != System.Reflection.TypeAttributes.Public : visibility != System.Reflection.TypeAttributes.NestedPublic)
+                return false;
+            TypeDefinitionHandle declaringType = type.GetDeclaringType();
+            if (declaringType.IsNil) return true;
+            type = reader.GetTypeDefinition(declaringType);
+        }
+    }
+
+    private static bool HasPublicStaticDescriptor(MetadataReader reader, TypeDefinition type, string name)
+    {
+        foreach (FieldDefinitionHandle fieldHandle in type.GetFields())
+        {
+            FieldDefinition field = reader.GetFieldDefinition(fieldHandle);
+            if (StringComparer.Ordinal.Equals(reader.GetString(field.Name), name) &&
+                (field.Attributes & (System.Reflection.FieldAttributes.Public | System.Reflection.FieldAttributes.Static)) ==
+                (System.Reflection.FieldAttributes.Public | System.Reflection.FieldAttributes.Static))
+                return true;
+        }
+        foreach (PropertyDefinitionHandle propertyHandle in type.GetProperties())
+        {
+            PropertyDefinition property = reader.GetPropertyDefinition(propertyHandle);
+            if (!StringComparer.Ordinal.Equals(reader.GetString(property.Name), name)) continue;
+            MethodDefinitionHandle accessor = property.GetAccessors().Getter;
+            if (accessor.IsNil) continue;
+            System.Reflection.MethodAttributes attributes = reader.GetMethodDefinition(accessor).Attributes;
+            if ((attributes & (System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static)) ==
+                (System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ReferencesDeclarationAttributes(MetadataReader reader)
+    {
+        foreach (TypeReferenceHandle handle in reader.TypeReferences)
+        {
+            TypeReference type = reader.GetTypeReference(handle);
+            if (reader.GetString(type.Namespace) == "Gubb.Compilation" &&
+                reader.GetString(type.Name) is "GubbComponentAttribute" or "GubbMarkupNameAttribute" or "GubbBindableAttribute")
+                return true;
+        }
+        return false;
+    }
+
+    private static string GetAttributeName(MetadataReader reader, EntityHandle constructor)
+    {
+        EntityHandle declaringType = constructor.Kind switch
+        {
+            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)constructor).Parent,
+            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType(),
+            _ => default
+        };
+        return declaringType.Kind switch
+        {
+            HandleKind.TypeReference => GetFullName(reader, reader.GetTypeReference((TypeReferenceHandle)declaringType).Namespace,
+                reader.GetTypeReference((TypeReferenceHandle)declaringType).Name),
+            HandleKind.TypeDefinition => GetTypeName(reader, (TypeDefinitionHandle)declaringType),
+            _ => ""
+        };
+    }
+
+    private static string GetTypeName(MetadataReader reader, TypeDefinitionHandle handle)
+    {
+        var names = new Stack<string>();
+        TypeDefinitionHandle current = handle;
+        TypeDefinition type = reader.GetTypeDefinition(current);
+        names.Push(reader.GetString(type.Name));
+        while (!(current = type.GetDeclaringType()).IsNil)
+        {
+            type = reader.GetTypeDefinition(current);
+            names.Push(reader.GetString(type.Name));
+        }
+        string namespaceName = reader.GetString(type.Namespace);
+        return namespaceName.Length == 0 ? string.Join('.', names) : namespaceName + "." + string.Join('.', names);
+    }
+
+    private static string GetFullName(MetadataReader reader, StringHandle ns, StringHandle name)
+    {
+        string namespaceName = reader.GetString(ns);
+        return namespaceName.Length == 0 ? reader.GetString(name) : namespaceName + "." + reader.GetString(name);
+    }
+
+    private static string ReadStringArgument(MetadataReader reader, CustomAttribute attribute)
+        => ReadArguments(reader, attribute).FirstOrDefault() ?? "";
+
+    private static string? ReadOptionalStringArgument(MetadataReader reader, CustomAttribute attribute)
+        => ReadArguments(reader, attribute).FirstOrDefault();
+
+    private static (string First, string Second) ReadTwoStringArguments(MetadataReader reader, CustomAttribute attribute)
+    {
+        string[] values = ReadArguments(reader, attribute);
+        return (values.ElementAtOrDefault(0) ?? "", values.ElementAtOrDefault(1) ?? "");
+    }
+
+    private static string[] ReadArguments(MetadataReader reader, CustomAttribute attribute)
+    {
+        BlobReader blob = reader.GetBlobReader(attribute.Value);
+        if (blob.ReadUInt16() != 1) return [];
+        var values = new List<string>();
+        while (blob.RemainingBytes >= 4)
+        {
+            string? value = blob.ReadSerializedString();
+            if (value is null) break;
+            values.Add(value);
+        }
+        return values.ToArray();
+    }
+
+}

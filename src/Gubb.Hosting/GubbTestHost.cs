@@ -583,6 +583,29 @@ public static partial class GubbTestHost
             return new TestingObservation("unsupported", Detail: "The requested TabView action protocol is unsupported.");
         if (request.TreeViewActionProtocol is { } treeActionProtocol && treeActionProtocol != TestingProtocol.TreeViewActionProtocolName)
             return new TestingObservation("unsupported", Detail: "The requested TreeView action protocol is unsupported.");
+        if (request.ListBoxProtocol is { } listBoxProtocol && listBoxProtocol != TestingProtocol.ListBoxProtocolName)
+            return new TestingObservation("unsupported", Detail: "The requested ListBox protocol is unsupported.");
+        if ((request.ListBoxProtocol is not null || request.ScopedLabelId is not null || request.ListBoxTarget is not null) &&
+            (request.ListBoxProtocol is null || request.Id is null || request.X.HasValue ||
+            request.AnchoredPopupRootIdentity is not null ||
+            request.MenuProtocol is not null || request.TextStateProtocol is not null ||
+            request.ControlStateProtocol is not null || request.TabStateProtocol is not null ||
+            request.TreeViewActionProtocol is not null || request.DialogToken is not null || request.DialogPart is not null))
+            return new TestingObservation("invalid", Detail: "ListBox row observation requires one ordinary host ID and one exact occurrence target.")
+            { ListBoxProtocol = TestingProtocol.ListBoxProtocolName };
+        if (request.ScopedLabelId is { Length: > 256 } || request.ScopedLabelId?.IndexOf('\0') >= 0 ||
+            request.ScopedLabelId is not null && request.ListBoxTarget is not null)
+            return new TestingObservation("invalid", Detail: "The scoped Label request is malformed.")
+            { ListBoxProtocol = TestingProtocol.ListBoxProtocolName };
+        if (request.ListBoxTarget is { } listTarget && (listTarget.Index < 0 || listTarget.RowIdentity < 0 ||
+            listTarget.LabelId is { Length: > 256 } || listTarget.LabelId?.IndexOf('\0') >= 0 ||
+            listTarget.X.HasValue != listTarget.Y.HasValue || listTarget.X is double listX &&
+                (!double.IsFinite(listX) || !double.IsFinite(listTarget.Y!.Value)) ||
+            listTarget.X.HasValue && listTarget.RowIdentity == 0))
+            return new TestingObservation("invalid", Detail: "The ListBox occurrence or scoped Label target is malformed.")
+            { ListBoxProtocol = TestingProtocol.ListBoxProtocolName };
+        if (request.ListBoxTarget is not null && request.ListBoxProtocol is null)
+            return new TestingObservation("invalid", Detail: "A ListBox target requires its protocol.");
         if (request.TreeViewActionProtocol is not null && (request.Id is null || request.X.HasValue || request.MenuProtocol is not null ||
             request.TextStateProtocol is not null || request.ControlStateProtocol is not null || request.TabStateProtocol is not null ||
             request.CalendarDateProtocol is not null || request.CalendarDateTarget is not null || request.TextEditorScrollProtocol is not null ||

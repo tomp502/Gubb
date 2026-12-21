@@ -349,7 +349,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
             styles.Add(new CssCompiler.LinkedStyleSource(href.Value, href.Offset));
             return;
         }
-        if (!Supported(name)) FailAt(start, $"Unsupported element <{name}>.");
+        if (!Supported(name) && !HtmlUiCompiler.IsNamedElementName(name)) FailAt(start, $"Unsupported element <{name}>.");
         if (name == "summary")
         {
             if (stack.Count == 0 || stack[^1].Name != "details")

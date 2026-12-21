@@ -239,6 +239,204 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task QtExternalCompilerReceivesAndUsesOptInComponentDeclarations()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string form = Path.Combine(root, "rating.ui");
+        string declarationsPath = Path.Combine(root, "components.json");
+        string output = Path.Combine(root, "obj", "rating.gubb");
+        string bindings = Path.Combine(root, "obj", "RatingBindings.g.cs");
+        File.WriteAllText(form, """
+            <ui version="4.0">
+             <class>RatingForm</class>
+             <widget class="QWidget" name="form">
+              <property name="gubbModelType"><string>Example.RatingModel</string></property>
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QRating" name="rating">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbBindValue"><string>Value</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """);
+        var componentDeclarations = new GubbComponentDeclarations(
+        [
+            new GubbComponentDeclaration("example.rating", "Example.Controls", "Example.Controls.Rating",
+                [new ComponentMarkupName("qt", "QRating")],
+                [new GubbBindableProperty("Value", "ValueProperty")])
+        ]);
+        using (FileStream stream = File.Create(declarationsPath)) componentDeclarations.Write(stream);
+
+        string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        string qtCompiler = Path.Combine(FindRepositoryRoot(), "tools", "Gubb.Qt.Compiler", "bin", configuration, "net10.0",
+            "Gubb.Qt.Compiler.dll");
+        Assert.That(File.Exists(qtCompiler), Is.True, "the project test build should build the registered Qt form compiler");
+        string[] common = ["compile-html", form, output, "--no-source-map", "--project-root", root,
+            "--compiler", qtCompiler, "--reports-build-result", "--bindings", "Example.RatingBindings", bindings];
+
+        CliResult withoutDeclarations = await InvokeEntryPointAsync("Gubb.Build", common);
+        Assert.That(withoutDeclarations.ExitCode, Is.Not.Zero);
+        Assert.That(withoutDeclarations.StandardError, Does.Contain("Unsupported grid widget 'QRating'"));
+        Assert.That(File.Exists(output), Is.False);
+
+        CliResult withDeclarations = await InvokeEntryPointAsync("Gubb.Build",
+            [.. common, "--component-declarations", declarationsPath]);
+        Assert.That(withDeclarations.ExitCode, Is.Zero, withDeclarations.StandardError);
+        using (FileStream stream = File.OpenRead(output))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            Assert.That(description.Nodes.Single(node => node.Id == "rating").Properties
+                .Single(property => property.Key == "component-key").Value.Value, Is.EqualTo("example.rating"));
+        }
+        Assert.That(File.ReadAllText(bindings), Does.Contain("Rating.ValueProperty").And.Contain("BindTwoWayOwned"));
+    }
+
+    [Test]
+    public async Task QtExternalBindingsResolveProjectCompiledAssetExportsThroughStarterPreflight()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string intermediate = Path.Combine(root, "obj", "Release", "net10.0");
+        string consumerOutput = Path.Combine(intermediate, "Form.gubb");
+        string xamlOutput = Path.Combine(intermediate, "XamlForm.gubb");
+        string producerOutput = Path.Combine(intermediate, "SearchBox.gubb");
+        string bindingsOutput = Path.Combine(intermediate, "FormBindings.g.cs");
+        string xamlBindingsOutput = Path.Combine(intermediate, "XamlFormBindings.g.cs");
+        string manifest = Path.Combine(intermediate, "loose-assets.txt");
+        string embeddedResources = Path.Combine(root, "embedded-resources.txt");
+        string declarationsPath = Path.Combine(root, "components.json");
+        File.WriteAllText(embeddedResources, "");
+        using (FileStream stream = File.Create(declarationsPath)) new GubbComponentDeclarations([]).Write(stream);
+        File.WriteAllText(Path.Combine(root, "SearchBox.html"), """
+            <div data-gubb-template="true" class="search-box">
+              <input id="query" type="text" data-gubb-property-value="QueryText" data-gubb-property-placeholder="Hint" />
+              <button id="submit" data-gubb-action-click="Submit">Search</button>
+            </div>
+            """);
+        File.WriteAllText(Path.Combine(root, "Form.ui"), """
+            <ui version="4.0">
+             <class>Form</class>
+             <widget class="QWidget" name="form">
+              <property name="gubbModelType"><string>Example.SearchModel</string></property>
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="searchBox">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>SearchBox.gubb</string></property>
+                 <property name="gubbBindQueryText"><string>Query</string></property>
+                 <property name="gubbBindHint"><string>Placeholder</string></property>
+                 <property name="gubbBindSubmit"><string>SearchCommand</string></property>
+                 <property name="gubbBindIsEnabled"><string>CanSearch</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """);
+        File.WriteAllText(Path.Combine(root, "XamlForm.xaml"), """
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  x:Name="xamlForm" Model="Example.SearchModel">
+              <Component x:Name="searchBox" Source="SearchBox.gubb"
+                         BindQueryText="Query" BindHint="Placeholder"
+                         BindSubmit="SearchCommand" BindIsEnabled="CanSearch" />
+            </View>
+            """);
+
+        string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        string qtCompiler = Path.Combine(FindRepositoryRoot(), "tools", "Gubb.Qt.Compiler", "bin", configuration, "net10.0",
+            "Gubb.Qt.Compiler.dll");
+        Assert.That(File.Exists(qtCompiler), Is.True);
+        string[] preflight = ["preflight-html",
+            "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest,
+            "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
+            "--form", "Form.ui", consumerOutput, "--resource-name", "Example.Form.gubb",
+            "--bindings", "Example.FormBindings", bindingsOutput,
+            "--compiler", qtCompiler, "--reports-build-result", "--component-declarations", declarationsPath,
+            "--form", "XamlForm.xaml", xamlOutput, "--resource-name", "Example.XamlForm.gubb",
+            "--bindings", "Example.XamlFormBindings", xamlBindingsOutput,
+            "--form", "SearchBox.html", producerOutput, "--resource-name", "Example.SearchBox.gubb"];
+        CliResult result = await InvokeEntryPointAsync("Gubb.Build", preflight);
+
+        Assert.That(result.ExitCode, Is.Zero, result.StandardError);
+        using (FileStream stream = File.OpenRead(consumerOutput))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            CompiledNodeDefinition host = description.Nodes.Single(node => node.Id == "searchBox");
+            Assert.That(host.Properties.Single(property => property.Key == "component-resource").Value.Value,
+                Is.EqualTo("Example.SearchBox.gubb"));
+        }
+        using (FileStream stream = File.OpenRead(xamlOutput))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            CompiledNodeDefinition host = description.Nodes.Single(node => node.Id == "searchBox");
+            Assert.That(host.Properties.Single(property => property.Key == "component-resource").Value.Value,
+                Is.EqualTo("Example.SearchBox.gubb"));
+        }
+        string generatedBindings = File.ReadAllText(bindingsOutput);
+        Assert.That(generatedBindings, Does.Contain("Query").And.Contain("Placeholder").And.Contain("SearchCommand").And.Contain("CanSearch"));
+        Assert.That(generatedBindings, Does.Contain("BindOneWayOwned").And.Contain("t.Command"));
+        string generatedXamlBindings = File.ReadAllText(xamlBindingsOutput);
+        Assert.That(generatedXamlBindings, Does.Contain("Query").And.Contain("Placeholder").And.Contain("SearchCommand").And.Contain("CanSearch"));
+
+        string looseAssetDirectory = Directory.CreateDirectory(Path.Combine(root, "assets")).FullName;
+        File.Copy(producerOutput, Path.Combine(looseAssetDirectory, "SearchBox.gubb"));
+        string looseForm = Path.Combine(root, "LooseForm.ui");
+        File.WriteAllText(looseForm, File.ReadAllText(Path.Combine(root, "Form.ui"))
+            .Replace("SearchBox.gubb", "assets/SearchBox.gubb", StringComparison.Ordinal));
+        string looseOutput = Path.Combine(intermediate, "LooseForm.gubb");
+        string looseBindings = Path.Combine(intermediate, "LooseFormBindings.g.cs");
+        CliResult looseResult = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest,
+            "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
+            "--form", "LooseForm.ui", looseOutput, "--resource-name", "Example.LooseForm.gubb",
+            "--bindings", "Example.LooseFormBindings", looseBindings,
+            "--compiler", qtCompiler, "--reports-build-result", "--component-declarations", declarationsPath);
+        Assert.That(looseResult.ExitCode, Is.Zero, looseResult.StandardError);
+        using (FileStream stream = File.OpenRead(looseOutput))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            Assert.That(description.Nodes.Single(node => node.Id == "searchBox").Properties
+                .Single(property => property.Key == "component-resource").Value.Value,
+                Is.EqualTo("assets/SearchBox.gubb"));
+        }
+
+        string noBindingsInput = """
+            <ui version="4.0">
+             <class>Form</class>
+             <widget class="QWidget" name="form">
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="searchBox">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>assets/SearchBox.gubb</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """;
+        File.WriteAllText(Path.Combine(root, "NoBindings.ui"), noBindingsInput);
+        CliResult missingAction = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest,
+            "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
+            "--form", "NoBindings.ui", Path.Combine(intermediate, "NoBindings.gubb"),
+            "--resource-name", "Example.NoBindings.gubb", "--compiler", qtCompiler,
+            "--reports-build-result", "--component-declarations", declarationsPath);
+        Assert.That(missingAction.ExitCode, Is.Not.Zero);
+        Assert.That(missingAction.StandardError, Does.Contain("requires binding slot 'submit'"));
+    }
+
+    [Test]
     public async Task BuildPreflightReportsInputOutputAliasWithoutWritingFiles()
     {
         using var temporary = new TemporaryDirectory();
@@ -604,6 +802,54 @@ public sealed class HeadlessToolCliTests
         Assert.That(recoveredSecond.ExitCode, Is.EqualTo(0), recoveredSecond.StandardError);
         Assert.That(File.ReadAllBytes(firstOutput), Is.Not.EqualTo(firstGood));
         Assert.That(File.ReadAllBytes(secondOutput), Is.Not.EqualTo(secondGood));
+    }
+
+    [Test]
+    public async Task StarterProjectCompilesLaterProjectAssetsAndReportsLooseAssets()
+    {
+        using var temporary = new TemporaryDirectory();
+        string root = temporary.Path;
+        string forms = Directory.CreateDirectory(Path.Combine(root, "Forms")).FullName;
+        string assets = Directory.CreateDirectory(Path.Combine(root, "Assets")).FullName;
+        string intermediate = Path.Combine(root, "obj", "Release", "net10.0");
+        string consumer = Path.Combine(forms, "Form.html");
+        string producer = Path.Combine(forms, "ContactCard.html");
+        string looseConsumer = Path.Combine(forms, "LooseConsumer.html");
+        string looseAsset = Path.Combine(assets, "LooseCard.gubb");
+        File.WriteAllText(consumer, "<div><div id=\"details\" data-gubb-src=\"ContactCard.gubb\"></div></div>");
+        File.WriteAllText(producer, "<div><label id=\"name\">Contact card</label></div>");
+        File.WriteAllText(looseConsumer, "<div><div id=\"details\" data-gubb-src=\"../Assets/LooseCard.gubb\"></div></div>");
+        using (var stream = File.Create(looseAsset))
+            CompiledUiCodec.Write(stream, new CompiledUiDescription(
+                [new CompiledNodeDefinition("element", tag: "div")]));
+
+        string consumerOutput = Path.Combine(intermediate, "Form.gubb");
+        string producerOutput = Path.Combine(intermediate, "ContactCard.gubb");
+        string looseConsumerOutput = Path.Combine(intermediate, "LooseConsumer.gubb");
+        string manifest = Path.Combine(intermediate, "loose-assets.txt");
+        CliResult result = await InvokeEntryPointAsync("Gubb.Build", [
+            "preflight-html", "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest, "--root-namespace", "Example",
+            "--form", consumer, consumerOutput, "--resource-name", "Example.Form.gubb",
+            "--form", producer, producerOutput, "--resource-name", "Example.ContactCard.gubb",
+            "--form", looseConsumer, looseConsumerOutput, "--resource-name", "Example.LooseConsumer.gubb"]);
+
+        Assert.That(result.ExitCode, Is.Zero, result.StandardError);
+        using (var stream = File.OpenRead(consumerOutput))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            Assert.That(description.Nodes.SelectMany(node => node.Properties)
+                .Any(property => property.Key == "item-template-resource" &&
+                    Equals(property.Value.Value, "Example.ContactCard.gubb")), Is.True);
+        }
+        using (var stream = File.OpenRead(looseConsumerOutput))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            Assert.That(description.Nodes.SelectMany(node => node.Properties)
+                .Any(property => property.Key == "item-template-resource" &&
+                    Equals(property.Value.Value, "Assets/LooseCard.gubb")), Is.True);
+        }
+        Assert.That(File.ReadAllText(manifest), Is.EqualTo(looseAsset + "\tAssets/LooseCard.gubb" + Environment.NewLine));
     }
 
     [Test]

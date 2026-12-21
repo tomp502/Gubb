@@ -43,9 +43,54 @@ if (args.Length > 0 && args[0] == "generate-raster-expectations")
     catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException) { Console.Error.WriteLine(error.Message); return 1; }
 }
 
+if (args.Length > 0 && args[0] == "prepare-component-declarations")
+{
+    const string usage = "Usage: Gubb.Build prepare-component-declarations <output.json> --assemblies-file <paths.txt> --aliases-file <aliases.txt>";
+    if (args.Length != 6 || args[2] != "--assemblies-file" || args[4] != "--aliases-file")
+    {
+        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(usage));
+        return 2;
+    }
+    try
+    {
+        string outputPath = Path.GetFullPath(args[1]);
+        string assembliesFile = Path.GetFullPath(args[3]);
+        string aliasesFile = Path.GetFullPath(args[5]);
+        string[] assemblyPaths = File.ReadAllLines(assembliesFile).Where(line => !string.IsNullOrWhiteSpace(line))
+            .Select(Path.GetFullPath).ToArray();
+        var aliases = new List<ComponentMarkupAlias>();
+        foreach (string line in File.ReadLines(aliasesFile))
+        {
+            if (line.Length == 0) continue;
+            string[] fields = line.Split('\t');
+            if (fields.Length != 3) throw new InvalidDataException($"Invalid component alias line in '{aliasesFile}'. Expected key, compiler and name separated by tabs.");
+            aliases.Add(new ComponentMarkupAlias(fields[0], fields[1], fields[2]));
+        }
+        if (FilePathIdentity.PathsAliasAny(outputPath, [assembliesFile, aliasesFile, .. assemblyPaths]))
+            throw new InvalidOperationException("Component declaration output must differ from every assembly and declaration list input.");
+
+        GubbComponentDeclarations declarations = GubbComponentDeclarations.ReadAssemblies(assemblyPaths).ApplyAliases(aliases);
+        string? outputDirectory = Path.GetDirectoryName(outputPath);
+        if (outputDirectory is not null) Directory.CreateDirectory(outputDirectory);
+        string temporaryPath = Path.Combine(outputDirectory ?? Directory.GetCurrentDirectory(), $"{Path.GetFileName(outputPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var output = File.Create(temporaryPath)) declarations.Write(output);
+            File.Move(temporaryPath, outputPath, overwrite: true);
+        }
+        finally { File.Delete(temporaryPath); }
+        return 0;
+    }
+    catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+    {
+        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(error.Message));
+        return 1;
+    }
+}
+
 if (args.Length > 0 && args[0] == "preflight-html")
 {
-    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> --form <input> <output.gubb> [--bindings <fully-qualified-helper-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>]] [--form ...]";
+    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> [--write-outputs --loose-assets-manifest <file> --embedded-resources-file <file> --root-namespace <name>] --form <input> <output.gubb> [--resource-name <name>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>] [--component-declarations <file.json>]] [--form ...]";
     if (args.Length < 8 || args[1] != "--project-root" || args[3] != "--intermediate-root")
     {
         Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(usage));
@@ -57,119 +102,86 @@ if (args.Length > 0 && args[0] == "preflight-html")
         string preflightProjectRoot = CssCatalogueFileReader.ResolveCssPath(args[2]);
         string intermediateRoot = Path.GetFullPath(args[4]);
         string physicalIntermediateRoot = FilePathIdentity.ResolvePhysicalPath(intermediateRoot);
-        var forms = new List<(string DeclaredInput, string OutputPath, string? BindingClass, string? BindingPath, List<(string Path, string Kind)> Inputs, bool ReadsRelativeInputs)>();
-        for (int index = 5; index < args.Length;)
+        bool writeOutputs = false;
+        string? looseAssetsManifest = null;
+        string? embeddedResourcesFile = null;
+        string rootNamespace = "";
+        int index = 5;
+        while (index < args.Length && args[index] != "--form")
+        {
+            if (args[index] == "--write-outputs") { writeOutputs = true; index++; }
+            else if (args[index] == "--loose-assets-manifest" && index + 1 < args.Length) { looseAssetsManifest = args[index + 1]; index += 2; }
+            else if (args[index] == "--embedded-resources-file" && index + 1 < args.Length) { embeddedResourcesFile = args[index + 1]; index += 2; }
+            else if (args[index] == "--root-namespace" && index + 1 < args.Length) { rootNamespace = args[index + 1]; index += 2; }
+            else throw new ArgumentException(usage);
+        }
+        if (writeOutputs && looseAssetsManifest is null) throw new ArgumentException("--write-outputs requires --loose-assets-manifest.");
+
+        var requests = new List<StarterFormRequest>();
+        while (index < args.Length)
         {
             if (index + 2 >= args.Length || args[index] != "--form") throw new ArgumentException(usage);
             string declaredInput = args[index + 1];
             string outputPath = Path.GetFullPath(args[index + 2]);
             index += 3;
+            string? resourceName = null;
             string? bindingClass = null;
             string? bindingPath = null;
-            if (index < args.Length && args[index] == "--bindings")
-            {
-                if (index + 2 >= args.Length) throw new ArgumentException(usage);
-                bindingClass = args[index + 1];
-                bindingPath = Path.GetFullPath(args[index + 2]);
-                index += 3;
-            }
             string? compiler = null;
             string? styleSheet = null;
+            string? formComponentDeclarationsPath = null;
             bool preflightReportsBuildResult = false;
-            if (index < args.Length && args[index] == "--compiler")
+            while (index < args.Length && args[index] != "--form")
             {
-                if (++index >= args.Length) throw new ArgumentException(usage);
-                compiler = args[index++];
-                if (index < args.Length && args[index] == "--reports-build-result") { preflightReportsBuildResult = true; index++; }
-                if (index < args.Length && args[index] == "--style-sheet")
+                if (args[index] == "--resource-name" && index + 1 < args.Length) { resourceName = args[index + 1]; index += 2; continue; }
+                else if (args[index] == "--bindings" && index + 2 < args.Length)
                 {
-                    if (++index >= args.Length) throw new ArgumentException(usage);
-                    styleSheet = args[index++];
+                    bindingClass = args[index + 1];
+                    bindingPath = Path.GetFullPath(args[index + 2]);
+                    index += 3;
+                    continue;
                 }
-                if (bindingClass is not null && !preflightReportsBuildResult)
-                    throw new ArgumentException("External form compilers do not support BindingClass.");
+                else if (args[index] == "--compiler" && index + 1 < args.Length) { compiler = args[index + 1]; index += 2; continue; }
+                else if (args[index] == "--reports-build-result") { preflightReportsBuildResult = true; index++; continue; }
+                else if (args[index] == "--style-sheet" && index + 1 < args.Length) { styleSheet = args[index + 1]; index += 2; continue; }
+                else if (args[index] == "--component-declarations" && index + 1 < args.Length) { formComponentDeclarationsPath = args[index + 1]; index += 2; continue; }
+                else throw new ArgumentException(usage);
             }
-
-            string? toolPath = null;
-            HtmlBindingPlan? bindingPlan = null;
-            IReadOnlyList<RelativeImageInput> discoveredImageInputs = [];
-            string extension = Path.GetExtension(declaredInput);
-            string inputPath;
-            CompiledUiDescription formDescription;
-            IReadOnlyList<RelativeCssInput> discoveredCssInputs;
-            IReadOnlyList<string> externalInputs = [];
-            IReadOnlyList<RelativeHtmlPartialInput> discoveredHtmlPartials;
-            IReadOnlyList<RelativeFragmentInput> discoveredXamlFragments = [];
-            string language = extension.Equals(".xaml", StringComparison.OrdinalIgnoreCase) ? "XAML" : "HTML";
-            if (compiler is not null)
-            {
-                language = "external form";
-                (formDescription, inputPath, toolPath, var sources, _, var externalPlan, var reportedInputs) = ExternalFormCompiler.Compile(
-                    declaredInput, preflightProjectRoot, compiler, styleSheet, includeSourceMap: false,
-                    preflightReportsBuildResult);
-                externalInputs = reportedInputs;
-                bindingPlan = externalPlan;
-                discoveredCssInputs = sources.Inputs;
-                discoveredImageInputs = sources.Images;
-                discoveredHtmlPartials = [];
-            }
-            else if (extension.Equals(".html", StringComparison.OrdinalIgnoreCase))
-            {
-                inputPath = RelativeCssSource.ValidateProjectRootAndHtml(preflightProjectRoot, declaredInput);
-                (formDescription, discoveredCssInputs, discoveredHtmlPartials) = HtmlUiCompiler.CompileRelativeHtmlFile(inputPath,
-                    $"HTML source '{declaredInput}'", includeSourceMap: false, projectRoot: preflightProjectRoot,
-                    bindings: plan => bindingPlan = plan, imageInputsRead: inputs => discoveredImageInputs = inputs);
-            }
-            else if (extension.Equals(".xaml", StringComparison.OrdinalIgnoreCase))
-            {
-                string rawInputPath = Path.IsPathRooted(declaredInput)
-                    ? declaredInput : Path.Combine(preflightProjectRoot, declaredInput);
-                inputPath = RelativeCssSource.ValidateProjectRootAndHtml(preflightProjectRoot, rawInputPath);
-                try
-                {
-                    (formDescription, discoveredCssInputs, discoveredImageInputs) = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(
-                        inputPath, $"XAML source '{declaredInput}'", includeSourceMap: false, projectRoot: preflightProjectRoot,
-                        fragmentsRead: inputs => discoveredXamlFragments = inputs, bindings: plan => bindingPlan = plan);
-                }
-                catch (System.Xml.XmlException error)
-                {
-                    throw new HtmlCompilationException(inputPath, Math.Max(1, error.LineNumber), Math.Max(1, error.LinePosition), error.Message);
-                }
-                discoveredHtmlPartials = [];
-            }
-            else
-            {
-                string candidateInputPath = Path.GetFullPath(Path.IsPathRooted(declaredInput)
-                    ? declaredInput : Path.Combine(preflightProjectRoot, declaredInput));
-                throw new InvalidOperationException($"Unsupported GubbStarterForm input '{candidateInputPath}'. Register a GubbFormCompiler for this extension or use .html or .xaml.");
-            }
-            if (bindingPlan is not null && bindingPath is null)
-                throw new InvalidOperationException($"Form '{declaredInput}' declares an {language} binding model but has no BindingClass. Add BindingClass=\"MyApp.FormBindings\" to its GubbForm item, or its GubbStarterForm item when using the source build targets.");
-            if (bindingPlan is null && bindingPath is not null)
-                throw new InvalidOperationException($"Form '{declaredInput}' has a BindingClass but no {language} binding model; remove BindingClass from its GubbForm or GubbStarterForm item.");
-            if (bindingPlan is not null)
-                bindingPlan.ValidateBindingClass(bindingClass!);
-            try
-            {
-                CompiledUiCodec.Write(Stream.Null, formDescription);
-            }
-            catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
-            {
-                Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError($"Could not encode GubbStarterForm Identity='{declaredInput}'. {error.Message}"));
-                return 1;
-            }
-
-            var inputs = new List<(string Path, string Kind)> { (inputPath, $"{language} source") };
-            if (toolPath is not null) inputs.Add((toolPath, "form compiler"));
-            inputs.AddRange(discoveredCssInputs.Select(input => (input.Path, "linked or imported stylesheet")));
-            inputs.AddRange(discoveredHtmlPartials.Select(input => (input.Path, "HTML partial")));
-            inputs.AddRange(discoveredXamlFragments.Select(input => (input.Path, input.Role)));
-            inputs.AddRange(discoveredImageInputs.Select(input => (input.Path, "image asset")));
-            inputs.AddRange(externalInputs.Select(path => (path, "external form compiler input")));
-            forms.Add((declaredInput, outputPath, bindingClass, bindingPath, inputs, inputs.Count > 1));
+            if (compiler is not null && bindingClass is not null && !preflightReportsBuildResult)
+                throw new ArgumentException("External form compilers do not support BindingClass.");
+            if (string.IsNullOrWhiteSpace(resourceName)) resourceName = Path.GetFileName(outputPath);
+            requests.Add(new StarterFormRequest(declaredInput, outputPath, resourceName, bindingClass,
+                bindingPath, compiler, styleSheet, preflightReportsBuildResult, formComponentDeclarationsPath));
         }
 
+        if (requests.Count == 0) throw new ArgumentException(usage);
+        string[] declarationPaths = requests.Where(request => request.ComponentDeclarationsPath is not null)
+            .Select(request => Path.GetFullPath(request.ComponentDeclarationsPath!))
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
+        if (declarationPaths.Length > 1) throw new ArgumentException("All forms in one preflight must use the same component declaration catalogue.");
+        GubbComponentDeclarations? componentDeclarations = null;
+        if (declarationPaths.Length == 1)
+        {
+            if (!File.Exists(declarationPaths[0])) throw new FileNotFoundException("Component declaration input was not found.", declarationPaths[0]);
+            using FileStream declarationStream = File.OpenRead(declarationPaths[0]);
+            componentDeclarations = GubbComponentDeclarations.Read(declarationStream);
+        }
+        var embeddedResources = ReadEmbeddedResourceMap(embeddedResourcesFile);
+        var projectCompiler = new StarterFormProjectCompiler(preflightProjectRoot, intermediateRoot, rootNamespace,
+            requests, embeddedResources, componentDeclarations);
+        IReadOnlyList<StarterFormCompiled> compiledForms = projectCompiler.CompileAll();
+        var forms = compiledForms.Select(compiled => (compiled.Request.DeclaredInput, compiled.Request.OutputPath,
+            compiled.Request.BindingClass, compiled.Request.BindingPath, Inputs: compiled.Inputs,
+            ReadsRelativeInputs: compiled.ReadsRelativeInputs)).ToList();
+
         var conflicts = new List<string>();
+        string? fullLooseAssetsManifest = looseAssetsManifest is null ? null : Path.GetFullPath(looseAssetsManifest);
+        if (writeOutputs && fullLooseAssetsManifest is not null)
+        {
+            CheckOutputFilePath(fullLooseAssetsManifest, "resolved loose asset manifest", conflicts);
+            if (!IsStrictlyUnder(FilePathIdentity.ResolvePhysicalPath(fullLooseAssetsManifest), physicalIntermediateRoot))
+                conflicts.Add($"Loose asset manifest must be under IntermediateOutputPath: '{fullLooseAssetsManifest}'.");
+        }
         var outputs = forms.SelectMany(form => FormOutputs(form.OutputPath, form.BindingPath)
             .Select(path => (Form: form, Path: path, Physical: FilePathIdentity.ResolvePhysicalPath(path)))).ToArray();
         foreach (var output in outputs)
@@ -189,6 +201,16 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 conflicts.Add($"GubbStarterForm outputs for Identity='{outputs[i].Form.DeclaredInput}' and Identity='{outputs[j].Form.DeclaredInput}' alias the same path. Declared outputs='{outputs[i].Path}' and '{outputs[j].Path}', resolved outputs='{outputs[i].Physical}' and '{outputs[j].Physical}'.");
             else if (IsStrictlyUnder(outputs[j].Physical, outputs[i].Physical) || IsStrictlyUnder(outputs[i].Physical, outputs[j].Physical))
                 conflicts.Add($"GubbStarterForm output paths cannot be ancestors of one another. Declared outputs='{outputs[i].Path}' and '{outputs[j].Path}', resolved outputs='{outputs[i].Physical}' and '{outputs[j].Physical}'.");
+        }
+        if (fullLooseAssetsManifest is not null)
+        {
+            foreach (var output in outputs)
+                if (FilePathIdentity.PathsAlias(fullLooseAssetsManifest, output.Path))
+                    conflicts.Add($"Loose asset manifest '{fullLooseAssetsManifest}' aliases a form output '{output.Path}'.");
+            foreach (var form in forms)
+            foreach (var input in form.Inputs)
+                if (FilePathIdentity.PathsAlias(fullLooseAssetsManifest, input.Path))
+                    conflicts.Add($"Loose asset manifest '{fullLooseAssetsManifest}' aliases {input.Kind} '{input.Path}'.");
         }
 
         foreach (var outputForm in forms)
@@ -217,6 +239,32 @@ if (args.Length > 0 && args[0] == "preflight-html")
             return 1;
         }
 
+        if (writeOutputs)
+        {
+            var staged = new List<(string Temporary, string Destination)>();
+            try
+            {
+                foreach (StarterFormCompiled form in compiledForms)
+                {
+                    staged.Add((Stage(form.Request.OutputPath, form.Encoded), form.Request.OutputPath));
+                    if (form.Request.BindingPath is not null && form.BindingPlan is not null)
+                    {
+                        byte[] bindingBytes = new System.Text.UTF8Encoding(false).GetBytes(
+                            form.BindingPlan.GenerateCSharp(form.Request.BindingClass!));
+                        staged.Add((Stage(form.Request.BindingPath, bindingBytes), form.Request.BindingPath));
+                    }
+                }
+                string[] manifestLines = projectCompiler.LooseAssets.Where(asset => !asset.IsEmbedded)
+                    .Select(asset => asset.Path + "\t" + asset.ResourceName).ToArray();
+                string manifestText = string.Join(Environment.NewLine, manifestLines);
+                if (manifestLines.Length != 0) manifestText += Environment.NewLine;
+                byte[] manifestBytes = new System.Text.UTF8Encoding(false).GetBytes(manifestText);
+                staged.Add((Stage(fullLooseAssetsManifest!, manifestBytes), fullLooseAssetsManifest!));
+                CommitStaged(staged);
+            }
+            finally { foreach (var item in staged) try { File.Delete(item.Temporary); } catch { } }
+        }
+
         return 0;
     }
     catch (HtmlCompilationException error)
@@ -235,6 +283,28 @@ if (args.Length > 0 && args[0] == "preflight-html")
         yield return outputPath;
         if (bindingPath is not null) yield return bindingPath;
     }
+
+    static IReadOnlyDictionary<string, string> ReadEmbeddedResourceMap(string? mapPath)
+    {
+        var resources = new Dictionary<string, string>(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        if (mapPath is null) return resources;
+        string path = Path.GetFullPath(mapPath);
+        if (!File.Exists(path)) throw new FileNotFoundException("Embedded resource map was not found.", path);
+        foreach (string line in File.ReadLines(path))
+        {
+            if (line.Length == 0) continue;
+            string[] fields = line.Split('\t', 2);
+            if (fields.Length != 2 || string.IsNullOrWhiteSpace(fields[0]))
+                throw new InvalidDataException($"Invalid embedded resource row in '{path}'. Expected a path and logical name separated by a tab.");
+            string physicalPath = FilePathIdentity.ResolvePhysicalPath(Path.GetFullPath(fields[0]));
+            if (resources.TryGetValue(physicalPath, out string? existingName) && !StringComparer.Ordinal.Equals(existingName, fields[1]))
+                throw new InvalidDataException($"Embedded file '{fields[0]}' has more than one logical resource name.");
+            resources[physicalPath] = fields[1];
+        }
+        return resources;
+    }
+
 }
 
 if (args.Length < 3 || args[0] != "compile-html")
@@ -252,6 +322,7 @@ string? projectRoot = null;
 string? compilerPath = null;
 string? styleSheetPath = null;
 bool reportsBuildResult = false;
+string? componentDeclarationsPath = null;
 var cssInputs = new List<(string Identity, string Path)>();
 for (int index = 3; index < args.Length; index++)
 {
@@ -259,6 +330,8 @@ for (int index = 3; index < args.Length; index++)
     else if (args[index] == "--compiler" && index + 1 < args.Length && compilerPath is null) compilerPath = args[++index];
     else if (args[index] == "--style-sheet" && index + 1 < args.Length && styleSheetPath is null) styleSheetPath = args[++index];
     else if (args[index] == "--reports-build-result" && !reportsBuildResult) reportsBuildResult = true;
+    else if (args[index] == "--component-declarations" && index + 1 < args.Length && componentDeclarationsPath is null)
+        componentDeclarationsPath = args[++index];
     else if (args[index] == "--expectation" && index + 1 < args.Length && expectationPath is null)
     {
         expectationPath = args[++index];
@@ -292,6 +365,8 @@ try
     bool isXaml = inputExtension.Equals(".xaml", StringComparison.OrdinalIgnoreCase);
     if (styleSheetPath is not null && compilerPath is null)
         throw new ArgumentException("--style-sheet requires --compiler.");
+    if (componentDeclarationsPath is not null && !File.Exists(componentDeclarationsPath))
+        throw new FileNotFoundException("Component declaration input was not found.", componentDeclarationsPath);
     if (reportsBuildResult && compilerPath is null) throw new ArgumentException("--reports-build-result requires --compiler.");
     if (compilerPath is not null && (expectationPath is not null || documentIdentity is not null || cssInputs.Count > 0 || (bindingClassName is not null && !reportsBuildResult)))
         throw new ArgumentException("External form compilers support --bindings only with --reports-build-result; --expectation, --document-id and --css are not supported.");
@@ -303,6 +378,12 @@ try
         throw new ArgumentException("--project-root cannot be combined with --document-id or --css.");
     if (cssInputs.Count > 0 && documentIdentity is null) throw new ArgumentException("--css requires --document-id.");
     var resolvedCssPaths = cssInputs.Select(x => (x.Identity, Path: CssCatalogueFileReader.ResolveCssPath(x.Path))).ToArray();
+    GubbComponentDeclarations? componentDeclarations = null;
+    if (componentDeclarationsPath is not null)
+    {
+        using FileStream declarationStream = File.OpenRead(componentDeclarationsPath);
+        componentDeclarations = GubbComponentDeclarations.Read(declarationStream);
+    }
     foreach (var cssInput in resolvedCssPaths) diagnosticPaths[cssInput.Identity] = cssInput.Path;
     CompiledUiDescription description;
     HtmlBindingPlan? bindingPlan = null;
@@ -314,7 +395,8 @@ try
     if (compilerPath is not null)
     {
         (description, inputPath, compilerPath, var sources, _, bindingPlan, externalReportedInputs) = ExternalFormCompiler.Compile(
-            args[1], fullProjectRoot, compilerPath, styleSheetPath, includeSourceMap, reportsBuildResult);
+            args[1], fullProjectRoot, compilerPath, styleSheetPath, includeSourceMap, reportsBuildResult,
+            componentDeclarationsPath, componentDeclarations);
         actualInputs = sources.Inputs;
         actualImageInputs = sources.Images;
         actualHtmlPartials = [];
@@ -331,7 +413,8 @@ try
         {
             (description, actualInputs, actualImageInputs) = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(
                 inputPath, "XAML source", includeSourceMap, fullProjectRoot,
-                fragmentsRead: inputs => actualXamlFragments = inputs, bindings: plan => bindingPlan = plan);
+                fragmentsRead: inputs => actualXamlFragments = inputs, bindings: plan => bindingPlan = plan,
+                componentDeclarations: componentDeclarations);
         }
         catch (System.Xml.XmlException error)
         {
@@ -345,7 +428,8 @@ try
             ? CssCatalogueFileReader.ResolveCssPath(args[1])
             : RelativeCssSource.ValidateProjectRootAndHtml(fullProjectRoot, args[1]);
         (description, actualInputs, actualHtmlPartials) = HtmlUiCompiler.CompileRelativeHtmlFile(inputPath, "HTML source", includeSourceMap, fullProjectRoot,
-            bindings: plan => bindingPlan = plan, imageInputsRead: inputs => actualImageInputs = inputs);
+            bindings: plan => bindingPlan = plan, imageInputsRead: inputs => actualImageInputs = inputs,
+            componentDeclarations: componentDeclarations);
     }
     else
     {
@@ -359,7 +443,8 @@ try
         actualInputs = [];
         actualHtmlPartials = [];
     }
-    string[] allInputs = [inputPath, .. (compilerPath is null ? Array.Empty<string>() : [compilerPath]), .. (documentIdentity is null
+    string[] allInputs = [inputPath, .. (compilerPath is null ? Array.Empty<string>() : [compilerPath]),
+        .. (componentDeclarationsPath is null ? Array.Empty<string>() : [Path.GetFullPath(componentDeclarationsPath)]), .. (documentIdentity is null
         ? actualInputs.Select(x => x.Path).Concat(actualHtmlPartials.Select(x => x.Path))
             .Concat(actualXamlFragments.Select(x => x.Path)).Concat(actualImageInputs.Select(x => x.Path))
         : resolvedCssPaths.Select(x => x.Path)), .. externalReportedInputs];

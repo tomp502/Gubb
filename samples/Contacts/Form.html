@@ -1,0 +1,19 @@
+<link rel="stylesheet" href="Form.css">
+<div id="contacts-form" class="contacts" data-gubb-model="Gubb.Contacts.ContactsViewModel">
+  <h1 id="title">Contacts</h1>
+  <div class="panes">
+    <ul id="contacts" data-gubb-listbox="true" data-gubb-item-template="ContactCard.gubb"
+        data-gubb-item-text="Name" data-gubb-check-boxes="true"
+        data-gubb-bind-items="Contacts" data-gubb-bind-selected-item="SelectedContact"></ul>
+    <div class="details">
+      <contact-card id="selected-contact" data-gubb-bind-item="SelectedContact"></contact-card>
+      <button id="edit" data-gubb-bind-caption="EditCaption" data-gubb-bind-enabled="CanEdit"
+          data-gubb-bind-command="EditCommand" data-gubb-bind-command-parameter="SelectedContact"></button>
+    </div>
+  </div>
+  <div class="commands">
+    <button id="add" data-gubb-bind-command="AddCommand">Add</button>
+    <button id="remove" data-gubb-bind-command="RemoveCommand">Remove</button>
+    <button id="move" data-gubb-bind-command="MoveCommand">Move selected to end</button>
+  </div>
+</div>

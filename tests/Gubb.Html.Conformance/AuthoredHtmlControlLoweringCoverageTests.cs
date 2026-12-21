@@ -116,6 +116,31 @@ public sealed class AuthoredCollectionAndDataLoweringCoverageTests
         Assert.That(BoolProperty(list, "is-tab-stop"), Is.True);
     }
 
+    [Test]
+    public void ListBoxTemplateDeclarationSurvivesSourceMapFreeCodecRoundTrip()
+    {
+        const string html = "<div><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"contacts.card\" data-gubb-item-text=\"Name\"></ul></div>";
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, includeSourceMap: false);
+        Assert.That(compiled.SourceMap, Is.Null);
+
+        CompiledNodeDefinition list = Node(RoundTrip(compiled), "contacts");
+        Assert.That(list.Properties.Single(property => property.Key == "item-template").Value.Value, Is.EqualTo("contacts.card"));
+        Assert.That(list.Properties.Single(property => property.Key == "item-text").Value.Value, Is.EqualTo("Name"));
+        using JsonDocument model = JsonDocument.Parse(StringProperty(list, "model"));
+        Assert.That(model.RootElement.GetProperty("items").GetArrayLength(), Is.Zero);
+        Assert.That(model.RootElement.GetProperty("selectedIndex").ValueKind, Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [TestCase("<div><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"contacts.card\"></ul></div>", "must be declared together")]
+    [TestCase("<div><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"contacts.card\" data-gubb-item-text=\"Name\" data-gubb-selected-index=\"0\"></ul></div>", "cannot declare an initial selected index")]
+    [TestCase("<div><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"contacts.card\" data-gubb-item-text=\"Name\"><li>Seed</li></ul></div>", "cannot contain li seed items")]
+    [TestCase("<div><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"contacts.card\" data-gubb-item-text=\"bad field\"></ul></div>", "one field identifier")]
+    public void InvalidListBoxTemplateDeclarationsFailCompilation(string html, string expectedDiagnostic)
+    {
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(html))!;
+        Assert.That(error.Message, Does.Contain(expectedDiagnostic));
+    }
+
     [TestCase("<div><ul id=\"choices\" data-gubb-listbox=\"true\" data-gubb-selected-index=\"1\"><li>Only</li></ul></div>", "must identify an existing ListBox item")]
     [TestCase("<div><ul id=\"choices\" data-gubb-listbox=\"true\"><li class=\"bad\">Only</li></ul></div>", "item cannot have attributes")]
     [TestCase("<div><ul id=\"choices\" data-gubb-listbox=\"true\"><li><b>Only</b></li></ul></div>", "Unsupported element <b>")]
