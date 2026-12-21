@@ -774,7 +774,7 @@ public static partial class UiBinding
         where TSource : class, INotifyPropertyChanged where TTarget : Gubb.Ui.UiElement
     {
         private readonly UiBindingProperty<TTarget, TValue> _property;
-        private IDisposable? _subscription;
+        private Action? _unsubscribe;
         private readonly Func<TValue, TValue, bool>? _valuesEqual;
 
         internal DescriptorBinding(TTarget target, UiBindingProperty<TTarget, TValue> property, TSource source,
@@ -788,13 +788,13 @@ public static partial class UiBinding
 
         protected override void ReserveTarget(TTarget target, object binding) => BindingReservations.Reserve(target, _property.TargetPropertyName, binding);
         protected override void ReleaseTarget(TTarget target, object binding) => BindingReservations.Release(target, _property.TargetPropertyName, binding);
-        protected override void SubscribeTarget(TTarget target) => _subscription = _property.Subscribe(target, () => OnTargetChanged(target)) ??
-                throw new InvalidOperationException("A binding property subscription must return a disposal token.");
+        protected override void SubscribeTarget(TTarget target) => _unsubscribe = _property.Subscribe(target, () => OnTargetChanged(target)) ??
+                throw new InvalidOperationException("A binding property subscription must return a removal action.");
         protected override void UnsubscribeTarget(TTarget target)
         {
-            IDisposable? subscription = _subscription;
-            _subscription = null;
-            subscription?.Dispose();
+            Action? unsubscribe = _unsubscribe;
+            _unsubscribe = null;
+            unsubscribe?.Invoke();
         }
         protected override TValue ReadTarget(TTarget target) => _property.Read(target);
         protected override void WriteTarget(TTarget target, TValue value) => _property.Write(target, value);

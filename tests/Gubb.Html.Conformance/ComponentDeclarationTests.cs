@@ -73,11 +73,6 @@ public sealed class ComponentDeclarationTests
 
         public static UiBindingProperty<LibraryControl, int> ValueProperty { get; } = new(
             nameof(Value), target => target.Value, (target, value) => target.Value = value,
-            _ => 0, (_, _) => new EmptySubscription());
-    }
-
-    private sealed class EmptySubscription : IDisposable
-    {
-        public void Dispose() { }
+            _ => 0, (_, _) => static () => { });
     }
 }

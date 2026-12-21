@@ -142,20 +142,10 @@ public sealed class GeneratedHtmlBindingSetupTests
                     public static UiBindingProperty<ObservableRatingLike, int> ValueProperty { get; } = new(
                         nameof(Value), target => target.Value, (target, value) => target.Value = value,
                         target => target._revision, (target, changed) => target.Subscribe(changed));
-                    private IDisposable Subscribe(Action changed)
+                    private Action Subscribe(Action changed)
                     {
                         _changed += changed;
-                        return new ValueSubscription(this, changed);
-                    }
-                    private sealed class ValueSubscription(ObservableRatingLike target, Action changed) : IDisposable
-                    {
-                        private ObservableRatingLike? _target = target;
-                        public void Dispose()
-                        {
-                            ObservableRatingLike? current = _target;
-                            _target = null;
-                            if (current is not null) current._changed -= changed;
-                        }
+                        return () => _changed -= changed;
                     }
                 }
             }

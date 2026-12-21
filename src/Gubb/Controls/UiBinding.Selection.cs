@@ -98,22 +98,11 @@ public static partial class UiBinding
         return BindTemplate(target, template, source, propertyName, getValue, projectValues);
     }
 
-    private static IDisposable SubscribeSelection(ListBox target, Action changed)
+    private static Action SubscribeSelection(ListBox target, Action changed)
     {
         EventHandler<ListBoxSelectionChangedEventArgs> handler = (_, _) => changed();
         target.SelectionChanged += handler;
-        return new EventSubscription(() => target.SelectionChanged -= handler);
-    }
-
-    private sealed class EventSubscription(Action dispose) : IDisposable
-    {
-        private Action? _dispose = dispose;
-        public void Dispose()
-        {
-            Action? dispose = _dispose;
-            _dispose = null;
-            dispose?.Invoke();
-        }
+        return () => target.SelectionChanged -= handler;
     }
 
     private sealed class ListBoxSelectionBindingAttachment<TItem> : IDisposable where TItem : class

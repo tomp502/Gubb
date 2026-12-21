@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Bindings
+
+- `UiBindingProperty` subscription delegates now return the action that removes their listener instead of an `IDisposable` wrapper. Library authors defining custom two-way properties must update and rebuild those descriptors; application calls to `UiBinding.BindTwoWay` and the returned binding `IDisposable` are unchanged.
+
 ### Hosting
 
 - Window-scoped shortcut registration now ships in `Gubb.Hosting` under the existing `Gubb.Shortcuts` namespace. Applications using project references should reference Hosting; the separate `Gubb.Shortcuts.dll` is no longer produced. This changes the assembly required by applications that previously referenced that DLL directly.

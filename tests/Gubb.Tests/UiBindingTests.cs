@@ -904,13 +904,25 @@ public sealed class UiBindingTests
     public void Generic_two_way_slider_definition_uses_value_publication_and_copies_both_directions()
     {
         var model = new IntModel(20); var slider = new Slider();
-        using IDisposable binding = UiBinding.BindTwoWay(slider, UiBindingProperties.SliderValue, model,
+        int unrelatedObserverCalls = 0;
+        slider.ValueChanged += (_, _) => unrelatedObserverCalls++;
+        IDisposable binding = UiBinding.BindTwoWay(slider, UiBindingProperties.SliderValue, model,
             nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
         Assert.That(slider.Value, Is.EqualTo(20));
         slider.Value = 34;
         Assert.That(model.Value, Is.EqualTo(34));
         model.Value = 61;
         Assert.That(slider.Value, Is.EqualTo(61));
+
+        int observerCallsBeforeUnbind = unrelatedObserverCalls;
+        binding.Dispose();
+        model.Value = 72;
+        slider.Value = 80;
+        Assert.That(model.Value, Is.EqualTo(72), "The unbound slider no longer writes to the model.");
+        Assert.That(slider.Value, Is.EqualTo(80), "The unbound model no longer writes to the slider.");
+        Assert.That(unrelatedObserverCalls, Is.EqualTo(observerCallsBeforeUnbind + 1),
+            "The unrelated observer still receives the later effective edit.");
+        Assert.That(model.ListenerCount, Is.Zero);
     }
 
     [Test]
@@ -984,7 +996,7 @@ public sealed class UiBindingTests
                 target.ValueChanged += handler;
                 target.Value = 9;
                 changed();
-                return new ActionRemoval(() => target.ValueChanged -= handler);
+                return () => target.ValueChanged -= handler;
             });
         using IDisposable binding = UiBinding.BindTwoWay(slider, property, model,
             nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
@@ -1004,7 +1016,7 @@ public sealed class UiBindingTests
                 var textBox = (TextBox)element;
                 EventHandler handler = (_, _) => changed();
                 textBox.TextChanged += handler;
-                return new ActionRemoval(() => textBox.TextChanged -= handler);
+                return () => textBox.TextChanged -= handler;
             });
         using IDisposable binding = UiBinding.BindTwoWay<Gubb.Ui.UiElement, string, TextModel>(target, property, model,
             nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
@@ -1014,16 +1026,43 @@ public sealed class UiBindingTests
     }
 
     [Test]
-    public void Generic_subscription_token_returned_after_reentrant_target_disposal_is_disposed()
+    public void Generic_removal_action_returned_after_reentrant_target_disposal_is_invoked()
     {
         var model = new IntModel(1); var target = new Slider(); int removals = 0;
         var property = new UiBindingProperty<Slider, int>("Reentrant", slider => slider.Value,
             (slider, value) => slider.Value = value, slider => slider.ValuePublicationRevision,
-            (slider, changed) => { slider.Dispose(); return new ActionRemoval(() => removals++); });
+            (slider, changed) => { slider.Dispose(); return () => removals++; });
         Assert.Throws<ObjectDisposedException>(() => UiBinding.BindTwoWay(target, property, model,
             nameof(model.Value), source => source.Value, (source, value) => source.Value = value));
         Assert.That(removals, Is.EqualTo(1));
         Assert.That(model.ListenerCount, Is.Zero);
+    }
+
+    [Test]
+    public void Generic_removal_failure_is_reported_after_releasing_the_binding_reservation()
+    {
+        var target = new TextBox();
+        var model = new TextModel("initial");
+        var cleanupError = new ApplicationException("target listener removal failed");
+        var property = new UiBindingProperty<TextBox, string>(nameof(TextBox.Text),
+            textBox => textBox.Text, (textBox, value) => textBox.Text = value, textBox => textBox.TextRevision,
+            (textBox, changed) =>
+            {
+                EventHandler handler = (_, _) => changed();
+                textBox.TextChanged += handler;
+                return () =>
+                {
+                    textBox.TextChanged -= handler;
+                    throw cleanupError;
+                };
+            });
+        IDisposable binding = UiBinding.BindTwoWay(target, property, model,
+            nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
+
+        Assert.That(Assert.Throws<ApplicationException>(binding.Dispose), Is.SameAs(cleanupError));
+        Assert.That(model.ListenerCount, Is.Zero);
+        using IDisposable recovered = BindText(target, new TextModel("recovered"));
+        Assert.That(target.Text, Is.EqualTo("recovered"));
     }
 
     [Test]
@@ -1053,7 +1092,7 @@ public sealed class UiBindingTests
                     changed();
                 };
                 textBox.TextChanged += handler;
-                return new ActionRemoval(() => textBox.TextChanged -= handler);
+                return () => textBox.TextChanged -= handler;
             });
         using IDisposable binding = UiBinding.BindTwoWay(target, property, model,
             nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
@@ -1087,7 +1126,7 @@ public sealed class UiBindingTests
             {
                 EventHandler handler = (_, _) => changed();
                 textBox.TextChanged += handler;
-                return new ActionRemoval(() => textBox.TextChanged -= handler);
+                return () => textBox.TextChanged -= handler;
             });
         using IDisposable binding = UiBinding.BindTwoWay(target, property, model,
             nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
@@ -1145,12 +1184,6 @@ public sealed class UiBindingTests
         }
     }
 
-    private sealed class ActionRemoval(Action remove) : IDisposable
-    {
-        private Action? _remove = remove;
-        public void Dispose() => Interlocked.Exchange(ref _remove, null)?.Invoke();
-    }
-
     private sealed class BindingValue(string text) : IEquatable<BindingValue>
     {
         internal string Text { get; } = text;
@@ -1202,7 +1235,7 @@ public sealed class UiBindingTests
             {
                 EventHandler handler = (_, _) => changed();
                 target.ValueChanged += handler;
-                return new ActionRemoval(() => target.ValueChanged -= handler);
+                return () => target.ValueChanged -= handler;
             });
         private void SetValue(BindingValue value)
         {
@@ -2276,10 +2309,10 @@ public sealed class UiBindingTests
         private long _firstRevision, _secondRevision;
         public static UiBindingProperty<DualPropertyElement, int> FirstProperty { get; } = new("First",
             element => element.First, (element, value) => element.First = value, element => element.FirstRevisionFailure is { } error ? throw error : element._firstRevision,
-            (element, changed) => { EventHandler handler = (_, _) => changed(); element.FirstChanged += handler; return new ActionRemoval(() => element.FirstChanged -= handler); });
+            (element, changed) => { EventHandler handler = (_, _) => changed(); element.FirstChanged += handler; return () => element.FirstChanged -= handler; });
         public static UiBindingProperty<DualPropertyElement, int> SecondProperty { get; } = new("Second",
             element => element.Second, (element, value) => element.Second = value, element => element._secondRevision,
-            (element, changed) => { EventHandler handler = (_, _) => changed(); element.SecondChanged += handler; return new ActionRemoval(() => element.SecondChanged -= handler); });
+            (element, changed) => { EventHandler handler = (_, _) => changed(); element.SecondChanged += handler; return () => element.SecondChanged -= handler; });
         public event EventHandler? FirstChanged;
         public event EventHandler? SecondChanged;
         public Exception? FirstRevisionFailure { get; set; }

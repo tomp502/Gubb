@@ -14,20 +14,20 @@ public sealed class UiBindingProperty<TTarget, TValue> where TTarget : UiElement
     private readonly Func<TTarget, TValue> _read;
     private readonly Action<TTarget, TValue> _write;
     private readonly Func<TTarget, long> _getRevision;
-    private readonly Func<TTarget, Action, IDisposable> _subscribe;
+    private readonly Func<TTarget, Action, Action> _subscribe;
 
     /// <summary>Creates a typed definition for one stable ordinal target property name.</summary>
-    /// <remarks>The subscription must be synchronous and transactional. Return a token that removes its listener; the binding disposes that token even if the target is disposed re-entrantly during subscription.</remarks>
+    /// <remarks>The subscription must be synchronous and transactional. Return an action that removes its listener; the binding invokes it even if the target is disposed re-entrantly during subscription.</remarks>
     /// <param name="targetPropertyName">The stable, case-sensitive property name reserved on the target.</param>
     /// <param name="read">Reads the current value from the target.</param>
     /// <param name="write">Writes a value to the target.</param>
     /// <param name="getRevision">Gets the property's monotonically incremented effective-change revision.</param>
-    /// <param name="subscribe">Subscribes to effective changes and returns a removal token.</param>
+    /// <param name="subscribe">Subscribes to effective changes and returns the action that removes the listener.</param>
     /// <exception cref="ArgumentException"><paramref name="targetPropertyName"/> is null or empty.</exception>
     /// <exception cref="ArgumentNullException">A delegate is null.</exception>
     public UiBindingProperty(string targetPropertyName, Func<TTarget, TValue> read,
         Action<TTarget, TValue> write, Func<TTarget, long> getRevision,
-        Func<TTarget, Action, IDisposable> subscribe)
+        Func<TTarget, Action, Action> subscribe)
     {
         ArgumentException.ThrowIfNullOrEmpty(targetPropertyName);
         ArgumentNullException.ThrowIfNull(read);
@@ -43,7 +43,7 @@ public sealed class UiBindingProperty<TTarget, TValue> where TTarget : UiElement
     internal TValue Read(TTarget target) => _read(target);
     internal void Write(TTarget target, TValue value) => _write(target, value);
     internal long Revision(TTarget target) => _getRevision(target);
-    internal IDisposable Subscribe(TTarget target, Action changed) => _subscribe(target, changed);
+    internal Action Subscribe(TTarget target, Action changed) => _subscribe(target, changed);
 }
 
 internal static class BindingReservations

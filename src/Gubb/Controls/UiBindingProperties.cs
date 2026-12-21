@@ -10,7 +10,7 @@ public static class UiBindingProperties
         {
             EventHandler<CheckBoxCheckedChangedEventArgs> handler = (_, _) => changed();
             checkBox.CheckedChanged += handler;
-            return new Removal(() => checkBox.CheckedChanged -= handler);
+            return () => checkBox.CheckedChanged -= handler;
         });
 
     /// <summary>Gets the notifying CheckBox.CheckState definition.</summary>
@@ -21,7 +21,7 @@ public static class UiBindingProperties
         {
             EventHandler<CheckBoxCheckStateChangedEventArgs> handler = (_, _) => changed();
             checkBox.CheckStateChanged += handler;
-            return new Removal(() => checkBox.CheckStateChanged -= handler);
+            return () => checkBox.CheckStateChanged -= handler;
         });
 
     /// <summary>Gets the notifying Slider.Value definition.</summary>
@@ -31,7 +31,7 @@ public static class UiBindingProperties
         {
             EventHandler<SliderValueChangedEventArgs> handler = (_, _) => changed();
             slider.ValueChanged += handler;
-            return new Removal(() => slider.ValueChanged -= handler);
+            return () => slider.ValueChanged -= handler;
         });
 
     /// <summary>Gets the notifying Rating.Value definition.</summary>
@@ -41,7 +41,7 @@ public static class UiBindingProperties
         {
             EventHandler<RatingValueChangedEventArgs> handler = (_, _) => changed();
             rating.ValueChanged += handler;
-            return new Removal(() => rating.ValueChanged -= handler);
+            return () => rating.ValueChanged -= handler;
         });
 
     /// <summary>Gets the notifying TextEditor.Text definition.</summary>
@@ -51,7 +51,7 @@ public static class UiBindingProperties
         {
             EventHandler handler = (_, _) => changed();
             editor.TextChanged += handler;
-            return new Removal(() => editor.TextChanged -= handler);
+            return () => editor.TextChanged -= handler;
         });
 
     /// <summary>Gets the notifying DatePicker.SelectedDate definition.</summary>
@@ -61,12 +61,6 @@ public static class UiBindingProperties
         {
             EventHandler<CalendarSelectionChangedEventArgs> handler = (_, _) => changed();
             picker.SelectionChanged += handler;
-            return new Removal(() => picker.SelectionChanged -= handler);
+            return () => picker.SelectionChanged -= handler;
         });
-
-    private sealed class Removal(Action remove) : IDisposable
-    {
-        private Action? _remove = remove;
-        public void Dispose() => Interlocked.Exchange(ref _remove, null)?.Invoke();
-    }
 }
