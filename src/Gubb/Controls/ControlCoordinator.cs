@@ -2591,6 +2591,14 @@ internal sealed class ControlCoordinator : IDisposable
         ThrowIfDisposed();
         EnsureCurrent();
         bool requestsNextFrame = false;
+
+        bool HasVisibleContent(LogicalBounds bounds, LogicalBounds clip)
+        {
+            LogicalBounds visible = bounds.Intersect(clip);
+            if (_hasHostViewport) visible = visible.Intersect(_viewport);
+            return visible.Width > 0 && visible.Height > 0;
+        }
+
         if (!_usesBlockLayout)
         {
             long legacyRevision = _modelRevision;
@@ -2614,7 +2622,8 @@ internal sealed class ControlCoordinator : IDisposable
                         var captureContext = new ControlDrawingCaptureContext(null, focused,
                             SeparateBlockDecoration: compiledButtonFace,
                             MeasureText: _measureText, ContentBounds: contentBounds,
-                            PrepareTextBox: _prepareTextBox);
+                            PrepareTextBox: _prepareTextBox,
+                            PresentationTimestamp: presentationCapture ? paintTimestamp : null);
                         if (placement.Control.HasCustomContentDrawing)
                         {
                             CustomContentPadding? extensionPadding = placement.Control is CustomControl
@@ -2641,6 +2650,10 @@ internal sealed class ControlCoordinator : IDisposable
                                 placement.Control is CustomControl ? null : () => placement.Control.CaptureDrawing(captureContext));
                         }
                         else drawing = placement.Control.CaptureDrawing(captureContext);
+
+                        if (presentationCapture && drawing?.RequestsNextFrame == true &&
+                            HasVisibleContent(placement.Bounds, placement.Clip))
+                            requestsNextFrame = true;
                     }
                     if (_modelRevision != legacyRevision)
                         throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
@@ -2773,7 +2786,8 @@ internal sealed class ControlCoordinator : IDisposable
                         ContentBounds: new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height),
                         RoundedEditorContour: roundedEditorContour,
                         RoundedEditorTextClip: surfaceCapture?.EditorTextClip,
-                        PrepareTextBox: _prepareTextBox);
+                        PrepareTextBox: _prepareTextBox,
+                        PresentationTimestamp: presentationCapture ? paintTimestamp : null);
                     Func<(ControlDrawing Drawing, LogicalBounds Clip)?> guideProvider = () =>
                     {
                         if (element.CaptureCompletedLayoutDrawing(layoutSnapshot, box.ContentBox,
@@ -2790,7 +2804,11 @@ internal sealed class ControlCoordinator : IDisposable
                         ContentBounds: new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height),
                         RoundedEditorContour: roundedEditorContour,
                         RoundedEditorTextClip: surfaceCapture?.EditorTextClip,
-                        PrepareTextBox: _prepareTextBox));
+                        PrepareTextBox: _prepareTextBox,
+                        PresentationTimestamp: presentationCapture ? paintTimestamp : null));
+                if (presentationCapture && capturedBase?.RequestsNextFrame == true &&
+                    HasVisibleContent(box.ContentBox, clip))
+                    requestsNextFrame = true;
                 if (_modelRevision != revision)
                     throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
                 ControlDrawing? logicalDrawing = extension is { } customCapture

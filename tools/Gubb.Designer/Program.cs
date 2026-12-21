@@ -666,6 +666,7 @@ internal static partial class Program
             MaxDecimalPlaces = 0,
             Increment = 1
         };
+        private readonly Button _useProgressPercentage = new("Use percentage");
         private bool _syncingNumericValue;
         private bool _numericValueEdited;
         private readonly Label _rangeUpperHeading = new() { Text = "Upper value" };
@@ -968,6 +969,11 @@ internal static partial class Program
             {
                 if (!_syncingNumericValue) _numericValueEdited = true;
             };
+            _useProgressPercentage.Click += (_, _) =>
+            {
+                _numericValueEdited = true;
+                ApplyProperties();
+            };
             _selectionContextButton.Click += (_, _) => SelectInspectorContext(form: false);
             _formContextButton.Click += (_, _) => SelectInspectorContext(form: true);
             _editPartialSourceButton.Click += (_, _) => OpenSelectedPartialSource();
@@ -1154,6 +1160,7 @@ internal static partial class Program
             _valueHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _checkedValue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _numericValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _useProgressPercentage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _viewportHeightLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _viewportHeight.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _inlineStyleNote.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -1273,6 +1280,7 @@ internal static partial class Program
             _selectionInspectorCanvas.AddChild(_valueHeading); _chromeControls.Add(_valueHeading);
             _selectionInspectorCanvas.AddChild(_checkedValue); _chromeControls.Add(_checkedValue);
             _selectionInspectorCanvas.AddChild(_numericValueHost); _chromeControls.Add(_numericValueHost); _chromeControls.Add(_numericValue);
+            _selectionInspectorCanvas.AddChild(_useProgressPercentage); _chromeControls.Add(_useProgressPercentage);
             _selectionInspectorCanvas.AddChild(_rangeUpperHeading); _chromeControls.Add(_rangeUpperHeading);
             _selectionInspectorCanvas.AddChild(_rangeDomain); _chromeControls.Add(_rangeDomain);
             _selectionInspectorCanvas.AddChild(_rangeUpperValueHost); _chromeControls.Add(_rangeUpperValueHost); _chromeControls.Add(_rangeUpperValue);
@@ -1977,6 +1985,7 @@ internal static partial class Program
                 if (_valueHeading.Text == "Checked") PlaceLabeledField(_valueHeading, _checkedValue);
                 else PlaceLabeledField(_valueHeading, _numericValueHost);
             }
+            if (IsVisible(_useProgressPercentage)) PlaceRow(_useProgressPercentage, buttonHeight);
             if (IsVisible(_rangeUpperHeading)) PlaceLabeledField(_rangeUpperHeading, _rangeUpperValueHost);
             if (IsVisible(_rangeDomain)) PlaceRow(_rangeDomain, labelHeight);
 
@@ -3717,7 +3726,7 @@ internal static partial class Program
                 }
                 CompiledUiDescription next;
                 string status;
-                bool ratingValueEdited = false;
+                bool numericValueEdited = false;
                 if (tabViewPageCaption)
                 {
                     bool editableCaption = IsTextBoxSingleLine(pageCaption);
@@ -3741,7 +3750,7 @@ internal static partial class Program
                 {
                     CheckBoxCheckState checkState = node.Kind == "checkbox" ? _checkedValue.CheckState : CheckBoxCheckState.Unchecked;
                     int numericValue = node.Kind is "slider" or "progress" or "rating" ? ReadNumericValue() : 0;
-                    ratingValueEdited = _numericValueEdited;
+                    numericValueEdited = _numericValueEdited;
                     if (node.Kind == "textbox" && !IsTextBoxSingleLine(text))
                         throw new InvalidDataException("TextBox values must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledNodeDefinition changed = node.Kind switch
@@ -3750,8 +3759,10 @@ internal static partial class Program
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
                         "checkbox" => Copy(node, properties: ReplaceCheckBoxState(node, checkState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
-                        "slider" or "progress" => Copy(node, properties: ReplaceNumberProperty(node, numericValue)),
-                        "rating" when ratingValueEdited => Copy(node, properties: ReplaceNumberProperty(node, numericValue)),
+                        "slider" => Copy(node, properties: ReplaceNumberProperty(node, numericValue)),
+                        "progress" when numericValueEdited => Copy(node, properties: ReplaceProgressValue(node, numericValue)),
+                        "progress" => node,
+                        "rating" when numericValueEdited => Copy(node, properties: ReplaceNumberProperty(node, numericValue)),
                         "rating" => node,
                         "rangeslider" => Copy(node, properties: ReplaceRangeSliderSelection(node, ReadRangeSliderValues())),
                         "element" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "togglebutton" or "listbox" or "listview" or "splitcontainer" or "toolbar" or "timepicker" or "colourpicker" or "datepicker" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" when text.Length == 0 => node,
@@ -3776,7 +3787,7 @@ internal static partial class Program
                 if (colour.Length != 0) next = SetInlineColour(next, index, ParseColour(colour));
                 if (RequiresSourcePreservingEdits)
                 {
-                    string source = RelativePropertySource(_source.Text, model, index, node, text, colour, ratingValueEdited);
+                    string source = RelativePropertySource(_source.Text, model, index, node, text, colour, numericValueEdited);
                     CommitSourcePreservingEdit(source, next, index, status);
                     return;
                 }
@@ -3786,7 +3797,7 @@ internal static partial class Program
         }
 
         private string RelativePropertySource(string source, CompiledUiDescription model, int index,
-            CompiledNodeDefinition node, string text, string colour, bool ratingValueEdited)
+            CompiledNodeDefinition node, string text, string colour, bool numericValueEdited)
         {
             if (colour.Length != 0)
                 source = DesignerSourceEdits.SetInlineStyleProperty(source, model, index, "color", FormatColour(ParseColour(colour)));
@@ -3822,8 +3833,9 @@ internal static partial class Program
                     source = node.Kind switch
                     {
                         "checkbox" => DesignerSourceEdits.SetInputCheckBoxState(source, model, index, _checkedValue.CheckState),
-                        "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
-                        "rating" when ratingValueEdited => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "slider" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "progress" when numericValueEdited => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "rating" when numericValueEdited => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
                         "rangeslider" => ApplyRangeSliderSource(source, model, index),
                         _ => source
                     };
@@ -5959,6 +5971,7 @@ internal static partial class Program
                 _valueHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
                 _checkedValue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
                 _numericValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                _useProgressPercentage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _rangeUpperHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _rangeDomain.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _rangeUpperValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
@@ -6038,10 +6051,15 @@ internal static partial class Program
             bool hasCheckedValue = node.Kind == "checkbox";
             bool hasNumericValue = node.Kind is "slider" or "progress" or "rating";
             bool hasRangeValues = node.Kind == "rangeslider";
+            bool indeterminateProgress = node.Kind == "progress" &&
+                node.Properties.Any(property => property.Key == "indeterminate" && property.Value.Kind == CompiledValueKind.Boolean &&
+                    property.Value.Value is true);
             _valueHeading.Text = hasCheckedValue ? "Checked" : hasRangeValues ? "Lower value" : "Value";
             _valueHeading.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue || hasNumericValue || hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
             _checkedValue.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue ? LayoutDisplay.Block : LayoutDisplay.None);
             _numericValueHost.LocalStyle.Set(LayoutProperties.Display, hasNumericValue || hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
+            _useProgressPercentage.LocalStyle.Set(LayoutProperties.Display,
+                indeterminateProgress ? LayoutDisplay.Block : LayoutDisplay.None);
             _rangeUpperHeading.LocalStyle.Set(LayoutProperties.Display, hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
             _rangeDomain.LocalStyle.Set(LayoutProperties.Display, hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
             if (hasRangeValues)
@@ -6055,6 +6073,7 @@ internal static partial class Program
             bool valueEditable = !SourceOnly && !PreserveSource && !partialNode && !HasUnappliedSource;
             _checkedValue.IsEnabled = valueEditable && hasCheckedValue;
             _numericValue.IsEnabled = valueEditable && (hasNumericValue || hasRangeValues);
+            _useProgressPercentage.IsEnabled = valueEditable && indeterminateProgress;
             _rangeUpperValue.IsEnabled = valueEditable && hasRangeValues;
             var numericValue = node.Properties.FirstOrDefault(value => value.Key == (hasRangeValues ? "lower-value" : "value"));
             if (hasCheckedValue)
@@ -7188,6 +7207,9 @@ internal static partial class Program
         return properties;
     }
 
+    private static IReadOnlyList<CompiledPropertyValue> ReplaceProgressValue(CompiledNodeDefinition node, int value)
+        => ReplaceNumberProperty(node, value).Where(property => property.Key != "indeterminate").ToArray();
+
     private static IReadOnlyList<CompiledPropertyValue> ReplaceRangeSliderSelection(CompiledNodeDefinition node, (int Lower, int Upper) selection)
     {
         var replacements = new Dictionary<string, CompiledPropertyValue>(StringComparer.Ordinal)
@@ -8100,12 +8122,25 @@ internal static partial class Program
                 if (node.Kind == "progress")
                 {
                     var property = node.Properties.FirstOrDefault(value => value.Key == "value");
+                    CompiledPropertyValue[] modeProperties = node.Properties.Where(value => value.Key == "indeterminate").ToArray();
+                    if (modeProperties.Length > 1)
+                        throw new InvalidDataException("Progress indeterminate mode is invalid.");
+                    bool indeterminate = false;
+                    if (modeProperties.Length == 1)
+                    {
+                        CompiledValue modeValue = modeProperties[0].Value;
+                        if (modeValue.Kind != CompiledValueKind.Boolean || modeValue.Value is not bool)
+                            throw new InvalidDataException("Progress indeterminate mode is invalid.");
+                        indeterminate = (bool)modeValue.Value!;
+                    }
                     int progressValue = 0;
                     if (property is not null && (property.Value.Kind != CompiledValueKind.Number || property.Value.Value is not double number ||
                         !double.IsFinite(number) || number != Math.Truncate(number) || number < int.MinValue || number > int.MaxValue))
                         throw new InvalidDataException("Progress value must be a finite integral Int32 number.");
                     if (property is not null) progressValue = (int)(double)property.Value.Value!;
-                    Attribute("value", progressValue.ToString(CultureInfo.InvariantCulture));
+                    if (indeterminate && progressValue != 0)
+                        throw new InvalidDataException("An indeterminate ProgressBar with a nonzero retained value cannot be exported losslessly to HTML.");
+                    if (!indeterminate) Attribute("value", progressValue.ToString(CultureInfo.InvariantCulture));
                     Attribute("max", "100");
                     if (enabledProperties.Length == 1)
                         Attribute("data-gubb-is-enabled", (bool)enabledProperties[0].Value.Value! ? "true" : "false");

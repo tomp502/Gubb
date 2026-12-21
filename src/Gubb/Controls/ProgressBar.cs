@@ -5,6 +5,15 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
+/// <summary>Identifies whether a ProgressBar shows a known percentage or ongoing work.</summary>
+public enum ProgressBarMode
+{
+    /// <summary>Shows the current <see cref="ProgressBar.Value"/> as a percentage.</summary>
+    Determinate,
+    /// <summary>Shows a moving segment while the duration is unknown.</summary>
+    Indeterminate
+}
+
 /// <summary>A passive horizontal display of determinate progress from zero to one hundred.</summary>
 /// <remarks>Assigning <see cref="Value"/> clamps it to 0–100 and redraws only when the clamped value changes. The control does not advance progress itself.</remarks>
 public class ProgressBar : Control
@@ -26,6 +35,7 @@ public class ProgressBar : Control
         base.GetFrameworkStateDefaults() is { First: not null } inputFallback
             ? inputFallback : new FrameworkStateDefaults(FrameworkStyleDefaults.ProgressBarBackground);
     private int _value;
+    private ProgressBarMode _mode;
 
     /// <summary>Creates a progress display at zero.</summary>
     public ProgressBar() => AddClass("gubb-progress");
@@ -40,6 +50,21 @@ public class ProgressBar : Control
             int clamped = Math.Clamp(value, 0, 100);
             if (_value == clamped) return;
             _value = clamped;
+            NotifyChanged(UiChangeKind.Paint);
+        }
+    }
+
+    /// <summary>Gets or sets whether the bar shows a percentage or an indeterminate animation.</summary>
+    /// <remarks>Changing mode keeps <see cref="Value"/> unchanged. Ordinary construction starts determinate.</remarks>
+    public ProgressBarMode Mode
+    {
+        get { VerifyOwnerThread(); return _mode; }
+        set
+        {
+            VerifyOwnerThread();
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_mode == value) return;
+            _mode = value;
             NotifyChanged(UiChangeKind.Paint);
         }
     }
@@ -70,26 +95,53 @@ public class ProgressBar : Control
              fillStyle.Value is null && (DrawingStyleCapture.IsAuthored(this, StyleProperties.Color) ||
                  DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.Color))))
             gradient = null;
-        return new ProgressBarDrawing(_value, context.SeparateBlockDecoration ? null : track, radius, fill, gradient);
+        double? segmentPosition = null;
+        if (_mode == ProgressBarMode.Indeterminate && ControlEnabledState.IsEnabled(this) &&
+            context.PresentationTimestamp is long timestamp)
+        {
+            long halfCycle = System.Diagnostics.Stopwatch.Frequency;
+            long cycle = halfCycle * 2;
+            long phase = timestamp % cycle;
+            if (phase < 0) phase += cycle;
+            segmentPosition = phase <= halfCycle
+                ? (double)phase / halfCycle
+                : (double)(cycle - phase) / halfCycle;
+        }
+
+        return new ProgressBarDrawing(_value, _mode == ProgressBarMode.Indeterminate, segmentPosition,
+            context.SeparateBlockDecoration ? null : track, radius, fill, gradient);
     }
 }
 
-internal sealed record ProgressBarDrawing(int Value, RgbaColor? TrackColour, double Radius,
-    RgbColor FillColour, CssVerticalGradient? FillGradient) : ControlDrawing
+internal sealed record ProgressBarDrawing(int Value, bool IsIndeterminate, double? SegmentPosition,
+    RgbaColor? TrackColour, double Radius, RgbColor FillColour, CssVerticalGradient? FillGradient) : ControlDrawing
 {
+    internal override bool RequestsNextFrame => SegmentPosition is not null;
+
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
         double radius = double.IsFinite(Radius) ? Math.Clamp(Radius, 0, Math.Min(width, height) / 2) : 0;
         if (TrackColour is { } trackColour)
             context.DrawRoundedBox(new LogicalBounds(0, 0, width, height), radius, trackColour, 0, null, null);
-        double fillWidth = width * (Math.Clamp(Value, 0, 100) / 100d);
-        if (fillWidth <= 0) return;
-        if (FillGradient is { } gradient)
-            GradientPainter.DrawVertical(context, gradient, 0, 0, fillWidth, height, radius);
+        double fillX = 0;
+        double fillWidth;
+        if (IsIndeterminate)
+        {
+            fillWidth = width / 3;
+            fillX = (width - fillWidth) * (SegmentPosition ?? 0.5);
+        }
         else
-            context.DrawRoundedBox(new LogicalBounds(0, 0, fillWidth, height),
-                Math.Min(radius, Math.Min(fillWidth, height) / 2),
+        {
+            fillWidth = width * (Math.Clamp(Value, 0, 100) / 100d);
+        }
+        if (fillWidth <= 0) return;
+        double fillRadius = Math.Min(radius, Math.Min(fillWidth, height) / 2);
+        if (FillGradient is { } gradient)
+            GradientPainter.DrawVertical(context, gradient, fillX, 0, fillWidth, height, fillRadius);
+        else
+            context.DrawRoundedBox(new LogicalBounds(fillX, 0, fillWidth, height),
+                fillRadius,
                 new RgbaColor(FillColour.R, FillColour.G, FillColour.B, byte.MaxValue), 0, null, null);
     }
 }

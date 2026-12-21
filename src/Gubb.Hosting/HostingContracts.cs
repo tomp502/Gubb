@@ -2193,7 +2193,7 @@ public sealed partial class UiWindow : IDisposable
     private long _pendingAuthoredAutofocusAttachment;
     private bool _authoredAutofocusSuppressed;
     private IUiNativeWindow? _native;
-    private bool _customDrawingNextFrameDemand;
+    private bool _contentNextFrameDemand;
     private Action? _nativeClosing;
     private EventHandler<CancelEventArgs>? _closeRequested;
     private EventHandler? _closing, _closed, _geometryChanged, _undoRequested, _redoRequested;
@@ -2687,10 +2687,10 @@ public sealed partial class UiWindow : IDisposable
         }
         try { RestoreDeferredStatePaint(deferred); }
         catch (Exception error) { failure = Combine(failure, error); }
-        if (_customDrawingNextFrameDemand &&
+        if (_contentNextFrameDemand &&
             (failure is not null || outcome is UiPaintOutcome.Skipped or UiPaintOutcome.Terminal))
         {
-            _customDrawingNextFrameDemand = false;
+            _contentNextFrameDemand = false;
             try { UpdateContinuousRendering(); }
             catch (Exception error) { failure = Combine(failure, error); }
         }
@@ -2828,7 +2828,7 @@ public sealed partial class UiWindow : IDisposable
                 catch (Exception error)
                 {
                     if (captureThisDraw) frameCapture!.ThrowDraw();
-                    _customDrawingNextFrameDemand = false;
+                    _contentNextFrameDemand = false;
                     try { _native?.SetContinuousRendering(false); }
                     catch (Exception stopError) { throw new AggregateException(error, stopError); }
                     throw;
@@ -2842,7 +2842,7 @@ public sealed partial class UiWindow : IDisposable
                     catch { frameCapture?.MarkRendererMetricsUnavailable(); }
                 }
             }
-            _customDrawingNextFrameDemand = drawn && requestsNextFrame && _state == UiWindowState.Open &&
+            _contentNextFrameDemand = drawn && requestsNextFrame && _state == UiWindowState.Open &&
                 !_context.IsRetained && ReferenceEquals(renderGeometry, _geometry) &&
                 ReferenceEquals(_coordinator, presentationCoordinator) &&
                 presentationCoordinator.VisualSerial == capturedVisualSerial;
@@ -3495,7 +3495,7 @@ public sealed partial class UiWindow : IDisposable
         bool hostedControlDemand = control is IUiContinuousRenderControl demand && !control.IsDisposed &&
             demand.ContinuousRendering && _coordinator?.IsDrawablePlacement(control) == true;
         bool enabled = _state == UiWindowState.Open && (_coordinator?.HasActiveTransitions == true || hostedControlDemand ||
-            _customDrawingNextFrameDemand ||
+            _contentNextFrameDemand ||
             HasDrawableStatusBarTransitionDemand() || HasMiddleClickTextAutoScrollDemand() || HasDrawableToolTipTransitionDemand());
         _native?.SetContinuousRendering(enabled);
     }

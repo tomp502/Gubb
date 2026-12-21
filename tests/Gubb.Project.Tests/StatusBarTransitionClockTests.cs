@@ -1428,6 +1428,68 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Indeterminate_progress_shares_window_demand_and_stops_when_no_visible_bar_needs_frames()
+    {
+        using var fixture = new ManagedWindowFixture();
+        ProgressBar first = CreateProgressBar("first", 0);
+        ProgressBar second = CreateProgressBar("second", 20);
+        fixture.Root.AddChild(first);
+        fixture.Root.AddChild(second);
+
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "Determinate bars do not request extra presentation frames.");
+
+        first.Mode = ProgressBarMode.Indeterminate;
+        second.Mode = ProgressBarMode.Indeterminate;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "Visible indeterminate bars use the window's existing presentation clock.");
+
+        first.Mode = ProgressBarMode.Determinate;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "One bar stopping does not stop another visible bar's animation.");
+
+        second.IsEnabled = false;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "A disabled indeterminate bar shows a static segment and no longer needs frames.");
+
+        second.IsEnabled = true;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True);
+        second.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "A hidden bar cannot keep native painting active.");
+
+        second.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True);
+        fixture.Root.RemoveChild(second);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "A detached bar cannot keep native painting active.");
+
+        fixture.Root.AddChild(second);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True);
+        fixture.Window.RequestClose();
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "Closing the window retires its outstanding progress demand.");
+
+        static ProgressBar CreateProgressBar(string id, int value)
+        {
+            var progress = new ProgressBar { Id = id, Value = value };
+            progress.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            progress.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            progress.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+            return progress;
+        }
+    }
+
+    [Test]
     public void Tool_tip_width_and_padding_follow_framework_defaults_and_owner_author_rules()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);

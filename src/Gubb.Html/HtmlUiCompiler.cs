@@ -2075,10 +2075,15 @@ public static class HtmlUiCompiler
                 rangeSliderUpper = Math.Clamp(rangeSliderUpper, rangeSliderMinimum, rangeSliderMaximum);
             }
             int progressValue = 0;
+            bool progressIndeterminate = false;
             if (tag == "progress")
             {
-                if (!e.Attributes.TryGetValue("value", out var valueAttribute)) throw Error(e.Offset, "progress requires an explicit integral Int32 value.");
-                if (!int.TryParse(valueAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out progressValue)) throw Error(valueAttribute.Offset, "progress value must be an integral Int32 value.");
+                if (e.Attributes.TryGetValue("value", out var valueAttribute))
+                {
+                    if (!int.TryParse(valueAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out progressValue))
+                        throw Error(valueAttribute.Offset, "progress value must be an integral Int32 value.");
+                }
+                else progressIndeterminate = true;
                 if (!e.Attributes.TryGetValue("max", out var maxAttribute)) throw Error(e.Offset, "progress requires max=\"100\".");
                 if (maxAttribute.Value != "100") throw Error(maxAttribute.Offset, "progress requires max=\"100\".");
                 if (e.Content.Any(contentPart => contentPart is TextPart or Element)) Fail(e.Offset, "progress cannot contain fallback content.");
@@ -2366,7 +2371,11 @@ public static class HtmlUiCompiler
                     Fail(placeholderAttribute.Offset, "Placeholder must contain well-formed UTF-16.");
                 properties.Add(new("placeholder", CompiledValue.From(placeholderAttribute.Value)));
             }
-            if (tag == "progress") properties.Add(new("value", CompiledValue.From((double)progressValue)));
+            if (tag == "progress")
+            {
+                properties.Add(new("value", CompiledValue.From((double)progressValue)));
+                if (progressIndeterminate) properties.Add(new("indeterminate", CompiledValue.From(true)));
+            }
             if (rangeInput)
             {
                 if (hasRangeMinimum) properties.Add(new("minimum", CompiledValue.From((double)rangeMinimum)));

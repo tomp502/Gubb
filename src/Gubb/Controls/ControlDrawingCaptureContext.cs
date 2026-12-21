@@ -11,7 +11,8 @@ internal readonly record struct ControlDrawingCaptureContext(PreparedTextLayout?
     LogicalBounds ContentBounds = default,
     RoundedBoxContour? RoundedEditorContour = null,
     RoundedBoxContour? RoundedEditorTextClip = null,
-    TextBoxGeometryPreparer? PrepareTextBox = null);
+    TextBoxGeometryPreparer? PrepareTextBox = null,
+    long? PresentationTimestamp = null);
 
 internal readonly record struct ChoiceArtworkState(RgbColor? Face, RgbColor? Edge, RgbColor? FarEdge, RgbColor? Mark, RgbColor? MenuMark,
     bool PaintOwnerBackground, bool MarkUsesFaceSlot, bool ExplicitBackground, bool ExplicitForeground, bool ExplicitBorder, bool ExplicitRadius, bool AppearanceNone,

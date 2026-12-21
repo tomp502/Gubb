@@ -1341,6 +1341,9 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("progress", "value", CompiledValueKind.Number,
             static (e, v) => ((ProgressBar)e).Value = (int)(double)v.Value!,
             static v => v.Value is double number && double.IsFinite(number) && number >= int.MinValue && number <= int.MaxValue && Math.Truncate(number) == number);
+        registry.RegisterProperty("progress", "indeterminate", CompiledValueKind.Boolean,
+            static (e, v) => ((ProgressBar)e).Mode = (bool)v.Value! ? ProgressBarMode.Indeterminate : ProgressBarMode.Determinate,
+            static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
         registry.RegisterProperty("progress", "is-enabled", CompiledValueKind.Boolean,
             static (e, v) => e.IsEnabled = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);

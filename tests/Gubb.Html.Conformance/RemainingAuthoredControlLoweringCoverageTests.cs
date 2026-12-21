@@ -84,6 +84,48 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
     }
 
     [Test]
+    public void Progress_value_omission_is_indeterminate_but_explicit_zero_is_determinate()
+    {
+        const string html = "<div><progress id=\"busy\" max=\"100\"></progress><progress id=\"zero\" value=\"0\" max=\"100\"></progress></div>";
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
+        CompiledNodeDefinition busyNode = Node(compiled, "busy");
+        CompiledNodeDefinition zeroNode = Node(compiled, "zero");
+        Assert.That(busyNode.Properties.Single(property => property.Key == "value").Value.Value, Is.EqualTo(0d));
+        Assert.That(busyNode.Properties.Single(property => property.Key == "indeterminate").Value.Value, Is.True);
+        Assert.That(zeroNode.Properties.Single(property => property.Key == "value").Value.Value, Is.EqualTo(0d));
+        Assert.That(zeroNode.Properties.Any(property => property.Key == "indeterminate"), Is.False);
+
+        using var owner = new UiRoot();
+        using PreparedUi prepared = CompiledUiLoader.PrepareForRoot(owner, compiled);
+        ProgressBar busy = prepared.Instance.Find<ProgressBar>("busy")!;
+        ProgressBar zero = prepared.Instance.Find<ProgressBar>("zero")!;
+        Assert.That((busy.Mode, busy.Value), Is.EqualTo((ProgressBarMode.Indeterminate, 0)));
+        Assert.That((zero.Mode, zero.Value), Is.EqualTo((ProgressBarMode.Determinate, 0)));
+    }
+
+    [Test]
+    public void Progress_keeps_integral_value_and_rejects_invalid_value_maximum_and_content()
+    {
+        CompiledUiDescription negative = RoundTrip(HtmlUiCompiler.Compile(
+            "<div><progress id=\"progress\" value=\"-4\" max=\"100\"></progress></div>"));
+        using var owner = new UiRoot();
+        using PreparedUi prepared = CompiledUiLoader.PrepareForRoot(owner, negative);
+        ProgressBar progress = prepared.Instance.Find<ProgressBar>("progress")!;
+        Assert.That((progress.Mode, progress.Value), Is.EqualTo((ProgressBarMode.Determinate, 0)),
+            "A present signed Int32 remains determinate even when the live value clamps.");
+
+        Assert.That(Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            "<div><progress id=\"progress\" value=\"\" max=\"100\"></progress></div>"))!.Message,
+            Does.Contain("integral Int32"));
+        Assert.That(Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            "<div><progress id=\"progress\" max=\"10\"></progress></div>"))!.Message,
+            Does.Contain("max=\"100\""));
+        Assert.That(Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            "<div><progress id=\"progress\" max=\"100\">Loading</progress></div>"))!.Message,
+            Does.Contain("cannot contain fallback content"));
+    }
+
+    [Test]
     public void Rating_accepts_formatting_whitespace_as_empty_content()
     {
         const string html = "<div><div id=\"rating\" data-gubb-rating=\"true\"> \n\t </div></div>";

@@ -9,6 +9,7 @@ namespace Gubb.Drawing;
 
 internal abstract record ControlDrawing
 {
+    internal virtual bool RequestsNextFrame => false;
     internal abstract void Draw(IControlDrawingContext context, double width, double height);
 }
 
@@ -150,6 +151,8 @@ internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> 
 
 internal sealed record SequentialControlDrawing(IReadOnlyList<ControlDrawing> Drawings) : ControlDrawing, IDisposable
 {
+    internal override bool RequestsNextFrame => Drawings.Any(drawing => drawing.RequestsNextFrame);
+
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         foreach (ControlDrawing drawing in Drawings) drawing.Draw(context, width, height);

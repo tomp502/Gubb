@@ -104,10 +104,10 @@
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Show completion with a ProgressBar</h1>
-<p class="lede">Display a percentage when your application knows how much work has finished. A button stands in for each completed step here.</p>
+<p class="lede">Show a percentage when your application knows how much work has finished, or a moving segment while the duration is unknown. The application still owns and updates the work.</p>
 
 <h2>Place the ProgressBar</h2>
-<p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. Supply an explicit integer value and use <code>max="100"</code>.</p>
+<p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. Use <code>max="100"</code>. An explicit integer value, including zero, is determinate; omit <code>value</code> for an indeterminate bar.</p>
 <pre><code class="language-html">&lt;style&gt;
   .capture-root { display: block; padding: 16px; }
   .result { display: block; height: 26px; margin-bottom: 8px; }
@@ -118,6 +118,7 @@
   &lt;progress id="done" class="completion" value="35" max="100"&gt;&lt;/progress&gt;
   &lt;button id="advance"&gt;Finish a step&lt;/button&gt;
 &lt;/div&gt;</code></pre>
+<p>To start with unknown progress, use <code>&lt;progress id="done" class="completion" max="100"&gt;&lt;/progress&gt;</code>. An explicit <code>value="0"</code> instead shows a determinate empty bar.</p>
 
 <h2>Advance the readout and the fill together</h2>
 <p>Replace <code>StarterForm.OnLoad</code> and remove the unused <code>_count</code> field.</p>
@@ -142,8 +143,12 @@
 done.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(290));
 done.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(18));
 parent.AddChild(done);</code></pre>
+<p>To switch that bar while the task runs, keep updating <code>Value</code> when a percentage becomes available:</p>
+<pre><code class="language-csharp">done.Mode = ProgressBarMode.Indeterminate;
+done.Value = 64;
+done.Mode = ProgressBarMode.Determinate; // still 64%</code></pre>
 <p>For a real task, send progress to the UI thread with <a href="events.html">window posts</a> before updating the bar.</p>
-<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ProgressBar</code> element. Use the HTML or C# route above.</p>
+<p class="note-box"><strong>N.B.</strong> Gubb XAML supports a determinate <code>ProgressBar</code> value. This indeterminate mode is available through an omitted HTML <code>value</code> or the C# <code>Mode</code> property.</p>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ProgressBarFormSample.cs">ProgressBarFormSample.cs</a> example and the <a href="api/Gubb.Controls.ProgressBar.html">ProgressBar API</a>.</p>
     </article></main>
     <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>

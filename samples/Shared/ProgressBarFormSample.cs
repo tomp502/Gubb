@@ -22,6 +22,7 @@ internal sealed class ProgressBarFormSample : IDisposable
     private readonly Button _enabled = new("Disable bar") { Id = "progress-toggle-enabled" };
     private readonly Button _theme = new("Next theme") { Id = "progress-next-theme" };
     private readonly Button _override = new("Override fill") { Id = "progress-toggle-override" };
+    private readonly Button _mode = new("Show indeterminate") { Id = "progress-toggle-mode" };
     private static readonly StyleSheet ProgressOverrideSheet = CreateProgressOverrideSheet();
     private readonly StyleSheet[] _themes =
     [
@@ -62,6 +63,7 @@ internal sealed class ProgressBarFormSample : IDisposable
         _root.AddChild(_enabled);
         _root.AddChild(_theme);
         _root.AddChild(_override);
+        _root.AddChild(_mode);
 
         _zero.Click += (_, _) => SetValue(0, "Set 0");
         _quarter.Click += (_, _) => SetValue(25, "Set 25");
@@ -93,9 +95,17 @@ internal sealed class ProgressBarFormSample : IDisposable
             _override.Caption = _usesProgressOverride ? "Clear override" : "Override fill";
             UpdateReadout(_usesProgressOverride ? "Override on." : "Override cleared.");
         };
+        _mode.Click += (_, _) =>
+        {
+            _progress.Mode = _progress.Mode == ProgressBarMode.Determinate
+                ? ProgressBarMode.Indeterminate : ProgressBarMode.Determinate;
+            _mode.Caption = _progress.Mode == ProgressBarMode.Indeterminate
+                ? "Show percentage" : "Show indeterminate";
+            UpdateReadout("Mode changed; Value is retained.");
+        };
 
         _root.SetThemeStyleSheets([_themes[_themeIndex]]);
-        InitialPlacements = Layout(new LogicalBounds(0, 0, 600, 190));
+        InitialPlacements = Layout(new LogicalBounds(0, 0, 600, 230));
     }
 
     internal IReadOnlyList<ControlPlacement> Layout(LogicalBounds viewport)
@@ -117,7 +127,8 @@ internal sealed class ProgressBarFormSample : IDisposable
             new ControlPlacement(_repeat, new LogicalBounds(x, 140, 150, 32)),
             new ControlPlacement(_enabled, new LogicalBounds(x + 158, 140, 136, 32)),
             new ControlPlacement(_theme, new LogicalBounds(x + 302, 140, 136, 32)),
-            new ControlPlacement(_override, new LogicalBounds(x + 446, 140, 106, 32))
+            new ControlPlacement(_override, new LogicalBounds(x + 446, 140, 106, 32)),
+            new ControlPlacement(_mode, new LogicalBounds(x, 184, 176, 32))
         });
     }
 
@@ -129,8 +140,11 @@ internal sealed class ProgressBarFormSample : IDisposable
         UpdateReadout($"{action} -> effective value {_progress.Value}.");
     }
 
-    private void UpdateReadout(string message) =>
-        _readout.Text = $"Value: {_progress.Value}. Theme: {_themeNames[_themeIndex]}. CSS: {(_usesProgressOverride ? "app override" : "theme")}. {message}";
+    private void UpdateReadout(string message)
+    {
+        string mode = _progress.Mode == ProgressBarMode.Indeterminate ? " Mode: Indeterminate." : string.Empty;
+        _readout.Text = $"Value: {_progress.Value}.{mode} Theme: {_themeNames[_themeIndex]}. CSS: {(_usesProgressOverride ? "app override" : "theme")}. {message}";
+    }
 
     private static StyleSheet CreateProgressOverrideSheet()
     {

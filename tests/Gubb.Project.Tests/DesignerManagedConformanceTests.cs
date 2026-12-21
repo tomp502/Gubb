@@ -614,6 +614,37 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Designer_preserves_progress_value_omission_until_the_numeric_value_is_edited()
+    {
+        const string source = "<div><progress id=\"busy\" max=\"100\"></progress></div>";
+        CompiledUiDescription model = HtmlUiCompiler.Compile(source, "progress.html");
+        int index = IndexOf(model, "busy");
+
+        string styled = DesignerSourceEdits.SetInlineStyleProperty(source, model, index, "color", "#123456");
+        CompiledUiDescription styledModel = HtmlUiCompiler.Compile(styled, "progress.html");
+        CompiledNodeDefinition styledBusy = styledModel.Nodes.Single(node => node.Id == "busy");
+        Assert.That(styledBusy.Properties.Any(property => property.Key == "indeterminate"), Is.True);
+        Assert.That(styled, Does.Contain("<progress id=\"busy\" max=\"100\" style=\"color: #123456\"></progress>"));
+
+        string explicitZero = DesignerSourceEdits.SetNumericValue(source, model, index, 0);
+        Assert.That(explicitZero, Does.Contain("value=\"0\""));
+        CompiledNodeDefinition determinate = HtmlUiCompiler.Compile(explicitZero, "progress.html").Nodes
+            .Single(node => node.Id == "busy");
+        Assert.That(determinate.Properties.Any(property => property.Key == "indeterminate"), Is.False);
+
+        CompiledPropertyValue[] busyProperties = styledBusy.Properties.Select(property => property.Key == "value"
+            ? new CompiledPropertyValue("value", CompiledValue.From(5d)) : property).ToArray();
+        var lossyNodes = styledModel.Nodes.ToArray();
+        lossyNodes[index] = new CompiledNodeDefinition(styledBusy.Kind, styledBusy.Id, styledBusy.Tag,
+            styledBusy.Classes, busyProperties, styledBusy.InlineStyle, styledBusy.Content, styledBusy.Events,
+            styledBusy.IsInstanceBoundary);
+        var lossyBusy = new CompiledUiDescription(lossyNodes, styledModel.Rules,
+            styledModel.RootNodeIndex, styledModel.SourceMap);
+        Assert.Throws<InvalidDataException>(() => Program.HtmlSourceWriter.Write(lossyBusy),
+            "HTML omission cannot preserve a nonzero retained percentage in indeterminate mode.");
+    }
+
+    [Test]
     public void Caption_edit_encodes_text_and_preserves_attributes_and_unrelated_content()
     {
         const string source = "<div><button id=\"save\" class=\"primary\" disabled>Old &amp; text</button><label id=\"other\">Other</label></div>";

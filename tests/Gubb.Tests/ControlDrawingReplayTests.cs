@@ -211,6 +211,142 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void IndeterminateProgressUsesThePresentationClockAndKeepsItsValue()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        var progress = new ProgressBar { Value = 64 };
+        progress.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        progress.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        progress.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+        root.AddChild(progress);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 120, 16);
+        coordinator.Update(viewport);
+        using ControlFrame passive = coordinator.Capture();
+        var passiveDrawing = (ProgressBarDrawing)passive.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(passiveDrawing.IsIndeterminate, Is.False);
+        Assert.That(passive.RequestsNextFrame, Is.False);
+
+        progress.Mode = ProgressBarMode.Indeterminate;
+        Assert.That(progress.Value, Is.EqualTo(64), "Mode changes retain the application's latest value.");
+        using (ControlFrame passiveBusy = coordinator.Capture())
+        {
+            ProgressBarDrawing centred = (ProgressBarDrawing)passiveBusy.DrawOrder.Single(entry =>
+                ReferenceEquals(entry.Origin, progress)).Drawing!;
+            Assert.That(centred.SegmentPosition, Is.Null);
+            var centredReplay = new RecordingContext();
+            centred.Draw(centredReplay, 120, 16);
+            Assert.That(centredReplay.Fills.Min(fill => fill.Bounds.X), Is.EqualTo(40),
+                "A passive preview keeps the unknown-progress segment centred.");
+            Assert.That(centredReplay.Fills.Max(fill => fill.Bounds.Right), Is.EqualTo(80));
+        }
+        long frequency = System.Diagnostics.Stopwatch.Frequency;
+        using ControlFrame leftFrame = coordinator.CaptureForPresentation(0);
+        using ControlFrame rightFrame = coordinator.CaptureForPresentation(frequency);
+        using ControlFrame returnedFrame = coordinator.CaptureForPresentation(frequency * 2);
+        Assert.That(leftFrame.RequestsNextFrame, Is.True, "Timestamp zero is a valid first animation frame.");
+        Assert.That(rightFrame.RequestsNextFrame, Is.True);
+        Assert.That(returnedFrame.RequestsNextFrame, Is.True);
+
+        ProgressBarDrawing leftDrawing = (ProgressBarDrawing)leftFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        ProgressBarDrawing rightDrawing = (ProgressBarDrawing)rightFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        ProgressBarDrawing returnedDrawing = (ProgressBarDrawing)returnedFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That((leftDrawing.SegmentPosition, rightDrawing.SegmentPosition, returnedDrawing.SegmentPosition),
+            Is.EqualTo(((double?)0, (double?)1, (double?)0)));
+
+        var rightReplay = new RecordingContext();
+        rightDrawing.Draw(rightReplay, 120, 16);
+        Assert.That(rightReplay.Fills, Is.Not.Empty);
+        Assert.That(rightReplay.Fills.Min(fill => fill.Bounds.X), Is.GreaterThanOrEqualTo(80));
+        Assert.That(rightReplay.Fills.Max(fill => fill.Bounds.Right), Is.LessThanOrEqualTo(120));
+
+        progress.IsEnabled = false;
+        using ControlFrame disabledFrame = coordinator.CaptureForPresentation(frequency);
+        ProgressBarDrawing disabled = (ProgressBarDrawing)disabledFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(disabledFrame.RequestsNextFrame, Is.False);
+        Assert.That(disabled.SegmentPosition, Is.Null, "Disabled bars show the centred segment without keeping the window active.");
+
+        progress.IsEnabled = true;
+        progress.Mode = ProgressBarMode.Determinate;
+        using ControlFrame determinateFrame = coordinator.CaptureForPresentation(frequency);
+        ProgressBarDrawing determinate = (ProgressBarDrawing)determinateFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(determinateFrame.RequestsNextFrame, Is.False);
+        Assert.That(determinate.Value, Is.EqualTo(64));
+
+        var earlierReplay = new RecordingContext();
+        leftDrawing.Draw(earlierReplay, 120, 16);
+        Assert.That(earlierReplay.Fills.Min(fill => fill.Bounds.X), Is.EqualTo(0),
+            "A captured frame keeps its original segment position after later captures.");
+    }
+
+    [Test]
+    public void Progress_frame_demand_uses_visible_track_and_only_the_drawing_that_will_be_painted()
+    {
+        var partialRoot = new UiRoot();
+        var partial = CreateProgressBar("partial");
+        partialRoot.AddChild(partial);
+        using (var coordinator = new ControlCoordinator(partialRoot, static () => { }))
+        {
+            var viewport = new LogicalBounds(0, 0, 50, 20);
+            coordinator.Update(viewport);
+            using ControlFrame frame = coordinator.CaptureForPresentation(System.Diagnostics.Stopwatch.Frequency);
+            ProgressBarDrawing drawing = (ProgressBarDrawing)frame.DrawOrder.Single(entry =>
+                ReferenceEquals(entry.Origin, partial)).Drawing!;
+            Assert.That(drawing.SegmentPosition, Is.EqualTo(1), "The segment is at the track's far edge.");
+            Assert.That(frame.RequestsNextFrame, Is.True,
+                "A partially visible track keeps the animation alive even when this segment is outside the clip.");
+        }
+
+        var paddingRoot = new UiRoot();
+        var paddingOnly = CreateProgressBar("padding-only");
+        paddingOnly.LocalStyle.Set(LayoutProperties.PaddingLeft, 80d);
+        paddingRoot.AddChild(paddingOnly);
+        using (var coordinator = new ControlCoordinator(paddingRoot, static () => { }))
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 50, 20));
+            using ControlFrame frame = coordinator.CaptureForPresentation(System.Diagnostics.Stopwatch.Frequency);
+            Assert.That(frame.RequestsNextFrame, Is.False,
+                "Visible control padding alone does not keep its clipped track animating.");
+        }
+
+        var replacementRoot = new UiRoot();
+        var replacement = new ReplacingProgressBar { Id = "replacement" };
+        replacement.Mode = ProgressBarMode.Indeterminate;
+        replacement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        replacement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        replacement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+        replacementRoot.AddChild(replacement);
+        using var replacementCoordinator = new ControlCoordinator(replacementRoot, static () => { });
+        replacementCoordinator.Update(new LogicalBounds(0, 0, 120, 20));
+        using ControlFrame replacedFrame = replacementCoordinator.CaptureForPresentation(0);
+        Assert.That(replacedFrame.RequestsNextFrame, Is.False,
+            "Replacing the stock drawing does not leave an invisible progress animation running.");
+
+        static ProgressBar CreateProgressBar(string id)
+        {
+            var progress = new ProgressBar { Id = id, Mode = ProgressBarMode.Indeterminate };
+            progress.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            progress.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            progress.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+            return progress;
+        }
+    }
+
+    private sealed class ReplacingProgressBar : ProgressBar
+    {
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing) =>
+            drawing.FillRectangle(new LogicalBounds(0, 0, input.ContentBounds.Width, input.ContentBounds.Height), Ink);
+    }
+
+    [Test]
     public void ProgressBarAuthoredColourResetsUseTheResolvedColourAndRestoreThemeFillImage()
     {
         using var root = new UiRoot();
