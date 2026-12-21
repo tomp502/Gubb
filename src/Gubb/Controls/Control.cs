@@ -184,7 +184,7 @@ public abstract class Control : UiElement
     }
 
     internal abstract ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default);
-    internal virtual DrawingSurfaceCapture? CaptureDrawingSurface(LogicalBounds borderBounds, LogicalBounds contentBounds) => null;
+    internal virtual DrawingSurfaceCapture? CaptureDrawingSurface(in LayoutBox layoutBox) => null;
 
     internal virtual bool IsCaptureEligible(BlockLayoutResult? completedLayout) => true;
 

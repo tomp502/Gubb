@@ -42,12 +42,15 @@ public sealed class DragRepresentationCoverageTests
         Assert.That(captured.Value.Decoration?.Background, Is.EqualTo(expectedDecorationBackground));
         Assert.That(capturedDrawing.BackgroundColor, Is.EqualTo(expectedDrawingBackground));
         Assert.That(capturedDrawing.Caption, Is.EqualTo("snapshot caption"));
+        Assert.That(captured.Value.RoundedClipReference, Is.Null,
+            "The current detached Button drag route has no rounded clip to retain.");
 
         prototype.Caption = "mutated after capture";
         prototype.LocalStyle.Set(StyleProperties.BackgroundColor, changedBackground);
         fixture.Coordinator.PointerMoved(24, 20);
         var moved = fixture.DragDrop.CaptureVisual(Viewport);
         Assert.That(moved!.Value.Bounds, Is.EqualTo(new LogicalBounds(29, 26, 20, 30)));
+        Assert.That(moved.Value.RoundedClipReference, Is.Null);
         ButtonDrawing movedDrawing = (ButtonDrawing)moved.Value.Drawing!;
         Assert.That(moved.Value.Decoration?.Background, Is.EqualTo(expectedDecorationBackground));
         Assert.That(movedDrawing.BackgroundColor, Is.EqualTo(expectedDrawingBackground));

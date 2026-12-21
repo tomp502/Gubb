@@ -1088,9 +1088,13 @@ internal sealed record CapturedBoxDecoration(RgbaColor? Background, CapturedBord
     CssVerticalGradient? BackgroundImage = null,
     GradientPainter.RoundedCorners RoundedCorners = GradientPainter.RoundedCorners.All,
     LogicalBounds? TopBorderOpening = null, bool TabHeaderContour = false);
+internal sealed record CapturedRoundedClip(RoundedBoxContour Value);
 internal readonly record struct CapturedControl(ControlDrawing? Drawing, LogicalBounds Bounds, LogicalBounds ContentBounds,
     CapturedBoxDecoration? Decoration, bool ForceDrawWhenOffscreen, LogicalBounds Clip, UiNode? Origin = null,
-    RoundedBoxContour? RoundedClip = null);
+    CapturedRoundedClip? RoundedClipReference = null)
+{
+    internal RoundedBoxContour? RoundedClip => RoundedClipReference?.Value;
+}
 
 internal readonly record struct CaretDamageCandidate(ControlCoordinator Owner, TextBox Control, long AttachmentVersion,
     int OldCaret, int NewCaret, long VisualSerial);

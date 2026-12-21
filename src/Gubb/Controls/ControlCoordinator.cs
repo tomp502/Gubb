@@ -173,7 +173,8 @@ internal sealed class ControlCoordinator : IDisposable
     private long _pendingLocalGeometryRootAttachment;
     private bool _processingClassifiedChange;
     private long _hoverRevision;
-    private readonly List<ControlPlacement> _placements = [];
+    private readonly List<ControlPlacement> _manualPlacements = [];
+    private IReadOnlyList<ControlPlacement> _placements = Array.Empty<ControlPlacement>();
     private IReadOnlySet<Control>? _blockPlacementMembers;
     private UiElement[] _elements = [];
     private Control[] _controls = [];
@@ -339,7 +340,8 @@ internal sealed class ControlCoordinator : IDisposable
         {
             _root.AttachWithChangeDetails(OnRootChangedFromOrigin);
             RefreshTree();
-            _placements.AddRange(placements);
+            _placements = _manualPlacements;
+            _manualPlacements.AddRange(placements);
             EnsurePlacementsBelongToTree(_placements, CurrentTreeMembers());
             ResolveStyles();
             _committedVisibleControls = CaptureVisibleControls();
@@ -423,6 +425,7 @@ internal sealed class ControlCoordinator : IDisposable
         _root = root;
         _presentationTransitions = new RootPresentationTransitions(_root);
         _layout = arrange;
+        _placements = _manualPlacements;
         _deferredManualLayout = true;
         _modelDirty = true;
         try
@@ -554,9 +557,9 @@ internal sealed class ControlCoordinator : IDisposable
             return true;
         }
         if (element is not Control control) return false;
-        int placement = _placements.FindIndex(item => ReferenceEquals(item.Control, control));
+        int placement = _manualPlacements.FindIndex(item => ReferenceEquals(item.Control, control));
         if (placement < 0) return false;
-        bounds = _placements[placement].Bounds;
+        bounds = _manualPlacements[placement].Bounds;
         return true;
     }
 
@@ -587,9 +590,9 @@ internal sealed class ControlCoordinator : IDisposable
         else
         {
             if (element is not Control control) return false;
-            int index = _placements.FindIndex(item => ReferenceEquals(item.Control, control));
+            int index = _manualPlacements.FindIndex(item => ReferenceEquals(item.Control, control));
             if (index < 0) return false;
-            bounds = _placements[index].Bounds; clip = _placements[index].Clip;
+            bounds = _manualPlacements[index].Bounds; clip = _manualPlacements[index].Clip;
         }
         double left = Math.Max(bounds.X, Math.Max(clip.X, _viewport.X));
         double top = Math.Max(bounds.Y, Math.Max(clip.Y, _viewport.Y));
@@ -1779,10 +1782,10 @@ internal sealed class ControlCoordinator : IDisposable
         }
         else
         {
-            int index = _placements.FindIndex(item => ReferenceEquals(item.Control, control));
+            int index = _manualPlacements.FindIndex(item => ReferenceEquals(item.Control, control));
             if (index < 0) return false;
-            foundBounds = _placements[index].Bounds;
-            foundClip = _placements[index].Clip;
+            foundBounds = _manualPlacements[index].Bounds;
+            foundClip = _manualPlacements[index].Clip;
         }
         if (!HasPlacement(control)) return false;
         bounds = foundBounds;
@@ -1808,10 +1811,10 @@ internal sealed class ControlCoordinator : IDisposable
         else
         {
             if (element is not Control control || !_controls.Contains(control, ReferenceEqualityComparer.Instance)) return false;
-            int index = _placements.FindIndex(item => ReferenceEquals(item.Control, control));
+            int index = _manualPlacements.FindIndex(item => ReferenceEquals(item.Control, control));
             if (index < 0) return false;
-            bounds = _placements[index].Bounds;
-            clip = _placements[index].Clip;
+            bounds = _manualPlacements[index].Bounds;
+            clip = _manualPlacements[index].Clip;
         }
         clip = clip.Intersect(_viewport);
         return !_disposed && !element.IsDisposed;
@@ -1897,7 +1900,7 @@ internal sealed class ControlCoordinator : IDisposable
 
         long revision = _modelRevision;
         UiElement? hit = FindHoverTarget(layout, x, y);
-        if (hit is null || !IsCurrentHoverElement(hit) || !_elements.Contains(hit, ReferenceEqualityComparer.Instance)) return false;
+        if (hit is null || !IsCurrentHoverElement(hit)) return false;
         long attachment = hit.AttachmentVersion;
         bool placed = hit is Control control
             ? TryGetDisplayPlacement(control, out bounds, out clip, completedLayoutOnly: true)
@@ -2696,23 +2699,18 @@ internal sealed class ControlCoordinator : IDisposable
 
         void CaptureNode(UiElement element, LayoutPaintEntry entry)
         {
-            bool decorationOnly = entry.DecorationOnly, contentOnly = entry.ContentOnly;
-            if (!layoutSnapshot.TryGetDisplayBounds(element, out LayoutBox box)) return;
             LogicalBounds clip = entry.Clip;
-            var contentBounds = new LogicalBounds(box.ContentBox.X - box.BorderBox.X,
-                box.ContentBox.Y - box.BorderBox.Y, box.ContentBox.Width, box.ContentBox.Height);
-            bool visible = IsVisible(element) && (element is not Control captureControl || captureControl.IsCaptureEligible(layoutSnapshot));
-            bool focused = element is Control focusedElement && ReferenceEquals(focusedElement, _focusedControl) && _keyboardFocused;
-            bool hasCustomDrawing = element.HasCustomContentDrawing;
-            bool hasPaintIntersection = !presentationCapture || box.BorderBox.Intersects(clip);
-            CapturedBoxDecoration? decoration = decorationOnly && visible && hasPaintIntersection
-                ? DrawingStyleCapture.CaptureBoxDecoration(element,
-                    suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element),
-                    layoutSnapshot: layoutSnapshot, borderBox: box) : null;
-            if (decorationOnly)
+            if (entry.DecorationOnly)
             {
+                bool visible = IsVisible(element) &&
+                    (element is not Control decorationControl || decorationControl.IsCaptureEligible(layoutSnapshot));
+                bool faceIntersects = !presentationCapture || entry.Bounds.Intersects(clip);
+                CapturedBoxDecoration? decoration = visible && faceIntersects
+                    ? DrawingStyleCapture.CaptureBoxDecoration(element,
+                        suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element),
+                        layoutSnapshot: layoutSnapshot, borderBounds: entry.Bounds) : null;
                 if (decoration is not null)
-                    drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, decoration, false, clip));
+                    drawOrder.Add(new CapturedControl(null, entry.Bounds, default, decoration, false, clip));
                 if (visible && element.CanDrawFocusOutline &&
                     element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outlineStyle) &&
                     element.ResolveFocusOutline(outlineStyle.Value, outlineStyle.Source) is { Width: > 0 } outline)
@@ -2721,15 +2719,20 @@ internal sealed class ControlCoordinator : IDisposable
                     if (offset >= 0)
                     {
                         double radius = GetEffective(element, StyleProperties.BorderRadius);
-                        if (radius > 0) CaptureRoundedOutline(outline, offset, radius, box.BorderBox, entry.AncestorClip);
-                        else CaptureOutline(outline, offset, box.BorderBox, entry.AncestorClip);
+                        if (radius > 0) CaptureRoundedOutline(outline, offset, radius, entry.Bounds, entry.AncestorClip);
+                        else CaptureOutline(outline, offset, entry.Bounds, entry.AncestorClip);
                     }
                 }
                 return;
             }
-
-            if (!contentOnly) return;
-            if (!hasCustomDrawing && visible && element.CaptureCompletedLayoutDrawing(layoutSnapshot, box.ContentBox, out LogicalBounds guideClip) is { } guides)
+            if (!entry.ContentOnly || !layoutSnapshot.TryGetDisplayBounds(element, out LayoutBox box)) return;
+            bool isVisible = IsVisible(element) && (element is not Control captureControl || captureControl.IsCaptureEligible(layoutSnapshot));
+            var contentBounds = new LogicalBounds(box.ContentBox.X - box.BorderBox.X,
+                box.ContentBox.Y - box.BorderBox.Y, box.ContentBox.Width, box.ContentBox.Height);
+            bool focused = element is Control focusedElement && ReferenceEquals(focusedElement, _focusedControl) && _keyboardFocused;
+            bool hasCustomDrawing = element.HasCustomContentDrawing;
+            bool hasPaintIntersection = !presentationCapture || box.BorderBox.Intersects(clip);
+            if (!hasCustomDrawing && isVisible && element.CaptureCompletedLayoutDrawing(layoutSnapshot, box.ContentBox, out LogicalBounds guideClip) is { } guides)
             {
                 drawOrder.Add(new CapturedControl(guides, box.BorderBox, contentBounds, null, false, guideClip));
             }
@@ -2739,7 +2742,7 @@ internal sealed class ControlCoordinator : IDisposable
                 PreparedTextLayout? preparedText = null;
                 if (layoutSnapshot.TryGetPreparedText(control, out var prepared)) preparedText = prepared;
                 control.PreparePointerGeometry(box.ContentBox, _prepareTextBox, _prepareEditor, () => !_disposed);
-                if (!visible) return;
+                if (!isVisible) return;
                 bool omitOffscreenLabelDrawing = false;
                 if (presentationCapture && !hasPaintIntersection && !hasCustomDrawing &&
                     !control.CaptureForceDrawWhenOffscreen && preparedText is not null &&
@@ -2748,8 +2751,10 @@ internal sealed class ControlCoordinator : IDisposable
                     omitOffscreenLabelDrawing = true;
                 }
                 DrawingSurfaceCapture? surfaceCapture = omitOffscreenLabelDrawing
-                    ? null : control.CaptureDrawingSurface(box.BorderBox, contentBounds);
-                RoundedBoxContour? roundedContentClip = surfaceCapture?.ContentClip;
+                    ? null : control.CaptureDrawingSurface(box);
+                CapturedRoundedClip? roundedClipReference = surfaceCapture?.ContentClip is { } roundedClip
+                    ? new CapturedRoundedClip(roundedClip)
+                    : null;
                 RoundedBoxContour? roundedEditorContour = surfaceCapture?.ContentContour;
                 CustomContentDrawingCapture? extension = hasCustomDrawing
                     ? element.CaptureContentDrawing(new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height),
@@ -2764,7 +2769,6 @@ internal sealed class ControlCoordinator : IDisposable
                 {
                     var baseContext = new ControlDrawingCaptureContext(preparedText, focused,
                         SeparateBlockDecoration: true, MeasureText: _measureText,
-                        SeparateDecoration: surfaceCapture?.Decoration,
                         ContentBounds: new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height),
                         RoundedEditorContour: roundedEditorContour,
                         RoundedEditorTextClip: surfaceCapture?.EditorTextClip,
@@ -2775,14 +2779,13 @@ internal sealed class ControlCoordinator : IDisposable
                                 out LogicalBounds completedClip) is not { } completedDrawing) return null;
                         return (completedDrawing, completedClip);
                     };
-                    AppendExtensionDrawing(extension, element, box, contentBounds, clip, roundedContentClip,
+                    AppendExtensionDrawing(extension, element, box, contentBounds, clip, roundedClipReference,
                         control,
                         baseContext, guideProvider, ref capturedBase);
                 }
                 else if (!omitOffscreenLabelDrawing)
                     capturedBase = control.CaptureDrawing(new ControlDrawingCaptureContext(preparedText,
                         focused, SeparateBlockDecoration: true, MeasureText: _measureText,
-                        SeparateDecoration: surfaceCapture?.Decoration,
                         ContentBounds: new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height),
                         RoundedEditorContour: roundedEditorContour,
                         RoundedEditorTextClip: surfaceCapture?.EditorTextClip,
@@ -2793,14 +2796,14 @@ internal sealed class ControlCoordinator : IDisposable
                     ? new CustomControlDrawing(customCapture.Commands, customCapture.Padding.Left, customCapture.Padding.Top)
                     : capturedBase;
                 var item = new CapturedControl(logicalDrawing, box.BorderBox, contentBounds, null,
-                    control.CaptureForceDrawWhenOffscreen, clip, control, roundedContentClip);
+                    control.CaptureForceDrawWhenOffscreen, clip, control, roundedClipReference);
                 capturedControls.Add(item);
                 if (extension is null && !omitOffscreenLabelDrawing)
                 {
                     drawOrder.Add(item);
                 }
             }
-            else if (!decorationOnly && element.HasCustomContentDrawing && visible)
+            else if (element.HasCustomContentDrawing && isVisible)
             {
                 CustomContentDrawingCapture extension = element.CaptureContentDrawing(
                     new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height), _prepareTextBox,
@@ -2812,21 +2815,18 @@ internal sealed class ControlCoordinator : IDisposable
                     requestsNextFrame = true;
                 ControlDrawing? ignoredBase = null;
                 AppendExtensionDrawing(extension, element, box, contentBounds, clip,
-                    roundedClip: null, control: null, baseContext: default,
+                    roundedClipReference: null, control: null, baseContext: default,
                     guideProvider: () => element.CaptureCompletedLayoutDrawing(layoutSnapshot, box.ContentBox,
                         out LogicalBounds completedClip) is { } completedDrawing ? (completedDrawing, completedClip) : null,
                     ref ignoredBase);
             }
-            else if (!decorationOnly && layoutSnapshot.PreparedInline.TryGetValue(element, out var inline))
+            else if (layoutSnapshot.PreparedInline.TryGetValue(element, out var inline))
             {
-                drawOrder.Add(new CapturedControl(CapturePreparedInline(inline),
-                    box.BorderBox, contentBounds, decoration, false, clip));
+                if (ShouldCaptureInline(inline, box.BorderBox, clip, box.ContentBox))
+                    drawOrder.Add(new CapturedControl(CapturePreparedInlineContent(inline),
+                        box.BorderBox, contentBounds, null, false, clip));
             }
-            else if (decoration is not null)
-            {
-                drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, decoration, false, clip));
-            }
-            if (visible && element.CanDrawFocusOutline &&
+            if (isVisible && element.CanDrawFocusOutline &&
                 element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> insetOutlineStyle) &&
                 element.ResolveFocusOutline(insetOutlineStyle.Value, insetOutlineStyle.Source) is { Width: > 0 } insetOutline &&
                 GetEffective(element, StyleProperties.OutlineOffset) < 0)
@@ -2839,7 +2839,7 @@ internal sealed class ControlCoordinator : IDisposable
             }
 
         void AppendExtensionDrawing(CustomContentDrawingCapture extension, UiElement element, LayoutBox box,
-            LogicalBounds contentBounds, LogicalBounds clip, RoundedBoxContour? roundedClip, Control? control,
+            LogicalBounds contentBounds, LogicalBounds clip, CapturedRoundedClip? roundedClipReference, Control? control,
             ControlDrawingCaptureContext baseContext,
             Func<(ControlDrawing Drawing, LogicalBounds Clip)?> guideProvider,
             ref ControlDrawing? capturedBase)
@@ -2858,7 +2858,7 @@ internal sealed class ControlCoordinator : IDisposable
                         contentBounds.Height + extension.Padding.Top + extension.Padding.Bottom);
                     var drawing = new CustomControlDrawing(part, extension.Padding.Left, extension.Padding.Top);
                     drawOrder.Add(new CapturedControl(drawing, box.BorderBox, paddingContent, null,
-                        control?.CaptureForceDrawWhenOffscreen ?? false, clip, element, roundedClip));
+                        control?.CaptureForceDrawWhenOffscreen ?? false, clip, element, roundedClipReference));
                     continue;
                 }
                 if (!guideCaptured)
@@ -2882,7 +2882,7 @@ internal sealed class ControlCoordinator : IDisposable
                 }
                 if (stockDrawing is not null)
                     drawOrder.Add(new CapturedControl(stockDrawing, box.BorderBox, contentBounds, null,
-                        control?.CaptureForceDrawWhenOffscreen ?? false, clip, element, roundedClip));
+                        control?.CaptureForceDrawWhenOffscreen ?? false, clip, element, roundedClipReference));
             }
             if (drawOrder.Count == firstDrawOrderIndex)
                 drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, null, false, clip, element));
@@ -3011,6 +3011,11 @@ internal sealed class ControlCoordinator : IDisposable
         PreparedInlineDrawing CapturePreparedInline(PreparedInlineParagraph inline)
         {
             BlockLayout.ValidateInlineOwnerPaintStyles(inline.Owners, skip: 1);
+            return CapturePreparedInlineContent(inline);
+        }
+
+        PreparedInlineDrawing CapturePreparedInlineContent(PreparedInlineParagraph inline)
+        {
             RgbColor[] palette = inline.Owners.Select(owner => owner.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective)
                 ? effective.Value : StyleProperties.Color.InitialValue).ToArray();
             RgbaColor?[] backgrounds = inline.Owners.Select(owner => owner.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effective)
@@ -3022,17 +3027,27 @@ internal sealed class ControlCoordinator : IDisposable
 
         void CaptureInline(PreparedInlineParagraph inline, LogicalBounds bounds, LogicalBounds clip)
         {
-            drawOrder.Add(new CapturedControl(CapturePreparedInline(inline),
+            if (!ShouldCaptureInline(inline, bounds, clip, null)) return;
+            drawOrder.Add(new CapturedControl(CapturePreparedInlineContent(inline),
                 bounds, new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, clip));
         }
 
         void CaptureMarker(PreparedListMarker marker, LogicalBounds clip)
         {
-            if (!IsVisible(marker.Owner)) return;
+            if (!IsVisible(marker.Owner) || presentationCapture && !marker.Bounds.Intersects(clip)) return;
             RgbColor colour = GetEffective(marker.Owner, StyleProperties.Color);
             var bounds = marker.Bounds;
             drawOrder.Add(new CapturedControl(new PreparedLabelDrawing(marker.Text, colour), bounds,
                 new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, clip));
+        }
+
+        bool ShouldCaptureInline(PreparedInlineParagraph inline, LogicalBounds bounds, LogicalBounds clip,
+            LogicalBounds? contentBounds)
+        {
+            BlockLayout.ValidateInlineOwnerPaintStyles(inline.Owners, skip: 1);
+            if (!presentationCapture) return true;
+            if (!bounds.Intersects(clip)) return false;
+            return contentBounds is not { } content || content.Intersects(clip);
         }
     }
 
@@ -3423,8 +3438,8 @@ internal sealed class ControlCoordinator : IDisposable
             else if (modelChanged || viewportChanged)
             {
                 var current = membership.GetMembers(_controls);
-                _placements.RemoveAll(placement => !current.Contains(placement.Control));
-                var placed = new HashSet<Control>(_placements.Select(x => x.Control), ReferenceEqualityComparer.Instance);
+                _manualPlacements.RemoveAll(placement => !current.Contains(placement.Control));
+                var placed = new HashSet<Control>(_manualPlacements.Select(x => x.Control), ReferenceEqualityComparer.Instance);
                 if (_controls.Any(control => !placed.Contains(control)))
                     throw new InvalidOperationException("A Control was added to the UI root without a placement. Supply a layout callback.");
             }
@@ -3480,11 +3495,11 @@ internal sealed class ControlCoordinator : IDisposable
         control.VerifyOwnerThread();
         if (!control.IsAttached || !IsInRoot(control) || !_controls.Contains(control, ReferenceEqualityComparer.Instance))
             throw new InvalidOperationException("The control is no longer attached to this coordinator.");
-        for (var i = 0; i < _placements.Count; i++)
+        for (var i = 0; i < _manualPlacements.Count; i++)
         {
-            if (!ReferenceEquals(_placements[i].Control, control)) continue;
-            if (_placements[i].Bounds == bounds) return;
-            _placements[i] = new ControlPlacement(control, bounds);
+            if (!ReferenceEquals(_manualPlacements[i].Control, control)) continue;
+            if (_manualPlacements[i].Bounds == bounds) return;
+            _manualPlacements[i] = new ControlPlacement(control, bounds);
             _dragDrop?.ObserveTreeChanged();
             _changed();
             _dragDrop?.DrainPending();
@@ -5352,9 +5367,12 @@ internal sealed class ControlCoordinator : IDisposable
         EnsureCurrent();
         if (!RequestCurrent()) return false;
         if (HasSliderMouseInteraction || SuppressFocusTraversalAndPointerWheel) return false;
-        var placed = new HashSet<Control>(_placements.Where(placement => IsVisibleForInput(placement.Control))
-            .Select(placement => placement.Control), ReferenceEqualityComparer.Instance);
         BlockLayoutResult? completedLayout = GetCompletedBlockLayout();
+        HashSet<Control> placed = completedLayout is not null && _blockPlacementMembers is not null &&
+            ReferenceEquals(completedLayout.Placements, _placements)
+            ? _committedVisibleControls
+            : new HashSet<Control>(_placements.Where(placement => IsVisibleForInput(placement.Control))
+                .Select(placement => placement.Control), ReferenceEqualityComparer.Instance);
         IEnumerable<Control> controls = GetRootMembershipIndex()?.Controls ??
             UiNode.EnumerateAllElements(_root).OfType<Control>();
         var ownerTraversalSnapshots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
@@ -6012,10 +6030,10 @@ internal sealed class ControlCoordinator : IDisposable
         }
         else
         {
-            int index = _placements.FindIndex(value => ReferenceEquals(value.Control, target));
+            int index = _manualPlacements.FindIndex(value => ReferenceEquals(value.Control, target));
             if (index < 0) return false;
             drawingBounds = GetContentBounds(target);
-            bounds = _placements[index].Bounds;
+            bounds = _manualPlacements[index].Bounds;
             clip = _hasHostViewport ? _viewport : bounds;
         }
         if (_hasHostViewport) clip = IntersectBounds(clip, _viewport);
@@ -7364,7 +7382,7 @@ internal sealed class ControlCoordinator : IDisposable
         long initiatingRootAttachment = _root.AttachmentVersion;
         long radiusTimestamp = 0;
         RootPresentationTransitions.BeforeSnapshot? transitionBeforeValues = null;
-        List<ControlPlacement>? previousPlacements = null;
+        IReadOnlyList<ControlPlacement>? previousPlacements = null;
         var previousLayout = _completedBlockLayout;
         List<(UiElement Owner, object Token)>? stagedLayoutCandidateAdjustments = null;
         var previousPlacementMembers = _blockPlacementMembers;
@@ -7536,7 +7554,7 @@ internal sealed class ControlCoordinator : IDisposable
 
         void CapturePlacementRollback(BlockLayoutResult candidate)
         {
-            previousPlacements ??= [.. _placements];
+            previousPlacements ??= _placements;
             candidateBeingPublished = candidate;
         }
         void RestoreAbandonedLayoutAttempt(bool force)
@@ -7552,8 +7570,7 @@ internal sealed class ControlCoordinator : IDisposable
             foreach (var element in rollbackElements) element.DiscardPendingScrollOffsets();
             if (previousPlacements is not null)
             {
-                _placements.Clear();
-                _placements.AddRange(previousPlacements);
+                _placements = previousPlacements;
                 _blockPlacementMembers = previousPlacementMembers;
             }
             _completedBlockLayout = previousLayout;
@@ -8367,8 +8384,7 @@ internal sealed class ControlCoordinator : IDisposable
         var placedControls = ValidatePlacements(placements);
         EnsurePlacementsBelongToTree(placements, CurrentTreeMembers());
         _placementReplacementCount++;
-        _placements.Clear();
-        _placements.AddRange(placements);
+        _placements = placements;
         _blockPlacementMembers = placedControls;
     }
 
@@ -8441,8 +8457,8 @@ internal sealed class ControlCoordinator : IDisposable
         EnsurePlacementsBelongToTree(candidate, membership.GetMembers(_controls));
         if (candidate.Length != _controls.Length)
             throw new ArgumentException("Layout must return one placement for every Control in the UI root.", nameof(layout));
-        _placements.Clear();
-        _placements.AddRange(candidate);
+        _manualPlacements.Clear();
+        _manualPlacements.AddRange(candidate);
         RefreshVisibilityCandidate();
         return true;
     }
@@ -9005,7 +9021,7 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool IsCurrentHoverElement(UiElement element) => !element.IsDisposed && !element.IsDetaching &&
         element.OwnerThreadId == _ownerThreadId && IsInRoot(element) &&
-        _elements.Contains(element, ReferenceEqualityComparer.Instance);
+        ContainsCurrentElement(element);
 
     private bool SetHoverAt(double x, double y, BlockLayoutResult? candidateLayout = null)
     {
@@ -9370,17 +9386,22 @@ internal sealed class ControlCoordinator : IDisposable
         if (_hasHostViewport && !_viewport.Contains(x, y)) return null;
         if (_usesBlockLayout && _completedBlockLayout is { } layout)
         {
+            bool completedPlacementsAreCurrent = ReferenceEquals(GetCompletedBlockLayout(), layout) &&
+                ReferenceEquals(_placements, layout.Placements) && _blockPlacementMembers is not null;
             for (int index = layout.PaintOrder.Count - 1; index >= 0; index--)
             {
                 LayoutPaintEntry entry = layout.PaintOrder[index];
                 if (entry.Element is not { } candidate || ReferenceEquals(candidate, _root) ||
                     entry.ContentOnly && candidate is not Control ||
                     !entry.Bounds.Contains(x, y) || !entry.Clip.Contains(x, y) || !IsVisible(candidate) ||
-                    !layout.TryGetDisplayBounds(candidate, out LayoutBox bounds) || !bounds.BorderBox.Contains(x, y) ||
                     !layout.TryGetClip(candidate, out LogicalBounds clip) || !clip.Contains(x, y)) continue;
                 if (candidate is Control control)
                 {
-                    if (!control.IsPrimaryActionHitTarget || !IsPlacementHit(control, x, y)) continue;
+                    if (!control.IsPrimaryActionHitTarget) continue;
+                    bool hasPlacement = completedPlacementsAreCurrent
+                        ? HasPlacement(control)
+                        : IsPlacementHit(control, x, y);
+                    if (!hasPlacement) continue;
                     return control;
                 }
                 if (!ReferenceEquals(candidate.ResolvePressTarget(), candidate)) continue;

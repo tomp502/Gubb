@@ -263,8 +263,13 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         if ((frame is null) == (direct is null) || (direct is not null && overlay is not null)) throw new ArgumentException("Exactly one drawing source is required.");
         WindowGeometry observed = geometry.Public;
         var viewport = geometry.DrawingContentBounds;
-        using var drawing = new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds);
-        if (geometry.Frame is { } chrome) UiFrameDrawing.DrawFrame(drawing, geometry, chrome, deferBorder: true);
+        bool needsSurfaceOperations = geometry.Frame is not null || overlay is UiDiagnosticsOverlayFrame;
+        using VulkanDrawingContext? surface = needsSurfaceOperations
+            ? new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds)
+            : null;
+        if (surface is not null && geometry.Frame is { } chrome)
+            UiFrameDrawing.DrawFrame(surface, geometry, chrome, deferBorder: true);
+
         using var content = new VulkanDrawingContext(observed.Scale,
             geometry.ContentOffsetX, geometry.ContentOffsetY, viewport);
         if (frame is not null) frame.Draw(content, viewport);
@@ -272,17 +277,27 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         if (overlay is UiDiagnosticsOverlayFrame diagnosticsOverlay)
             diagnosticsOverlay.DrawContent(content, viewport);
         else overlay?.Draw(content, viewport);
-        drawing.Append(content);
-        if (overlay is UiDiagnosticsOverlayFrame diagnosticsFooter)
+
+        IReadOnlyList<VulkanDrawOperation> operations = content.Operations;
+        if (surface is not null)
         {
-            using var footer = new VulkanDrawingContext(observed.Scale,
-                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds);
-            diagnosticsFooter.DrawFooter(footer, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
-            drawing.Append(footer);
+            surface.Append(content);
+
+            if (overlay is UiDiagnosticsOverlayFrame diagnosticsFooter)
+            {
+                using var footer = new VulkanDrawingContext(observed.Scale,
+                    geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds);
+                diagnosticsFooter.DrawFooter(footer, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
+                surface.Append(footer);
+            }
+
+            if (geometry.Frame is { } finalFrame)
+                UiFrameDrawing.DrawFinalFrameBorder(surface, geometry, finalFrame);
+            operations = surface.Operations;
         }
-        if (geometry.Frame is { } finalFrame) UiFrameDrawing.DrawFinalFrameBorder(drawing, geometry, finalFrame);
+
         _renderer.CollectFrameMetrics = CollectFrameMetrics;
-        bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, drawing.Operations,
+        bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, operations,
             geometry.FrameCornerContour, geometry.Public.Scale);
         LastFrameMetrics = _renderer.LastFrameMetrics;
         return drawn;

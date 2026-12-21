@@ -18,11 +18,14 @@ internal static class DrawingStyleCapture
     }
 
     internal static CapturedBoxDecoration? CaptureBoxDecoration(UiElement element, bool suppressThemeFace = false,
-        BlockLayoutResult? layoutSnapshot = null, LayoutBox? borderBox = null)
+        BlockLayoutResult? layoutSnapshot = null, LogicalBounds? borderBounds = null)
     {
         RgbaColor? background = GetEffective(element, StyleProperties.BackgroundColor);
-        CssVerticalGradient? backgroundImage = GetEffective(element, StyleProperties.BackgroundImage);
-        if (element.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) &&
+        bool hasBackgroundImage = element.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
+            out EffectiveStyle<CssVerticalGradient?> image);
+        CssVerticalGradient? backgroundImage = hasBackgroundImage
+            ? image.Value : StyleProperties.BackgroundImage.InitialValue;
+        if (hasBackgroundImage &&
             image.Source.Origin == StyleOrigin.Theme &&
             ((element.HasGeneratedTabChromeArtwork &&
               element.TryGetEffectiveStyle(StyleProperties.Appearance, out EffectiveStyle<ControlAppearance> tabAppearance) &&
@@ -47,7 +50,7 @@ internal static class DrawingStyleCapture
             return null;
         CapturedBoxDecoration decoration = TabView.AdjustCapturedTabChrome(element,
             new CapturedBoxDecoration(background, left, right, top, bottom,
-                GetEffective(element, StyleProperties.BorderRadius), shadow, backgroundImage), layoutSnapshot, borderBox);
+                GetEffective(element, StyleProperties.BorderRadius), shadow, backgroundImage), layoutSnapshot, borderBounds);
         hasBorder = decoration.Left.Width > 0 || decoration.Right.Width > 0 ||
             decoration.Top.Width > 0 || decoration.Bottom.Width > 0;
         return background is null && backgroundImage is null && !hasBorder && decoration.Shadow is not { Spread: > 0 }
@@ -55,11 +58,30 @@ internal static class DrawingStyleCapture
 
     }
 
-    internal static DrawingSurfaceCapture CaptureDrawingSurface(UiElement element,
-        LogicalBounds borderBounds, LogicalBounds contentBounds) => new(CaptureBoxDecoration(element),
-            CaptureEditorContentClip(element, borderBounds), CaptureEditorContentContour(element, borderBounds, contentBounds));
+    internal static DrawingSurfaceCapture CaptureDrawingSurface(UiElement element, in LayoutBox layoutBox)
+    {
+        double radius = GetEffective(element, StyleProperties.BorderRadius);
+        if (radius <= 0) return new DrawingSurfaceCapture(null, null);
 
-    internal static RoundedBoxContour? CaptureEditorContentClip(UiElement element, LogicalBounds borderBounds)
+        LogicalBounds borderBounds = layoutBox.BorderBox;
+        LogicalBounds paddingBounds = layoutBox.PaddingBox;
+        LogicalBounds contentBounds = layoutBox.ContentBox;
+        RoundedBoxContour border = RoundedBoxContour.FromUniformRadius(
+            new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radius);
+        RoundedBoxContour contentClip = border.Inset(
+            paddingBounds.X - borderBounds.X, paddingBounds.Y - borderBounds.Y,
+            Math.Max(0, borderBounds.Right - paddingBounds.Right),
+            Math.Max(0, borderBounds.Bottom - paddingBounds.Bottom));
+        RoundedBoxContour contentContour = border.Inset(
+            contentBounds.X - borderBounds.X, contentBounds.Y - borderBounds.Y,
+            Math.Max(0, borderBounds.Right - contentBounds.Right),
+            Math.Max(0, borderBounds.Bottom - contentBounds.Bottom));
+        contentContour = contentContour.Translate(-(contentBounds.X - borderBounds.X),
+            -(contentBounds.Y - borderBounds.Y));
+        return new DrawingSurfaceCapture(contentClip, contentContour);
+    }
+
+    internal static RoundedBoxContour? CaptureEditorDragClip(UiElement element, LogicalBounds borderBounds)
     {
         double radius = GetEffective(element, StyleProperties.BorderRadius);
         if (radius <= 0) return null;
@@ -72,20 +94,9 @@ internal static class DrawingStyleCapture
             LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
         CapturedBorderEdge bottom = CaptureEdge(element, foreground, LayoutProperties.BorderBottomWidth,
             LayoutProperties.BorderBottomStyle, LayoutProperties.BorderBottomColor);
-        return RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radius)
+        return RoundedBoxContour.FromUniformRadius(
+                new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radius)
             .Inset(left.Width, top.Width, right.Width, bottom.Width);
-    }
-
-    internal static RoundedBoxContour? CaptureEditorContentContour(UiElement element,
-        LogicalBounds borderBounds, LogicalBounds contentBounds)
-    {
-        double radius = GetEffective(element, StyleProperties.BorderRadius);
-        if (radius <= 0) return null;
-        RoundedBoxContour border = RoundedBoxContour.FromUniformRadius(
-            new LogicalBounds(0, 0, borderBounds.Width, borderBounds.Height), radius);
-        RoundedBoxContour content = border.Inset(contentBounds.X, contentBounds.Y,
-            borderBounds.Width - contentBounds.Right, borderBounds.Height - contentBounds.Bottom);
-        return content.Translate(-contentBounds.X, -contentBounds.Y);
     }
 
     internal static RoundedBoxContour? CaptureEditorTextClip(RoundedBoxContour? contentContour,

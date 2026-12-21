@@ -2829,6 +2829,195 @@ public sealed class ControlDrawingReplayTests
         }
     }
 
+    [Test]
+    public void PresentationCaptureSkipsClippedParagraphAndMixedRunsAndRestoresThemAfterScrolling()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var viewportElement = new UiElement();
+        viewportElement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewportElement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewportElement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        viewportElement.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var paragraph = new UiElement();
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        paragraph.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        paragraph.AddChild(new UiText("paragraph"));
+        content.AddChild(paragraph);
+
+        var mixed = new UiElement();
+        mixed.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        mixed.AddChild(new UiText("first run"));
+        var block = new UiElement();
+        block.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        block.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        mixed.AddChild(block);
+        mixed.AddChild(new UiText("second run"));
+        content.AddChild(mixed);
+
+        var tail = new UiElement();
+        tail.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        tail.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        content.AddChild(tail);
+        viewportElement.AddChild(content);
+        root.AddChild(viewportElement);
+
+        PreparedInlineTextLayout PrepareInline(IReadOnlyList<InlineTextRun> runs, string? family, double size,
+            double width, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight)
+        {
+            PreparedGlyph[] glyphs = runs.Where(run => run.Kind == InlineRunKind.Text)
+                .SelectMany(run => run.Text)
+                .Select((character, index) => new PreparedGlyph(character, size * 0.5, 0, 0, 0,
+                    SourceCluster: index, LogicalFontSize: size)).ToArray();
+            return new(new PreparedTextLayout(size, width, 10,
+                    [new PreparedTextLine(size * 0.8, glyphs, 10)]),
+                new Dictionary<int, IReadOnlyList<LogicalBounds>>());
+        }
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: PrepareInline, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 100, 20);
+        coordinator.Update(viewport);
+
+        static int InlineDrawingCount(ControlFrame frame) =>
+            frame.DrawOrder.Count(entry => entry.Drawing is PreparedInlineDrawing);
+
+        using (ControlFrame visible = coordinator.CaptureForPresentation())
+            Assert.That(InlineDrawingCount(visible), Is.EqualTo(2));
+
+        viewportElement.ScrollTo(0, 10);
+        coordinator.Update(viewport);
+        using (ControlFrame ordinary = coordinator.Capture())
+            Assert.That(InlineDrawingCount(ordinary), Is.EqualTo(3),
+                "Explicit capture keeps the offscreen paragraph and both mixed runs.");
+        using (ControlFrame partial = coordinator.CaptureForPresentation())
+            Assert.That(InlineDrawingCount(partial), Is.EqualTo(1),
+                "The hidden paragraph is skipped while the partially visible first mixed run remains.");
+
+        viewportElement.ScrollTo(0, 45);
+        coordinator.Update(viewport);
+        using (ControlFrame scrolled = coordinator.CaptureForPresentation())
+            Assert.That(InlineDrawingCount(scrolled), Is.EqualTo(1),
+                "The second mixed run is still captured when only its leading edge is visible.");
+
+        viewportElement.ScrollTo(0, 0);
+        coordinator.Update(viewport);
+        using ControlFrame restored = coordinator.CaptureForPresentation();
+        Assert.That(InlineDrawingCount(restored), Is.EqualTo(2),
+            "Returning to the initial viewport restores the paragraph and first mixed run.");
+    }
+
+    [Test]
+    public void PresentationCaptureKeepsAVisibleListMarkerWhenItsItemIsClipped()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var list = new UiElement { Tag = "ul" };
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        var item = new UiElement { Tag = "li" };
+        item.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.ListItem);
+        item.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(20));
+        item.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        item.LocalStyle.Set(LayoutProperties.MarginLeft, 50d);
+        item.LocalStyle.Set(LayoutProperties.ListStyleType, ListStyleType.Disc);
+        item.AddChild(new UiText("item"));
+        list.AddChild(item);
+        root.AddChild(list);
+
+        PreparedTextLayout PrepareText(string text, string? family, double size, double width,
+            FontWeight weight = FontWeight.Normal)
+        {
+            PreparedGlyph[] glyphs = text.Select((character, index) =>
+                new PreparedGlyph(character, size * 0.5, 0, 0, 0,
+                    SourceCluster: index, LogicalFontSize: size)).ToArray();
+            return new PreparedTextLayout(size, width, 10,
+                [new PreparedTextLine(size * 0.8, glyphs, 10)]);
+        }
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: PrepareText,
+            prepareInline: MeasureInline, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 45, 20);
+        coordinator.Update(viewport);
+        using ControlFrame frame = coordinator.CaptureForPresentation();
+
+        CapturedControl marker = frame.DrawOrder.Single(entry => entry.Drawing is PreparedLabelDrawing);
+        Assert.That(marker.Bounds.Intersects(viewport), Is.True,
+            "The marker extends into the visible clip even though its list item starts outside the viewport.");
+        Assert.That(frame.DrawOrder.Any(entry => entry.Drawing is PreparedInlineDrawing),
+            Is.False, "The list item's clipped text is omitted independently from its visible marker.");
+    }
+
+    [Test]
+    public void PresentationCaptureStillValidatesAClippedInlineOwnersPaintStyle()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var paragraph = new UiElement();
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        paragraph.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(10));
+        paragraph.LocalStyle.Set(LayoutProperties.MarginTop, 30d);
+        var span = new UiElement { Tag = "span" };
+        span.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
+        span.AddChild(new UiText("hidden"));
+        paragraph.AddChild(span);
+        root.AddChild(paragraph);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 60, 10);
+        coordinator.Update(viewport);
+
+        var image = new CssVerticalGradient([new(0, Ink), new(1, Ink)]);
+        span.SetEffectiveStyleUntyped(StyleProperties.BackgroundImage,
+            new EffectiveStyle<CssVerticalGradient?>(image, new StyleSource(StyleOrigin.Local)));
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+            coordinator.CaptureForPresentation())!;
+        Assert.That(error.Message, Does.Contain("Inline text-run owners do not support background images"));
+        Assert.That(error.Message, Does.Contain("Element 'span', property 'background-image'"));
+    }
+
+    [Test]
+    public void EditorRoundedClipsUseCompletedAsymmetricPaddingAndContentGeometry()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var editor = new TextBox();
+        editor.LocalStyle.Set(StyleProperties.BorderRadius, 9d);
+        root.AddChild(editor);
+        Assert.That(new StyleResolver().Update(root), Is.True);
+
+        var layoutBox = new LayoutBox(
+            new LogicalBounds(10, 20, 80, 40),
+            new LogicalBounds(15.5, 27.25, 66.25, 25.5),
+            new LogicalBounds(12.5, 23.25, 75, 32.5),
+            new LogicalBounds(8, 18, 84, 44));
+
+        DrawingSurfaceCapture capture = editor.CaptureDrawingSurface(layoutBox)!.Value;
+
+        var fractionalZeroTrailingEdge = new LayoutBox(
+            new LogicalBounds(10, 20, 61.6, 40),
+            new LogicalBounds(11.4, 20, 60.2, 40),
+            new LogicalBounds(11.4, 20, 60.2, 40),
+            new LogicalBounds(10, 20, 61.6, 40));
+        Assert.DoesNotThrow(() => editor.CaptureDrawingSurface(fractionalZeroTrailingEdge),
+            "A floating-point zero at the right edge must not become a negative trailing inset.");
+
+        Assert.That(capture.ContentClip!.Value.Bounds, Is.EqualTo(new LogicalBounds(2.5, 3.25, 75, 32.5)),
+            "The outer drawing clip follows the completed padding box, not just the border widths.");
+        Assert.That(capture.ContentContour!.Value.Bounds, Is.EqualTo(new LogicalBounds(0, 0, 66.25, 25.5)),
+            "The editor contour is inset to the completed content box and translated to content-local coordinates.");
+        Assert.That(capture.ContentContour.Value.TopLeft,
+            Is.EqualTo(new RoundedCornerRadii(3.5, 1.75)),
+            "Asymmetric fractional content insets preserve each rounded corner's remaining radius.");
+        Assert.That(capture.ContentContour.Value.TopRight,
+            Is.EqualTo(new RoundedCornerRadii(0.75, 1.75)));
+    }
+
     private sealed class CapturedCustomControl : CustomControl
     {
         protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>

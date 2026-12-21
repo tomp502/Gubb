@@ -8,7 +8,6 @@ namespace Gubb.Controls;
 internal readonly record struct ControlDrawingCaptureContext(PreparedTextLayout? PreparedText = null, bool HasFocus = false,
     bool SeparateBlockDecoration = false,
     TextContentMeasurer? MeasureText = null,
-    CapturedBoxDecoration? SeparateDecoration = null,
     LogicalBounds ContentBounds = default,
     RoundedBoxContour? RoundedEditorContour = null,
     RoundedBoxContour? RoundedEditorTextClip = null,
@@ -21,6 +20,6 @@ internal readonly record struct ChoiceArtworkState(RgbColor? Face, RgbColor? Edg
     internal bool CanDrawChoiceFace => !ExplicitBorder && !ExplicitRadius && !AppearanceNone;
 }
 
-internal readonly record struct DrawingSurfaceCapture(CapturedBoxDecoration? Decoration,
-    RoundedBoxContour? ContentClip, RoundedBoxContour? ContentContour,
+internal readonly record struct DrawingSurfaceCapture(RoundedBoxContour? ContentClip,
+    RoundedBoxContour? ContentContour,
     RoundedBoxContour? EditorTextClip = null);

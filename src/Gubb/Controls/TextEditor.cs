@@ -1339,8 +1339,6 @@ public class TextEditor : Control
     private ControlDrawing CaptureDrawingCore(ControlDrawingCaptureContext context, bool captureScrollBarArtwork)
     {
         VerifyOwnerThread();
-        if (context.SeparateBlockDecoration && context.SeparateDecoration is { Radius: > 0 } && context.RoundedEditorContour is null)
-            throw new NotSupportedException("Rounded TextEditor drawing requires its captured content contour.");
         RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
             ? color.Value : FrameworkStyleDefaults.Foreground;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg)
@@ -1379,9 +1377,9 @@ public class TextEditor : Control
             context.RoundedEditorTextClip);
     }
 
-    internal override DrawingSurfaceCapture? CaptureDrawingSurface(LogicalBounds borderBounds, LogicalBounds contentBounds)
+    internal override DrawingSurfaceCapture? CaptureDrawingSurface(in LayoutBox layoutBox)
     {
-        DrawingSurfaceCapture capture = DrawingStyleCapture.CaptureDrawingSurface(this, borderBounds, contentBounds);
+        DrawingSurfaceCapture capture = DrawingStyleCapture.CaptureDrawingSurface(this, layoutBox);
         return capture with { EditorTextClip = DrawingStyleCapture.CaptureEditorTextClip(
             capture.ContentContour, FrameWidth) };
     }
@@ -1389,7 +1387,7 @@ public class TextEditor : Control
     internal override (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
         CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText)
     {
-        RoundedBoxContour? roundedClip = DrawingStyleCapture.CaptureEditorContentClip(this, bounds);
+        RoundedBoxContour? roundedClip = DrawingStyleCapture.CaptureEditorDragClip(this, bounds);
         RoundedBoxContour? textClip = DrawingStyleCapture.CaptureEditorTextClip(roundedClip, FrameWidth);
         var context = new ControlDrawingCaptureContext(MeasureText: measureText,
             RoundedEditorContour: roundedClip, RoundedEditorTextClip: textClip);

@@ -1070,10 +1070,10 @@ public partial class TabView : UiElement
     }
 
     internal static CapturedBoxDecoration AdjustCapturedTabChrome(UiElement element,
-        CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LayoutBox? borderBox)
+        CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds)
     {
         if (TryGetOwnedPageWrapper(element, out TabView pageOwner))
-            return pageOwner.AdjustPageChrome(element, decoration, layoutSnapshot, borderBox);
+            return pageOwner.AdjustPageChrome(element, decoration, layoutSnapshot, borderBounds);
         if (element is Button header && TryGetOwnedHeaderIndex(header, out TabView headerOwner, out int headerIndex))
             return headerOwner.AdjustHeaderChrome(header, headerIndex, decoration);
         if (element is Button closeButton && TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out int closeIndex))
@@ -1131,10 +1131,10 @@ public partial class TabView : UiElement
     }
 
     private CapturedBoxDecoration AdjustPageChrome(UiElement pageWrapper, CapturedBoxDecoration decoration,
-        BlockLayoutResult? layoutSnapshot, LayoutBox? borderBox)
+        BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds)
     {
-        if (layoutSnapshot is null || borderBox is not { } pageBox ||
-            !TryCaptureTabPageChrome(pageWrapper, pageBox, layoutSnapshot,
+        if (layoutSnapshot is null || borderBounds is not { } pageBounds ||
+            !TryCaptureTabPageChrome(pageWrapper, pageBounds, layoutSnapshot,
                 out GradientPainter.RoundedCorners occupiedCorners,
                 out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)) return decoration;
         bool frameworkRadius = pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderRadius,
@@ -1143,7 +1143,7 @@ public partial class TabView : UiElement
         return decoration with { RoundedCorners = decoration.RoundedCorners & ~mask, TopBorderOpening = opening };
     }
 
-    private bool TryCaptureTabPageChrome(UiElement pageWrapper, LayoutBox pageBox, BlockLayoutResult layout,
+    private bool TryCaptureTabPageChrome(UiElement pageWrapper, LogicalBounds pageBounds, BlockLayoutResult layout,
         out GradientPainter.RoundedCorners occupiedCorners,
         out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)
     {
@@ -1165,7 +1165,7 @@ public partial class TabView : UiElement
             selectedCloseButton = closeButton;
         }
 
-        double pageTop = pageBox.BorderBox.Y;
+        double pageTop = pageBounds.Y;
         double selectedLeft = double.PositiveInfinity, selectedRight = double.NegativeInfinity;
         foreach (UiElement part in HeaderRow.InternalChildren)
         {
@@ -1177,8 +1177,8 @@ public partial class TabView : UiElement
                 !TryGetCloseButtonOwner(button, out headerOwner, out _) ||
                 !ReferenceEquals(headerOwner, this) ||
                 !TryGetPartSpan(part, out double left, out double right)) continue;
-            if (left <= pageBox.BorderBox.X) occupiedCorners |= GradientPainter.RoundedCorners.TopLeft;
-            if (right >= pageBox.BorderBox.Right) occupiedCorners |= GradientPainter.RoundedCorners.TopRight;
+            if (left <= pageBounds.X) occupiedCorners |= GradientPainter.RoundedCorners.TopLeft;
+            if (right >= pageBounds.Right) occupiedCorners |= GradientPainter.RoundedCorners.TopRight;
             if (ReferenceEquals(part, selectedHeader) || ReferenceEquals(part, selectedCloseButton))
             {
                 selectedLeft = Math.Min(selectedLeft, left);
@@ -1187,9 +1187,9 @@ public partial class TabView : UiElement
         }
         if (selectedRight > selectedLeft)
         {
-            if (selectedLeft <= pageBox.BorderBox.X) selectedCorners |= GradientPainter.RoundedCorners.TopLeft;
-            if (selectedRight >= pageBox.BorderBox.Right) selectedCorners |= GradientPainter.RoundedCorners.TopRight;
-            opening = new LogicalBounds(selectedLeft - pageBox.BorderBox.X, 0,
+            if (selectedLeft <= pageBounds.X) selectedCorners |= GradientPainter.RoundedCorners.TopLeft;
+            if (selectedRight >= pageBounds.Right) selectedCorners |= GradientPainter.RoundedCorners.TopRight;
+            opening = new LogicalBounds(selectedLeft - pageBounds.X, 0,
                 selectedRight - selectedLeft, 0);
         }
         return true;
@@ -1204,9 +1204,9 @@ public partial class TabView : UiElement
                 Math.Max(Math.Max(partClip.Y, viewportClip.Y), pageClip.Y) > pageTop ||
                 Math.Min(pageClip.Bottom, Math.Min(partClip.Bottom, viewportClip.Bottom)) < pageTop) return false;
             partLeft = Math.Max(Math.Max(partBox.BorderBox.X, partClip.X),
-                Math.Max(Math.Max(viewportBox.BorderBox.X, viewportClip.X), Math.Max(pageBox.BorderBox.X, pageClip.X)));
+                Math.Max(Math.Max(viewportBox.BorderBox.X, viewportClip.X), Math.Max(pageBounds.X, pageClip.X)));
             partRight = Math.Min(Math.Min(partBox.BorderBox.Right, partClip.Right),
-                Math.Min(Math.Min(viewportBox.BorderBox.Right, viewportClip.Right), Math.Min(pageBox.BorderBox.Right, pageClip.Right)));
+                Math.Min(Math.Min(viewportBox.BorderBox.Right, viewportClip.Right), Math.Min(pageBounds.Right, pageClip.Right)));
             return partRight > partLeft;
         }
     }

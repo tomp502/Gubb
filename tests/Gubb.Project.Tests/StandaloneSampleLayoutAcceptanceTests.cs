@@ -142,6 +142,76 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
     }
 
     [Test]
+    public void Live_dashboard_presentation_keeps_scrolled_prices_out_of_replay_and_restores_updated_values()
+    {
+        const int width = 960;
+        const int height = 600;
+        IReadOnlyList<IReadOnlyList<string>> rows = PriceSimulation.CreateRows(64);
+        using var dashboard = new DashboardView();
+        dashboard.SetRows(rows);
+        dashboard.SetMotionEnabled(false);
+        using var host = new ManagedSampleWindow(dashboard.Root, width, height, UiFrameMode.GubbDrawn);
+
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Label firstPrice = Find<Label>(dashboard.Root, "dashboard-first-price");
+        ScrollPanel scrollPanel = UiNode.EnumerateAllElements(dashboard.Root).OfType<ScrollPanel>().Single();
+        ControlCoordinator coordinator = host.Window.Coordinator!;
+        LayoutBox initialBounds = Layout(host.Window, firstPrice);
+        string initialText = rows[0][1];
+
+        static CapturedControl CapturedLabel(ControlFrame frame, Label label) =>
+            frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, label));
+
+        static LabelDrawing DrawingFor(CapturedControl capture) =>
+            (LabelDrawing)capture.Drawing!;
+
+        using ControlFrame initialFrame = coordinator.CaptureForPresentation();
+        CapturedControl initialCapture = CapturedLabel(initialFrame, firstPrice);
+        Assert.That(DrawingFor(initialCapture).Text, Is.EqualTo(initialText));
+
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        using (ControlFrame unchangedFrame = coordinator.CaptureForPresentation())
+            Assert.That(DrawingFor(CapturedLabel(unchangedFrame, firstPrice)).Text, Is.EqualTo(initialText));
+
+        scrollPanel.Viewport.ScrollTo(double.MaxValue);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(scrollPanel.Viewport.Offset, Is.GreaterThan(initialBounds.BorderBox.Height));
+        using (ControlFrame clippedFrame = coordinator.CaptureForPresentation())
+        {
+            CapturedControl clippedCapture = CapturedLabel(clippedFrame, firstPrice);
+            Assert.That(clippedCapture.Bounds.Intersect(clippedCapture.Clip)
+                .Intersects(new LogicalBounds(0, 0, width, height)), Is.False,
+                "The offscreen label remains a capture record without prepared text, but its clipped drawing is not replayed.");
+        }
+
+        string updatedText = PriceSimulation.FormatPrice(PriceSimulation.InitialCents(0, 0) + 1_234);
+        dashboard.SetPrice(0, 0, updatedText);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        using (ControlFrame stillClippedFrame = coordinator.CaptureForPresentation())
+        {
+            CapturedControl updatedClippedCapture = CapturedLabel(stillClippedFrame, firstPrice);
+            Assert.That(updatedClippedCapture.Bounds.Intersect(updatedClippedCapture.Clip)
+                .Intersects(new LogicalBounds(0, 0, width, height)), Is.False);
+        }
+
+        scrollPanel.Viewport.ScrollTo(0);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        using (ControlFrame restoredFrame = coordinator.CaptureForPresentation())
+        {
+            CapturedControl restoredCapture = CapturedLabel(restoredFrame, firstPrice);
+            Assert.Multiple(() =>
+            {
+                Assert.That(DrawingFor(restoredCapture).Text, Is.EqualTo(updatedText));
+                Assert.That(restoredCapture.Bounds, Is.EqualTo(initialCapture.Bounds));
+                Assert.That(DrawingFor(initialCapture).Text, Is.EqualTo(initialText),
+                    "A retained presentation frame keeps the drawing captured before the price changed.");
+            });
+        }
+
+        host.CloseNormally();
+    }
+
+    [Test]
     public void Live_dashboard_compiled_main_and_benchmark_panel_capture_within_their_default_viewports()
     {
         const int width = 960, height = 600;

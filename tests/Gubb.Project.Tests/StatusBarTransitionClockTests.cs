@@ -2649,6 +2649,106 @@ public sealed class StatusBarTransitionClockTests
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
     [NonParallelizable]
+    public void Win32VulkanDropdownOverlayLeavesStatusBandPixelsUnchanged()
+    {
+        using var fixture = new Win32NativeMessageFixture(
+            "Vulkan dropdown over status band", useVulkanRendering: true);
+        var choices = new DropDownList(
+            [new DropDownOption("Route A", "A"), new DropDownOption("Route B", "B")], selectedIndex: 0);
+        SetNativeAccessibilitySize(choices, 220, 32);
+        fixture.Root.AddChild(choices);
+        Assert.That(fixture.Window.SetStatusBar(new StatusBar([new StatusBarPanel("Ready")]),
+            UiStatusBarEdge.Bottom, thickness: 32), Is.Null);
+        fixture.Paint();
+
+        UiGeometrySnapshot initialGeometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The native window has not published current geometry.");
+        NativeMethods.Rect frame = ReadVisibleDwmFrame(fixture.Handle);
+        GubbTestScreenshot Capture()
+        {
+            Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frame),
+                "The window frame must not change between popup screenshots.");
+            GubbTestScreenshot screenshot = Win32TestDesktop.CaptureScreenshot(fixture.Handle,
+                (uint)Environment.ProcessId, checked((int)initialGeometry.PixelWidth),
+                checked((int)initialGeometry.PixelHeight), initialGeometry.Public.Scale);
+            Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frame),
+                "The window frame must not change while capturing a popup screenshot.");
+            return screenshot;
+        }
+        GubbTestScreenshot beforeOpen = Capture();
+
+        Assert.That(fixture.Window.TryFocus(choices), Is.True);
+        SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        fixture.Paint();
+
+        Assert.That(fixture.Window.TryGetAccessibilityDropDownChoice(choices, 1, out string caption,
+            out _, out LogicalBounds secondRow, out _, out _, out _), Is.True);
+        Assert.That(caption, Is.EqualTo("Route B"));
+        UiGeometrySnapshot openGeometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The open dropdown has no completed window geometry.");
+        LogicalBounds statusBand = openGeometry.StatusBarBounds;
+        Assert.That(statusBand.Height, Is.GreaterThan(0));
+        Assert.That(secondRow.Bottom, Is.LessThanOrEqualTo(statusBand.Y),
+            "The visible second row must be above the bottom status band.");
+        Assert.That(secondRow.Width, Is.GreaterThan(0));
+        Assert.That(secondRow.Height, Is.GreaterThan(0));
+        Assert.That(secondRow.X, Is.GreaterThanOrEqualTo(0));
+        Assert.That(secondRow.Right, Is.LessThanOrEqualTo(openGeometry.Public.ContentBounds.Width));
+        Assert.That(secondRow.Bottom, Is.LessThanOrEqualTo(openGeometry.Public.ContentBounds.Height));
+
+        Assert.That(openGeometry.PixelWidth, Is.EqualTo(initialGeometry.PixelWidth));
+        Assert.That(openGeometry.PixelHeight, Is.EqualTo(initialGeometry.PixelHeight));
+        Assert.That(openGeometry.Public.Scale, Is.EqualTo(initialGeometry.Public.Scale));
+        GubbTestScreenshot withPopupOpen = Capture();
+        Assert.That(withPopupOpen.Width, Is.EqualTo(beforeOpen.Width));
+        Assert.That(withPopupOpen.Height, Is.EqualTo(beforeOpen.Height));
+
+        (double originX, double originY) = fixture.Window.ContentSurfaceOrigin(openGeometry);
+        double scale = openGeometry.Public.Scale;
+        var clientOrigin = new NativeMethods.Point();
+        if (!ClientToScreen(fixture.Handle, ref clientOrigin))
+            throw new Win32Exception(Marshal.GetLastPInvokeError(),
+                "ClientToScreen failed while mapping Vulkan popup pixels.");
+        bool RegionChanged(LogicalBounds bounds)
+        {
+            int left = clientOrigin.X + checked((int)Math.Round((bounds.X + originX) * scale,
+                MidpointRounding.AwayFromZero)) - frame.Left;
+            int top = clientOrigin.Y + checked((int)Math.Round((bounds.Y + originY) * scale,
+                MidpointRounding.AwayFromZero)) - frame.Top;
+            int right = clientOrigin.X + checked((int)Math.Round((bounds.Right + originX) * scale,
+                MidpointRounding.AwayFromZero)) - frame.Left;
+            int bottom = clientOrigin.Y + checked((int)Math.Round((bounds.Bottom + originY) * scale,
+                MidpointRounding.AwayFromZero)) - frame.Top;
+            Assert.That(right, Is.GreaterThan(left), "The mapped screenshot region must have positive width.");
+            Assert.That(bottom, Is.GreaterThan(top), "The mapped screenshot region must have positive height.");
+            Assert.That(left, Is.GreaterThanOrEqualTo(0));
+            Assert.That(top, Is.GreaterThanOrEqualTo(0));
+            Assert.That(right, Is.LessThanOrEqualTo(withPopupOpen.Width));
+            Assert.That(bottom, Is.LessThanOrEqualTo(withPopupOpen.Height));
+
+            int rowLength = checked((right - left) * 4);
+            for (int y = top; y < bottom; y++)
+            {
+                int offset = checked((y * withPopupOpen.Width + left) * 4);
+                if (!beforeOpen.Pixels.AsSpan(offset, rowLength).SequenceEqual(
+                    withPopupOpen.Pixels.AsSpan(offset, rowLength)))
+                    return true;
+            }
+            return false;
+        }
+
+        Assert.That(RegionChanged(secondRow), Is.True,
+            "Opening the dropdown must change real HWND pixels in the visible second row.");
+        Assert.That(RegionChanged(statusBand), Is.False,
+            "The popup overlay must leave the real status-band pixels unchanged.");
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
     public void Win32DatePickerDayReleaseOverStatusBandRetiresCaptureWithoutSelection()
     {
         using var fixture = new Win32NativeMessageFixture("calendar status-band pointer capture");
@@ -2916,20 +3016,23 @@ public sealed class StatusBarTransitionClockTests
 
     private static uint[] CaptureClientPixels(nint window, int width, int height)
     {
+        using var surface = new Win32ShellIcon.DibSurface(width, height, 0);
+        if (!surface.IsValid)
+            throw new InvalidOperationException("A DIB surface could not be created while capturing the real HWND client.");
+
         nint dc = NativeMethods.GetDC(window);
         if (dc == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetDC failed while capturing the real HWND client.");
         try
         {
+            if (!NativeMethods.BitBlt(surface.Dc, 0, 0, width, height, dc, 0, 0, NativeMethods.SrcCopy))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "BitBlt failed while capturing the real HWND client.");
             if (!NativeMethods.GdiFlush())
-                throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before capturing the real HWND client.");
-            var pixels = new uint[checked(width * height)];
-            for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed after capturing the real HWND client.");
+
+            uint[] pixels = MemoryMarshal.Cast<byte, uint>(surface.Pixels).ToArray();
+            for (int pixel = 0; pixel < pixels.Length; pixel++)
             {
-                uint pixel = NativeGetPixel(dc, x, y);
-                if (pixel == uint.MaxValue)
-                    throw new Win32Exception(Marshal.GetLastPInvokeError(), $"GetPixel failed at client point ({x}, {y}).");
-                pixels[y * width + x] = pixel;
+                pixels[pixel] &= 0x00FFFFFF;
             }
             return pixels;
         }
@@ -2939,9 +3042,6 @@ public sealed class StatusBarTransitionClockTests
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "ReleaseDC failed after capturing the real HWND client.");
         }
     }
-
-    [DllImport("gdi32.dll", EntryPoint = "GetPixel", ExactSpelling = true, SetLastError = true)]
-    private static extern uint NativeGetPixel(nint deviceContext, int x, int y);
 
     [Test]
     [Platform("Win")]
@@ -3855,6 +3955,61 @@ public sealed class StatusBarTransitionClockTests
     private static UiElement FindTabPageWrapper(TabView tabs, UiElement page) =>
         UiNode.EnumerateAllElements(tabs).Single(element => element.Classes.Contains("gubb-tab-page-container") &&
             element.InternalChildren.Count == 1 && ReferenceEquals(element.InternalChildren[0], page));
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Exercises direct Vulkan frame submission on a real Win32 target; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeVulkanDirectSessionDeclinesZeroExtentAndPropagatesDrawingFailure()
+    {
+        using var fixture = new Win32NativeMessageFixture("native direct Vulkan submission");
+        UiNativeTarget target = fixture.Window.TestingNativeTarget
+            ?? throw new InvalidOperationException("The window has no native Vulkan target.");
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The window has no completed geometry.");
+        using IUiDirectRenderSession session = VulkanHosting.CreateRendering().Factory.CreateDirect(target);
+
+        var declinedDrawing = new DirectVulkanDrawing();
+        Assert.That(session.Draw(declinedDrawing, geometry with { PixelWidth = 0 }, null), Is.False,
+            "A zero-width Win32 target declines the frame without submitting it.");
+        Assert.That(declinedDrawing.DrawCount, Is.EqualTo(1),
+            "The direct drawing callback runs once even when Vulkan declines the zero-extent frame.");
+
+        var drawingFailure = new InvalidOperationException("Direct Vulkan drawing failed.");
+        var throwingDrawing = new DirectVulkanDrawing(drawingFailure);
+        InvalidOperationException observedFailure = Assert.Throws<InvalidOperationException>(
+            () => session.Draw(throwingDrawing, geometry, null))!;
+        Assert.That(observedFailure, Is.SameAs(drawingFailure),
+            "The direct drawing failure must propagate without replacement or retry.");
+        Assert.That(throwingDrawing.DrawCount, Is.EqualTo(1));
+
+        var submittedDrawing = new DirectVulkanDrawing();
+        Assert.That(session.Draw(submittedDrawing, geometry, null), Is.True,
+            "A valid target can submit a direct frame after the declined and throwing calls.");
+        Assert.That(submittedDrawing.DrawCount, Is.EqualTo(1));
+
+        UiRetirementResult retirement = session.Retire();
+        Assert.That(retirement.State, Is.EqualTo(UiRetirementState.Retired),
+            "The direct renderer must retire before the native window is disposed.");
+        Assert.That(retirement.Error, Is.Null);
+    }
+
+    private sealed class DirectVulkanDrawing(Exception? failure = null) : IUiDirectDrawing
+    {
+        internal int DrawCount { get; private set; }
+
+        public void Draw(IControlDrawingContext drawing, LogicalBounds viewport)
+        {
+            DrawCount++;
+            if (failure is not null) throw failure;
+
+            using (drawing.BeginControl(viewport))
+            {
+                drawing.FillRectangle(new LogicalBounds(8, 8, 24, 24), new RgbColor(32, 144, 208));
+            }
+        }
+    }
 
     private static void AssertTabSeamPixels(Win32NativeMessageFixture fixture, LogicalBounds pageBounds,
         LogicalBounds visibleHeader, LogicalBounds? visibleClose,

@@ -189,6 +189,7 @@ public sealed class TextEditorExtensionCoverageTests
         var customItem = editorDrawings.Single(item => item.Drawing is CustomControlDrawing custom &&
             custom.Commands.OfType<CustomDrawText>().Any());
         var stockItem = editorDrawings.Single(item => item.Drawing is TextEditorDrawing);
+        CapturedControl logicalItem = frame.Controls.Single(item => ReferenceEquals(item.Origin, editor));
         var customDrawing = (CustomControlDrawing)customItem.Drawing!;
         CustomDrawText command = customDrawing.Commands.OfType<CustomDrawText>().Single();
         TextEditorDrawing stock = (TextEditorDrawing)stockItem.Drawing!;
@@ -207,6 +208,17 @@ public sealed class TextEditorExtensionCoverageTests
             Is.EqualTo("badge".ToCharArray()));
         Assert.That(stock.Foreground, Is.EqualTo(new RgbColor(31, 47, 63)));
         Assert.That(stockItem.ContentBounds, Is.Not.EqualTo(customItem.ContentBounds));
+        Assert.That(customItem.RoundedClipReference, Is.SameAs(stockItem.RoundedClipReference),
+            "Segments of one rounded editor surface share the captured contour holder even when their content origins differ.");
+        Assert.That(editorDrawings.All(item => ReferenceEquals(item.RoundedClipReference,
+            customItem.RoundedClipReference)), Is.True);
+        Assert.That(logicalItem.RoundedClipReference, Is.SameAs(customItem.RoundedClipReference),
+            "The logical record and all replay segments share the surface's contour holder.");
+        CapturedControl presentEmptyClip = logicalItem with { RoundedClipReference = new CapturedRoundedClip(default) };
+        CapturedControl absentClip = logicalItem with { RoundedClipReference = null };
+        Assert.That(presentEmptyClip.RoundedClip, Is.EqualTo(default(RoundedBoxContour)));
+        Assert.That(presentEmptyClip, Is.Not.EqualTo(absentClip),
+            "A present empty contour remains distinct from an absent clip.");
         Assert.That(stock.RoundedContentClip, Is.Not.Null,
             "The stock text retains its own rounded content clip when the subclass adds padding-local drawing.");
         Assert.That(stockItem.Clip, Is.EqualTo(new LogicalBounds(0, 0, 90, 50)));
@@ -215,7 +227,12 @@ public sealed class TextEditorExtensionCoverageTests
         editor.SetTextColour(new RgbColor(90, 80, 70));
         editor.Text = "changed";
         coordinator.Update(viewport);
-        using (coordinator.Capture()) { }
+        using ControlFrame nextFrame = coordinator.Capture();
+        CapturedControl nextLogicalItem = nextFrame.Controls.Single(item => ReferenceEquals(item.Origin, editor));
+        Assert.That(nextLogicalItem.RoundedClipReference, Is.Not.SameAs(logicalItem.RoundedClipReference));
+        Assert.That(nextLogicalItem.RoundedClipReference, Is.EqualTo(logicalItem.RoundedClipReference),
+            "Caret damage compares contour values across separately captured frames.");
+        Assert.That(nextLogicalItem.RoundedClip, Is.EqualTo(logicalItem.RoundedClip));
         Assert.That(command.Foreground, Is.EqualTo(new RgbColor(31, 47, 63)));
         Assert.That(command.Layout.Lines.Single().Glyphs.Select(glyph => (char)glyph.Index),
             Is.EqualTo("badge".ToCharArray()));

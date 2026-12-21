@@ -589,8 +589,6 @@ public static class BlockLayout
     }
     private sealed class PaintBucket
     {
-        public List<ControlPlacement> Placements { get; } = [];
-        public List<UiElement> DrawOrder { get; } = [];
         public List<LayoutPaintEntry> PaintOrder { get; } = [];
     }
     private sealed record FlowEntry(Node? Child, PreparedInlineParagraph? Inline, double X, double Y, double Width, double Height, bool Through = false);
@@ -645,7 +643,7 @@ public static class BlockLayout
         private readonly Dictionary<UiElement, int> _listOrdinals = new(ReferenceEqualityComparer.Instance);
         private readonly List<(UiElement Element, Node ContainingBlock)> _absoluteRequests = [];
         private readonly Dictionary<UiElement, Node> _scrollNodes = new(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<Node, (double X, double Y, double TranslateX, double TranslateY, LogicalBounds Clip)> _emitContexts = new(ReferenceEqualityComparer.Instance);
+        private Dictionary<Node, (double X, double Y, double TranslateX, double TranslateY, LogicalBounds Clip)>? _emitContexts;
         private readonly Dictionary<UiElement, int> _sourceOrder = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<UiElement, int> _visualOrder = new(ReferenceEqualityComparer.Instance);
         private readonly List<Node> _positionedNodes = [];
@@ -664,16 +662,12 @@ public static class BlockLayout
             _root = root; _viewport = viewport;
             _rootFontSize = Get(root, StyleProperties.FontSize);
             int visualIndex = 0;
-            int sourceIndex = 0;
             void RebuildTreeOrder()
             {
-                _visualOrder.Clear();
                 _listOrdinals.Clear();
                 _sourceOrder.Clear();
-                visualIndex = 0;
-                AssignVisualOrder(root);
                 AssignListOrdinals(root);
-                sourceIndex = 0;
+                int sourceIndex = 0;
                 foreach (UiElement element in ParticipatingElements(root))
                 {
                     _sourceOrder[element] = sourceIndex++;
@@ -725,13 +719,20 @@ public static class BlockLayout
                     scrollNode.ScrollOffsetX = offsetX; scrollNode.ScrollOffset = offsetY;
                 }
                 CollectRelativeNodes(node);
+                if (_positionedNodes.Count != 0)
+                {
+                    AssignVisualOrder(root);
+                }
                 Emit(node, viewport.X, viewport.Y, 0, 0, viewport, _ordinaryPaint);
-                Node[] positionedInSourceOrder = _positionedNodes.OrderBy(item => _sourceOrder[item.Element]).ToArray();
+                Node[] positionedInSourceOrder = _positionedNodes.Count == 0
+                    ? []
+                    : _positionedNodes.OrderBy(item => _sourceOrder[item.Element]).ToArray();
                 foreach (Node positioned in positionedInSourceOrder)
                 {
                     if (Get(positioned.Element, LayoutProperties.Position) == PositionMode.Relative) continue;
                     Node anchor = positioned.PositioningAnchor!;
-                    if (!_emitContexts.TryGetValue(anchor, out var context)) throw Error(positioned.Element, "position", "The absolute containing block has no completed layout geometry.");
+                    if (_emitContexts is null || !_emitContexts.TryGetValue(anchor, out var context))
+                        throw Error(positioned.Element, "position", "The absolute containing block has no completed layout geometry.");
                     Emit(positioned, context.X, context.Y, context.TranslateX, context.TranslateY, context.Clip, anchor.PaintBucket ?? _ordinaryPaint);
                 }
                 PublishTableColumnGeometry();
@@ -740,6 +741,12 @@ public static class BlockLayout
                     if (positioned.PaintBucket is { } bucket) Append(bucket);
                     else throw Error(positioned.Element, "position", "A positioned paint bucket was not prepared.");
                 ApplyStackingOrder(positionedInSourceOrder);
+            }
+            foreach (LayoutPaintEntry entry in _paintOrder)
+            {
+                if (entry.DecorationOnly) _drawOrder.Add(entry.Owner);
+                if (entry is { ContentOnly: true, Element: Control control })
+                    _placements.Add(new(control, entry.Bounds, _clips[control]));
             }
             return new(_boxes, _placements, _text, _fragments, _inline, _drawOrder, _paintOrder, _displayBoxes, _clips, _scrollStates);
 
@@ -779,8 +786,6 @@ public static class BlockLayout
 
             void Append(PaintBucket bucket)
             {
-                _placements.AddRange(bucket.Placements);
-                _drawOrder.AddRange(bucket.DrawOrder);
                 _paintOrder.AddRange(bucket.PaintOrder);
             }
         }
@@ -796,6 +801,16 @@ public static class BlockLayout
         }
         private void ApplyStackingOrder(IReadOnlyList<Node> positionedInSourceOrder)
         {
+            if (positionedInSourceOrder.Count == 0)
+            {
+                var orderedPaint = new List<LayoutPaintEntry>(_paintOrder.Count);
+                AppendNormalEntries(orderedPaint,
+                    _paintOrder.Select((entry, index) => (Index: index, Entry: entry)));
+                _paintOrder.Clear();
+                _paintOrder.AddRange(orderedPaint);
+                return;
+            }
+
             UiElement root = _root!;
             UiElement[] positionedElements = positionedInSourceOrder.Select(node => node.Element).ToArray();
             var contexts = positionedElements
@@ -874,7 +889,7 @@ public static class BlockLayout
 
                 var normal = entries.Where(item =>
                     !(ReferenceEquals(item.Entry.Owner, context) && item.Entry.DecorationOnly && includeOwnerDecoration)).ToArray();
-                AppendNormal(normal);
+                AppendNormalEntries(result, normal);
 
                 var middle = new List<(int Visual, UiElement? Context, UiElement? Auto)>();
                 foreach (UiElement child in children)
@@ -887,46 +902,38 @@ public static class BlockLayout
                 {
                     if (item.Context is { } child) AppendContext(child, true);
                     else if (item.Auto is { } auto && entriesByAutoGroup.TryGetValue(auto, out var groupEntries))
-                        AppendNormal(groupEntries.ToArray());
+                        AppendNormalEntries(result, groupEntries.ToArray());
                 }
 
                 var positive = children.Where(child => Get(child, LayoutProperties.ZIndex) > 0)
                     .OrderBy(child => Get(child, LayoutProperties.ZIndex)).ThenBy(child => _visualOrder[child]);
                 foreach (UiElement child in positive) AppendContext(child, true);
             }
-            void AppendNormal((int Index, LayoutPaintEntry Entry)[] entries, int depth = 0)
-            {
-                result.AddRange(entries.Where(item => item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)
-                    .Select(item => item.Entry));
-                var remaining = entries.Where(item => !(item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)).ToArray();
-                var grouped = remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) > depth)
-                    .GroupBy(item => item.Entry.AtomicGroups![depth], ReferenceEqualityComparer.Instance);
-                var units = new List<(int First, (int Index, LayoutPaintEntry Entry)[]? Entries, LayoutPaintEntry? Single)>();
-                foreach (var group in grouped)
-                {
-                    // Filtering and grouping retain the ascending paint indices within each group.
-                    var members = group.ToArray();
-                    units.Add((members[0].Index, members, null));
-                }
-                foreach (var item in remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) <= depth))
-                    units.Add((item.Index, null, item.Entry));
-                foreach (var unit in units.OrderBy(unit => unit.First))
-                {
-                    if (unit.Entries is { } childEntries) AppendNormal(childEntries, depth + 1);
-                    else if (unit.Single is { } entry) result.Add(entry);
-                }
-            }
             AppendContext(root, true);
             _paintOrder.Clear(); _paintOrder.AddRange(result);
-
-            var firstPaint = new Dictionary<UiElement, int>(ReferenceEqualityComparer.Instance);
-            for (int index = 0; index < _paintOrder.Count; index++)
-                if (!firstPaint.ContainsKey(_paintOrder[index].Owner)) firstPaint[_paintOrder[index].Owner] = index;
-            var controlPaint = new Dictionary<Control, int>(ReferenceEqualityComparer.Instance);
-            for (int index = 0; index < _paintOrder.Count; index++)
-                if (_paintOrder[index] is { ContentOnly: true, Element: Control control }) controlPaint[control] = index;
-            _placements.Sort((left, right) => controlPaint.GetValueOrDefault(left.Control).CompareTo(controlPaint.GetValueOrDefault(right.Control)));
-            _drawOrder.Sort((left, right) => firstPaint.GetValueOrDefault(left).CompareTo(firstPaint.GetValueOrDefault(right)));
+        }
+        private static void AppendNormalEntries(List<LayoutPaintEntry> result,
+            IEnumerable<(int Index, LayoutPaintEntry Entry)> entries, int depth = 0)
+        {
+            result.AddRange(entries.Where(item => item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)
+                .Select(item => item.Entry));
+            var remaining = entries.Where(item => !(item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)).ToArray();
+            var grouped = remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) > depth)
+                .GroupBy(item => item.Entry.AtomicGroups![depth], ReferenceEqualityComparer.Instance);
+            var units = new List<(int First, (int Index, LayoutPaintEntry Entry)[]? Entries, LayoutPaintEntry? Single)>();
+            foreach (var group in grouped)
+            {
+                // Filtering and grouping retain the ascending paint indices within each group.
+                var members = group.ToArray();
+                units.Add((members[0].Index, members, null));
+            }
+            foreach (var item in remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) <= depth))
+                units.Add((item.Index, null, item.Entry));
+            foreach (var unit in units.OrderBy(unit => unit.First))
+            {
+                if (unit.Entries is { } childEntries) AppendNormalEntries(result, childEntries, depth + 1);
+                else if (unit.Single is { } entry) result.Add(entry);
+            }
         }
         private void AssignListOrdinals(UiElement root)
         {
@@ -3553,7 +3560,6 @@ public static class BlockLayout
             var effectiveClip = clip.Intersect(displayBorder);
             var contentClip = clipsOverflow ? clip.Intersect(displayPadding) : effectiveClip;
             _clips[node.Element] = effectiveClip;
-            paint.DrawOrder.Add(node.Element);
             bool splitInlineMarker = node.Marker is not null && node.Inline is not null;
             paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, node.Element, null, displayBorder, clipsOverflow ? clip : effectiveClip,
                 DecorationOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip));
@@ -3574,8 +3580,7 @@ public static class BlockLayout
             if (splitInlineMarker)
                 paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, node.Inline, displayContent, contentClip, AtomicGroups: atomicGroups));
             _fragments[node.Element] = Array.AsReadOnly(border.Width > 0 && border.Height > 0 ? new[] { border } : Array.Empty<LogicalBounds>());
-            if (node.Element is Control control)
-            { paint.Placements.Add(new(control, displayBorder, effectiveClip)); if (node.Text is { } text) _text[control] = text; }
+            if (node.Element is Control control && node.Text is { } text) _text[control] = text;
             if (node.Inline is { } paragraph)
             {
                 _inline[node.Element] = paragraph;
@@ -3620,7 +3625,11 @@ public static class BlockLayout
                 childTranslateX -= node.ScrollOffsetX;
                 childTranslateY -= node.ScrollOffset;
             }
-            _emitContexts[node] = (x, y, childTranslateX, childTranslateY, childClip);
+            if (node.PositionedChildren.Count != 0)
+            {
+                _emitContexts ??= new(ReferenceEqualityComparer.Instance);
+                _emitContexts[node] = (x, y, childTranslateX, childTranslateY, childClip);
+            }
             if (node.Flow.Count != 0)
             {
                 foreach (var entry in node.Flow)

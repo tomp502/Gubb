@@ -1,4 +1,7 @@
 using Gubb.Controls;
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.TextLayout;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -100,6 +103,59 @@ public sealed class UiDragDropTests
         Assert.That(deliveries, Is.EqualTo(0));
         Assert.That(fixture.Completions.Single().Kind, Is.EqualTo(DragCompletionKind.Rejected));
         Assert.That(fixture.Completions.Single().Reason, Is.EqualTo(DragCompletionReason.Rejected));
+    }
+
+    [Test]
+    public void Block_layout_drag_delivers_to_topmost_overlapping_control()
+    {
+        static Button Positioned(string caption, double left, int zIndex)
+        {
+            var button = new Button(caption);
+            button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            button.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+            button.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(left));
+            button.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
+            button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+            button.LocalStyle.Set(LayoutProperties.ZIndex, zIndex);
+            return button;
+        }
+
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        Button source = Positioned("source", 10, 0);
+        Button lower = Positioned("lower", 100, 1);
+        Button upper = Positioned("upper", 100, 2);
+        root.AddChild(source);
+        root.AddChild(upper);
+        root.AddChild(lower);
+
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) =>
+            new TextContentMetrics(text.Length * 6, 6, 12);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measure);
+        coordinator.Update(Viewport);
+        var dragDrop = new UiDragDrop(root, Environment.CurrentManagedThreadId,
+            static () => { }, static _ => { }, static () => { });
+        coordinator.BindDragDrop(dragDrop);
+        var completions = new List<DragCompletion>();
+        UiElement? deliveredTarget = null;
+        dragDrop.RegisterSource(source, static () => "payload", completions.Add);
+        dragDrop.RegisterTarget(lower, static _ => true, context => { deliveredTarget = context.Target; return true; });
+        dragDrop.RegisterTarget(upper, static _ => true, context => { deliveredTarget = context.Target; return true; });
+
+        try
+        {
+            Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+            coordinator.PointerMoved(110, 20);
+            coordinator.PointerReleased(110, 20);
+        }
+        finally
+        {
+            dragDrop.Close();
+        }
+
+        Assert.That(deliveredTarget, Is.SameAs(upper));
+        Assert.That(completions, Is.EqualTo([new DragCompletion(DragCompletionKind.Dropped, DragCompletionReason.None)]));
     }
 
     [TestCase(DragCompletionReason.CaptureLost)]

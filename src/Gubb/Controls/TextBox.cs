@@ -1296,8 +1296,6 @@ public class TextBox : Control
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
         bool drawFrame = DrawFrame;
-        if (context.SeparateBlockDecoration && context.SeparateDecoration is { Radius: > 0 } && context.RoundedEditorContour is null)
-            throw new NotSupportedException("Rounded TextBox drawing requires its captured content contour.");
         RgbColor selectionBackground = TryGetEffectiveStyle(StyleProperties.TextEditorSelectionBackgroundColor,
             out EffectiveStyle<RgbColor> effectiveSelectionBackground)
             ? effectiveSelectionBackground.Value : FrameworkStyleDefaults.TextEditorSelectionBackgroundColorValue;
@@ -1322,9 +1320,9 @@ public class TextBox : Control
             selectionColor, context.RoundedEditorTextClip, placeholderItalic);
     }
 
-    internal override DrawingSurfaceCapture? CaptureDrawingSurface(LogicalBounds borderBounds, LogicalBounds contentBounds)
+    internal override DrawingSurfaceCapture? CaptureDrawingSurface(in LayoutBox layoutBox)
     {
-        DrawingSurfaceCapture capture = DrawingStyleCapture.CaptureDrawingSurface(this, borderBounds, contentBounds);
+        DrawingSurfaceCapture capture = DrawingStyleCapture.CaptureDrawingSurface(this, layoutBox);
         return capture with { EditorTextClip = DrawingStyleCapture.CaptureEditorTextClip(
             capture.ContentContour, DrawFrame ? FrameWidth : 0) };
     }
@@ -1332,7 +1330,7 @@ public class TextBox : Control
     internal override (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
         CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText)
     {
-        RoundedBoxContour? roundedClip = DrawingStyleCapture.CaptureEditorContentClip(this, bounds);
+        RoundedBoxContour? roundedClip = DrawingStyleCapture.CaptureEditorDragClip(this, bounds);
         RoundedBoxContour? textClip = DrawingStyleCapture.CaptureEditorTextClip(roundedClip, DrawFrame ? FrameWidth : 0);
         var context = new ControlDrawingCaptureContext(MeasureText: measureText,
             RoundedEditorContour: roundedClip, RoundedEditorTextClip: textClip);

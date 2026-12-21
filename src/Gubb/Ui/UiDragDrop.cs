@@ -230,7 +230,8 @@ public sealed class UiDragDrop
         (ControlDrawing drawing, CapturedBoxDecoration? decoration, RoundedBoxContour? roundedClip) =
             control.CaptureDragRepresentation(placement.Bounds, measureText, prepareTextBox);
         return new DragVisualSnapshot(drawing, decoration,
-            placement.Bounds.X, placement.Bounds.Y, placement.Bounds.Width, placement.Bounds.Height, roundedClip);
+            placement.Bounds.X, placement.Bounds.Y, placement.Bounds.Width, placement.Bounds.Height,
+            roundedClip is { } contour ? new CapturedRoundedClip(contour) : null);
     }
 
     internal CapturedControl? CaptureVisual(LogicalBounds viewport)
@@ -242,7 +243,7 @@ public sealed class UiDragDrop
             !double.IsFinite(y + visual.Height)) return null;
         return new CapturedControl(visual.Drawing, new LogicalBounds(x, y, visual.Width, visual.Height),
             new LogicalBounds(0, 0, visual.Width, visual.Height), visual.Decoration, false, viewport,
-            RoundedClip: visual.RoundedClip);
+            RoundedClipReference: visual.RoundedClipReference);
     }
 
     private void ClearVisual()
@@ -840,7 +841,7 @@ public sealed class UiDragDrop
 }
 
 internal sealed record DragVisualSnapshot(ControlDrawing Drawing, CapturedBoxDecoration? Decoration,
-    double OffsetX, double OffsetY, double Width, double Height, RoundedBoxContour? RoundedClip = null);
+    double OffsetX, double OffsetY, double Width, double Height, CapturedRoundedClip? RoundedClipReference = null);
 
 /// <summary>Data supplied to a drop target.</summary>
 /// <param name="Payload">The source-produced payload.</param>

@@ -931,7 +931,16 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         if (_closeShortcutAttempted)
             throw new InvalidOperationException("The compositor close shortcut was already attempted; it will not be replayed.");
         if (!_pipeSynchronized) throw new InvalidOperationException("The observation pipe is not synchronised after a failed exchange; close input was skipped.");
-        TestingObservation before = await ObserveCloseStateAsync(null, token, allowBlocked: true).ConfigureAwait(false);
+        TestingObservation before;
+        while (true)
+        {
+            before = await ObserveCloseStateAsync(null, token, allowBlocked: true).ConfigureAwait(false);
+            if (before.Status != "not-ready")
+                break;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+
         if (IsExactBlockedOwner(before) && CurrentDialogForCleanup is { Role: GubbTestDialogRole.MessageBox } dialog)
         {
             await CloseBlockingMessageBoxForCleanupAsync(dialog, token).ConfigureAwait(false);
