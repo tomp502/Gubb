@@ -1571,7 +1571,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.MainTarget.AddChild(target);
 
         int calls = 0;
-        string? value = "Current value";
+        string? value = "Value before hover";
         bool tryRecursiveRefresh = false;
         bool recursiveRefreshResult = true;
         using IDisposable registration = fixture.Window.RegisterToolTip(target, () =>
@@ -1591,6 +1591,11 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.Paint();
         Assert.That(calls, Is.Zero, "Ordinary paint does not read application text.");
         Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        fixture.Window.ObserveToolTipPointerLeave();
+        Assert.That(calls, Is.Zero, "Leaving before the delay completes does not read application text.");
+
+        value = "Current value";
         fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         CompletePendingToolTipDelay(fixture.Window);
 
@@ -1625,6 +1630,73 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.RefreshToolTip(target), Is.False,
             "A dismissed tooltip has no visible text to refresh.");
         Assert.That(calls, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void Dynamic_tool_tip_invalid_text_uses_callback_reporting_and_retires_the_pending_open()
+    {
+        var native = new CallbackCapturingNativeWindow();
+        using var fixture = new ManagedWindowFixture(nativeWindow: native, syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+
+        int calls = 0;
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, () =>
+        {
+            calls++;
+            return "First line\nSecond line";
+        });
+
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        CompletePendingToolTipDelay(fixture.Window);
+
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(native.CallbackErrors, Has.Count.EqualTo(1));
+        Assert.That(native.CallbackErrors[0], Is.TypeOf<ArgumentException>());
+        Assert.That(((ArgumentException)native.CallbackErrors[0]).ParamName, Is.EqualTo("text"));
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False);
+        Assert.That(fixture.Window.RefreshToolTip(target), Is.False,
+            "Invalid opening text leaves no visible tooltip that can be refreshed.");
+        Assert.That(calls, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Dynamic_tool_tip_supplier_can_close_its_owner_before_the_pending_open_is_published()
+    {
+        var native = new CallbackCapturingNativeWindow();
+        using var fixture = new ManagedWindowFixture(nativeWindow: native, syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+
+        int calls = 0;
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, () =>
+        {
+            calls++;
+            fixture.Window.RequestClose();
+            return "No longer visible";
+        });
+
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        CompletePendingToolTipDelay(fixture.Window);
+
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(fixture.Window.State, Is.EqualTo(UiWindowState.Closed));
+        Assert.That(fixture.Root.OwnerThreadId, Is.Null);
+        Assert.That(target.OwnerThreadId, Is.Null);
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False);
+        Assert.That(native.CallbackErrors, Is.Empty);
+        Assert.That(() => registration.Dispose(), Throws.Nothing,
+            "The registration token remains safe to dispose after its owner closes.");
     }
 
     [Test]
@@ -5730,6 +5802,13 @@ public sealed class StatusBarTransitionClockTests
         internal List<bool> MenuPointerCaptureChanges { get; } = [];
 
         void IUiNativeWindow.SetMenuPointerCapture(bool required) => MenuPointerCaptureChanges.Add(required);
+    }
+
+    private sealed class CallbackCapturingNativeWindow : FakeNativeWindow, IUiNativeWindow
+    {
+        internal List<Exception> CallbackErrors { get; } = [];
+
+        void IUiNativeWindow.CaptureCallbackError(Exception error) => CallbackErrors.Add(error);
     }
 
     private sealed class FakeIconNativeWindow : FakeNativeWindow, IUiNativeFileIconSource
