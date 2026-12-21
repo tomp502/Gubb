@@ -1457,6 +1457,182 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Dynamic_tool_tip_reads_only_on_open_and_explicit_refresh_and_keeps_original_expiry()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+
+        int calls = 0;
+        string? value = "Current value";
+        bool tryRecursiveRefresh = false;
+        bool recursiveRefreshResult = true;
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, () =>
+        {
+            calls++;
+            if (calls == 1)
+                target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+            if (tryRecursiveRefresh)
+            {
+                recursiveRefreshResult = fixture.Window.RefreshToolTip(target);
+                target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+            }
+            return value;
+        });
+
+        Assert.That(calls, Is.Zero, "Registration does not read application text.");
+        fixture.Window.Paint();
+        Assert.That(calls, Is.Zero, "Ordinary paint does not read application text.");
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        CompletePendingToolTipDelay(fixture.Window);
+
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(CurrentToolTipLabel(fixture.Window).Text, Is.EqualTo("Current value"));
+        long generation = CurrentToolTipGeneration(fixture.Window);
+        object expiry = CurrentToolTipExpiry(fixture.Window);
+
+        fixture.Root.SetThemeStyleSheets([ToolTipAuthorSheet(180, 12, 10, new RgbColor(23, 51, 79))]);
+        fixture.Window.Paint();
+        Assert.That(calls, Is.EqualTo(1), "Theme and style recapture reuses the displayed string.");
+        Assert.That(CurrentToolTipExpiry(fixture.Window), Is.SameAs(expiry));
+
+        value = "A changed current value with a wider tooltip";
+        Assert.That(fixture.Window.Coordinator.TryGetDisplayBounds(target, out LogicalBounds oldBounds), Is.True);
+        tryRecursiveRefresh = true;
+        Assert.That(fixture.Window.RefreshToolTip(target), Is.True);
+        Assert.That(recursiveRefreshResult, Is.False, "A recursive refresh is refused without retiring the visible tip.");
+        Assert.That(calls, Is.EqualTo(2));
+        Assert.That(CurrentToolTipLabel(fixture.Window).Text, Is.EqualTo(value));
+        Assert.That(fixture.Window.Coordinator.TryGetDisplayBounds(target, out LogicalBounds newBounds), Is.True);
+        Assert.That(newBounds.Width, Is.GreaterThan(oldBounds.Width),
+            "Refresh uses layout completed after the supplier changed the target width.");
+        Assert.That(CurrentToolTipGeneration(fixture.Window), Is.EqualTo(generation));
+        Assert.That(CurrentToolTipExpiry(fixture.Window), Is.SameAs(expiry));
+
+        tryRecursiveRefresh = false;
+        value = null;
+        Assert.That(fixture.Window.RefreshToolTip(target), Is.True);
+        Assert.That(calls, Is.EqualTo(3));
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False);
+        Assert.That(fixture.Window.RefreshToolTip(target), Is.False,
+            "A dismissed tooltip has no visible text to refresh.");
+        Assert.That(calls, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void Dynamic_tool_tip_null_on_open_suppresses_repeated_reads_until_pointer_leaves()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+        int calls = 0;
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, () =>
+        {
+            calls++;
+            return null;
+        });
+
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        fixture.Window.ObserveToolTipPointerMove(x, y);
+        CompletePendingToolTipDelay(fixture.Window);
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False);
+
+        fixture.Window.ObserveToolTipPointerMove(x, y);
+        Assert.That(calls, Is.EqualTo(1), "The pointer must leave before another delayed opening is admitted.");
+        fixture.Window.ObserveToolTipPointerLeave();
+        fixture.Window.ObserveToolTipPointerMove(x, y);
+        CompletePendingToolTipDelay(fixture.Window);
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Dynamic_tool_tip_refresh_cannot_retire_a_successor_registered_by_its_supplier()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+
+        IDisposable? registration = null;
+        IDisposable? successor = null;
+        bool replaceRegistration = false;
+        registration = fixture.Window.RegisterToolTip(target, () =>
+        {
+            if (!replaceRegistration) return "Original dynamic tooltip";
+            replaceRegistration = false;
+            registration!.Dispose();
+            successor = fixture.Window.RegisterToolTip(target, "Successor tooltip");
+            return "Stale supplier result";
+        });
+
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        fixture.Window.ObserveToolTipPointerMove(x, y);
+        CompletePendingToolTipDelay(fixture.Window);
+        Assert.That(CurrentToolTipLabel(fixture.Window).Text, Is.EqualTo("Original dynamic tooltip"));
+
+        replaceRegistration = true;
+        Assert.That(fixture.Window.RefreshToolTip(target), Is.False);
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False);
+
+        fixture.Window.ObserveToolTipPointerLeave();
+        fixture.Window.ObserveToolTipPointerMove(x, y);
+        CompletePendingToolTipDelay(fixture.Window);
+        Assert.That(CurrentToolTipLabel(fixture.Window).Text, Is.EqualTo("Successor tooltip"));
+
+        successor?.Dispose();
+    }
+
+    [Test]
+    public void Dynamic_tool_tip_refresh_uses_live_layout_after_an_unrelated_label_changes()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+        var unrelated = new Label { Text = "Before" };
+        unrelated.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        fixture.Root.AddChild(unrelated);
+        int calls = 0;
+        string value = "Before refresh";
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, () =>
+        {
+            calls++;
+            return value;
+        });
+
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        CompletePendingToolTipDelay(fixture.Window);
+        Assert.That(CurrentToolTipLabel(fixture.Window).Text, Is.EqualTo(value));
+
+        unrelated.Text = "The unrelated label changed in the same application callback";
+        value = "Current after the label changed";
+        Assert.That(fixture.Window.RefreshToolTip(target), Is.True);
+        Assert.That(calls, Is.EqualTo(2));
+        Assert.That(CurrentToolTipLabel(fixture.Window).Text, Is.EqualTo(value));
+    }
+
+    [Test]
     public void Win32AccessibilityTextProjectionUsesTheAuthoredEditorFrameWidth()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
@@ -5198,6 +5374,28 @@ public sealed class StatusBarTransitionClockTests
         FieldInfo labelField = overlay.GetType().GetField("_label", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("The tooltip overlay has no label.");
         return (Label)(labelField.GetValue(overlay) ?? throw new InvalidOperationException("The tooltip label is unavailable."));
+    }
+
+    private static long CurrentToolTipGeneration(UiWindow window)
+    {
+        object overlay = CurrentToolTipOverlay(window);
+        return (long)(overlay.GetType().GetProperty("Generation", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(overlay)
+            ?? throw new InvalidOperationException("The tooltip overlay has no generation."));
+    }
+
+    private static object CurrentToolTipExpiry(UiWindow window)
+    {
+        object overlay = CurrentToolTipOverlay(window);
+        return overlay.GetType().GetField("_expiry", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(overlay)
+            ?? throw new InvalidOperationException("The tooltip overlay has no original expiry.");
+    }
+
+    private static object CurrentToolTipOverlay(UiWindow window)
+    {
+        FieldInfo overlayField = typeof(UiWindow).GetField("_toolTipOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The current tooltip overlay is unavailable.");
+        return overlayField.GetValue(window)
+            ?? throw new InvalidOperationException("The pointer move did not create a tooltip overlay.");
     }
 
     private static long ReadBackgroundAnimationStart(UiElement element)
