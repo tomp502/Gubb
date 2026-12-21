@@ -502,7 +502,7 @@ public class DropDownList : Control
         press.Capture = physicalCapture;
         press.Identity = physicalCapture.InteractionGeneration;
         bool Current() => IsCurrentPointerPress(press, root);
-        if (!root.SetActivePathGuarded(this, Current) || !Current()) return false;
+        if (!root.SetActivePathGuarded(this, Current)) return false;
         SetPressed(true);
         return Current();
     }
@@ -525,7 +525,7 @@ public class DropDownList : Control
         if (token is not PointerPress press || !IsCurrentPointerPress(press, root)) return false;
         root.SetPointer(double.NegativeInfinity, double.NegativeInfinity);
         bool Current() => IsCurrentPointerPress(press, root);
-        if (!root.SetHoverAtGuarded(double.NegativeInfinity, double.NegativeInfinity, Current) || !Current()) return false;
+        if (!root.SetHoverAtGuarded(double.NegativeInfinity, double.NegativeInfinity, Current)) return false;
         if (_isPressed) SetPressed(false);
         return Current();
     }
@@ -540,7 +540,7 @@ public class DropDownList : Control
         catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return false; }
         if (!Current()) return false;
         root.SetPointer(x, y);
-        if (!root.SetHoverAtGuarded(x, y, Current) || !Current()) return false;
+        if (!root.SetHoverAtGuarded(x, y, Current)) return false;
         try { root.EnsureCurrentForOwner(); }
         catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return false; }
         if (!Current()) return false;
@@ -572,7 +572,7 @@ public class DropDownList : Control
             press.Capture = nextCapture;
             bool Current() => IsCurrentPointerPress(press, root);
             root.SetPointer(release.X, release.Y);
-            if (!root.SetHoverAtGuarded(release.X, release.Y, Current) || !Current()) return true;
+            if (!root.SetHoverAtGuarded(release.X, release.Y, Current)) return true;
             try { root.EnsureCurrentForOwner(); }
             catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
             if (!Current()) return true;
@@ -600,7 +600,7 @@ public class DropDownList : Control
                 root.IsRetiredPhysicalPointerGrantCurrent(press.Capture, retiredState) &&
                 _pointerPress is null && !IsDisposed && IsAttached &&
                 AttachmentVersion == press.Admission.AttachmentVersion;
-            if (CleanupCurrent() && root.SetActivePathGuarded(null, CleanupCurrent) && CleanupCurrent())
+            if (CleanupCurrent() && root.SetActivePathGuarded(null, CleanupCurrent))
                 _ = root.ReleaseRetiredContentPointerCapture(retiredState);
 
             ControlCoordinator.MenuInputState afterCleanup = root.CaptureMenuInputState();

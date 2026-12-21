@@ -72,6 +72,45 @@ public sealed class SampleComponentAcceptanceTests
     }
 
     [Test]
+    public void SearchField_viewport_editor_opens_inside_its_panel_with_the_save_button_visible()
+    {
+        Assembly assembly = Assembly.Load("Gubb.SearchField.Consumer");
+        Type formType = assembly.GetType("Gubb.SearchField.Consumer.SearchFieldForm", throwOnError: true)!;
+        var form = (UiForm)Activator.CreateInstance(formType, InstanceMembers, binder: null, args: [true], culture: null)!;
+
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            window.Paint();
+            UiRoot content = window.Content.Root;
+            UiInstance root = content.Children.OfType<UiInstance>().Single();
+            UiElement panel = root.Children.OfType<UiElement>().Single(element => element.Tag == "section");
+            TextEditor editor = UiNode.EnumerateAllElements(panel).OfType<TextEditor>().Single();
+            Button save = UiNode.EnumerateAllElements(panel).OfType<Button>().Single();
+
+            AssertPlaced(content, editor);
+            AssertPlaced(content, save);
+            Assert.That(editor.IsDisposed, Is.False);
+            Assert.That(save.IsDisposed, Is.False);
+            Assert.That(window.Coordinator!.TryGetDisplayBounds(editor, out LogicalBounds editorBounds), Is.True);
+            Assert.That(window.Coordinator.TryGetDisplayBounds(panel, out LogicalBounds panelBounds), Is.True);
+            Assert.That(editorBounds.Width, Is.GreaterThan(0));
+            Assert.That(editorBounds.Height, Is.GreaterThan(0));
+            Assert.That(window.Coordinator.TryGetDisplayBounds(save, out LogicalBounds saveBounds), Is.True);
+            Assert.That(saveBounds.Height, Is.GreaterThan(0));
+            Assert.That(editorBounds.X, Is.GreaterThanOrEqualTo(panelBounds.X));
+            Assert.That(editorBounds.Right, Is.LessThanOrEqualTo(panelBounds.Right));
+            Assert.That(editorBounds.Y, Is.GreaterThanOrEqualTo(panelBounds.Y));
+            Assert.That(saveBounds.Right, Is.LessThanOrEqualTo(panelBounds.Right));
+            Assert.That(saveBounds.Bottom, Is.LessThanOrEqualTo(panelBounds.Bottom));
+            Assert.That(editorBounds.Bottom, Is.LessThanOrEqualTo(saveBounds.Y + 0.01));
+
+            window.RequestClose();
+            Assert.That(editor.IsDisposed, Is.True);
+            Assert.That(save.IsDisposed, Is.True);
+        }, prepareTextGeometry: true);
+    }
+
+    [Test]
     public void IndicatorButtonUsesNormalEnterActivationAndDoesNotRestoreSupersededFocus()
     {
         Assembly assembly = Assembly.Load("Gubb.CustomControls");
@@ -156,6 +195,14 @@ public sealed class SampleComponentAcceptanceTests
         MethodInfo register = factoriesType.GetMethod("Register", BindingFlags.Public | BindingFlags.Static)!;
         var registry = CompiledUiRegistry.CreateDefault();
         Assert.That(register.Invoke(null, [registry]), Is.SameAs(registry));
+        int supersededFactoryCalls = 0;
+        registry.UseControlFactory<SupersededButton>("button", _ =>
+        {
+            supersededFactoryCalls++;
+            return new SupersededButton();
+        });
+        Assert.That(register.Invoke(null, [registry]), Is.SameAs(registry),
+            "Register assigns its button factory after the temporary replacement.");
 
         var description = new CompiledUiDescription(
         [
@@ -174,6 +221,8 @@ public sealed class SampleComponentAcceptanceTests
             {
                 ["save-click"] = (_, _) => eventOrder.Add("authored-click")
             }, registry);
+        Assert.That(supersededFactoryCalls, Is.Zero,
+            "The later button registration replaces the earlier factory for every matching node.");
 
         Button save = prepared.Instance.Find<Button>("save")!;
         Button cancel = prepared.Instance.Find<Button>("cancel")!;
@@ -230,5 +279,10 @@ public sealed class SampleComponentAcceptanceTests
     private static void DispatchCustomActivation(UiElement component)
     {
         ((CustomControl)component).DispatchActivated();
+    }
+
+    private sealed class SupersededButton : Button
+    {
+        public SupersededButton() : base(string.Empty) { }
     }
 }

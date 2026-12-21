@@ -60,6 +60,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private readonly ScrollPanel _demoScroll;
     private readonly Dictionary<string, UiElement> _pages = new(StringComparer.Ordinal);
     private PreparedUi? _preparedControlsLifetime;
+    private Label? _rangeSliderReadout;
     private CombinedThemesDialogSample? _openChild;
     private bool _applyingTheme;
     private readonly bool _messageBoxTestProof;
@@ -320,6 +321,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Menu.Dispose();
         foreach (IDisposable binding in _galleryBindings) binding.Dispose();
         _galleryBindings.Clear();
+        _rangeSliderReadout = null;
         Root.Dispose();
         _preparedControlsLifetime?.Dispose();
         _preparedControlsLifetime = null;
@@ -340,6 +342,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
                 catch (Exception error) { cleanupFailure = Combine(cleanupFailure, error); }
             }
             _galleryBindings.Clear();
+            _rangeSliderReadout = null;
             try { Root.Dispose(); }
             catch (Exception error) { cleanupFailure = cleanupFailure is null ? error : new AggregateException(cleanupFailure, error); }
             try { _preparedControlsLifetime?.Dispose(); }
@@ -418,14 +421,14 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private void AttachGallerySamples(UiInstance instance)
     {
         var model = new GalleryBindingModel();
-        TextBox text = instance.Find<TextBox>("gallery-binding-text") ?? throw new InvalidDataException("The binding TextBox is missing.");
-        CheckBox check = instance.Find<CheckBox>("gallery-binding-check") ?? throw new InvalidDataException("The binding CheckBox is missing.");
-        Label readout = instance.Find<Label>("gallery-binding-readout") ?? throw new InvalidDataException("The binding Label is missing.");
-        Button update = instance.Find<Button>("gallery-binding-update") ?? throw new InvalidDataException("The binding Button is missing.");
-        Label buttonWitness = instance.Find<Label>("gallery-button-label") ?? throw new InvalidDataException("The gallery Button witness Label is missing.");
-        Button galleryButton = instance.Find<Button>("gallery-button") ?? throw new InvalidDataException("The gallery Button is missing.");
-        Rating rating = instance.Find<Rating>("gallery-rating") ?? throw new InvalidDataException("The gallery Rating is missing.");
-        Label ratingValue = instance.Find<Label>("gallery-rating-value") ?? throw new InvalidDataException("The gallery Rating readout is missing.");
+        TextBox text = instance.GetControl<TextBox>("gallery-binding-text");
+        CheckBox check = instance.GetControl<CheckBox>("gallery-binding-check");
+        Label readout = instance.GetControl<Label>("gallery-binding-readout");
+        Button update = instance.GetControl<Button>("gallery-binding-update");
+        Label buttonWitness = instance.GetControl<Label>("gallery-button-label");
+        Button galleryButton = instance.GetControl<Button>("gallery-button");
+        Rating rating = instance.GetControl<Rating>("gallery-rating");
+        Label ratingValue = instance.GetControl<Label>("gallery-rating-value");
         galleryButton.Click += (_, _) => buttonWitness.Text = "Applied";
         rating.ValueChanged += (_, args) => ratingValue.Text = $"{args.Value} of {rating.Maximum}";
         _splitButton = instance.Find<SplitButton>("gallery-split-save") ?? throw new InvalidDataException("The gallery SplitButton is missing.");
@@ -457,23 +460,23 @@ internal sealed class CombinedThemesFormSample : IDisposable
             source => source.Readout, (target, value) => target.Text = value));
         update.Click += (_, _) => { model.Text = "From model"; model.Checked = true; };
 
-        DatePicker maskedDate = Required<DatePicker>(instance, "gallery-date-masked");
+        DatePicker maskedDate = instance.GetControl<DatePicker>("gallery-date-masked");
         TextBox maskedDateEditor = maskedDate.Children.OfType<TextBox>().Single();
         maskedDateEditor.Id = "gallery-date-masked-editor";
-        Label committedDate = Required<Label>(instance, "gallery-date-masked-committed");
+        Label committedDate = instance.GetControl<Label>("gallery-date-masked-committed");
         maskedDate.SelectionChanged += (_, args) =>
             committedDate.Text = $"Committed date: {args.NewDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "<none>"}";
 
-        TimePicker maskedTime = Required<TimePicker>(instance, "gallery-time-masked");
+        TimePicker maskedTime = instance.GetControl<TimePicker>("gallery-time-masked");
         TextBox maskedTimeEditor = maskedTime.Children.OfType<TextBox>().Single();
         maskedTimeEditor.Id = "gallery-time-masked-editor";
-        Label committedTime = Required<Label>(instance, "gallery-time-masked-committed");
+        Label committedTime = instance.GetControl<Label>("gallery-time-masked-committed");
         maskedTime.SelectionChanged += (_, args) =>
             committedTime.Text = $"Committed time: {args.NewTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}";
 
-        ColourField colourField = Required<ColourField>(instance, "gallery-colour-field");
+        ColourField colourField = instance.GetControl<ColourField>("gallery-colour-field");
         colourField.Editor.Id = "gallery-colour-field-editor";
-        Label swatchReadout = Required<Label>(instance, "gallery-colour-field-swatch");
+        Label swatchReadout = instance.GetControl<Label>("gallery-colour-field-swatch");
         void UpdateSwatchReadout()
         {
             colourField.Swatch.LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? background);
@@ -544,7 +547,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
         ScrollPanel ScrollPanel, ScrollPanel DemoScroll, Expander Expander, Dictionary<string, UiElement> Pages)
         PrepareAuthoredControls(CompiledUiDescription description)
     {
-        UiInstance? galleryInstance = null;
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["open-dialog"] = (_, _) =>
@@ -569,7 +571,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
             ["range-slider-readout"] = (_, args) =>
             {
                 if (args is RangeSliderSelectionChangedEventArgs selection &&
-                    galleryInstance?.Find<Label>("gallery-range-slider-readout") is { } readout)
+                    _rangeSliderReadout is { IsDisposed: false } readout)
                     readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
             }
         };
@@ -578,38 +580,38 @@ internal sealed class CombinedThemesFormSample : IDisposable
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, description, handlers);
             UiInstance instance = prepared.Instance;
-            galleryInstance = instance;
-            ToolBar toolbar = Required<ToolBar>(instance, "combined-toolbar");
-            ScrollPanel scrollPanel = Required<ScrollPanel>(instance, "combined-scroll-panel");
-            _ = Required<UiElement>(instance, "combined-preview");
-            Required<TabView>(instance, "combined-tabs");
-            Expander expander = Required<Expander>(instance, "gallery-expander");
+            ToolBar toolbar = instance.GetControl<ToolBar>("combined-toolbar");
+            _rangeSliderReadout = instance.GetControl<Label>("gallery-range-slider-readout");
+            ScrollPanel scrollPanel = instance.GetControl<ScrollPanel>("combined-scroll-panel");
+            _ = instance.GetControl<UiElement>("combined-preview");
+            instance.GetControl<TabView>("combined-tabs");
+            Expander expander = instance.GetControl<Expander>("gallery-expander");
             expander.HeaderButton.Id = "gallery-expander-header";
-            Button openDialog = Required<Button>(instance, "open-dialog-button");
-            Button counter = Required<Button>(instance, "gallery-counter");
-            Button disableScroll = Required<Button>(instance, "scrollbar-button");
-            Button helpHeader = Required<Button>(instance, "combined-help");
-            Button fileHeader = Required<Button>(instance, "combined-file-header");
-            StatusBar statusBar = Required<StatusBar>(instance, "combined-status-bar");
+            Button openDialog = instance.GetControl<Button>("open-dialog-button");
+            Button counter = instance.GetControl<Button>("gallery-counter");
+            Button disableScroll = instance.GetControl<Button>("scrollbar-button");
+            Button helpHeader = instance.GetControl<Button>("combined-help");
+            Button fileHeader = instance.GetControl<Button>("combined-file-header");
+            StatusBar statusBar = instance.GetControl<StatusBar>("combined-status-bar");
             StatusBarPanel statusPanel = statusBar.Panels.Single();
             Label status = statusBar.Children.OfType<Label>().Single();
             status.Id = "combined-status";
-            Label themeReadout = Required<Label>(instance, "combined-theme-readout");
-            Label previewTitle = Required<Label>(instance, "gallery-preview-title");
-            TextBox search = Required<TextBox>(instance, "gallery-control-search");
-            TreeView navigator = Required<TreeView>(instance, "gallery-control-tree");
+            Label themeReadout = instance.GetControl<Label>("combined-theme-readout");
+            Label previewTitle = instance.GetControl<Label>("gallery-preview-title");
+            TextBox search = instance.GetControl<TextBox>("gallery-control-search");
+            TreeView navigator = instance.GetControl<TreeView>("gallery-control-tree");
             navigator.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            TreeView previewTree = Required<TreeView>(instance, "gallery-tree");
+            TreeView previewTree = instance.GetControl<TreeView>("gallery-tree");
             previewTree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            DropDownList themeSelect = Required<DropDownList>(instance, "gallery-theme-select");
-            ScrollPanel demoScroll = Required<ScrollPanel>(instance, "gallery-scroll");
+            DropDownList themeSelect = instance.GetControl<DropDownList>("gallery-theme-select");
+            ScrollPanel demoScroll = instance.GetControl<ScrollPanel>("gallery-scroll");
             demoScroll.VerticalScrollBar.Id = "gallery-scroll-bar";
-            Required<ListBox>(instance, "gallery-list-box");
-            Required<TextEditor>(instance, "gallery-editor-highlighted").Highlighting =
+            instance.GetControl<ListBox>("gallery-list-box");
+            instance.GetControl<TextEditor>("gallery-editor-highlighted").Highlighting =
                 TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp, TextEditorHighlightingPalette.Dark);
             var pages = GalleryEntries.ToDictionary(entry => entry.Key,
-                entry => Required<UiElement>(instance, $"gallery-page-{entry.Key}"), StringComparer.Ordinal);
-            SplitContainer split = Required<SplitContainer>(instance, "gallery-split");
+                entry => instance.GetControl<UiElement>($"gallery-page-{entry.Key}"), StringComparer.Ordinal);
+            SplitContainer split = instance.GetControl<SplitContainer>("gallery-split");
             split.FirstPane.AddClass("combined-gallery-pane");
             split.SecondPane.AddClass("combined-gallery-pane");
             AttachGallerySamples(instance);
@@ -620,6 +622,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         }
         catch (Exception failure)
         {
+            _rangeSliderReadout = null;
             Exception? cleanupFailure = null;
             foreach (IDisposable binding in _galleryBindings)
             {
@@ -634,9 +637,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
             throw;
         }
     }
-
-    private static T Required<T>(UiInstance instance, string id) where T : UiElement =>
-        instance.Find<T>(id) ?? throw new InvalidDataException($"The authored Gallery control '{id}' is missing or has the wrong type.");
 }
 
 internal sealed class CombinedThemesDialogSample : IDisposable
@@ -661,9 +661,9 @@ internal sealed class CombinedThemesDialogSample : IDisposable
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, description);
             UiInstance instance = prepared.Instance;
-            _text = Required<TextBox>(instance, "gallery-dialog-text");
-            _accept = Required<Button>(instance, "gallery-dialog-accept");
-            _cancel = Required<Button>(instance, "gallery-dialog-cancel");
+            _text = instance.GetControl<TextBox>("gallery-dialog-text");
+            _accept = instance.GetControl<Button>("gallery-dialog-accept");
+            _cancel = instance.GetControl<Button>("gallery-dialog-cancel");
             Root.SetStyleSheets([prepared.StyleSheet]);
             Root.SetThemeStyleSheets([initialTheme]);
             Root.AddChild(instance);
@@ -692,9 +692,6 @@ internal sealed class CombinedThemesDialogSample : IDisposable
             ?? throw new InvalidOperationException($"The Gallery dialog resource '{resourceName}' is missing.");
         return CompiledUiCodec.Read(stream);
     }
-
-    private static T Required<T>(UiInstance instance, string id) where T : UiElement =>
-        instance.Find<T>(id) ?? throw new InvalidDataException($"The authored Gallery dialog control '{id}' is missing or has the wrong type.");
 
     internal bool AcceptingInput => Outcome is null && !_closing;
     internal void BeginClosing() => _closing = true;

@@ -62,7 +62,7 @@ public readonly struct UiTextDraftResult
 }
 
 /// <summary>Owns one staged TextBox binding. Disposing it never commits the draft.</summary>
-/// <remarks>All operations are confined to the creating thread. Model updates refresh a clean draft; while dirty they set <see cref="HasConflict"/> and leave the draft intact until commit or cancel.</remarks>
+/// <remarks>All operations are confined to the creating thread. A raw model change sets <see cref="HasConflict"/> while preserving a dirty draft. The conflict clears if the model returns to its last accepted raw value.</remarks>
 public sealed class UiTextDraftBinding : IDisposable
 {
     private readonly int _threadId = Environment.CurrentManagedThreadId;
@@ -316,7 +316,14 @@ public sealed class UiTextDraftBinding : IDisposable
         string rawValue = ReadRawModelValue(source, target, draftRevision, modelRevision);
         if (!IsCurrent(draftRevision, modelRevision)) return;
         bool valueChanged = !StringComparer.Ordinal.Equals(rawValue, _acceptedRawValue);
-        if (!valueChanged) return;
+        if (!valueChanged)
+        {
+            if (!HasConflict) return;
+            _modelRevision++;
+            HasConflict = false;
+            PublishState();
+            return;
+        }
         modelRevision = ++_modelRevision;
         if (_isDirty || HasConflict)
         {

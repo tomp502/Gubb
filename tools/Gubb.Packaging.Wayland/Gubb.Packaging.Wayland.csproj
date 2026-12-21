@@ -26,7 +26,6 @@
     <ProjectReference Include="../../src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
-    <ProjectReference Include="../../src/Gubb.Shortcuts/Gubb.Shortcuts.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Settings/Gubb.Settings.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" />
 

@@ -309,10 +309,8 @@ public partial class DataGrid
         _preparedMetricStyleRegionRequired = false;
     }
 
-    private void ReapplyAllocatedHeight() => ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight);
-
     private void ApplyAllocatedHeight(double allocatedHeight, double statusHeight, Control? focusedControl = null,
-        bool updateRows = true)
+        bool updateRows = true, RowState? preserveDraftRow = null)
     {
         double actualStatusHeight = Math.Min(statusHeight, allocatedHeight);
         LayoutLength statusLength = LayoutLength.Pixels(actualStatusHeight);
@@ -333,6 +331,8 @@ public partial class DataGrid
         double headerHeight = showHeader ? LayoutMetrics.HeaderHeight : 0;
         double rowsHeight = Math.Max(0, viewportHeight - headerHeight);
 
+        KeepRejectedDraftVisible(preserveDraftRow, rowsHeight);
+
         SetLayoutValue(_horizontalScrollBar, LayoutProperties.Height, LayoutLength.Pixels(horizontalBarHeight));
         SetLayoutValue(_header, LayoutProperties.Display, showHeader ? LayoutDisplay.Flex : LayoutDisplay.None);
         SetLayoutValue(_headerGutter, LayoutProperties.Height, LayoutLength.Pixels(headerHeight));
@@ -347,6 +347,26 @@ public partial class DataGrid
         SetLayoutValue(_horizontalBarFrame, LayoutProperties.Height, LayoutLength.Pixels(horizontalBarHeight));
         _rowsViewportHeight = rowsHeight;
         if (updateRows) UpdateRealisedRows(pinnedControl: focusedControl);
+    }
+
+    private void KeepRejectedDraftVisible(RowState? row, double nextRowsHeight)
+    {
+        if (row is null || _draftCell is not { } draft || !ReferenceEquals(draft.Row, row) ||
+            !_hasLayoutAllocation || _rowsViewportHeight <= 0) return;
+
+        int rowIndex = IndexOf(row);
+        if (rowIndex < 0) return;
+
+        double rowTop = rowIndex * LayoutMetrics.RowHeight;
+        double rowBottom = rowTop + LayoutMetrics.RowHeight;
+        double currentOffset = _rowsViewport.ScrollOffsetForLayout;
+        if (rowTop < currentOffset || rowBottom > currentOffset + _rowsViewportHeight) return;
+        if (rowBottom <= currentOffset + nextRowsHeight) return;
+
+        double nextOffset = rowBottom - nextRowsHeight;
+        if (nextRowsHeight < LayoutMetrics.RowHeight) nextOffset = Math.Min(nextOffset, rowTop);
+        double maximumOffset = Math.Max(0, _rows.Count * LayoutMetrics.RowHeight - nextRowsHeight);
+        _rowsViewport.SetScrollOffsetYCandidateForLayout(Math.Clamp(nextOffset, 0, maximumOffset));
     }
 
     private static void SetLayoutValue<T>(UiElement element, StyleProperty<T> property, T value)

@@ -42,9 +42,6 @@
     <Project Path="src/Gubb.Settings/Gubb.Settings.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
-    <Project Path="src/Gubb.Shortcuts/Gubb.Shortcuts.csproj">
-      <BuildType Solution="WaylandDebug|*" Project="Debug" />
-    </Project>
     <Project Path="src/Gubb.UiPilot/Gubb.UiPilot.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>

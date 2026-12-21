@@ -785,22 +785,42 @@ public class UiFileBrowser : UiElement
         bool initial, bool userInitiated, bool historyTraversal, IReadOnlyList<string> extensions, string nameQuery,
         string? previousDirectory, CancellationTokenSource cancellation, CancellationToken token)
     {
+        FilePickerDirectorySnapshot? snapshot;
+        Exception? error = null;
         try
         {
-            FilePickerDirectorySnapshot snapshot = await Task.Run(() => drives
+            snapshot = await Task.Run(() => drives
                 ? FilePickerDirectory.ReadWindowsDrives(token)
                 : FilePickerDirectory.Read(path!, extensions, nameQuery, token, _directoriesOnly), token).ConfigureAwait(false);
-            posts.TryPost(() => CompleteNavigation(generation, cancellation, snapshot, null, drives, driveAttempt,
-                extensions, nameQuery, initial, historyTraversal, userInitiated, previousDirectory));
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception readError)
+        {
+            snapshot = null;
+            error = readError;
+        }
+
+        Action complete = () => CompleteNavigation(generation, cancellation, snapshot, error, drives, driveAttempt,
+            extensions, nameQuery, initial, historyTraversal, userInitiated, previousDirectory);
+        try
+        {
+            await DeliverPostActionAsync(posts, complete, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
-        catch (Exception error)
-        {
-            posts.TryPost(() => CompleteNavigation(generation, cancellation, null, error, drives, driveAttempt,
-                extensions, nameQuery, initial, historyTraversal, userInitiated, previousDirectory));
-        }
     }
 
+    private static async Task DeliverPostActionAsync(UiPostHandle posts, Action action, CancellationToken token)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (posts.TryPost(action)) return;
+            await Task.Delay(TimeSpan.FromMilliseconds(50), token).ConfigureAwait(false);
+        }
+    }
     private void CompleteNavigation(long generation, CancellationTokenSource cancellation,
         FilePickerDirectorySnapshot? snapshot, Exception? error, bool drives, bool driveAttempt,
         IReadOnlyList<string> extensions, string nameQuery, bool initial, bool historyTraversal, bool userInitiated,
@@ -1277,31 +1297,29 @@ public class UiFileBrowser : UiElement
     private async Task RefreshCriteriaAfterDelay(UiPostHandle posts, UiWindow child, NavigationIntent intent,
         long mount, CancellationTokenSource cancellation)
     {
+        CancellationToken token = cancellation.Token;
         try
         {
-            await Task.Delay(140, cancellation.Token).ConfigureAwait(false);
-            if (!posts.TryPost(() =>
-                {
-                    if (!ReferenceEquals(_criteriaRefreshCancellation, cancellation)) return;
-                    if (cancellation.IsCancellationRequested || !IsCurrentMount(mount, child) ||
-                        !ReferenceEquals(_criteriaRefreshIntent, intent))
-                    {
-                        CancelCriteriaRefresh();
-                        return;
-                    }
-                    _criteriaRefreshCancellation = null;
-                    _criteriaRefreshIntent = null;
-                    cancellation.Dispose();
-                    Navigate(intent.Path, intent.Initial, intent.PreserveStatus, intent.UserInitiated,
-                        intent.HistoryTraversal, intent.DriveAttempt, intent.PreserveSelection);
-                }))
+            await Task.Delay(140, token).ConfigureAwait(false);
+            Action refresh = () =>
             {
-                // The owner retires the browser and cancels this token when its post queue closes.
-            }
+                if (!ReferenceEquals(_criteriaRefreshCancellation, cancellation)) return;
+                if (cancellation.IsCancellationRequested || !IsCurrentMount(mount, child) ||
+                    !ReferenceEquals(_criteriaRefreshIntent, intent))
+                {
+                    CancelCriteriaRefresh();
+                    return;
+                }
+                _criteriaRefreshCancellation = null;
+                _criteriaRefreshIntent = null;
+                cancellation.Dispose();
+                Navigate(intent.Path, intent.Initial, intent.PreserveStatus, intent.UserInitiated,
+                    intent.HistoryTraversal, intent.DriveAttempt, intent.PreserveSelection);
+            };
+            await DeliverPostActionAsync(posts, refresh, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
     }
-
     private void CancelCriteriaRefresh(bool clearIntent = true)
     {
         CancellationTokenSource? current = _criteriaRefreshCancellation;

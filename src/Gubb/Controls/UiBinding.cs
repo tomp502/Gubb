@@ -7,7 +7,7 @@ using Gubb.Ui;
 namespace Gubb.Controls;
 
 /// <summary>Creates explicit bindings between controls and notifying C# models.</summary>
-/// <remarks>Connection performs its initial model read and subscribes on the target's owner thread. A returned token removes the subscriptions when disposed. If setup fails, the binding attempts cleanup before throwing or invoking <c>onFault</c>. Later scalar or draft transfer failures do not disconnect an established binding automatically. The callback receives the original exception; it is rethrown when reporting and cleanup succeed, or aggregated with any cleanup or callback exception.</remarks>
+/// <remarks>Connection performs its initial model read and subscribes on the target's owner thread. A returned token removes the subscriptions when disposed. If setup fails, the binding attempts cleanup before throwing or invoking <c>onFault</c>. Later scalar or draft transfer failures do not disconnect an established binding automatically. The callback receives the original exception; it is rethrown when reporting and cleanup succeed, or aggregated with any cleanup or callback exception. For a fixed model, choose the ordinary <c>BindText</c>, <c>BindOneWay</c>, <c>BindTwoWay</c> or control-specific helper and pass its returned token to <c>UiForm.Own</c> for form cleanup. Retain an attachment when its source can change. Generated form helpers call the <c>*Owned</c> overloads to stop an old source from updating a replaced target; application code managing only form cleanup does not need to call those overloads.</remarks>
 public static partial class UiBinding
 {
     /// <summary>Binds a ListBox to the registered template declaration compiled into its host form.</summary>
@@ -115,7 +115,8 @@ public static partial class UiBinding
         where TSource : class, INotifyPropertyChanged =>
         new(source, (model, current) => BindTextOwned(target, model, propertyName, getValue, setValue, current, null));
 
-    /// <summary>Creates an attachment-managed text binding guarded by the current replacement generation.</summary>
+    /// <summary>Connects a text binding under the current owner supplied by generated or attachment code.</summary>
+    /// <remarks>Use <c>BindText</c> for one fixed model. Use <c>BindTextAttachment</c> when the source can change. This helper's owner check prevents an old generated or attachment binding from updating the target after replacement; it does not register form cleanup.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindTextOwned<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, string> getValue, Action<TSource, string> setValue, Func<bool> ownerCurrent)
@@ -124,7 +125,8 @@ public static partial class UiBinding
         return BindTextOwned(target, source, propertyName, getValue, setValue, ownerCurrent, null);
     }
 
-    /// <summary>Creates an attachment-managed text binding with an optional operational fault callback.</summary>
+    /// <summary>Connects a text binding under the current owner and reports operational faults.</summary>
+    /// <remarks>Generated form code and replacement attachments use this overload to report the original error with target and model-member details. Use <c>BindTextAttachment</c> to manage source replacement in application code.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindTextOwned<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, string> getValue, Action<TSource, string> setValue, Func<bool> ownerCurrent,
@@ -172,7 +174,8 @@ public static partial class UiBinding
                 onFault ?? throw new ArgumentNullException(nameof(onFault))),
             static binding => binding is UiTextDraftBinding draft && draft.IsDirty);
 
-    /// <summary>Creates an attachment-managed draft text binding guarded by its replacement generation.</summary>
+    /// <summary>Connects a staged text binding under the current owner supplied by generated or attachment code.</summary>
+    /// <remarks>Use <c>BindDraftText</c> for one fixed model. Use <c>BindDraftTextAttachment</c> when the source can change. This owner check prevents an old generated or attachment binding from applying to a replacement target.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static UiTextDraftBinding BindDraftTextOwned<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, string> getValue, Action<TSource, string> setValue, UiTextDraftPolicy? policy, Func<bool> ownerCurrent)
@@ -181,7 +184,8 @@ public static partial class UiBinding
         return BindDraftTextOwned(target, source, propertyName, getValue, setValue, policy, ownerCurrent, null);
     }
 
-    /// <summary>Creates an attachment-managed draft binding with an optional operational fault callback.</summary>
+    /// <summary>Connects a staged text binding under the current owner and reports operational faults.</summary>
+    /// <remarks>Generated form code and replacement attachments use this overload to report draft commit or model-to-control errors. Use <c>BindDraftTextAttachment</c> to manage source replacement in application code.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static UiTextDraftBinding BindDraftTextOwned<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, string> getValue, Action<TSource, string> setValue, UiTextDraftPolicy? policy,
@@ -219,7 +223,8 @@ public static partial class UiBinding
         where TSource : class, INotifyPropertyChanged =>
         new(source, (model, current) => BindCheckedOwned(target, model, propertyName, getValue, setValue, current, null));
 
-    /// <summary>Creates a checked-state binding guarded by its owning attachment generation.</summary>
+    /// <summary>Connects a checked-state binding under the current owner supplied by generated or attachment code.</summary>
+    /// <remarks>Use <c>BindChecked</c> for one fixed model. Use <c>BindCheckedAttachment</c> when the source can change. This owner check prevents an old generated or attachment binding from updating the control after replacement.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindCheckedOwned<TSource>(CheckBox target, TSource source, string propertyName,
         Func<TSource, bool> getValue, Action<TSource, bool> setValue, Func<bool> ownerCurrent)
@@ -228,7 +233,8 @@ public static partial class UiBinding
         return BindCheckedOwned(target, source, propertyName, getValue, setValue, ownerCurrent, null);
     }
 
-    /// <summary>Creates an attachment-managed checked-state binding with an optional operational fault callback.</summary>
+    /// <summary>Connects a checked-state binding under the current owner and reports operational faults.</summary>
+    /// <remarks>Generated form code and replacement attachments use this overload to report the original checked-state error. Use <c>BindCheckedAttachment</c> to manage source replacement in application code.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindCheckedOwned<TSource>(CheckBox target, TSource source, string propertyName,
         Func<TSource, bool> getValue, Action<TSource, bool> setValue, Func<bool> ownerCurrent,
@@ -256,7 +262,8 @@ public static partial class UiBinding
         return Start(binding, binding.Connect);
     }
 
-    /// <summary>Creates a typed two-way binding whose source can be explicitly replaced and reports operational failures.</summary>
+    /// <summary>Connects a typed two-way binding under the current owner and reports operational faults.</summary>
+    /// <remarks>Generated form code and typed attachments use this overload to report faults with the target and model member. For a fixed source use <c>BindTwoWay</c>; for a replaceable source use <c>BindTwoWayAttachment</c>.</remarks>
     public static UiBindingAttachment<TSource> BindTwoWayAttachment<TTarget, TValue, TSource>(TTarget target,
         UiBindingProperty<TTarget, TValue> targetProperty, TSource source, string propertyName,
         Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Action<UiBindingFault> onFault)
@@ -271,7 +278,8 @@ public static partial class UiBinding
         where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged =>
         new(source, (model, current) => BindTwoWayOwned(target, targetProperty, model, propertyName, getValue, setValue, current, null));
 
-    /// <summary>Creates a typed two-way binding guarded by its owning attachment generation.</summary>
+    /// <summary>Connects a typed two-way binding under the current owner supplied by generated or attachment code.</summary>
+    /// <remarks>For one fixed source use <c>BindTwoWay</c>. For a source that can change use <c>BindTwoWayAttachment</c>. This owner check prevents an old binding from updating the target or model after replacement.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindTwoWayOwned<TTarget, TValue, TSource>(TTarget target,
         UiBindingProperty<TTarget, TValue> targetProperty, TSource source, string propertyName,
@@ -308,10 +316,12 @@ public static partial class UiBinding
         ArgumentNullException.ThrowIfNull(getValue);
         ArgumentNullException.ThrowIfNull(setValue);
         target.VerifyOwnerThread();
-        return new OneWayElementBinding<TTarget, TValue, TSource>(target, source, propertyName, getValue, setValue);
+        var binding = new OneWayElementBinding<TTarget, TValue, TSource>(target, source, propertyName, getValue, setValue);
+        return Start(binding, binding.Connect);
     }
 
-    /// <summary>Creates a typed one-way binding whose source can be explicitly replaced and reports operational failures.</summary>
+    /// <summary>Connects a typed one-way binding under the current owner supplied by generated or attachment code.</summary>
+    /// <remarks>For one fixed source use <c>BindOneWay</c>. For a source that can change use <c>BindOneWayAttachment</c>. This owner check prevents an old binding from updating the target after replacement.</remarks>
     public static UiBindingAttachment<TSource> BindOneWayAttachment<TTarget, TValue, TSource>(TTarget target,
         TSource source, string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue,
         Action<UiBindingFault> onFault)
@@ -334,7 +344,8 @@ public static partial class UiBinding
         return BindOneWayOwned(target, source, propertyName, getValue, setValue, ownerCurrent, null);
     }
 
-    /// <summary>Creates an attachment-managed typed one-way binding with an optional operational fault callback.</summary>
+    /// <summary>Connects a typed one-way binding under the current owner and reports operational faults.</summary>
+    /// <remarks>Generated form code and typed attachments use this overload to report faults with the target and model member. For a fixed source use <c>BindOneWay</c>; for a replaceable source use <c>BindOneWayAttachment</c>.</remarks>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindOneWayOwned<TTarget, TValue, TSource>(TTarget target, TSource source,
         string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue,
@@ -345,7 +356,83 @@ public static partial class UiBinding
         ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue);
         ArgumentNullException.ThrowIfNull(setValue); ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
         var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
-        return new OneWayElementBinding<TTarget, TValue, TSource>(target, source, propertyName, getValue, setValue, ownerCurrent, reporter);
+        var binding = new OneWayElementBinding<TTarget, TValue, TSource>(target, source, propertyName, getValue, setValue, ownerCurrent, reporter);
+        return Start(binding, binding.Connect, reporter);
+    }
+
+    /// <summary>Binds an element's visibility while leaving its CSS display value untouched.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindVisibleOwned<TSource>(UiElement target, TSource source, string propertyName,
+        Func<TSource, bool> getValue, Func<bool> ownerCurrent, Action<UiBindingFault>? onFault)
+        where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(ownerCurrent);
+        var visibilityOwner = new object();
+        IDisposable binding;
+        try
+        {
+            binding = BindOneWayOwned(target, source, propertyName, getValue,
+                (element, visible) => element.SetBindingVisibility(visibilityOwner, visible), ownerCurrent, onFault);
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                if (!target.IsDisposed)
+                    target.ReleaseBindingVisibility(visibilityOwner);
+            }
+            catch (Exception cleanupError)
+            {
+                throw new AggregateException("Visibility binding setup and cleanup both failed.", error, cleanupError);
+            }
+            ExceptionDispatchInfo.Capture(error).Throw();
+            throw;
+        }
+
+        return new OwnedVisibilityBinding(target, visibilityOwner, binding);
+    }
+
+    private sealed class OwnedVisibilityBinding(UiElement target, object visibilityOwner, IDisposable binding) : IDisposable
+    {
+        private readonly int _threadId = Environment.CurrentManagedThreadId;
+        private UiElement? _target = target;
+        private IDisposable? _binding = binding;
+
+        public void Dispose()
+        {
+            if (Environment.CurrentManagedThreadId != _threadId)
+                throw new InvalidOperationException("A visibility binding can only be disposed on its creating thread.");
+            IDisposable? currentBinding = _binding;
+            if (currentBinding is null) return;
+            _binding = null;
+            UiElement? currentTarget = _target;
+            _target = null;
+
+            List<Exception>? errors = null;
+            try
+            {
+                currentBinding.Dispose();
+            }
+            catch (Exception error)
+            {
+                (errors ??= []).Add(error);
+            }
+            if (currentTarget is not null && !currentTarget.IsDisposed)
+            {
+                try
+                {
+                    currentTarget.ReleaseBindingVisibility(visibilityOwner);
+                }
+                catch (Exception error)
+                {
+                    (errors ??= []).Add(error);
+                }
+            }
+
+            if (errors is { Count: 1 }) ExceptionDispatchInfo.Capture(errors[0]).Throw();
+            if (errors is { Count: > 1 }) throw new AggregateException("Visibility binding retirement failed.", errors);
+        }
     }
     private static IDisposable Start(IDisposable binding, Action connect, UiBindingFaultReporter? reporter = null)
     {

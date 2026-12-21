@@ -305,8 +305,7 @@ public class Button : Control
         if (!RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress)) return;
 
         ControlCoordinator.MenuInputState releasedState = coordinator.CaptureMenuInputState();
-        if (!coordinator.SetActivePathGuarded(null, () => coordinator.IsMenuInputStateCurrent(releasedState)) ||
-            !coordinator.IsMenuInputStateCurrent(releasedState)) return;
+        if (!coordinator.SetActivePathGuarded(null, () => coordinator.IsMenuInputStateCurrent(releasedState))) return;
         bool dispatch = activate && disableStamp?.IsCurrent == true &&
             coordinator.IsCurrentMenuBarPressDispatch(this, retiredPress, attachmentVersion);
         if (inputOwner == ControlCoordinator.InputOwner.Mouse)
@@ -574,10 +573,6 @@ public class Button : Control
     internal bool IsOwnedButtonPressCurrent(long identity) => _ownedButtonPressIdentity != identity ||
         _ownedButtonPressOwner is { } owner && _ownedButtonPressReceipt is { } receipt &&
         owner.IsOwnedButtonPressCurrent(this, identity, receipt);
-    internal bool IsOwnedButtonPressCurrent(long identity, object expectedReceipt) =>
-        _ownedButtonPressIdentity == identity && _ownedButtonPressOwner is { } owner &&
-        _ownedButtonPressReceipt is { } receipt && ReferenceEquals(receipt, expectedReceipt) &&
-        owner.IsOwnedButtonPressCurrent(this, identity, receipt);
     internal void ClearOwnedButtonPress(long identity)
     {
         VerifyOwnerThread();
@@ -703,8 +698,7 @@ public class Button : Control
                     : SpaceFocusCurrent()) && IsCollectionActivationAllowed;
             bool activate = ActivationEligible();
             bool RetiredPathCurrent() => RetiredPressCurrent();
-            bool pathCurrent = !root.IsDisposedForOwner && root.SetActivePathGuarded(null, RetiredPathCurrent) &&
-                RetiredPathCurrent();
+            bool pathCurrent = !root.IsDisposedForOwner && root.SetActivePathGuarded(null, RetiredPathCurrent);
             bool ActivationCurrent() => pathCurrent && ActivationEligible() &&
                 CanContinueInputPress(identity, retiredRootStamp,
                     new(root.InputRevisionForOwner, root.KeyboardFocusRevisionForOwner));
@@ -786,8 +780,7 @@ public class Button : Control
     internal bool TryRetireOwnedInputPressForOwner(long identity, object expectedReceipt)
     {
         VerifyOwnerThread();
-        if (!IsInputPressActive(identity) || IsInputPressCompletionConsumed(identity) ||
-            _ownedButtonPressIdentity != identity || !ReferenceEquals(_ownedButtonPressReceipt, expectedReceipt)) return false;
+        if (_ownedButtonPressIdentity != identity || !ReferenceEquals(_ownedButtonPressReceipt, expectedReceipt)) return false;
         if (!TryRetireAndConsumeInputPress(identity)) return false;
         ClearOwnedButtonPressBinding(identity, clearOwnerState: false);
         return true;
@@ -875,14 +868,14 @@ public class Button : Control
     private void UpdateInputPressCore(long identity, bool pressed, ControlCoordinator root)
     {
         VerifyOwnerThread();
-        if (!IsInputPressActive(identity) || !CanUpdateInputPress(identity)) return;
+        if (!IsInputPressActive(identity)) return;
         if (pressed)
         {
             root.RunInputStateMutation(Press);
             if (IsInputPressActive(identity) && _ownedButtonPressIdentity == identity &&
                 _ownedButtonPressOwner is { } owner && _ownedButtonPressReceipt is { } receipt)
             {
-                if (owner.IsOwnedButtonPressCurrent(this, identity, receipt) && IsInputPressActive(identity) &&
+                if (IsOwnedButtonPressCurrent(identity) && IsInputPressActive(identity) &&
                     _ownedButtonPressIdentity == identity && ReferenceEquals(_ownedButtonPressReceipt, receipt))
                     owner.NotifyOwnedButtonPressStarted(this, identity, receipt);
             }
@@ -905,10 +898,6 @@ public class Button : Control
         // The owner callback may have replaced this press on the same Button.
         if (HasInputPressIdentity(identity)) EndInputPress(identity);
     }
-
-    internal override bool CanUpdateInputPress(long identity) =>
-        _ownedButtonPressIdentity != identity || _ownedButtonPressOwner is { } owner &&
-        _ownedButtonPressReceipt is { } receipt && owner.IsOwnedButtonPressCurrent(this, identity, receipt);
 
     internal override void ClearInputPressAppearance(ControlCoordinator root) =>
         root.RunInputStateMutation(() => SetInputPressAppearance(false));

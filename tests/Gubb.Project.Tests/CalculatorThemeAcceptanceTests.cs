@@ -120,7 +120,7 @@ public sealed class CalculatorThemeAcceptanceTests
             ("equals", "button", "=", "equals")
         ];
 
-        foreach ((int width, int height) in new[] { (420, 500), (560, 620) })
+        foreach ((int width, int height) in new[] { (420, 500), (320, 432), (560, 620) })
         foreach ((string _, StyleSheet theme) in ThemeCases)
         {
             using var html = CalculatorFixture.Open("html", UiSystemAppearance.Light, width, height);
@@ -154,6 +154,21 @@ public sealed class CalculatorThemeAcceptanceTests
                     Assert.That(candidateVisual, Is.EqualTo(htmlVisual),
                         $"Captured text, drawing, decoration, clip or geometry differs for #{htmlElement.Id ?? "calculator"} in {theme} at {width}x{height}.");
             }
+
+            if ((width, height) is (420, 500) or (320, 432))
+            {
+                Assert.That(candidate.Root.TryGetLayoutBounds(candidate.Display, out var displayBox), Is.True);
+                double totalKeyHeight = 0;
+                foreach (Button button in candidate.Buttons)
+                {
+                    Assert.That(candidate.Root.TryGetLayoutBounds(button, out var keyBox), Is.True);
+                    totalKeyHeight += keyBox.BorderBox.Height;
+                }
+                double averageKeyHeight = totalKeyHeight / candidate.Buttons.Count;
+                double displayHeight = displayBox.BorderBox.Height;
+                Assert.That(displayHeight / averageKeyHeight, Is.InRange(1.5, 2.0),
+                    $"The display should occupy about one and a half to two key rows at {width}x{height}.");
+            }
         }
 
         using var htmlInput = CalculatorFixture.Open("html", UiSystemAppearance.Light);
@@ -178,6 +193,18 @@ public sealed class CalculatorThemeAcceptanceTests
 
         foreach (CalculatorFixture fixture in new[] { htmlInput, candidateInput })
         {
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Escape, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('7', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('*', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('1', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('2', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Enter, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Is.EqualTo("84"));
+            PaintFresh(fixture.Window, fixture.Captures);
+        }
+
+        foreach (CalculatorFixture fixture in new[] { htmlInput, candidateInput })
+        {
             foreach (char digit in "12345678901234567")
                 Assert.That(fixture.Window.DispatchCharacterShortcut(digit, UiKeyModifiers.None, repeat: false), Is.True);
             Assert.That(fixture.Display.Text, Has.Length.EqualTo(17));
@@ -191,7 +218,46 @@ public sealed class CalculatorThemeAcceptanceTests
             PaintFresh(fixture.Window, fixture.Captures);
             Assert.That(fixture.Captures.Get(fixture.Display).Drawing, Is.TypeOf<LabelDrawing>());
             Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(16d));
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.F9, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Is.EqualTo("-1234567890123456789012345"));
+            PaintFresh(fixture.Window, fixture.Captures);
+            Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(16d));
         }
+
+        foreach (CalculatorFixture fixture in new[] { htmlInput, candidateInput })
+        {
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Escape, UiKeyModifiers.None, repeat: false), Is.True);
+            foreach (char digit in "123456789")
+                Assert.That(fixture.Window.DispatchCharacterShortcut(digit, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.F9, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Is.EqualTo("-123456789"));
+            PaintFresh(fixture.Window, fixture.Captures);
+            Assert.That(fixture.Captures.Get(fixture.Display).Drawing, Is.TypeOf<LabelDrawing>());
+            Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(28d));
+
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Escape, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('1', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('2', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('.', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('5', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Backspace, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('3', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Is.EqualTo("12.3"));
+
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Escape, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('7', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('/', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('0', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Enter, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Is.EqualTo("Error"));
+            Assert.That(fixture.Window.DispatchCharacterShortcut('9', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Is.EqualTo("9"), "A new digit must recover from an error in every route.");
+            PaintFresh(fixture.Window, fixture.Captures);
+            Assert.That(fixture.Captures.Get(fixture.Display).Drawing, Is.TypeOf<LabelDrawing>());
+        }
+
+        Assert.That(htmlInput.Captures.Get(htmlInput.Display).Drawing,
+            Is.EqualTo(candidateInput.Captures.Get(candidateInput.Display).Drawing), "The recovered display must match across authoring routes.");
     }
 
     private static void AssertCalculatorDefinition(CalculatorFixture fixture,

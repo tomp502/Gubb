@@ -120,9 +120,9 @@ internal sealed record ListViewCompiledModel(ListViewCompiledColumn[] Columns, s
 
 public partial class ListView
 {
-    internal sealed record CompiledCapture(ListView View, UiElement Viewport, ScrollBar HorizontalBar, UiElement Content, ListViewRow Header,
-        ListViewRow EmptyRow, ListViewItem[] Items, ListViewRow[] Rows, string[][] Cells, ListViewColumn[] Columns,
-        ListViewItem? SelectedItem, ListViewItem[] SelectedItems, int? ExpectedParentIndex);
+    internal sealed record CompiledCapture(ListView View, ListViewCompiledModel Model, UiElement Viewport, ScrollBar HorizontalBar,
+        UiElement Content, ListViewRow Header, ListViewRow EmptyRow, ListViewItem[] Items, ListViewRow[] Rows,
+        ListViewColumn[] Columns, ListViewItem? SelectedItem, ListViewItem[] SelectedItems, int? ExpectedParentIndex);
 
     internal static ListView CreateCompiled(ListViewCompiledModel model)
     {
@@ -132,13 +132,13 @@ public partial class ListView
         return view;
     }
 
-    internal CompiledCapture CaptureCompiledState(int? expectedParentIndex)
+    internal CompiledCapture CaptureCompiledState(ListViewCompiledModel model, int? expectedParentIndex)
     {
         VerifyOwnerThread();
         ListViewItem[] items = _items.ToArray();
-        return new(this, _viewport, _horizontalScrollBar, _content, _header, _emptyRow, items,
+        return new(this, model, _viewport, _horizontalScrollBar, _content, _header, _emptyRow, items,
             items.Select(item => _rows.GetValueOrDefault(item) ?? throw new InvalidDataException("A ListView item has no generated row.")).ToArray(),
-            items.Select(item => item.CopyCells()).ToArray(), _columns.ToArray(), _selectedItem, (ListViewItem[])_selectedItems.Clone(), expectedParentIndex);
+            _columns.ToArray(), _selectedItem, (ListViewItem[])_selectedItems.Clone(), expectedParentIndex);
     }
 
     internal bool HasCompiledDefaultOuter()
@@ -149,20 +149,9 @@ public partial class ListView
             InternalChildren.Count == 2 && ReferenceEquals(InternalChildren[0], _viewport) && ReferenceEquals(InternalChildren[1], _horizontalScrollBar);
     }
 
-    internal void VerifyCompiledModel(string json)
+    internal bool CompiledTupleMatches(CompiledCapture capture, bool? isEnabled = null, bool? isTabStop = null)
     {
-        ListViewCompiledModel model = ListViewCompiledModel.Parse(json);
-        ListViewItem[] expectedSelection = model.SelectedIndex is int selected && selected < _items.Count ? [_items[selected]] : [];
-        if (_items.Any(item => item.RawIsChecked) || _columns.Count != model.Columns.Length || _items.Count != model.Rows.Length ||
-            model.Columns.Where((column, index) => _columns[index].Caption != column.Caption || _columns[index].Width != column.Width).Any() ||
-            model.Rows.Where((row, index) => !_items[index].CopyCells().SequenceEqual(row, StringComparer.Ordinal)).Any() ||
-            !_selectedItems.SequenceEqual(expectedSelection, ReferenceEqualityComparer.Instance))
-            throw new InvalidDataException("The ListView model setter must describe the already constructed ListView tuple.");
-    }
-
-    internal bool CompiledTupleMatches(CompiledCapture capture, ListViewCompiledModel model,
-        bool? isEnabled = null, bool? isTabStop = null)
-    {
+        ListViewCompiledModel model = capture.Model;
         if (IsDisposed || OwnerThreadId.HasValue || isEnabled is bool expectedEnabled && IsEnabled != expectedEnabled ||
             isTabStop is bool expectedTabStop && IsTabStop != expectedTabStop || _items.Any(item => item.RawIsChecked) || !ReferenceEquals(capture.View, this) ||
             _viewport.IsDisposed || _horizontalScrollBar.IsDisposed || _content.IsDisposed || _header.IsDisposed || _emptyRow.IsDisposed ||
@@ -190,15 +179,18 @@ public partial class ListView
         for (int i = 0; i < capture.Items.Length; i++)
         {
             ListViewItem item = capture.Items[i]; ListViewRow row = capture.Rows[i];
+            string[] expectedCells = model.Rows[i];
             if (item.RawListView != this || !_rows.TryGetValue(item, out ListViewRow? currentRow) || !ReferenceEquals(currentRow, row) ||
                 !ReferenceEquals(row.Owner, this) || !ReferenceEquals(row.Item, item) || !ReferenceEquals(row.Parent, _content) ||
-                !item.CopyCells().SequenceEqual(model.Rows[i], StringComparer.Ordinal) || !capture.Cells[i].SequenceEqual(model.Rows[i], StringComparer.Ordinal)) return false;
+                item.CellCount != expectedCells.Length) return false;
+            for (int cellIndex = 0; cellIndex < expectedCells.Length; cellIndex++)
+                if (!string.Equals(item.Cell(cellIndex), expectedCells[cellIndex], StringComparison.Ordinal)) return false;
         }
         return CompiledScaffoldMatches(_viewport, _horizontalScrollBar, _content, _header, _emptyRow, capture.Rows, capture.Items.Length == 0, _columnWidths.Total,
             model.SelectedIndex ?? (capture.Rows.Length == 0 ? null : 0), isEnabled ?? IsEnabled, isTabStop ?? IsTabStop);
     }
 
-    internal bool CompiledStateMatches(CompiledCapture capture, ListViewCompiledModel model, string? authoredId,
+    internal bool CompiledStateMatches(CompiledCapture capture, string? authoredId,
         IReadOnlyList<string> authoredClasses, IReadOnlyList<object> authoredInlineStyles,
         int? expectedParentIndex, UiElement? expectedParent, bool? isEnabled, bool? isTabStop)
     {
@@ -206,7 +198,7 @@ public partial class ListView
             !ReferenceEquals(Parent, expectedParent) || capture.ExpectedParentIndex != expectedParentIndex ||
             Tag != "div" || Id != authoredId || authoredClasses.Any(@class => !Classes.Contains(@class, StringComparer.Ordinal)) ||
             !InlineStyle.Declarations.SequenceEqual(authoredInlineStyles, ReferenceEqualityComparer.Instance) ||
-            !CompiledTupleMatches(capture, model, isEnabled, isTabStop))
+            !CompiledTupleMatches(capture, isEnabled, isTabStop))
             return false;
         return true;
     }

@@ -28,6 +28,32 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_repeated_down_moves_selection_and_focus_through_current_rows()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 4).Select(row => (IReadOnlyList<string>)[$"row {row}"]));
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        coordinator.Update(new LogicalBounds(0, 0, 600, 320));
+        Assert.That(grid.SelectCell(0, 0), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Control focusedCell = grid.GetFocusCellTarget(0, 0)!;
+        Assert.That(coordinator.SetKeyboardTarget(focusedCell), Is.True);
+
+        foreach (int expectedRow in new[] { 1, 2, 3 })
+        {
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: expectedRow != 1,
+                shift: false, control: false, alt: false, super: false, shortcut: false), Is.True);
+            Assert.That(grid.SelectedCell, Is.EqualTo((expectedRow, 0)));
+            focusedCell = grid.GetFocusCellTarget(expectedRow, 0)!;
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(focusedCell));
+            Assert.That(coordinator.HasDataGridFocus, Is.True);
+        }
+    }
+
+    [Test]
     public void DataGrid_realises_rows_after_its_final_flex_slot_is_allocated()
     {
         var root = new UiRoot();
@@ -2271,6 +2297,55 @@ public sealed class GridToolbarKeyboardCoverageTests
         double lineHeight = fontSize * 1.2;
         return new PreparedTextLayout(fontSize, availableWidth, lineHeight,
             [new PreparedTextLine(fontSize * 0.8, glyphs, lineHeight)]);
+    }
+
+    [Test]
+    public void DataGrid_rejected_last_visible_draft_stays_visible_when_validation_band_opens()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Note", 120)],
+            Enumerable.Range(0, 100).Select(index => (IReadOnlyList<string>)[$"note-{index}"]));
+        grid.SetAllocatedHeight(320);
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        LogicalBounds viewport = new(0, 0, 600, 320);
+        coordinator.Update(viewport);
+
+        grid.TestingRowsViewport.ScrollTo(double.MaxValue);
+        coordinator.Update(viewport);
+        int lastRow = 99;
+        Assert.That(grid.SelectCell(lastRow, 0, beginEdit: true), Is.True);
+        TextBox editor = grid.GetFocusCellEditor(lastRow, 0)!;
+        editor.Text = "correct this note";
+        grid.CellValidating += (_, args) => args.Reject("Keep editing.");
+
+        double priorOffset = grid.TestingVerticalOffset;
+        double priorRowsHeight = Bounds(grid.TestingRowsViewport).Height;
+        Assert.That(grid.TryCommitEdit(), Is.False);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.HasPendingEdit, Is.True);
+        Assert.That(grid.GetCellText(lastRow, 0), Is.EqualTo("note-99"));
+        Assert.That(grid.TestingDraftText, Is.EqualTo("correct this note"));
+        Assert.That(Bounds(grid.TestingRowsViewport).Height, Is.LessThan(priorRowsHeight));
+        Assert.That(grid.TestingVerticalOffset, Is.GreaterThan(priorOffset));
+        Assert.That(grid.TryGetTestingRowElement(lastRow, out UiElement? row, out _), Is.True);
+        LogicalBounds rowBounds = Bounds(row!);
+        LogicalBounds viewportBounds = Bounds(grid.TestingRowsViewport);
+        Assert.That(rowBounds.Y, Is.GreaterThanOrEqualTo(viewportBounds.Y));
+        Assert.That(rowBounds.Y + rowBounds.Height,
+            Is.LessThanOrEqualTo(viewportBounds.Y + viewportBounds.Height).Within(0.01));
+
+        double visibleOffset = grid.TestingVerticalOffset;
+        Assert.That(grid.TryCommitEdit(), Is.False);
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(visibleOffset));
+
+        LogicalBounds Bounds(UiElement element)
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(element, out LogicalBounds bounds, out _), Is.True);
+            return bounds;
+        }
     }
 
     [Test]

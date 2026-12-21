@@ -239,6 +239,66 @@ public sealed class CssCustomPropertyCoverageTests
         Assert.That(resolver.GetEffective(child, StyleProperties.Color), Is.EqualTo(new RgbColor(255, 0, 0)));
     }
 
+    [TestCase(32, true)]
+    [TestCase(33, false)]
+    public void Custom_property_reference_depth_has_a_32_level_boundary(int referenceCount, bool expectedValid)
+    {
+        var root = new UiRoot();
+        var target = Element("target");
+        root.AddChild(target);
+
+        var declarations = new List<object>
+        {
+            Custom($"--v{referenceCount - 1}", "#123456")
+        };
+        for (int index = referenceCount - 2; index >= 0; index--)
+            declarations.Add(Custom($"--v{index}", $"var(--v{index + 1})"));
+        declarations.Add(Deferred("color", "var(--v0)"));
+        root.SetStyleSheets([new StyleSheet([Rule(".target", declarations.ToArray())])]);
+
+        new StyleResolver().Update(root);
+
+        if (expectedValid)
+        {
+            Assert.That(root.StyleDiagnostics, Is.Empty);
+            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> style), Is.True);
+            Assert.That(style.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
+        }
+        else
+        {
+            Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(1));
+            Assert.That(root.StyleDiagnostics[0].Reason, Is.EqualTo("CSS variable reference depth exceeds 32."));
+        }
+    }
+
+    [Test]
+    public void Nested_fallbacks_at_128_levels_report_the_reference_depth_limit()
+    {
+        var root = new UiRoot();
+        var target = Element("target");
+        root.AddChild(target);
+
+        string value = "#123456";
+        for (int depth = 0; depth < 128; depth++)
+            value = $"var(--missing-{depth}, {value})";
+        root.SetStyleSheets([new StyleSheet([Rule(".target", Deferred("color", value))])]);
+
+        new StyleResolver().Update(root);
+
+        Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(1));
+        Assert.That(root.StyleDiagnostics[0].Reason, Is.EqualTo("CSS variable reference depth exceeds 32."));
+    }
+
+    [Test]
+    public void Authored_fallbacks_at_129_levels_are_rejected_by_the_declaration_parser()
+    {
+        string value = "#123456";
+        for (int depth = 0; depth < 129; depth++)
+            value = $"var(--missing-{depth}, {value})";
+
+        Assert.That(() => Deferred("color", value), Throws.TypeOf<FormatException>());
+    }
+
     [Test]
     public void BranchingCustomPropertyCycleInvalidatesEveryParticipantAndKeepsSiblingFallbacks()
     {

@@ -113,8 +113,8 @@ public static class ControlExtensionFactories
     public static CompiledUiRegistry Register(CompiledUiRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        return registry
-            .UseControlFactory<NotifyingButton>("button", static _ => new NotifyingButton(""))
-            .UseControlFactory<ViewportLabelEditor>("textarea", static _ => new ViewportLabelEditor());
+        registry.UseControlFactory<NotifyingButton>("button", static _ => new NotifyingButton(""));
+        registry.UseControlFactory<ViewportLabelEditor>("textarea", static _ => new ViewportLabelEditor());
+        return registry;
     }
 }

@@ -38,6 +38,6 @@ public static class Hotkeys
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(action);
         if (character is < '!' or > '~') throw new ArgumentOutOfRangeException(nameof(character), "Only printable ASCII characters other than space are supported.");
-        return window.RegisterCharacterShortcut(character, action);
+        return window.RegisterFunctionKey(character, UiKeyModifiers.None, action);
     }
 }

@@ -176,6 +176,42 @@ public sealed class PickerStateTests
     }
 
     [Test]
+    public void ComboEditorBackspaceRepeatsOnCapturedTargetAndStopsAfterFocusMoves()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["Alpha"]);
+        var other = new TextBox();
+        other.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        other.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        other.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        root.AddChild(combo);
+        root.AddChild(other);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(PickerContent);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(combo.Editor), Is.True);
+        coordinator.InputText("typed");
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Backspace, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(combo.Editor.Text, Is.EqualTo("type"));
+        int caret = combo.Editor.CaretIndex;
+        var target = coordinator.CaptureTextRepeatTarget();
+
+        Assert.That(coordinator.RepeatTextInput(combo.Editor, target.AttachmentVersion, target.FocusRevision,
+            target.InteractionGeneration, null, EditorKey.Backspace, shift: false,
+            static () => true, target.DisableStamp), Is.True);
+        Assert.That(combo.Editor.Text, Is.EqualTo("typ"));
+        Assert.That(combo.Editor.CaretIndex, Is.EqualTo(caret - 1));
+
+        Assert.That(coordinator.SetKeyboardTarget(other), Is.True);
+        Assert.That(coordinator.RepeatTextInput(combo.Editor, target.AttachmentVersion, target.FocusRevision,
+            target.InteractionGeneration, null, EditorKey.Backspace, shift: false,
+            static () => true, target.DisableStamp), Is.False);
+        Assert.That(combo.Editor.Text, Is.EqualTo("typ"));
+    }
+
+    [Test]
     public void ComboClosedEditorDownOpensCurrentPickerAndPreservesTypedTextOnDismiss()
     {
         using var root = new UiRoot();

@@ -124,21 +124,33 @@ internal sealed partial class GdiDrawingContext
             var visibleGlyphs = new List<PreparedGlyph>();
             RgbColor? runColour = null;
             double runX = x, runBaseline = baseline, penX = x, penBaseline = baseline;
+            int nextGlyphGroup = firstGlyph;
+            double? leftCut = null, rightCut = null;
             Flush();
 
             for (int glyphIndex = firstGlyph; glyphIndex < line.Glyphs.Count; glyphIndex++)
             {
                 PreparedGlyph glyph = line.Glyphs[glyphIndex];
+                if (selectionStart != selectionEnd && glyphIndex >= nextGlyphGroup)
+                    line.GetSelectionInkCuts(glyphIndex, selectionStart, selectionEnd,
+                        out nextGlyphGroup, out leftCut, out rightCut);
+
                 int sourceIndex = line.Start + glyph.SourceCluster;
                 bool selected = sourceIndex >= selectionStart && sourceIndex < selectionEnd;
-                RgbColor glyphColour = selected && selectedForeground is { } selectedColour ? selectedColour : foreground;
-                if (!(selected && selectedForeground is not null) && highlightingSnapshot is { } highlighting &&
-                    !(selected && highlighting.UseEditorForegroundForSelectedSpans))
-                    glyphColour = highlighting.GetForeground(sourceIndex, foreground);
+                RgbColor ordinaryColour = highlightingSnapshot?.GetForeground(sourceIndex, foreground) ?? foreground;
+                RgbColor selectedInk = selectedForeground ??
+                    (highlightingSnapshot?.UseEditorForegroundForSelectedSpans == true ? foreground : ordinaryColour);
+                RgbColor glyphColour = selected ? selectedInk : ordinaryColour;
 
                 bool visible = glyph.HasGlyph && IsGlyphVisible(penX, penBaseline, glyph,
                     Math.Max(geometry.FontSize, glyph.LogicalFontSize));
-                if (visible && runColour == glyphColour)
+                if (visible && (leftCut is not null || rightCut is not null) && ordinaryColour != selectedInk)
+                {
+                    Flush();
+                    DrawGlyphSelectionBands(glyph, penX, penBaseline, originX, leftCut, rightCut,
+                        ordinaryColour, selectedInk);
+                }
+                else if (visible && runColour == glyphColour)
                 {
                     visibleGlyphs.Add(glyph);
                 }
@@ -176,6 +188,59 @@ internal sealed partial class GdiDrawingContext
             double localX = Math.Clamp(caretX - scrollX, 0, Math.Max(0, bounds.Width - alignedWidth));
             double localY = caretLine * geometry.LineHeight - scrollY;
             FillRectangle(new LogicalBounds(bounds.X + localX, bounds.Y + localY, alignedWidth, geometry.LineHeight), caretColour);
+        }
+    }
+
+    private void DrawGlyphSelectionBands(PreparedGlyph glyph, double penX, double penBaseline, double originX,
+        double? leftCut, double? rightCut, RgbColor ordinaryColour, RgbColor selectedColour)
+    {
+        int clipLeft = Math.Max(client.Left, _activeClip.Left);
+        int clipTop = Math.Max(client.Top, _activeClip.Top);
+        int clipRight = Math.Min(client.Right, _activeClip.Right);
+        int clipBottom = Math.Min(client.Bottom, _activeClip.Bottom);
+        int left = Edge(_textClipBounds.X);
+        int right = Edge(_textClipBounds.Right);
+        int top = Edge(_textClipBounds.Y);
+        int bottom = Edge(_textClipBounds.Bottom);
+        clipLeft = Math.Max(clipLeft, left);
+        clipRight = Math.Min(clipRight, right);
+        clipTop = Math.Max(clipTop, top);
+        clipBottom = Math.Min(clipBottom, bottom);
+
+        if (clipRight <= clipLeft || clipBottom <= clipTop) return;
+
+        int selectedLeft = leftCut is { } start ? Math.Clamp(Edge(originX + start), clipLeft, clipRight) : clipLeft;
+        int selectedRight = rightCut is { } end ? Math.Clamp(Edge(originX + end), clipLeft, clipRight) : clipRight;
+        if (leftCut is not null)
+            DrawBand(clipLeft, selectedLeft, ordinaryColour);
+        DrawBand(selectedLeft, selectedRight, selectedColour);
+        if (rightCut is not null)
+            DrawBand(selectedRight, clipRight, ordinaryColour);
+
+        void DrawBand(int bandLeft, int bandRight, RgbColor colour)
+        {
+            if (bandRight <= bandLeft) return;
+
+            int saved = NativeMethods.SaveDC(deviceContext);
+            if (saved == 0)
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "SaveDC failed while drawing selected glyph text.");
+            try
+            {
+                int region = NativeMethods.IntersectClipRect(deviceContext, bandLeft, clipTop, bandRight, clipBottom);
+                if (region == 0)
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "IntersectClipRect failed while drawing selected glyph text.");
+                if (region != 1)
+                {
+                    Span<PreparedGlyph> glyphSpan = stackalloc PreparedGlyph[1];
+                    glyphSpan[0] = glyph;
+                    DrawGlyphs(glyphSpan, penX, penBaseline, colour);
+                }
+            }
+            finally
+            {
+                if (!NativeMethods.RestoreDC(deviceContext, saved))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "RestoreDC failed after drawing selected glyph text.");
+            }
         }
     }
 

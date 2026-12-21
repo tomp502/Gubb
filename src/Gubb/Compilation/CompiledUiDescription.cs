@@ -153,7 +153,7 @@ internal static class CompiledControlConstructionData
 {
     internal sealed record RadioButton(RadioButtonGroup Group, string Key);
     internal sealed record ComboBox(string[] Items, string Text, bool SuggestionsEnabled);
-    internal sealed record ScrollPanel(double? ViewportHeight);
+    internal sealed record ScrollPanel(double? ViewportHeight, bool HorizontalScrollBar);
     internal sealed record DatePicker(DateOnly SelectedDate, bool Masked);
     internal sealed record TimePicker(TimeOnly SelectedTime, bool Masked);
     internal sealed record ScrollBar(ScrollViewport Viewport, ScrollBarOrientation Orientation);
@@ -573,12 +573,14 @@ public sealed class CompiledUiRegistry
         return this;
     }
 
-    /// <summary>Uses an application-defined factory for an existing compiled control kind.</summary>
+    /// <summary>Replaces the factory for an existing compiled control kind for future loads through this registry.</summary>
     /// <param name="existingKind">The registered compiled kind to replace, such as <c>button</c>.</param>
     /// <param name="factory">Creates a fresh compatible control for each authored node of that kind.</param>
     /// <remarks>
-    /// This replaces that kind's factory while retaining its property, event, style, and built-in loading rules.
-    /// Calling this method again replaces the earlier factory. The loader checks each returned instance against the
+    /// This immediately replaces that kind's factory while retaining its property, event, style, and built-in loading rules.
+    /// Calling this method again for the same kind replaces the earlier factory; only the last registration is used.
+    /// The factory runs during construction of each matching authored node, and every matching node uses it.
+    /// The loader checks each returned instance against the
     /// original kind and its normal ownership and construction requirements.
     /// Returning a fresh detached control also transfers its current child tree to the loader. If loading rejects the
     /// control, Gubb disposes that returned tree; allocations from a factory that throws before returning remain the
@@ -745,7 +747,7 @@ public sealed class CompiledUiRegistry
             static element => element is not null, BuiltInComponent: true, ElementType: typeof(UiElement))))
             throw new InvalidOperationException("The built-in component kind is already registered.");
         RegisterProperty("component", "component-key", CompiledValueKind.String, static (_, _) => { },
-            static value => value.Kind == CompiledValueKind.String && value.Value is string key && CompiledComponentRegistration.IsValidKey(key));
+            static value => value.Kind == CompiledValueKind.String && value.Value is string);
         RegisterProperty("component", "component-parameters", CompiledValueKind.String, static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string);
         return this;
@@ -1135,16 +1137,10 @@ public sealed class CompiledUiRegistry
             });
         registry.RegisterBuiltInBarChartKind();
         registry.RegisterProperty("barchart", "model", CompiledValueKind.String,
-            static (element, value) =>
-            {
-                BarChartCompiledModel model = BarChartCompiledModel.Parse((string)value.Value!);
-                BarChart chart = (BarChart)element;
-                if (chart.Maximum != model.Maximum || !chart.Bars.SequenceEqual(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value))))
-                    throw new InvalidDataException("The BarChart factory must supply the complete compiled tuple.");
-            });
+            static (_, _) => { });
         registry.RegisterBuiltInListViewKind();
         registry.RegisterProperty("listview", "model", CompiledValueKind.String,
-            static (element, value) => ((ListView)element).VerifyCompiledModel((string)value.Value!),
+            static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string json && ListViewCompiledModel.IsValid(json));
         registry.RegisterProperty("listview", "is-enabled", CompiledValueKind.Boolean,
             static (element, value) => ((ListView)element).IsEnabled = (bool)value.Value!,
@@ -1154,13 +1150,13 @@ public sealed class CompiledUiRegistry
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterBuiltInPropertyGridKind();
         registry.RegisterProperty("propertygrid", "model", CompiledValueKind.String,
-            static (element, value) => PropertyGridCompiledModel.Parse((string)value.Value!).Verify((PropertyGrid)element));
+            static (_, _) => { });
         registry.RegisterBuiltInDataGridKind();
         registry.RegisterProperty("datagrid", "model", CompiledValueKind.String,
-            static (element, value) => DataGridCompiledModel.Parse((string)value.Value!).Verify((DataGrid)element));
+            static (_, _) => { });
         registry.RegisterBuiltInStatusBarKind();
         registry.RegisterProperty("statusbar", "model", CompiledValueKind.String,
-            static (element, value) => StatusBarCompiledModel.Parse((string)value.Value!).Verify((StatusBar)element));
+            static (_, _) => { });
         registry.RegisterKind("richtextview", static () => new RichTextView(Array.Empty<RichTextRun>()));
         registry.RegisterProperty("richtextview", "model", CompiledValueKind.String,
             static (element, value) => ((RichTextView)element).SetRuns(RichTextViewCompiledModel.Parse((string)value.Value!).Runs));
@@ -1168,6 +1164,8 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("scrollpanel", "viewport-height", CompiledValueKind.Number,
             static (element, value) => ((ScrollPanel)element).VerifyCompiledViewportHeight((double)value.Value!),
             static value => value.Kind == CompiledValueKind.Number && value.Value is double height && double.IsFinite(height) && height > 0);
+        registry.RegisterProperty("scrollpanel", "horizontal-scroll-bar", CompiledValueKind.Boolean,
+            static (_, _) => { }, static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterBuiltInAuthoredScrollKinds();
         registry.RegisterProperty("tabview", "page-titles", CompiledValueKind.String,
             static (e, v) => ((TabView)e).SetCompiledPageTitles((string)v.Value!),

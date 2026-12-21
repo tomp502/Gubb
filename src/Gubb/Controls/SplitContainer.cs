@@ -221,7 +221,7 @@ public class SplitContainer : UiElement
             !IsAdmissionIdentityCurrent(captured, root)) return false;
         operation.Capture = physicalCapture;
         bool CaptureCurrent() => IsCurrentCapture(receipt, operation, root, requireCurrentGeometry: false);
-        if (!root.SetActivePathGuarded(Divider, CaptureCurrent) || !CaptureCurrent() ||
+        if (!root.SetActivePathGuarded(Divider, CaptureCurrent) ||
             !IsAdmissionOwnerFactsCurrent(captured, root) || !root.IsInputFocusTarget(Divider)) return false;
         root.EnsureCurrentForOwner();
         if (!CaptureCurrent() || !root.IsInputFocusTarget(Divider) ||
@@ -278,7 +278,7 @@ public class SplitContainer : UiElement
         if (!Current() || !root.TryGetPointerOperationLayout(this, Divider, null, out BlockLayoutResult settled) ||
             !TryGetPointerGeometry(settled, Divider.AttachmentVersion, out PointerGeometry settledGeometry) ||
             !IsCurrentPointerOperation(receipt.Identity, settledGeometry)) return false;
-        return root.SetHoverAtGuarded(x, y, Current) && Current();
+        return root.SetHoverAtGuarded(x, y, Current);
     }
 
     internal override bool TryReserveOwnedPointerRelease(object token, double x, double y,
@@ -309,7 +309,7 @@ public class SplitContainer : UiElement
             if (!root.TryRetirePhysicalPointerCapture(this, receipt, Divider, pending.Operation.Capture,
                 out ControlCoordinator.MenuInputState retiredState)) return true;
             bool CleanupCurrent() => root.IsRetiredPhysicalPointerGrantCurrent(pending.Operation.Capture, retiredState);
-            if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent() ||
+            if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent) ||
                 !root.ReleaseRetiredContentPointerCapture(retiredState) || !CleanupCurrent()) return true;
             root.EnsureCurrentForOwner();
             if (!releaseCaptureCurrent || !CleanupCurrent() || IsDisposed ||
@@ -424,7 +424,7 @@ public class SplitContainer : UiElement
             if (!root.TryRetirePhysicalPointerCapture(this, receipt, Divider, capture,
                 out ControlCoordinator.MenuInputState retiredState, advanceInputRevision: true)) return false;
             bool CleanupCurrent() => root.IsRetiredPhysicalPointerGrantCurrent(capture, retiredState);
-            if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent()) return false;
+            if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent)) return false;
             return root.ReleaseRetiredContentPointerCapture(retiredState) && CleanupCurrent();
         }
         finally { if (!IsDisposed) CancelPointerOperation(receipt.Identity); }

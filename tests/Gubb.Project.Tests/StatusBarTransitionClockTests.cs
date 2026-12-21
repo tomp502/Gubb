@@ -2527,6 +2527,71 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void FileBrowserRetriesARefusedWakeAndDeliversTheOriginalDirectorySnapshotOnce()
+    {
+        string directory = Directory.CreateTempSubdirectory("gubb-file-browser-refused-wake-").FullName;
+        string oldPath = Path.Combine(directory, "old.txt");
+        string newPath = Path.Combine(directory, "new.txt");
+        File.WriteAllText(oldPath, "original listing");
+
+        int wakeCount = 0;
+        Exception? wakeError = null;
+        var native = new FakeNativeWindow
+        {
+            Posts = new WindowPostQueue(() =>
+            {
+                int attempt = Interlocked.Increment(ref wakeCount);
+                if (attempt != 1)
+                {
+                    return true;
+                }
+
+                try
+                {
+                    File.Move(oldPath, newPath);
+                }
+                catch (Exception error)
+                {
+                    Interlocked.CompareExchange(ref wakeError, error, null);
+                }
+
+                return false;
+            })
+        };
+
+        try
+        {
+            using var fixture = new ManagedWindowFixture(nativeWindow: native);
+            var browser = UiFileBrowser.CreateOwnedBrowser();
+            var statusChanges = new List<string>();
+            browser.StatusChanged += statusChanges.Add;
+            fixture.MainTarget.AddChild(browser);
+            fixture.Window.MountFileBrowser(browser);
+            browser.Navigate(directory);
+
+            Assert.That(SpinWait.SpinUntil(() => Volatile.Read(ref wakeCount) >= 2 && native.Posts.HasPending,
+                TimeSpan.FromSeconds(5)), Is.True,
+                "After the first wake is refused, the same completed folder read must be offered again.");
+
+            Assert.That(Volatile.Read(ref wakeError), Is.Null, "The wake callback must rename the file successfully.");
+            native.DrainPostedCallbacks(fixture.Window);
+
+            Assert.That(Volatile.Read(ref wakeCount), Is.EqualTo(2), "The refused wake is retried once after the next ordinary delay.");
+            Assert.That(browser.CurrentDirectory, Is.EqualTo(directory));
+            Assert.That(browser.CurrentRows.Select(row => row.Entry.Name), Is.EqualTo(new[] { "old.txt" }),
+                "The accepted callback delivers the snapshot made before the file was renamed.");
+            Assert.That(File.Exists(newPath), Is.True);
+            Assert.That(File.Exists(oldPath), Is.False);
+            Assert.That(statusChanges.Count(status => status == "1 entries."), Is.EqualTo(1),
+                "One accepted callback completes the visible listing once.");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
     public void File_browser_icon_limit_counts_only_extensions_the_provider_accepts()
     {
         string directory = Directory.CreateTempSubdirectory("gubb-file-browser-icon-limit-").FullName;
@@ -3137,6 +3202,142 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(restoredBounds, Is.EqualTo(initialBounds), "Restoring the client size must restore the same editor geometry.");
         Assert.That(CaptureClientPixels(fixture.Handle, initialWidth, initialHeight), Is.EqualTo(fullReference),
             "The restored window must repaint the same caret state without trails.");
+    }
+
+    [TestCase(false, "GDI")]
+    [TestCase(true, "Vulkan")]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window and captures its rendered pixels; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void Win32TextBoxSelectionInkFollowsTheSelectedHalfOfAJoinedFi(bool useVulkan, string rendererName)
+    {
+        using var fixture = new Win32NativeMessageFixture(
+            $"native {rendererName} joined TextBox selection ink",
+            useGdiRendering: !useVulkan,
+            useVulkanRendering: useVulkan);
+        var editor = new TextBox { Text = "fi" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(56));
+        editor.LocalStyle.Set(StyleProperties.FontFamily, "Noto Sans");
+        editor.LocalStyle.Set(StyleProperties.FontSize, 32d);
+        var normalInk = new RgbColor(20, 70, 220);
+        var selectedInk = new RgbColor(230, 30, 20);
+        var backgroundInk = new RgbColor(248, 248, 248);
+        var selectionBackgroundInk = new RgbColor(190, 245, 200);
+        editor.LocalStyle.Set(StyleProperties.Color, normalInk);
+        editor.LocalStyle.Set(StyleProperties.TextEditorSelectionColor, (RgbColor?)selectedInk);
+        editor.LocalStyle.Set(StyleProperties.TextEditorSelectionBackgroundColor, selectionBackgroundInk);
+        editor.LocalStyle.Set(StyleProperties.BackgroundColor,
+            new RgbaColor(backgroundInk.R, backgroundInk.G, backgroundInk.B, byte.MaxValue));
+        fixture.Root.AddChild(editor);
+        editor.Select(0, 1);
+        fixture.Paint();
+
+        TextEditorLineGeometry line = editor.Geometry.Lines.Single();
+        if (line.Glyphs.Count != 1 || line.Glyphs[0].SourceCluster != 0)
+        {
+            Assert.Ignore($"{rendererName} did not prepare the two source characters as one supported glyph cluster.");
+        }
+        Assert.That(line.Positions[1], Is.GreaterThan(0));
+        Assert.That(line.Positions[2], Is.GreaterThan(line.Positions[1]));
+
+        Assert.That(NativeMethods.GetClientRect(fixture.Handle, out NativeMethods.Rect client), Is.True);
+        int width = client.Right - client.Left;
+        int height = client.Bottom - client.Top;
+        UiGeometrySnapshot windowGeometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The native selection fixture has no current window geometry.");
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(editor, out LogicalBounds editorBounds), Is.True);
+        (double originX, double originY) = fixture.Window.ContentSurfaceOrigin(windowGeometry);
+        double textStart = editorBounds.X + editor.TextInsetFor(editorBounds.Width);
+        int leftInkStart = ToClientPixel(originX + textStart + line.Positions[0] + 1.5);
+        int selectionCut = ToClientPixel(originX + textStart + line.Positions[1]);
+        int rightInkEnd = ToClientPixel(originX + textStart + line.Positions[2] - 1.5);
+        int topInk = ToClientPixel(originY + editorBounds.Y + 3);
+        int bottomInk = ToClientPixel(originY + editorBounds.Bottom - 3);
+        int cutGap = Math.Max(1, checked((int)Math.Ceiling(windowGeometry.Public.Scale)));
+
+        Assert.That(selectionCut - cutGap, Is.GreaterThan(leftInkStart), "The first glyph half must leave a sampleable interior away from its edge.");
+        Assert.That(rightInkEnd, Is.GreaterThan(selectionCut + cutGap), "The second glyph half must leave a sampleable interior away from its edge.");
+        Assert.That(bottomInk, Is.GreaterThan(topInk));
+
+        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) firstSelected = WaitForSelectionBackground(
+            leftInkStart, selectionCut - cutGap, selectionBackgroundInk);
+        Assert.That(CountPixels(firstSelected, leftInkStart, selectionCut - cutGap, selectionBackgroundInk, 24),
+            Is.GreaterThanOrEqualTo(8));
+        Assert.That(CountPixels(firstSelected, selectionCut + cutGap, rightInkEnd, selectionBackgroundInk, 24), Is.Zero);
+        editor.Select(1, 1);
+        fixture.PaintAndDrainAccessibility();
+        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) secondSelected = WaitForSelectionBackground(
+            selectionCut + cutGap, rightInkEnd, selectionBackgroundInk);
+        Assert.That(CountPixels(secondSelected, selectionCut + cutGap, rightInkEnd, selectionBackgroundInk, 24),
+            Is.GreaterThanOrEqualTo(8));
+        Assert.That(CountPixels(secondSelected, leftInkStart, selectionCut - cutGap, selectionBackgroundInk, 24), Is.Zero);
+
+        Assert.That(CountPixels(firstSelected, leftInkStart, selectionCut - cutGap, selectedInk, 96), Is.GreaterThan(0),
+            "Selecting f must colour ink inside the first half.");
+        Assert.That(CountPixels(firstSelected, leftInkStart, selectionCut - cutGap, normalInk, 96), Is.Zero);
+        Assert.That(CountPixels(firstSelected, selectionCut + cutGap, rightInkEnd, normalInk, 96), Is.GreaterThan(0),
+            "Selecting f must leave ink inside the second half in its normal colour.");
+        Assert.That(CountPixels(firstSelected, selectionCut + cutGap, rightInkEnd, selectedInk, 96), Is.Zero);
+        Assert.That(CountPixels(secondSelected, leftInkStart, selectionCut - cutGap, normalInk, 96), Is.GreaterThan(0),
+            "Selecting i must leave ink inside the first half in its normal colour.");
+        Assert.That(CountPixels(secondSelected, leftInkStart, selectionCut - cutGap, selectedInk, 96), Is.Zero);
+        Assert.That(CountPixels(secondSelected, selectionCut + cutGap, rightInkEnd, selectedInk, 96), Is.GreaterThan(0),
+            "Selecting i must colour ink inside the second half.");
+        Assert.That(CountPixels(secondSelected, selectionCut + cutGap, rightInkEnd, normalInk, 96), Is.Zero);
+
+        int ToClientPixel(double logicalCoordinate) =>
+            checked((int)Math.Round(logicalCoordinate * windowGeometry.Public.Scale, MidpointRounding.AwayFromZero));
+
+        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) CaptureScreenshot()
+        {
+            NativeMethods.Rect frame = ReadVisibleDwmFrame(fixture.Handle);
+            GubbTestScreenshot screenshot = Win32TestDesktop.CaptureScreenshot(fixture.Handle,
+                (uint)Environment.ProcessId, checked((int)windowGeometry.PixelWidth),
+                checked((int)windowGeometry.PixelHeight), windowGeometry.Public.Scale);
+            Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frame),
+                "The frame must stay fixed while the native TextBox pixels are captured.");
+            return (screenshot, frame);
+        }
+
+        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) WaitForSelectionBackground(
+            int left, int right, RgbColor expectedBackground)
+        {
+            fixture.PaintAndDrainAccessibility();
+            var wait = Stopwatch.StartNew();
+            (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) capture = CaptureScreenshot();
+            while (CountPixels(capture, left, right, expectedBackground, 24) < 8 &&
+                wait.Elapsed < TimeSpan.FromSeconds(1))
+            {
+                capture = CaptureScreenshot();
+            }
+
+            Assert.That(CountPixels(capture, left, right, expectedBackground, 24), Is.GreaterThanOrEqualTo(8),
+                "The captured frame must show the current selection background before checking ink.");
+            return capture;
+        }
+
+        int CountPixels((GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) capture,
+            int left, int right, RgbColor colour, int tolerance)
+        {
+            int matchingPixels = 0;
+            for (int y = topInk; y < bottomInk; y++)
+            for (int x = left; x < right; x++)
+            {
+                double contentX = x / windowGeometry.Public.Scale - originX;
+                double contentY = y / windowGeometry.Public.Scale - originY;
+                RgbColor actual = ReadScreenshotPixel(fixture, windowGeometry, capture.Screenshot, capture.Frame,
+                    contentX, contentY);
+                if (ColourDistance(actual, colour) <= tolerance)
+                {
+                    matchingPixels++;
+                }
+            }
+
+            return matchingPixels;
+        }
     }
 
     private static void AssertFullPaint(GdiRenderSession renderer, int width, int height)
@@ -5176,7 +5377,7 @@ public sealed class StatusBarTransitionClockTests
         internal Action<string>? AfterTitleWrite { get; set; }
         internal bool LastContinuousRendering { get; private set; }
         internal Exception? NextInvalidateFailure { get; set; }
-        public WindowPostQueue Posts { get; } = new(() => true);
+        public WindowPostQueue Posts { get; init; } = new(() => true);
         public UiNativeTarget Target { get; }
         internal FakeNativeWindow(bool targetHasConnection = false, bool noStatusBar = false)
         {

@@ -112,6 +112,7 @@ public class UiElement : UiNode
     private bool _backgroundColorCascadeImportant;
     private bool _committedBackgroundImportant;
     private bool _hovered, _active, _focused, _enabled = true;
+    private object? _bindingVisibilityOwner;
     private bool _disablesChildrenWhenDisabled;
     internal bool ExcludeFromPointerSelfHit { get; set; }
     private long _inputPressIdentity;
@@ -374,7 +375,6 @@ public class UiElement : UiNode
     internal virtual bool CanContinueInputPress(Control? proposedFocusTarget) => true;
     internal virtual bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) => true;
     internal virtual bool CanActivateInputPress(long identity, bool hasKeyboardFocus) => true;
-    internal virtual bool CanUpdateInputPress(long identity) => true;
     internal virtual void ClearInputPressAppearance(ControlCoordinator root) => SetInputPressAppearance(false);
     internal virtual bool TryBeginInputPressOwnerState(long identity) => true;
     internal virtual void OnInputPressEnding(long identity) { }
@@ -423,7 +423,7 @@ public class UiElement : UiNode
     internal virtual bool IsCollectionActivationAllowed => true;
     internal virtual bool IsPrimaryActionHitTarget => true;
     internal virtual bool TryGetTextInputRevision(out long revision) { revision = 0; return false; }
-    internal virtual bool BlocksPrivateTextRepeat(Control part) => false;
+    internal virtual bool BlocksPrivateTextRepeat(Control part, EditorKey? action) => false;
     internal virtual object? CapturePrivateTextKeyState(Control part) => null;
     internal virtual bool IsPrivateTextKeyStateCurrent(Control part, object? admission) => admission is null;
     internal virtual object? CapturePrivateTextClipboardState(Control part) => null;
@@ -463,7 +463,11 @@ public class UiElement : UiNode
     internal virtual void BeginOwnedInputPress(ControlCoordinator root, long identity, ControlCoordinator.InputOwner owner,
         InputPressRootStamp rootStamp, object? admission, OwnedButtonPressStart? buttonStart) =>
         BeginInputPress(identity);
-    internal virtual void UpdateOwnedInputPress(ControlCoordinator root, long identity, bool pressed) => UpdateInputPress(identity, pressed);
+    internal virtual void UpdateOwnedInputPress(ControlCoordinator root, long identity, bool pressed)
+    {
+        VerifyOwnerThread();
+        if (IsInputPressActive(identity)) SetInputPressAppearance(pressed);
+    }
     internal virtual bool TryAdvanceInputPressRootStamp(long identity, InputPressRootStamp previous, InputPressRootStamp current) => true;
     internal virtual bool TryCompleteOwnedInputPress(ControlCoordinator root, long identity, double? x, double? y) => false;
     internal virtual bool TryCancelOwnedInputPress(ControlCoordinator root, long identity, bool reconciliation) => false;
@@ -475,11 +479,6 @@ public class UiElement : UiNode
         _inputPressCompletionConsumed = false;
         if (!TryBeginInputPressOwnerState(identity)) _inputPressActive = false;
     }
-    internal virtual void UpdateInputPress(long identity, bool pressed)
-    {
-        VerifyOwnerThread();
-        if (IsInputPressActive(identity) && CanUpdateInputPress(identity)) SetInputPressAppearance(pressed);
-    }
     internal virtual void EndInputPress(long identity)
     {
         VerifyOwnerThread();
@@ -488,20 +487,6 @@ public class UiElement : UiNode
         if (IsInputPressActive(identity)) _inputPressActive = false;
     }
     internal virtual void EndInputPressForCancellation(long identity) => EndInputPress(identity);
-    internal virtual bool CompleteInputPress(ControlCoordinator root, long identity, bool activate,
-        Func<bool> continuationCurrent, CustomControlPointerPosition? pointerPosition = null)
-    {
-        VerifyOwnerThread();
-        ArgumentNullException.ThrowIfNull(root);
-        ArgumentNullException.ThrowIfNull(continuationCurrent);
-        if (!IsInputPressEnded(identity) || _inputPressCompletionConsumed) return false;
-        _inputPressCompletionConsumed = true;
-        ClearInputPressAppearance(root);
-        if (!IsCurrentInputPressCompletion(identity)) return true;
-        if (!activate || !continuationCurrent() || !IsCurrentInputPressCompletion(identity)) return true;
-        ActivateInputPress(identity, pointerPosition);
-        return true;
-    }
     internal virtual bool ActivateInputPress(long identity, CustomControlPointerPosition? pointerPosition) =>
         ActivateInputPress(identity);
     internal virtual bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp) => false;
@@ -698,6 +683,30 @@ public class UiElement : UiNode
     public InlineStyle InlineStyle { get; } = new();
     /// <summary>Gets local style overrides used by imperative properties on controls.</summary>
     public LocalStyle LocalStyle { get; } = new();
+    internal bool HasBindingVisibilityHide => _bindingVisibilityOwner is not null;
+    internal void SetBindingVisibility(object owner, bool visible)
+    {
+        VerifyOwnerThread();
+        if (visible)
+        {
+            if (!ReferenceEquals(_bindingVisibilityOwner, owner)) return;
+            _bindingVisibilityOwner = null;
+            NotifyChanged(UiChangeKind.Style);
+            return;
+        }
+
+        bool wasHidden = _bindingVisibilityOwner is not null;
+        if (ReferenceEquals(_bindingVisibilityOwner, owner)) return;
+        _bindingVisibilityOwner = owner;
+        if (!wasHidden) NotifyChanged(UiChangeKind.Style);
+    }
+    internal void ReleaseBindingVisibility(object owner)
+    {
+        VerifyOwnerThread();
+        if (!ReferenceEquals(_bindingVisibilityOwner, owner)) return;
+        _bindingVisibilityOwner = null;
+        NotifyChanged(UiChangeKind.Style);
+    }
     /// <summary>Gets whether the element is currently under the pointer.</summary>
     public bool IsHovered { get { VerifyOwnerThread(); return _hovered; } }
     /// <summary>Gets whether the element is in its active input state.</summary>
@@ -822,9 +831,13 @@ public class UiElement : UiNode
     {
         VerifyOwnerThread();
         if (!double.IsFinite(dx) || !double.IsFinite(dy)) return;
-        bool hasX = _committedOverflowX == OverflowMode.Auto, hasY = _committedOverflowY == OverflowMode.Auto;
-        if (!hasX && !hasY) return;
-        SetTwoAxisScrollOffsets(hasX, (_hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX) + dx, hasY, _candidateScrollOffsetY + dy);
+        bool scrollX = _committedOverflowX == OverflowMode.Auto;
+        bool scrollY = _committedOverflowY == OverflowMode.Auto;
+        if (!scrollX && !scrollY) return;
+
+        double nextX = ScrollOffsetXForLayout + dx;
+        double nextY = ScrollOffsetForLayout + dy;
+        SetTwoAxisScrollOffsets(scrollX, nextX, scrollY, nextY);
     }
 
     /// <summary>Sets the requested vertical scroll offset in logical pixels when vertical overflow is automatic.</summary>
@@ -860,8 +873,8 @@ public class UiElement : UiNode
     {
         if (hasX) nextX = Math.Clamp(nextX, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth));
         if (hasY) nextY = Math.Clamp(nextY, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
-        bool changedX = hasX && (nextX != (_hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX) || _pendingHorizontalScrollOffsetToken is not null);
-        bool changedY = hasY && nextY != _candidateScrollOffsetY;
+        bool changedX = hasX && (nextX != ScrollOffsetXForLayout || _pendingHorizontalScrollOffsetToken is not null);
+        bool changedY = hasY && nextY != ScrollOffsetForLayout;
         if (!changedX && !changedY) return;
         if (changedX)
         {
@@ -877,6 +890,12 @@ public class UiElement : UiNode
     internal double ScrollOffsetForLayout => _candidateScrollOffsetY;
     internal double ScrollOffsetXForLayout => _hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX;
     internal bool HasScrollOffsetXCandidate => _hasCandidateScrollOffsetX;
+    internal void SetScrollOffsetYCandidateForLayout(double offset)
+    {
+        VerifyOwnerThread();
+        if (!double.IsFinite(offset)) return;
+        _candidateScrollOffsetY = Math.Max(0, offset);
+    }
     internal void SetPendingHorizontalScrollOffset(double offset, object token)
     {
         VerifyOwnerThread();
@@ -912,7 +931,8 @@ public class UiElement : UiNode
     {
         VerifyOwnerThread();
         _committedOverflowX = modeX; _committedOverflowY = modeY;
-        _scrollExtentX = modeX == OverflowMode.Auto ? Math.Max(0, extentX) : 0; _scrollViewportWidth = modeX == OverflowMode.Auto ? Math.Max(0, width) : 0;
+        _scrollExtentX = modeX == OverflowMode.Auto ? Math.Max(0, extentX) : 0;
+        _scrollViewportWidth = Math.Max(0, width);
         _scrollExtentY = modeY == OverflowMode.Auto ? Math.Max(0, extentY) : 0; _scrollViewportHeight = modeY == OverflowMode.Auto ? Math.Max(0, height) : 0;
         _scrollOffsetX = modeX == OverflowMode.Auto ? Math.Clamp(offsetX, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth)) : 0;
         _scrollOffsetY = modeY == OverflowMode.Auto ? Math.Clamp(offsetY, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight)) : 0;

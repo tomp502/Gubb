@@ -95,6 +95,28 @@ internal sealed class TextEditorLineGeometry
     internal IReadOnlyList<int> Boundaries { get; }
     internal IReadOnlyList<double> Positions { get; }
     internal IReadOnlyList<PreparedGlyph> Glyphs { get; }
+    internal void GetSelectionInkCuts(int firstGlyphIndex, int selectionStart, int selectionEnd,
+        out int nextGlyphIndex, out double? leftCut, out double? rightCut)
+    {
+        int sourceCluster = Glyphs[firstGlyphIndex].SourceCluster;
+        nextGlyphIndex = firstGlyphIndex + 1;
+        while (nextGlyphIndex < Glyphs.Count && Glyphs[nextGlyphIndex].SourceCluster == sourceCluster)
+            nextGlyphIndex++;
+
+        int groupStart = Start + sourceCluster;
+        int groupEnd = nextGlyphIndex < Glyphs.Count
+            ? Start + Glyphs[nextGlyphIndex].SourceCluster
+            : End;
+        bool hasSelection = selectionStart < selectionEnd;
+
+        leftCut = hasSelection && groupStart < selectionStart && selectionStart < groupEnd
+            ? XAt(selectionStart)
+            : null;
+        rightCut = hasSelection && groupStart < selectionEnd && selectionEnd < groupEnd
+            ? XAt(selectionEnd)
+            : null;
+    }
+
     internal double XAt(int position)
     {
         int low = 0, high = Boundaries.Count;

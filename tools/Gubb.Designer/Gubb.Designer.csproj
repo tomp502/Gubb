@@ -21,7 +21,6 @@
     <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
-    <ProjectReference Include="..\..\src\Gubb.Shortcuts\Gubb.Shortcuts.csproj" />
     <Content Include="..\..\samples\Shared\HtmlForm\form.html" Link="starter-form.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">

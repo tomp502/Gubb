@@ -56,7 +56,7 @@ internal static partial class DesignerSourceEdits
     }
 
     internal static bool InspectorCandidateMatches(CompiledUiDescription original, CompiledUiDescription candidate,
-        int index, string source, string id, string classes, string width, string height)
+        int index, string source, string id, string classes, string width, string height, string? viewportHeight = null)
     {
         if (original.RootNodeIndex != candidate.RootNodeIndex || original.Nodes.Count != candidate.Nodes.Count ||
             (uint)index >= (uint)candidate.Nodes.Count) return false;
@@ -87,8 +87,18 @@ internal static partial class DesignerSourceEdits
         if (!before.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height"))
                 .SequenceEqual(after.InlineStyle.Where(declaration => declaration.Key is not ("width" or "height")))) return false;
 
+        IReadOnlyList<CompiledPropertyValue> expectedProperties = before.Properties;
+        if (before.Kind == "scrollpanel" && viewportHeight is not null)
+        {
+            double? requestedViewportHeight = ParseViewportHeightEditorValue(viewportHeight);
+            expectedProperties = before.Properties.Where(property => property.Key != "viewport-height").ToList();
+            if (requestedViewportHeight is double fixedHeight)
+                expectedProperties = expectedProperties.Append(new("viewport-height", CompiledValue.From(fixedHeight))).ToArray();
+            if (!SameCompiledProperties(expectedProperties, after.Properties)) return false;
+            expectedProperties = after.Properties;
+        }
         var expectedNode = new CompiledNodeDefinition(before.Kind, after.Id, before.Tag, after.Classes,
-            before.Properties, after.InlineStyle, before.Content, before.Events, before.IsInstanceBoundary);
+            expectedProperties, after.InlineStyle, before.Content, before.Events, before.IsInstanceBoundary);
         CompiledNodeDefinition[] nodes = original.Nodes.ToArray();
         nodes[index] = expectedNode;
         var expected = new CompiledUiDescription(nodes, original.Rules, original.RootNodeIndex, original.SourceMap);
@@ -109,7 +119,7 @@ internal static partial class DesignerSourceEdits
 
     internal static string ApplyIdentitySizeFields(string source, CompiledUiDescription model, int index,
         string id, string classes, string width, string height,
-        Func<string, CompiledUiDescription> compileAfterIdentity)
+        Func<string, CompiledUiDescription> compileAfterIdentity, string? viewportHeight = null)
     {
         ArgumentNullException.ThrowIfNull(compileAfterIdentity);
         CompiledNodeDefinition node = model.Nodes[index];
@@ -142,6 +152,8 @@ internal static partial class DesignerSourceEdits
             if (!string.IsNullOrWhiteSpace(requested))
                 source = SetInlineStyleProperty(source, model, index, property, requested);
         }
+        if (viewportHeight is not null)
+            source = SetScrollPanelViewportHeight(source, model, index, viewportHeight);
         if (!string.Equals(existingId, id, StringComparison.Ordinal))
             source = SetAuthoredIdOrClass(source, model, index, "id", id.Length == 0 ? null : id);
         if (!string.Equals(existingClasses, classes, StringComparison.Ordinal))
@@ -154,6 +166,52 @@ internal static partial class DesignerSourceEdits
         }
         return source;
     }
+
+    internal static string ScrollPanelViewportHeightText(CompiledNodeDefinition node)
+    {
+        if (node.Kind != "scrollpanel") throw Unsupported("Viewport height applies only to a ScrollPanel.");
+        double? height = node.Properties.FirstOrDefault(property => property.Key == "viewport-height")?.Value.Value as double?;
+        return height is double fixedHeight ? fixedHeight.ToString("R", CultureInfo.InvariantCulture) : "Automatic";
+    }
+
+    internal static double? ParseViewportHeightEditorValue(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string trimmed = value.Trim();
+        if (string.Equals(trimmed, "Automatic", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double height) ||
+            !double.IsFinite(height) || height <= 0)
+            throw Unsupported("Viewport height must be a finite positive number or Automatic.");
+        return height;
+    }
+
+    private static string SetScrollPanelViewportHeight(string source, CompiledUiDescription model, int index, string value)
+    {
+        CompiledNodeDefinition node = model.Nodes[index];
+        if (node.Kind != "scrollpanel") throw Unsupported("Viewport height applies only to a ScrollPanel.");
+        double? requestedHeight = ParseViewportHeightEditorValue(value);
+        bool horizontalScrollBar = node.Properties.FirstOrDefault(property => property.Key == "horizontal-scroll-bar")?.Value.Value is true;
+        if (horizontalScrollBar && requestedHeight is null)
+            throw Unsupported("A ScrollPanel with a horizontal scrollbar requires a fixed positive viewport height.");
+        double? currentHeight = node.Properties.FirstOrDefault(property => property.Key == "viewport-height")?.Value.Value as double?;
+        if (currentHeight == requestedHeight) return source;
+
+        var document = Parse(source);
+        var (_, element) = GetNode(document, model, index);
+        if (requestedHeight is not double fixedHeight)
+            return element.Attributes.TryGetValue("data-gubb-viewport-height", out var existing)
+                ? RemoveAttribute(source, existing)
+                : source;
+        string formatted = fixedHeight.ToString("R", CultureInfo.InvariantCulture);
+        return element.Attributes.TryGetValue("data-gubb-viewport-height", out var attribute)
+            ? ReplaceAttributeValue(source, attribute, formatted)
+            : SetAttribute(source, element, "data-gubb-viewport-height", formatted);
+    }
+
+    private static bool SameCompiledProperties(IReadOnlyList<CompiledPropertyValue> expected,
+        IReadOnlyList<CompiledPropertyValue> actual) => expected.Count == actual.Count &&
+        expected.OrderBy(property => property.Key, StringComparer.Ordinal).SequenceEqual(
+            actual.OrderBy(property => property.Key, StringComparer.Ordinal));
 
     internal readonly record struct CheckBoxMode(bool SwitchAppearance, bool ThreeState, bool Indeterminate);
 
@@ -776,9 +834,10 @@ internal static partial class DesignerSourceEdits
     }
 
     internal static IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> ReadSourceSpans(
-        string source, CompiledUiDescription description, string formPath)
+        string source, CompiledUiDescription description, string formPath, ISet<int>? nodesWithImpliedEndTags = null)
     {
         ArgumentNullException.ThrowIfNull(description);
+        nodesWithImpliedEndTags?.Clear();
         if (description.SourceMap is null) return new Dictionary<int, (int, int)>();
 
         ParsedDocument document;
@@ -812,6 +871,8 @@ internal static partial class DesignerSourceEdits
             if (element.EndOffset <= element.Offset || element.EndOffset > source.Length) continue;
 
             spans.Add(nodeLocations.Key, (element.Offset, element.EndOffset));
+            if (element.EndBoundary == HtmlUiCompiler.EndBoundaryKind.OmittedEndTag)
+                nodesWithImpliedEndTags?.Add(nodeLocations.Key);
         }
         return spans;
     }

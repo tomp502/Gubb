@@ -78,11 +78,12 @@ public partial class ScrollPanel
             VerticalScrollBar = panel.VerticalScrollBar;
             HorizontalScrollBar = panel.HorizontalScrollBar;
             Wrapper = Viewport.Parent;
+            if (HorizontalScrollBar is { } horizontalBar && (horizontalBar.IsDisposed || horizontalBar.OwnerThreadId.HasValue)) return;
             GutterMetrics = panel.GutterMetrics;
         }
     }
 
-    internal bool HasCompiledScaffold(CompiledCapture capture, double? height, bool requireFresh)
+    internal bool HasCompiledScaffold(CompiledCapture capture, double? height, bool horizontalScrollBar, bool requireFresh)
     {
         if (IsDisposed || OwnerThreadId.HasValue || requireFresh && Parent is not null || Tag != "div" ||
             requireFresh && (Id is not null || InlineStyle.Declarations.Count != 0)) return false;
@@ -92,10 +93,20 @@ public partial class ScrollPanel
         UiElement wrapper = capture.Wrapper ?? throw new InvalidOperationException("ScrollPanel viewport has no captured wrapper.");
         ScrollBar? horizontalBar = capture.HorizontalScrollBar;
         ScrollPanelGutterMetrics metrics = capture.GutterMetrics;
-        if (horizontalBar is not null || HorizontalScrollBar is not null ||
-            height is double fixedHeight && (!double.IsFinite(fixedHeight) || fixedHeight <= 0) ||
-            !double.IsFinite(metrics.VerticalWidth) || metrics.VerticalWidth <= 0 ||
+        if (horizontalScrollBar != (horizontalBar is not null) ||
+            height is double fixedHeight && (!double.IsFinite(fixedHeight) || fixedHeight <= 0)) return false;
+        if (horizontalBar is not null && (horizontalBar.IsDisposed || horizontalBar.OwnerThreadId.HasValue)) return false;
+        if (!ReferenceEquals(HorizontalScrollBar, horizontalBar)) return false;
+        if (!double.IsFinite(metrics.VerticalWidth) || metrics.VerticalWidth <= 0 ||
             !double.IsFinite(metrics.HorizontalHeight) || metrics.HorizontalHeight <= 0 || GutterMetrics != metrics) return false;
+        bool horizontalBarMatches = !horizontalScrollBar ||
+            horizontalBar is not null && ReferenceEquals(horizontalBar.Parent, _wrapper) &&
+            horizontalBar.Orientation == ScrollBarOrientation.Horizontal && ReferenceEquals(horizontalBar.Viewport, viewport) &&
+            horizontalBar.InternalChildren.Count == 0 && horizontalBar.Tag is null &&
+            horizontalBar.IsEnabled && horizontalBar.LocalStyle.Entries.Count() == 0 &&
+            horizontalBar.InlineStyle.Declarations.Count == 0 && horizontalBar.Id is null &&
+            horizontalBar.Classes.Count == 1 && horizontalBar.Classes.Contains("gubb-scrollbar");
+        if (!horizontalBarMatches) return false;
         bool sizingMatches;
         if (height is double expectedHeight)
         {
@@ -118,9 +129,12 @@ public partial class ScrollPanel
         }
 
         var children = InternalChildren;
+        int expectedWrapperChildren = horizontalScrollBar ? 2 : 1;
+        OverflowMode expectedOverflowX = horizontalScrollBar ? OverflowMode.Auto : OverflowMode.Visible;
         return ReferenceEquals(Content, content) && ReferenceEquals(Viewport, viewport) && ReferenceEquals(VerticalScrollBar, verticalBar) &&
-            ReferenceEquals(HorizontalScrollBar, horizontalBar) && children.Count == 2 && ReferenceEquals(children[0], wrapper) && ReferenceEquals(children[1], verticalBar) &&
-            ReferenceEquals(wrapper.Parent, this) && wrapper.InternalChildren.Count == 1 && ReferenceEquals(wrapper.InternalChildren[0], viewport) &&
+            children.Count == 2 && ReferenceEquals(children[0], wrapper) && ReferenceEquals(children[1], verticalBar) &&
+            ReferenceEquals(wrapper.Parent, this) && wrapper.InternalChildren.Count == expectedWrapperChildren && ReferenceEquals(wrapper.InternalChildren[0], viewport) &&
+            (!horizontalScrollBar || ReferenceEquals(wrapper.InternalChildren[1], horizontalBar)) &&
             ReferenceEquals(verticalBar.Parent, this) && verticalBar.InternalChildren.Count == 0 && ReferenceEquals(verticalBar.Viewport, viewport) &&
             verticalBar.Orientation == ScrollBarOrientation.Vertical && ReferenceEquals(viewport.Parent, wrapper) && viewport.InternalChildren.Count == 1 &&
             ReferenceEquals(viewport.InternalChildren[0], content) && ReferenceEquals(content.Parent, viewport) &&
@@ -132,9 +146,8 @@ public partial class ScrollPanel
             wrapper.LocalStyle.Entries.Count() == 0 &&
             sizingMatches &&
             viewport.LocalStyle.Entries.Count() == 2 &&
-            viewport.LocalStyle.TryGet(LayoutProperties.OverflowX, out OverflowMode overflowX) && overflowX == OverflowMode.Visible &&
+            viewport.LocalStyle.TryGet(LayoutProperties.OverflowX, out OverflowMode overflowX) && overflowX == expectedOverflowX &&
             content.LocalStyle.Entries.Count() == 0 &&
-            (!requireFresh || Id is null && InlineStyle.Declarations.Count == 0) &&
             wrapper.Id is null && viewport.Id is null && content.Id is null && verticalBar.Id is null &&
             wrapper.Classes.Count == 0 && viewport.Classes.Count == 0 && content.Classes.Count == 0 &&
             verticalBar.Classes.Count == 1 && verticalBar.Classes.Contains("gubb-scrollbar") &&
@@ -148,8 +161,6 @@ public partial class ScrollPanel
 
     internal void VerifyCompiledViewportHeight(double expected)
     {
-        if (_horizontalScrollBar is not null)
-            throw new InvalidDataException("Compiled ScrollPanel instances require the vertical-only scaffold.");
         double outerHeight;
         try { outerHeight = CalculateOuterHeight(expected); }
         catch (ArgumentOutOfRangeException error) { throw new InvalidDataException("The ScrollPanel fixed viewport and gutter heights are invalid.", error); }

@@ -279,6 +279,8 @@ internal static partial class Program
             {
                 if (request.NodeIndex is not int index || !current.HasSourceControl(index))
                     throw new InvalidOperationException("The selected source node is unavailable in this canvas frame.");
+                if (current.NodesWithImpliedEndTags.Contains(index))
+                    throw new InvalidOperationException("This element has no explicit closing tag and cannot be moved safely in the canvas.");
                 if (!double.IsFinite(request.DropX) || !double.IsFinite(request.DropY))
                     throw new InvalidOperationException("Move coordinates must be finite.");
                 if (current.HasPartials)
@@ -1145,7 +1147,7 @@ internal static partial class Program
             GdiDesignerCanvas? canvas = null;
             try
             {
-                document = ApplicationDocument.Create(compiled.Description, InertHandlers(compiled.Description), CreateFileBrowserPreview);
+                document = ApplicationDocument.CreateForDesigner(compiled.Description, InertHandlers(compiled.Description), CreateFileBrowserPreview);
                 document.Root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
                 int pixelWidth = checked((int)Math.Ceiling(request.Width * request.Scale));
                 int pixelHeight = checked((int)Math.Ceiling(request.Height * request.Scale));
@@ -1565,6 +1567,7 @@ internal static partial class Program
         internal double Width => _width;
         internal double Height => _height;
         internal IReadOnlySet<int> PartialNodes { get; }
+        internal HashSet<int> NodesWithImpliedEndTags { get; } = new();
         internal bool HasPartials { get; }
         private HashSet<int> _sourceControlIndices = new();
         private HashSet<int> _placedSourceControlIndices = new();
@@ -1806,7 +1809,7 @@ internal static partial class Program
         internal List<CanvasSourceControl> BuildSourceControls()
         {
             IReadOnlyDictionary<int, (int StartOffset, int EndOffset)> spans =
-                DesignerSourceEdits.ReadSourceSpans(_html, Description, _formPath);
+                DesignerSourceEdits.ReadSourceSpans(_html, Description, _formPath, NodesWithImpliedEndTags);
             var controls = new List<CanvasSourceControl>();
             var parentIndices = new Dictionary<int, int?>();
             foreach (int index in spans.Keys)
@@ -1982,7 +1985,7 @@ internal static partial class Program
                 if (childHits.Length == 0)
                 {
                     if (!state.Placements.TryGetValue(actualParent, out var parentPlacement)) return false;
-                    if (TryCreateGapDestination(state, model, candidateParent, actualParent, horizontal, reverse,
+                    if (TryCreateGapDestination(state, model, candidateParent, horizontal, reverse,
                             x, y, out int gapReference, out CanvasDropHint? gapHint))
                     {
                         parentIndex = candidateParent;
@@ -2028,7 +2031,7 @@ internal static partial class Program
         }
 
         private static bool TryCreateGapDestination(CanvasRenderState state, CompiledUiDescription model,
-            int parentIndex, UiElement actualParent, bool horizontal, bool reverse, double x, double y,
+            int parentIndex, bool horizontal, bool reverse, double x, double y,
             out int referenceIndex, out CanvasDropHint? hint)
         {
             referenceIndex = -1;
@@ -2036,9 +2039,6 @@ internal static partial class Program
             if (!TryFindClearSpaceReference(state.DocumentForDrop, model, parentIndex, x, y, horizontal, reverse,
                     state.Placements, out int candidateReference)) return false;
             if (state.PartialNodes.Contains(candidateReference)) return false;
-            if (!TryGetCanvasInsertionLayout(state.DocumentForDrop, model, parentIndex, actualParent,
-                    candidateReference, out _, out bool referenceHorizontal, out bool referenceReverse)) return false;
-            if (referenceHorizontal != horizontal || referenceReverse != reverse) return false;
             if (!state.Placements.TryGetValue(state.ElementAt(candidateReference), out var placement)) return false;
 
             double left = Math.Max(0, Math.Max(placement.Bounds.X, placement.Clip.X));

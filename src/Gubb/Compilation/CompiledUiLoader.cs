@@ -339,7 +339,7 @@ public static class CompiledUiLoader
 
     internal static PreparedUi PrepareHostedForRoot(UiRoot owner, CompiledUiDescription description,
         Func<Func<UiElement>?, UiElement> fileBrowserFactory, CompiledUiRegistry registry,
-        Dictionary<string, EventHandler> handlerSnapshot)
+        Dictionary<string, EventHandler> handlerSnapshot, string? hostedFormName = null, string? hostedResourceName = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(description);
@@ -351,7 +351,7 @@ public static class CompiledUiLoader
             throw new InvalidOperationException("PrepareHostedForRoot requires a live, unattached UiRoot.");
         return PrepareCore(owner, description, handlers: null, registry: registry, hostedFileBrowserFactory: fileBrowserFactory,
             handlerSnapshot: handlerSnapshot,
-            knownDefaultRegistry: true);
+            knownDefaultRegistry: true, formName: hostedFormName, hostedResourceName: hostedResourceName);
     }
 
     internal static PreparedUi PrepareHostedForDesignerForRoot(UiRoot owner, CompiledUiDescription description,
@@ -373,14 +373,14 @@ public static class CompiledUiLoader
         IReadOnlyDictionary<string, EventHandler>? handlers, CompiledUiRegistry? registry,
         Func<Func<UiElement>?, UiElement>? hostedFileBrowserFactory, bool knownDefaultRegistry = false, bool includeDesignerNodeIndex = false,
         Dictionary<string, EventHandler>? handlerSnapshot = null, StyleSheet? preparedStyleSheet = null,
-        bool allowTemplateFields = false)
+        bool allowTemplateFields = false, string? formName = null, string? hostedResourceName = null)
     {
         ArgumentNullException.ThrowIfNull(description);
         // Caller-provided factories and subscriptions can expose or reparent the new elements.
         bool useDefaultRegistry = knownDefaultRegistry || registry is null;
         registry ??= CompiledUiRegistry.CreateDefault();
         Dictionary<string, EventHandler> handlerMap = handlerSnapshot ?? SnapshotEventHandlers(handlers);
-        var loadingMetadata = CompiledUiCodec.ValidateForLoading(description, handlerMap, registry);
+        var loadingMetadata = CompiledUiCodec.ValidateForLoading(description, handlerMap, registry, formName, hostedResourceName);
         bool hasTemplateFields = description.Nodes.Any(node => node.Properties.Any(property => property.Key == "text-field"));
         if (hasTemplateFields && !allowTemplateFields)
             throw new InvalidDataException("A compiled description with template text fields must be loaded with LoadTemplate and supplied values.");
@@ -406,13 +406,12 @@ public static class CompiledUiLoader
 
         var datePickerInitialDates = CapturesFor<DateOnly?>("datepicker");
         var calendarModels = CapturesFor<CalendarCompiledModel?>("calendar");
-        var scrollPanelInlineStyles = CapturesFor<object[]?>("scrollpanel");
         var listViewInlineStyles = CapturesFor<object[]?>("listview");
         IReadOnlyList<object>?[] expectedInlineDeclarations = specialisedNodes?.Keys.Any(CapturesInlineDeclarations) == true
             ? new IReadOnlyList<object>?[description.Nodes.Count] : [];
         var originalLinkLabelTextNodes = CapturesFor<UiText?>("linklabel");
 
-        var originalToggleButtonTexts = CapturesFor<UiText?>("togglebutton");
+        var toggleButtonTextNodes = CapturesFor<UiText?>("togglebutton");
         var createdSet = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
         var radioGroups = new Dictionary<string, RadioButtonGroup>(StringComparer.Ordinal);
         bool HasCurrentFactoryOwnership(UiElement element)
@@ -446,8 +445,7 @@ public static class CompiledUiLoader
             pending.Push(root);
             while (pending.TryPop(out UiNode? node))
             {
-                if (!visited.Add(node) || node.IsDisposed || node.OwnerThreadId.HasValue || createdSet.Contains(node) ||
-                    originalToggleButtonTexts.Any(text => ReferenceEquals(text, node))) return false;
+                if (!visited.Add(node) || node.IsDisposed || node.OwnerThreadId.HasValue || createdSet.Contains(node)) return false;
                 foreach (ScrollPanel.CompiledCapture capture in scrollPanelParts)
                     if (ReferenceEquals(capture.Content, node) || ReferenceEquals(capture.Viewport, node) ||
                         ReferenceEquals(capture.VerticalScrollBar, node) || ReferenceEquals(capture.HorizontalScrollBar, node) ||
@@ -477,10 +475,11 @@ public static class CompiledUiLoader
 
         void CaptureComponentSubtree(UiElement component, string key, string? id, int nodeIndex)
         {
-            string reference = $"Component '{key}' (id '{id ?? "<none>"}')";
+            string Reference() => CompiledUiCodec.FormatComponentReference(description, nodeIndex, key, id,
+                formName, hostedResourceName);
             if (component.IsDisposed || component.OwnerThreadId.HasValue || component.Parent is not null || createdSet.Contains(component) ||
                 component.ParentLinkRevision != 0 || component.AttachmentVersion != 0)
-                throw new InvalidOperationException($"{reference} must return a fresh unattached root for each reference.");
+                throw new InvalidOperationException($"{Reference()} must return a fresh unattached root for each reference.");
             var pending = new Stack<(UiNode Node, UiElement Parent)>();
             foreach (UiNode child in component.InternalChildren.Reverse()) pending.Push((child, component));
             var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance) { component };
@@ -490,7 +489,7 @@ public static class CompiledUiLoader
                 UiNode node = entry.Node;
                 if (!visited.Add(node) || createdSet.Contains(node) || node.IsDisposed || node.OwnerThreadId.HasValue ||
                     node.AttachmentVersion != 0 || node.ParentLinkRevision == 0 || !ReferenceEquals(node.Parent, entry.Parent))
-                    throw new InvalidOperationException($"{reference} must return an unattached, internally owned private subtree.");
+                    throw new InvalidOperationException($"{Reference()} must return an unattached, internally owned private subtree.");
                 UiNode[] children = node is UiElement element ? element.InternalChildren.ToArray() : [];
                 captured.Add(node);
                 if (node is UiElement parent)
@@ -498,14 +497,14 @@ public static class CompiledUiLoader
             }
             UiElement? leakedName = UiNode.EnumerateScopeElements(component).Skip(1).FirstOrDefault(element => element.Id is not null);
             if (leakedName is not null && captured.Any(node => !ReferenceEquals(node, component) && node.ParentLinkRevision != 1))
-                throw new InvalidOperationException($"{reference} exposes private ID '{leakedName.Id}' and has a descendant that cannot be proven fresh; its tree was left untouched.");
+                throw new InvalidOperationException($"{Reference()} exposes private ID '{leakedName.Id}' and has a descendant that cannot be proven fresh; its tree was left untouched.");
             foreach (UiNode node in captured)
             {
                 createdSet.Add(node);
             }
             created[nodeIndex] = component;
             if (leakedName is not null)
-                throw new InvalidOperationException($"{reference} exposes private ID '{leakedName.Id}'. Private IDs must be placed inside a UiInstance.");
+                throw new InvalidOperationException($"{Reference()} exposes private ID '{leakedName.Id}'. Private IDs must be placed inside a UiInstance.");
         }
         try
         {
@@ -527,8 +526,11 @@ public static class CompiledUiLoader
             {
                 var definition = description.Nodes[i];
                 if (definition.Kind == "scrollbar") continue;
+                ListViewCompiledModel? listViewModel = definition.Kind == "listview"
+                    ? ListViewCompiledModel.Parse((string)definition.Properties.Single(property => property.Key == "model").Value.Value!)
+                    : null;
                 UiElement element = definition.Kind == "listview"
-                    ? CreateRegisteredListView(definition, i)
+                    ? CreateRegisteredListView(definition, i, listViewModel!)
                     : definition.Kind == "barchart"
                     ? CreateRegisteredBarChart(definition, i)
                     : definition.Kind == "propertygrid" || definition.Kind == "datagrid" || definition.Kind == "statusbar"
@@ -547,6 +549,27 @@ public static class CompiledUiLoader
                 }
                 created[i] = element;
                 createdSet.Add(element);
+
+                if (definition.Kind == "togglebutton")
+                {
+                    ToggleButton toggleButton = (ToggleButton)element;
+                    string caption = ((CompiledContent.Text)definition.Content[0]).Value;
+                    ApplyFactoryMetadataChange(toggleButton, () => toggleButton.Caption = caption);
+
+                    UiText? textNode = toggleButton.InternalChildren.Count == 1 && toggleButton.InternalChildren[0] is UiText text &&
+                        !text.IsDisposed && !text.OwnerThreadId.HasValue && ReferenceEquals(text.Parent, toggleButton) &&
+                        !createdSet.Contains(text) ? text : null;
+                    bool hasExpectedContent = caption.Length == 0
+                        ? toggleButton.InternalChildren.Count == 0
+                        : textNode is not null && string.Equals(textNode.Text, caption, StringComparison.Ordinal);
+                    if (!hasExpectedContent)
+                        throw new InvalidDataException("The loaded ToggleButton caption must contain exactly one live owned UiText child, or no child for an empty caption.");
+                    if (textNode is not null)
+                    {
+                        createdSet.Add(textNode);
+                        toggleButtonTextNodes[i] = textNode;
+                    }
+                }
 
                 if (definition.Kind == "expander")
                 {
@@ -567,12 +590,9 @@ public static class CompiledUiLoader
                 if (definition.Kind == "listview")
                 {
                     ListView view = (ListView)element;
-                    var modelProperty = definition.Properties.Single(property => property.Key == "model");
-                    ListViewCompiledModel model = ListViewCompiledModel.Parse((string)modelProperty.Value.Value!);
-                    listViewCaptures[i] = view.CaptureCompiledState(ExpectedParentIndex(i));
-                    if (!view.CompiledTupleMatches(listViewCaptures[i]!, model))
+                    listViewCaptures[i] = view.CaptureCompiledState(listViewModel!, ExpectedParentIndex(i));
+                    if (!view.CompiledTupleMatches(listViewCaptures[i]!))
                         throw new InvalidDataException("The registered ListView factory must supply the complete compiled tuple and default private parts.");
-                    registry.Properties[("listview", "model")].Set(view, modelProperty.Value);
                 }
                 if (definition.Kind == "listbox")
                 {
@@ -641,7 +661,7 @@ public static class CompiledUiLoader
                 }
                 foreach (var property in properties)
                 {
-                    if ((definition.Kind is "listview" or "listbox") && property.Key == "model") continue;
+                    if (definition.Kind == "listbox" && property.Key == "model") continue;
                     if (definition.Kind == "listbox" && property.Key is "item-template" or "item-template-resource" or "item-text") continue;
                     if (definition.Kind == "element" && property.Key == "item-template-resource") continue;
                     if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
@@ -728,8 +748,6 @@ public static class CompiledUiLoader
                 }
                 if (definition.Kind == "listview")
                     listViewInlineStyles[i] = element.InlineStyle.Declarations.ToArray();
-                if (definition.Kind == "scrollpanel")
-                    scrollPanelInlineStyles[i] = expectedInline!.ToArray();
                 if (expectedInline is not null) expectedInlineDeclarations[i] = expectedInline.AsReadOnly();
                 if (definition.Kind != "combobox")
                     foreach (var binding in definition.Events)
@@ -760,7 +778,7 @@ public static class CompiledUiLoader
                     TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'scrollbar' kind must return a fresh actual ScrollBar with an empty authored leaf and constructor defaults.");
                 }
-                if (!ReferenceEquals(bar.Viewport, viewport) || bar.Orientation != orientation)
+                if (!bar.HasCompiledTarget(viewport, orientation))
                 {
                     TryDisposeRejectedFactoryReturn(bar);
                     throw new InvalidOperationException("The reserved 'scrollbar' factory must return a ScrollBar bound to the expected fresh viewport and orientation.");
@@ -816,12 +834,8 @@ public static class CompiledUiLoader
                     }
                     else if (content is CompiledContent.Text text)
                     {
+                        if (definition.Kind == "togglebutton") continue;
                         var textNode = new UiText(text.Value);
-                        if (definition.Kind == "togglebutton")
-                        {
-                            createdSet.Add(textNode);
-                            originalToggleButtonTexts[i] = textNode;
-                        }
                         contentParent.AddChild(textNode);
                     }
                 }
@@ -924,12 +938,11 @@ public static class CompiledUiLoader
             {
                 var definition = description.Nodes[i];
                 var view = (ListView)created[i]!;
-                ListViewCompiledModel model = ListViewCompiledModel.Parse((string)definition.Properties.Single(property => property.Key == "model").Value.Value!);
                 bool? isEnabled = definition.Properties.FirstOrDefault(property => property.Key == "is-enabled") is { } enabledProperty
                     ? (bool)enabledProperty.Value.Value! : null;
                 bool? isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop") is { } tabStopProperty
                     ? (bool)tabStopProperty.Value.Value! : null;
-                if (!view.CompiledStateMatches(listViewCaptures[i]!, model, definition.Id, definition.Classes, listViewInlineStyles[i]!,
+                if (!view.CompiledStateMatches(listViewCaptures[i]!, definition.Id, definition.Classes, listViewInlineStyles[i]!,
                     ExpectedParentIndex(i), ExpectedParent(i), isEnabled, isTabStop))
                     throw new InvalidDataException("The loaded ListView tuple, interaction state, original private parts, or authored parent changed during preparation.");
             }
@@ -961,13 +974,17 @@ public static class CompiledUiLoader
                 var definition = description.Nodes[i];
                 var panel = (ScrollPanel)created[i]!;
                 double? height = ReadScrollPanelHeight(definition);
+                bool horizontalScrollBar = ReadScrollPanelHorizontalScrollBar(definition);
                 UiElement expectedParent = ExpectedParent(i) ?? throw new InvalidDataException("A compiled ScrollPanel requires an authored parent.");
                 UiNode[] expectedChildren = definition.Content.Cast<CompiledContent.Node>().Select(child => created[child.Index]!).ToArray();
+                IReadOnlyList<object> expectedInline = expectedInlineDeclarations[i] ??
+                    throw new InvalidDataException("A compiled ScrollPanel has no captured inline style declarations.");
                 UiElement contentRoot = panel.Content;
-                if (!panel.HasCompiledScaffold(scrollPanelParts[i], height, requireFresh: false) || !ReferenceEquals(panel.Parent, expectedParent) || panel.Id != definition.Id ||
+                if (!panel.HasCompiledScaffold(scrollPanelParts[i], height, horizontalScrollBar, requireFresh: false) || !ReferenceEquals(panel.Parent, expectedParent) || panel.Id != definition.Id ||
                     !HasCompiledClasses(panel, definition) ||
-                    !panel.InlineStyle.Declarations.Zip(scrollPanelInlineStyles[i]!).All(pair => ReferenceEquals(pair.First, pair.Second)) ||
-                    panel.InlineStyle.Declarations.Count != scrollPanelInlineStyles[i]!.Length || contentRoot.InternalChildren.Count != expectedChildren.Length ||
+                    panel.InlineStyle.Declarations.Count != expectedInline.Count ||
+                    !panel.InlineStyle.Declarations.Zip(expectedInline).All(pair => ReferenceEquals(pair.First, pair.Second)) ||
+                    contentRoot.InternalChildren.Count != expectedChildren.Length ||
                     expectedChildren.Where((child, index) => !ReferenceEquals(contentRoot.InternalChildren[index], child) || !ReferenceEquals(child.Parent, contentRoot)).Any())
                     throw new InvalidDataException("The loaded ScrollPanel scaffold, metadata, parent, styles, or authored child order changed during preparation.");
             }
@@ -1129,11 +1146,9 @@ public static class CompiledUiLoader
                 bool? isTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop") is { } tabStopProperty
                     ? (bool)tabStopProperty.Value.Value! : null;
                 if (numeric.IsDisposed || numeric.OwnerThreadId.HasValue || numeric.Parent is not null ||
-                    !registry.Kinds[definition.Kind].Matches(numeric) || !numeric.IsPendingCompiled || !numeric.HasCompleteCompiledTuple ||
-                    !numeric.HasCompiledTuple(value, minimum, maximum, increment) || !numeric.HasCompiledState(isEnabled, isTabStop) ||
-                    !numeric.HasPristineCompiledScaffold())
+                    !registry.Kinds[definition.Kind].Matches(numeric) || !numeric.IsPendingCompiled)
                     throw new InvalidDataException("The registered NumericUpDown factory or property setters did not preserve the pending descriptor and scaffold.");
-                numeric.CompleteCompiledInitialisation();
+                numeric.CompleteCompiledInitialisation(value, minimum, maximum, increment, isEnabled, isTabStop);
             }
 
             foreach (int i in NodesOfKind("treeview"))
@@ -1163,17 +1178,20 @@ public static class CompiledUiLoader
                 bool expectedTabStop = definition.Properties.FirstOrDefault(property => property.Key == "is-tab-stop")?.Value.Value is not false;
                 string expectedCaption = ((CompiledContent.Text)definition.Content[0]).Value;
                 UiElement? expectedParent = ExpectedParent(i);
-                UiText? textNode = originalToggleButtonTexts[i];
-                if (toggleButton is null || textNode is null ||
+                UiText? textNode = toggleButtonTextNodes[i];
+                bool captionChildMatches = expectedCaption.Length == 0
+                    ? textNode is null && toggleButton is not null && toggleButton.InternalChildren.Count == 0
+                    : textNode is not null && toggleButton is not null && toggleButton.InternalChildren.Count == 1 &&
+                        ReferenceEquals(toggleButton.InternalChildren[0], textNode) && !textNode.IsDisposed &&
+                        ReferenceEquals(textNode.Parent, toggleButton) && string.Equals(textNode.Text, expectedCaption, StringComparison.Ordinal);
+                if (toggleButton is null ||
                     toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || !ReferenceEquals(toggleButton.Parent, expectedParent) ||
                     toggleButton.Tag != "button" || toggleButton.Id != definition.Id ||
                     !HasCompiledClasses(toggleButton, definition) ||
                     !string.Equals(toggleButton.Caption, expectedCaption, StringComparison.Ordinal) || toggleButton.IsChecked != expectedChecked ||
                     !toggleButton.HasDefaultInteractionStateForCompiledLoading() ||
-                    toggleButton.IsEnabled != expectedEnabled || toggleButton.IsTabStop != expectedTabStop || toggleButton.LocalStyle.Entries.Count() != 0 ||
-                    toggleButton.InternalChildren.Count != 1 || !ReferenceEquals(toggleButton.InternalChildren[0], textNode) ||
-                    textNode.IsDisposed || !ReferenceEquals(textNode.Parent, toggleButton) ||
-                    !string.Equals(textNode.Text, expectedCaption, StringComparison.Ordinal))
+                    toggleButton.IsEnabled != expectedEnabled || toggleButton.IsTabStop != expectedTabStop ||
+                    toggleButton.LocalStyle.Entries.Count() != 0 || !captionChildMatches)
                     throw new InvalidDataException("The loaded ToggleButton metadata, caption text, default state, or authored parent changed during preparation.");
             }
         }
@@ -1232,10 +1250,11 @@ public static class CompiledUiLoader
             else if (definition.Kind == "scrollpanel")
             {
                 double? height = ReadScrollPanelHeight(definition);
+                bool horizontalScrollBar = ReadScrollPanelHorizontalScrollBar(definition);
                 UiElement returned = kind.BuiltInScrollPanel && kind.DerivedFactory is null
-                    ? height is double fixedHeight ? new ScrollPanel(fixedHeight) : new ScrollPanel()
+                    ? height is double fixedHeight ? new ScrollPanel(fixedHeight, horizontalScrollBar) : new ScrollPanel()
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
-                        new CompiledControlConstructionData.ScrollPanel(height))) ?? throw new InvalidOperationException("Kind 'scrollpanel' returned null.");
+                        new CompiledControlConstructionData.ScrollPanel(height, horizontalScrollBar))) ?? throw new InvalidOperationException("Kind 'scrollpanel' returned null.");
                 if (returned is not ScrollPanel scrollPanel)
                 {
                     TryDisposeRejectedFactoryReturn(returned);
@@ -1243,7 +1262,7 @@ public static class CompiledUiLoader
                 }
                 var scrollPanelCapture = new ScrollPanel.CompiledCapture();
                 scrollPanelCapture.Capture(scrollPanel);
-                if (!kind.Matches(returned) || !scrollPanel.HasCompiledScaffold(scrollPanelCapture, height, requireFresh: true))
+                if (!kind.Matches(returned) || !scrollPanel.HasCompiledScaffold(scrollPanelCapture, height, horizontalScrollBar, requireFresh: true))
                 {
                     TryDisposeRejectedFactoryReturn(scrollPanel);
                     throw new InvalidOperationException("The reserved 'scrollpanel' kind must create a fresh ScrollPanel with its compiled sizing and owned scaffold.");
@@ -1282,12 +1301,13 @@ public static class CompiledUiLoader
             }
             else if (kind.BuiltInComponent)
             {
-                string key = (string)definition.Properties.Single(property => property.Key == "component-key").Value.Value!;
-                if (!registry.Components.TryGetValue(key, out CompiledComponentRegistration? registration))
-                    throw new InvalidDataException($"Compiled component key '{key}' has no registration in this form.");
-                candidate = (registration.ParameterizedFactory is { } parameterizedFactory
-                    ? parameterizedFactory(registration.ResolveParameters(loadingMetadata.GetComponentParameters(nodeIndex)))
-                    : registration.Factory()) ?? throw new InvalidOperationException($"Component '{key}' (id '{definition.Id ?? "<none>"}') returned null.");
+                (CompiledComponentRegistration registration, IReadOnlyDictionary<string, string> parameters) = loadingMetadata.GetComponent(nodeIndex);
+                string key = registration.Key;
+                UiElement? returned = registration.ParameterizedFactory is { } parameterizedFactory
+                    ? parameterizedFactory(registration.ResolveParameters(parameters))
+                    : registration.Factory();
+                candidate = returned ?? throw new InvalidOperationException($"{CompiledUiCodec.FormatComponentReference(description,
+                    nodeIndex, key, definition.Id, formName, hostedResourceName)} factory returned null.");
                 CaptureComponentSubtree(candidate, key, definition.Id, nodeIndex);
                 newlyCapturedComponent = candidate;
             }
@@ -1383,20 +1403,21 @@ public static class CompiledUiLoader
                     TryDisposeRejectedFactoryReturn(candidate);
                     throw new InvalidOperationException("The reserved 'togglebutton' factory must create a ToggleButton or subclass.");
                 }
-                try
-                {
-                    if (toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || toggleButton.Parent is not null ||
-                        toggleButton.Tag != "button" || toggleButton.Id is not null ||
-                        toggleButton.InternalChildren.Count != 0 || toggleButton.InlineStyle.Declarations.Count != 0 ||
-                        toggleButton.LocalStyle.Entries.Count() != 0 || toggleButton.Caption != string.Empty || toggleButton.IsChecked ||
-                        !toggleButton.HasDefaultInteractionStateForCompiledLoading() || !toggleButton.IsEnabled || !toggleButton.IsTabStop)
-                        throw new InvalidOperationException("The reserved 'togglebutton' factory must create a fresh ToggleButton with empty caption and constructor defaults.");
-                }
-                catch
+                bool hasValidTextContent = toggleButton.InternalChildren.Count == 0;
+                if (toggleButton.InternalChildren.Count == 1 && toggleButton.InternalChildren[0] is UiText existingText &&
+                    !existingText.IsDisposed && !existingText.OwnerThreadId.HasValue &&
+                    ReferenceEquals(existingText.Parent, toggleButton) && !createdSet.Contains(existingText))
+                    hasValidTextContent = true;
+                bool hasDefaultState = toggleButton.Tag == "button" && toggleButton.Id is null &&
+                    toggleButton.InlineStyle.Declarations.Count == 0 && toggleButton.LocalStyle.Entries.Count() == 0 &&
+                    !toggleButton.IsChecked && toggleButton.HasDefaultInteractionStateForCompiledLoading() &&
+                    toggleButton.IsEnabled && toggleButton.IsTabStop;
+                if (!hasValidTextContent || !hasDefaultState)
                 {
                     TryDisposeRejectedFactoryReturn(toggleButton);
-                    throw;
+                    throw new InvalidOperationException("The reserved 'togglebutton' factory must create a fresh ToggleButton with no child or one live owned UiText child, and its constructor defaults.");
                 }
+
             }
             if (kindKey == "toolbar" && (candidate is not ToolBar toolbar || !kind.Matches(candidate) || !HasFreshToolBarDefaults(toolbar)))
             {
@@ -1495,19 +1516,18 @@ public static class CompiledUiLoader
             return candidate;
         }
 
-        UiElement CreateRegisteredListView(CompiledNodeDefinition definition, int nodeIndex)
+        UiElement CreateRegisteredListView(CompiledNodeDefinition definition, int nodeIndex, ListViewCompiledModel model)
         {
             var kind = registry.Kinds[definition.Kind];
-            string json = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
             ListView candidate;
             if (kind.BuiltInListView && kind.DerivedFactory is null)
             {
-                candidate = ListView.CreateCompiled(ListViewCompiledModel.Parse(json));
+                candidate = ListView.CreateCompiled(model);
             }
             else
             {
                 UiElement returned = kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id,
-                    ListViewCompiledModel.Parse(json))) ?? throw new InvalidOperationException("Kind 'listview' returned null.");
+                    model)) ?? throw new InvalidOperationException("Kind 'listview' returned null.");
                 if (returned.IsDisposed || returned.OwnerThreadId.HasValue || returned.Parent is not null)
                 {
                     TryDisposeRejectedFactoryReturn(returned);
@@ -1531,7 +1551,7 @@ public static class CompiledUiLoader
             createdSet.Add(candidate);
             if (kind.DerivedFactory is not null)
             {
-                candidate.InitializeCompiledFactoryModel(ListViewCompiledModel.Parse(json));
+                candidate.InitializeCompiledFactoryModel(model);
                 if (!HasCurrentFactoryOwnership(candidate))
                     throw new InvalidOperationException("A derived ListView changed its ownership while applying the compiled model.");
             }
@@ -1542,8 +1562,9 @@ public static class CompiledUiLoader
         {
             var kind = registry.Kinds[definition.Kind];
             BarChartCompiledModel model = BarChartCompiledModel.Parse((string)definition.Properties.Single(property => property.Key == "model").Value.Value!);
+            bool usesBuiltInFactory = kind.BuiltInBarChart && kind.DerivedFactory is null;
             BarChart candidate;
-            if (kind.BuiltInBarChart && kind.DerivedFactory is null)
+            if (usesBuiltInFactory)
             {
                 candidate = new BarChart(model.Maximum);
             }
@@ -1571,10 +1592,10 @@ public static class CompiledUiLoader
             created[nodeIndex] = candidate;
             createdSet.Add(candidate);
             if (kind.BuiltInBarChart || kind.DerivedFactory is not null)
-                candidate.SetBars(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value)));
+                candidate.SetBars(model.Bars);
             if (!HasCurrentFactoryOwnership(candidate))
                 throw new InvalidOperationException("A BarChart changed its ownership while applying the compiled model.");
-            if (candidate.Maximum != model.Maximum || !candidate.Bars.SequenceEqual(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value))))
+            if (!usesBuiltInFactory && (candidate.Maximum != model.Maximum || !candidate.Bars.SequenceEqual(model.Bars)))
                 throw new InvalidDataException("The registered BarChart factory must supply the complete compiled tuple.");
             return candidate;
         }
@@ -1587,10 +1608,13 @@ public static class CompiledUiLoader
             PropertyGridCompiledModel? propertyGridModel = null;
             DataGridCompiledModel? dataGridModel = null;
             StatusBarCompiledModel? statusBarModel = null;
+            bool verifyFactoryModel;
             if (definition.Kind == "propertygrid")
             {
                 propertyGridModel = PropertyGridCompiledModel.Parse(json);
-                candidate = kind.BuiltInPropertyGrid && kind.DerivedFactory is null
+                bool useBuiltInFactory = kind.BuiltInPropertyGrid && kind.DerivedFactory is null;
+                verifyFactoryModel = !useBuiltInFactory;
+                candidate = useBuiltInFactory
                     ? new PropertyGrid(propertyGridModel.Items.Select(item =>
                         new PropertyGridItem(item.Key, item.Name, item.Value, item.IsReadOnly)))
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, propertyGridModel));
@@ -1598,14 +1622,18 @@ public static class CompiledUiLoader
             else if (definition.Kind == "datagrid")
             {
                 dataGridModel = DataGridCompiledModel.Parse(json);
-                candidate = kind.BuiltInDataGrid && kind.DerivedFactory is null
+                bool useBuiltInFactory = kind.BuiltInDataGrid && kind.DerivedFactory is null;
+                verifyFactoryModel = !useBuiltInFactory;
+                candidate = useBuiltInFactory
                     ? new DataGrid(dataGridModel.Columns, dataGridModel.Rows.Select(row => (IReadOnlyList<string>)row))
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, dataGridModel));
             }
             else
             {
                 statusBarModel = StatusBarCompiledModel.Parse(json);
-                candidate = kind.BuiltInStatusBar && kind.DerivedFactory is null
+                bool useBuiltInFactory = kind.BuiltInStatusBar && kind.DerivedFactory is null;
+                verifyFactoryModel = !useBuiltInFactory;
+                candidate = useBuiltInFactory
                     ? new StatusBar(statusBarModel.Panels.Select(panel => new StatusBarPanel(panel.Text, panel.Width)))
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, statusBarModel));
             }
@@ -1623,19 +1651,19 @@ public static class CompiledUiLoader
                 {
                     if (candidate is not PropertyGrid propertyGrid || !kind.Matches(candidate))
                         throw new InvalidOperationException("The reserved 'propertygrid' factory must return a PropertyGrid.");
-                    propertyGridModel!.Verify(propertyGrid);
+                    if (verifyFactoryModel) propertyGridModel!.Verify(propertyGrid);
                 }
                 else if (definition.Kind == "datagrid")
                 {
                     if (candidate is not DataGrid dataGrid || !kind.Matches(candidate))
                         throw new InvalidOperationException("The reserved 'datagrid' factory must return a DataGrid.");
-                    dataGridModel!.Verify(dataGrid);
+                    if (verifyFactoryModel) dataGridModel!.Verify(dataGrid);
                 }
                 else
                 {
                     if (candidate is not StatusBar statusBar || !kind.Matches(candidate))
                         throw new InvalidOperationException("The reserved 'statusbar' factory must return a StatusBar.");
-                    statusBarModel!.Verify(statusBar);
+                    if (verifyFactoryModel) statusBarModel!.Verify(statusBar);
                 }
             }
             catch
@@ -1718,26 +1746,12 @@ public static class CompiledUiLoader
         var snapshot = new Dictionary<string, EventHandler>(StringComparer.Ordinal);
         if (handlers is not null)
             foreach (var pair in handlers)
+            {
+                if (pair.Key is null)
+                    throw new InvalidDataException("An event handler key cannot be null.");
                 if (!snapshot.TryAdd(pair.Key, pair.Value))
                     throw new InvalidDataException($"Duplicate event handler key '{pair.Key}'.");
-        return snapshot;
-    }
-
-    internal static Dictionary<string, EventHandler> SnapshotHostedEventHandlers(
-        IReadOnlyDictionary<string, EventHandler>? handlers)
-    {
-        var snapshot = new Dictionary<string, EventHandler>(StringComparer.Ordinal);
-        if (handlers is null) return snapshot;
-        foreach (KeyValuePair<string, EventHandler> pair in handlers)
-        {
-            if (pair.Key is null || string.IsNullOrWhiteSpace(pair.Key) ||
-                !CompiledUiCodec.IsRepresentableSymbolicHandlerKey(pair.Key))
-                throw new InvalidDataException($"Invalid event handler key '{pair.Key}'.");
-            if (pair.Value is null)
-                throw new InvalidDataException($"Event handler '{pair.Key}' is null.");
-            if (!snapshot.TryAdd(pair.Key, pair.Value))
-                throw new InvalidDataException($"Duplicate event handler key '{pair.Key}'.");
-        }
+            }
         return snapshot;
     }
 
@@ -1785,10 +1799,14 @@ public static class CompiledUiLoader
         _ => null
     };
 
-    private static double? ReadScrollPanelHeight(CompiledNodeDefinition definition) =>
-        definition.Properties.Count == 0
-            ? null
-            : (double)definition.Properties.Single(property => property.Key == "viewport-height").Value.Value!;
+    private static double? ReadScrollPanelHeight(CompiledNodeDefinition definition)
+    {
+        CompiledPropertyValue? property = definition.Properties.FirstOrDefault(item => item.Key == "viewport-height");
+        return property is null ? null : (double)property.Value.Value!;
+    }
+
+    private static bool ReadScrollPanelHorizontalScrollBar(CompiledNodeDefinition definition) =>
+        definition.Properties.Any(property => property.Key == "horizontal-scroll-bar" && property.Value.Value is true);
 
     private static void VerifyLoadedComboBox(ComboBox combo, CompiledNodeDefinition definition, UiElement expectedParent)
     {
@@ -1842,7 +1860,7 @@ public static class CompiledUiLoader
             // Setting an attached label's target can call back into any scope.
             if (label.OwnerThreadId.HasValue || scope?.OwnerThreadId is not null) canIndexScopes = false;
             UiElement? found = scope is null || id.Length == 0 ? null : FindTarget(scope, id);
-            label.Target = Label.IsSupportedTarget(found) ? found : null;
+            label.Target = found;
             label.ClearPendingTargetId();
         }
 

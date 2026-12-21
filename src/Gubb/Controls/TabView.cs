@@ -1357,7 +1357,7 @@ public partial class TabView : UiElement
             NotifyChanged(UiChangeKind.Paint);
             if (!CleanupCurrent()) return;
         }
-        if (!coordinator.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent()) return;
+        if (!coordinator.SetActivePathGuarded(null, CleanupCurrent)) return;
 
         bool ActivationCurrent() => activate && CleanupCurrent() &&
             coordinator.IsCurrentOwnedControlInputRetirement(retirement) && IsCurrentHeaderGesture(gesture) &&
@@ -1504,7 +1504,7 @@ public partial class TabView : UiElement
         operation.InputRevision = capture.InputRevision;
         if (!IsCurrentHeaderStripCapture(operation, root)) return false;
         bool Current() => IsCurrentHeaderStripCapture(operation, root);
-        if (!root.SetActivePathGuarded(operation.Button, Current) || !Current()) return false;
+        if (!root.SetActivePathGuarded(operation.Button, Current)) return false;
         operation.Button.Press();
         return Current();
     }
@@ -1540,7 +1540,7 @@ public partial class TabView : UiElement
             !IsOwnedPointerOperationCurrent(operation, root, requireCurrentGeometry: false)) return false;
         root.SetPointer(double.NegativeInfinity, double.NegativeInfinity);
         bool Current() => IsOwnedPointerOperationCurrent(operation, root, requireCurrentGeometry: false);
-        if (!root.SetHoverAtGuarded(double.NegativeInfinity, double.NegativeInfinity, Current) || !Current()) return false;
+        if (!root.SetHoverAtGuarded(double.NegativeInfinity, double.NegativeInfinity, Current)) return false;
         if (operation.Button.IsPressed) operation.Button.Release(activate: false);
         return Current();
     }
@@ -1560,7 +1560,7 @@ public partial class TabView : UiElement
             forward != operation.Forward || width != operation.ViewportWidth) return false;
         root.SetPointer(x, y);
         bool Current() => IsOwnedPointerOperationCurrent(operation, root, requireCurrentGeometry: false);
-        if (!root.SetHoverAtGuarded(x, y, Current) || !Current()) return false;
+        if (!root.SetHoverAtGuarded(x, y, Current)) return false;
         bool pressed = root.IsPlacementHit(operation.Button, x, y);
         if (pressed != operation.Button.IsPressed)
         {
@@ -1619,7 +1619,7 @@ public partial class TabView : UiElement
             operation.Viewport.AttachmentVersion == operation.ViewportAttachment;
         if (!root.PublishOwnedPointerOperationRetiredState(this, operation, operation.Button,
             operation.PhysicalCapture, retiredState) || !RetiredCurrent()) return true;
-        if (!root.SetActivePathGuarded(null, RetiredCurrent) || !RetiredCurrent()) return true;
+        if (!root.SetActivePathGuarded(null, RetiredCurrent)) return true;
         try { root.EnsureCurrentForOwner(); }
         catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
         if (!activate || !RetiredCurrent() || !root.IsCurrentTabViewHeaderAncestry(operation.Ancestry) ||
@@ -1905,7 +1905,7 @@ public partial class TabView : UiElement
         bool stateCurrent = root.PublishOwnedPointerOperationRetiredState(this, capture, capture.Button,
             capture.PhysicalCapture, retiredState);
         if (!stateCurrent || !Current() || !root.ReleaseRetiredContentPointerCapture(retiredState) || !Current()) return true;
-        if (!root.SetActivePathGuarded(null, Current) || !Current()) return true;
+        if (!root.SetActivePathGuarded(null, Current)) return true;
         capture.Button.Cancel();
         return Current();
     }
@@ -1938,7 +1938,7 @@ public partial class TabView : UiElement
             if (!Current()) return false;
         }
         if (press is not null && !root.ReleaseOwnedButtonAfterCancellation(retirement, gesture.Header)) return false;
-        if (!Current() || !root.SetActivePathGuarded(null, Current) || !Current()) return false;
+        if (!Current() || !root.SetActivePathGuarded(null, Current)) return false;
         return root.CancelOwnedButtonAfterCancellation(retirement, gesture.Header, reconciliation);
     }
     internal bool CaptureHeaderGesture(HeaderGesture gesture)
@@ -2697,8 +2697,7 @@ public partial class TabView : UiElement
             coordinator.IsCurrentOwnedControlInputRetirementTarget(retirement);
         bool RetiredInputStillCurrent() => RetiredCleanupStillCurrent() &&
             coordinator.IsCurrentOwnedControlInputRetirement(retirement);
-        if (!RetiredCleanupStillCurrent() || !coordinator.SetActivePathGuarded(null, RetiredCleanupStillCurrent) ||
-            !RetiredCleanupStillCurrent()) return;
+        if (!RetiredCleanupStillCurrent() || !coordinator.SetActivePathGuarded(null, RetiredCleanupStillCurrent)) return;
         if (retiringCue)
         {
             NotifyChanged(UiChangeKind.Paint);

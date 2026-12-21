@@ -8,6 +8,9 @@
     <TargetFramework Condition="'$(TargetFramework)' == '' and '$(OS)' == 'Windows_NT'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
     <RootNamespace>Gubb.Calculator</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
     <OutputType>WinExe</OutputType>
@@ -18,18 +21,23 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="calculator-icon.png" />
-    <GubbStarterForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" />
-    <GubbStarterForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" />
-    <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
-    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
-    <ProjectReference Include="../../src/Gubb.Shortcuts/Gubb.Shortcuts.csproj" />
+    <GubbStarterForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <ProjectReference Include="../../src/Gubb/Gubb.csproj" Condition="'$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" Condition="'$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" Condition="'$(GubbPackageVersion)' == ''" />
   </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows' and '$(GubbPackageVersion)' == ''">
     <ProjectReference Include="../../src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' == ''">
     <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" />
   </ItemGroup>
-  <Import Project="../Shared/Gubb.SourceForms.targets" />
+  <ItemGroup Condition="'$(GubbPackageVersion)' != ''">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0'" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
 </Project>

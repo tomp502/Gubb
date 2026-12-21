@@ -38,7 +38,7 @@ internal sealed record PropertyGridCompiledModel(PropertyGridCompiledItem[] Item
 
     internal static bool IsValid(string json)
     {
-        try { _ = Parse(json).ToCanonicalJson(); return true; }
+        try { _ = Parse(json); return true; }
         catch (InvalidDataException) { return false; }
     }
 
@@ -122,7 +122,7 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
 
     internal static bool IsValid(string json)
     {
-        try { _ = Parse(json).ToCanonicalJson(); return true; }
+        try { _ = Parse(json); return true; }
         catch (InvalidDataException) { return false; }
     }
 
@@ -161,7 +161,7 @@ internal sealed record RichTextViewCompiledModel(RichTextRun[] Runs)
 
     internal static bool IsValid(string json)
     {
-        try { _ = Parse(json).ToCanonicalJson(); return true; }
+        try { _ = Parse(json); return true; }
         catch (InvalidDataException) { return false; }
     }
 
@@ -233,7 +233,7 @@ internal sealed record StatusBarCompiledModel(StatusBarCompiledPanel[] Panels)
 
     internal static bool IsValid(string json)
     {
-        try { _ = Parse(json).ToCanonicalJson(); return true; }
+        try { _ = Parse(json); return true; }
         catch (InvalidDataException) { return false; }
     }
 

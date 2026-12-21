@@ -65,6 +65,27 @@ public sealed class CompiledAuthoringContractTests
         Assert.That(calls, Is.EqualTo(1));
     }
 
+    [Test]
+    public void Numeric_up_down_applies_compiled_range_before_exposing_value_and_step()
+    {
+        CompiledPropertyValue[] properties = NumericProperties().Select(property => property.Key switch
+        {
+            "minimum" => new CompiledPropertyValue("minimum", CompiledValue.FromDecimal(200m)),
+            "maximum" => new CompiledPropertyValue("maximum", CompiledValue.FromDecimal(300m)),
+            "increment" => new CompiledPropertyValue("increment", CompiledValue.FromDecimal(0.25m)),
+            "value" => new CompiledPropertyValue("value", CompiledValue.FromDecimal(250.5m)),
+            _ => property
+        }).ToArray();
+        CompiledUiDescription decoded = RoundTrip(WithChildren(
+            new CompiledNodeDefinition("numericupdown", id: "quantity", tag: "div", properties: properties)));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        NumericUpDown control = prepared.Instance.Find<NumericUpDown>("quantity")!;
+        Assert.That((control.Minimum, control.Maximum, control.Value), Is.EqualTo((200m, 300m, 250.5m)));
+        Assert.That(control.HandleNumericKey(NumericKey.Up), Is.True);
+        Assert.That(control.Value, Is.EqualTo(250.75m));
+    }
+
     [TestCase("minimum", 10, "A compiled NumericUpDown tuple must have ordered bounds, an in-range value, and a positive increment.")]
     [TestCase("increment", 0, "A compiled NumericUpDown tuple must have ordered bounds, an in-range value, and a positive increment.")]
     public void Numeric_up_down_rejects_one_invalid_decimal(string changed, decimal replacement, string reason)
@@ -77,11 +98,50 @@ public sealed class CompiledAuthoringContractTests
     }
 
     [Test]
-    public void Numeric_up_down_requires_every_symbolic_event_handler()
+    [TestCase("missing")]
+    [TestCase("null")]
+    [TestCase("wrong-case")]
+    public void Numeric_up_down_requires_every_symbolic_event_handler(string mapState)
     {
         CompiledUiDescription decoded = RoundTrip(WithChildren(NumericNode()));
-        InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(decoded))!;
+        var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal);
+        if (mapState == "null") handlers["value-handler"] = null!;
+        if (mapState == "wrong-case") handlers["Value-Handler"] = static (_, _) => { };
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(decoded, handlers))!;
         Assert.That(error.Message, Is.EqualTo("Required event handler 'value-handler' was not supplied."));
+    }
+
+    [Test]
+    public void Numeric_up_down_ignores_unused_invalid_and_null_handler_entries()
+    {
+        CompiledUiDescription decoded = RoundTrip(WithChildren(NumericNode()));
+        int calls = 0;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        {
+            ["value-handler"] = (_, _) => calls++,
+            ["bad\rkey"] = null!,
+            ["unused"] = null!
+        });
+
+        prepared.Instance.Find<NumericUpDown>("quantity")!.Value = 5m;
+
+        Assert.That(calls, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Multiple_authored_events_can_reuse_one_handler_entry()
+    {
+        CompiledUiDescription decoded = RoundTrip(WithChildren(
+            NumericNode(), new CompiledNodeDefinition("numericupdown", id: "quantity-two", tag: "div",
+                properties: NumericProperties(), events: [new("ValueChanged", "value-handler")])));
+        int calls = 0;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded,
+            new Dictionary<string, EventHandler> { ["value-handler"] = (_, _) => calls++ });
+
+        prepared.Instance.Find<NumericUpDown>("quantity")!.Value = 5m;
+        prepared.Instance.Find<NumericUpDown>("quantity-two")!.Value = 6m;
+
+        Assert.That(calls, Is.EqualTo(2));
     }
 
     [Test]

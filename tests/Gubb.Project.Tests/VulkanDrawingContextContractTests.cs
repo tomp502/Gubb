@@ -1,13 +1,16 @@
+using System.Numerics;
 using System.Reflection;
 using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
 using Gubb.Hosting.Win32;
+using Gubb.Layout;
 using Gubb.Platform.Win32;
 using Gubb.Proofs.Win32;
 using Gubb.Rendering.Vulkan;
 using Gubb.Styling;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -15,6 +18,166 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class VulkanDrawingContextContractTests
 {
+    [Test]
+    public void BundledNotoSansReportsTextBoxPreparedClusters()
+    {
+        using var preparation = new VulkanTextPreparation();
+        var geometry = preparation.PrepareTextBox("fi", "Noto Sans", 32, false);
+        var line = geometry.Lines[0];
+
+        TestContext.WriteLine($"Glyph indices: {string.Join(", ", line.Glyphs.Select(glyph => glyph.Index))}");
+        TestContext.WriteLine($"Source clusters: {string.Join(", ", line.Glyphs.Select(glyph => glyph.SourceCluster))}");
+        TestContext.WriteLine($"Boundaries: {string.Join(", ", line.Boundaries)}");
+        TestContext.WriteLine($"Positions: {string.Join(", ", line.Positions)}");
+
+        Assert.That(line.Boundaries, Is.EqualTo(new[] { 0, 1, 2 }));
+        Assert.That(line.Positions.Zip(line.Positions.Skip(1), (left, right) => right > left),
+            Is.All.True);
+
+        bool middleBoundaryInsideCluster = line.Glyphs.Select(glyph => glyph.SourceCluster).Distinct().Count() == 1 &&
+            line.Positions[0] < line.Positions[1] && line.Positions[1] < line.Positions[2];
+        TestContext.WriteLine($"Middle boundary is inside a SourceCluster group: {middleBoundaryInsideCluster}");
+        Assert.That(middleBoundaryInsideCluster, Is.True,
+            "The bundled Noto Sans fixture must keep fi as one glyph with an interior logical selection boundary.");
+    }
+
+    [Test]
+    public void BundledLigatureSelectionCutsCropAdjacentVulkanGlyphBands()
+    {
+        using var preparation = new VulkanTextPreparation();
+        TextEditorLineGeometry line = preparation.PrepareTextBox("fi", "Noto Sans", 32, false).Lines[0];
+        Assert.That(line.Glyphs.Select(glyph => glyph.SourceCluster).Distinct().Count(), Is.EqualTo(1));
+
+        (double? Left, double? Right) Cuts(int anchor, int caret)
+        {
+            int selectionStart = Math.Min(anchor, caret);
+            int selectionEnd = Math.Max(anchor, caret);
+            line.GetSelectionInkCuts(0, selectionStart, selectionEnd,
+                out int nextGlyphIndex, out double? left, out double? right);
+            Assert.That(nextGlyphIndex, Is.EqualTo(line.Glyphs.Count));
+            return (left, right);
+        }
+
+        Assert.That(Cuts(0, 0), Is.EqualTo(((double?)null, (double?)null)),
+            "An empty selection has no glyph cuts.");
+        Assert.That(Cuts(0, 1), Is.EqualTo(((double?)null, (double?)line.Positions[1])),
+            "Selecting the first character cuts the ligature at its real interior boundary.");
+        Assert.That(Cuts(1, 2), Is.EqualTo(((double?)line.Positions[1], (double?)null)),
+            "Selecting the last character uses the same boundary from the other side.");
+        Assert.That(Cuts(0, 2), Is.EqualTo(((double?)null, (double?)null)),
+            "The full ligature needs no split.");
+        Assert.That(Cuts(1, 0), Is.EqualTo(Cuts(0, 1)), "Reversed anchor and caret produce the same interval.");
+
+        TextEditorLineGeometry separateLetters = preparation.PrepareTextBox("a b", "Noto Sans", 32, false).Lines[0];
+        Assert.That(separateLetters.Glyphs.Select(glyph => glyph.SourceCluster).Distinct().Count(), Is.EqualTo(3));
+        for (int glyphIndex = 0; glyphIndex < separateLetters.Glyphs.Count; glyphIndex++)
+        {
+            int clusterStart = separateLetters.Glyphs[glyphIndex].SourceCluster;
+            int clusterEnd = glyphIndex + 1 < separateLetters.Glyphs.Count
+                ? separateLetters.Glyphs[glyphIndex + 1].SourceCluster : separateLetters.End;
+            separateLetters.GetSelectionInkCuts(glyphIndex, clusterStart, clusterEnd,
+                out _, out double? leftCut, out double? rightCut);
+            Assert.That((leftCut, rightCut), Is.EqualTo(((double?)null, (double?)null)),
+                "A boundary between separate letters does not cut either glyph.");
+        }
+
+        TextEditorLineGeometry composedAccent = preparation.PrepareTextBox(
+            "e\u0301", "Noto Sans", 32, false).Lines[0];
+        Assert.That(composedAccent.Boundaries, Is.EqualTo(new[] { 0, 2 }),
+            "The combining mark remains in the same grapheme as its base letter.");
+        Assert.That(composedAccent.Glyphs.Select(glyph => glyph.SourceCluster).Distinct().Count(), Is.EqualTo(1));
+        composedAccent.GetSelectionInkCuts(0, 0, 2, out _, out double? accentLeft, out double? accentRight);
+        Assert.That((accentLeft, accentRight), Is.EqualTo(((double?)null, (double?)null)));
+
+        const float scale = 1.5f;
+        const float areaX = 80;
+        const float scrollX = 2;
+        float textOriginX = areaX - scrollX * scale;
+        float cutX = textOriginX + (float)line.Positions[1] * scale;
+        float textEndX = textOriginX + (float)line.Positions[2] * scale;
+        var originalBounds = new PixelBounds(textOriginX - 2, 20, textEndX - textOriginX + 4, 18);
+        var originalUv = new Vector4(0.2f, 0.3f, 0.4f, 0.5f);
+
+        Assert.That(cutX, Is.GreaterThan(originalBounds.X));
+        Assert.That(cutX, Is.LessThan(originalBounds.X + originalBounds.Width));
+        Assert.That(VulkanPaintResources.TryCropGlyphBand(originalBounds, originalUv,
+            originalBounds.X, cutX, out PixelBounds unselectedBand, out Vector4 unselectedUv), Is.True);
+        Assert.That(VulkanPaintResources.TryCropGlyphBand(originalBounds, originalUv,
+            cutX, originalBounds.X + originalBounds.Width, out PixelBounds selectedBand, out Vector4 selectedUv), Is.True);
+        Assert.That(unselectedBand.X, Is.EqualTo(originalBounds.X));
+        Assert.That(unselectedBand.Width + selectedBand.Width, Is.EqualTo(originalBounds.Width));
+        Assert.That(selectedBand.X, Is.EqualTo(unselectedBand.X + unselectedBand.Width));
+        Assert.That(unselectedUv.X, Is.EqualTo(originalUv.X));
+        Assert.That(unselectedUv.Z + selectedUv.Z, Is.EqualTo(originalUv.Z).Within(0.000001f));
+        Assert.That(selectedUv.X, Is.EqualTo(unselectedUv.X + unselectedUv.Z).Within(0.000001f));
+        Assert.That((unselectedBand.Y, unselectedBand.Height, unselectedUv.Y, unselectedUv.W),
+            Is.EqualTo((originalBounds.Y, originalBounds.Height, originalUv.Y, originalUv.W)));
+        Assert.That((selectedBand.Y, selectedBand.Height, selectedUv.Y, selectedUv.W),
+            Is.EqualTo((originalBounds.Y, originalBounds.Height, originalUv.Y, originalUv.W)));
+
+        float originalRight = originalBounds.X + originalBounds.Width;
+        Assert.That(VulkanPaintResources.TryCropGlyphBand(originalBounds, originalUv,
+            originalBounds.X - 3, cutX, out PixelBounds clippedLeft, out Vector4 clippedLeftUv), Is.True,
+            "A band extending past the left glyph overhang is clipped to the glyph.");
+        Assert.That((clippedLeft.X, clippedLeft.Width, clippedLeftUv.X, clippedLeftUv.Z),
+            Is.EqualTo((originalBounds.X, unselectedBand.Width, originalUv.X, unselectedUv.Z)));
+        Assert.That(VulkanPaintResources.TryCropGlyphBand(originalBounds, originalUv,
+            cutX, originalRight + 3, out PixelBounds clippedRight, out Vector4 clippedRightUv), Is.True,
+            "A band extending past the right glyph overhang is clipped to the glyph.");
+        Assert.That((clippedRight.X, clippedRight.Width, clippedRightUv.X, clippedRightUv.Z),
+            Is.EqualTo((selectedBand.X, selectedBand.Width, selectedUv.X, selectedUv.Z)));
+        Assert.That(VulkanPaintResources.TryCropGlyphBand(originalBounds, originalUv,
+            originalBounds.X - 4, originalBounds.X + 3, out PixelBounds leftEdge, out _), Is.True);
+        Assert.That(leftEdge, Is.EqualTo(new PixelBounds(
+            originalBounds.X, originalBounds.Y, 3, originalBounds.Height)));
+        Assert.That(VulkanPaintResources.TryCropGlyphBand(originalBounds, originalUv,
+            originalRight - 3, originalRight + 4, out PixelBounds rightEdge, out _), Is.True);
+        Assert.That(rightEdge, Is.EqualTo(new PixelBounds(
+            originalRight - 3, originalBounds.Y, 3, originalBounds.Height)));
+        Assert.That(VulkanPaintResources.TryCropGlyphBand(originalBounds, originalUv,
+            cutX, cutX, out PixelBounds emptyBand, out Vector4 emptyUv), Is.False);
+        Assert.That(emptyBand, Is.EqualTo(default(PixelBounds)));
+        Assert.That(emptyUv, Is.EqualTo(default(Vector4)));
+    }
+
+    [Test]
+    public void CapturedTextBoxSelectionKeepsAuthoredInkAndRealNotoGeometryInVulkanOperation()
+    {
+        using var preparation = new VulkanTextPreparation();
+        var root = new UiRoot();
+        var editor = new TextBox { Text = "fi" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        editor.LocalStyle.Set(StyleProperties.FontFamily, "Noto Sans");
+        editor.LocalStyle.Set(StyleProperties.FontSize, 32d);
+        RgbColor textInk = new(30, 50, 70);
+        RgbColor selectionInk = new(245, 248, 252);
+        editor.LocalStyle.Set(StyleProperties.Color, textInk);
+        editor.LocalStyle.Set(StyleProperties.TextEditorSelectionColor, (RgbColor?)selectionInk);
+        root.AddChild(editor);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareTextBox: (text, family, fontSize, password, weight) =>
+                preparation.PrepareTextBox(text, family, fontSize, password, weight));
+        LogicalBounds viewport = new(0, 0, 140, 60);
+        editor.Select(0, 1);
+        coordinator.Update(viewport);
+
+        using ControlFrame frame = coordinator.Capture();
+        using var context = new VulkanDrawingContext(1.5, 0, 0, viewport);
+        frame.Draw(context, viewport);
+
+        VulkanTextEditor textEditor = context.Operations.OfType<VulkanTextEditor>().Single();
+        Assert.That(editor.Text, Is.EqualTo("fi"));
+        Assert.That((textEditor.Anchor, textEditor.Caret), Is.EqualTo((0, 1)));
+        Assert.That(textEditor.Geometry.Lines.Single().Glyphs.Single().Index, Is.GreaterThan(0));
+        Assert.That(textEditor.Geometry.Lines.Single().Glyphs.Single().SourceCluster, Is.EqualTo(0));
+        Assert.That(textEditor.Geometry.Lines.Single().Positions[1], Is.GreaterThan(0));
+        Assert.That((textEditor.Colour, textEditor.SelectedForeground),
+            Is.EqualTo((textInk, (RgbColor?)selectionInk)));
+        Assert.That(textEditor.Colour, Is.Not.EqualTo(textEditor.SelectedForeground));
+    }
+
     [Test]
     [Platform("Win")]
     public void GdiCaptionRasterCacheHandlesTransparentOneAlphaReplacementAndReuse()

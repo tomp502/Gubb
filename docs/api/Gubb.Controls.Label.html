@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -160,10 +161,19 @@
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
     <div>
+      <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_OnNavigationKey_Gubb_Controls_ControlNavigationKeyInput_">Control.OnNavigationKey(ControlNavigationKeyInput)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_IsTabStop">Control.IsTabStop</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_ForceDrawWhenOffscreen">Control.ForceDrawWhenOffscreen</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">UiElement.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnHoverChanged_System_Boolean_">UiElement.OnHoverChanged(bool)</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
@@ -191,6 +201,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsEnabled">UiElement.IsEnabled</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_DisablesChildrenWhenDisabled">UiElement.DisablesChildrenWhenDisabled</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableColumnSpan">UiElement.TableColumnSpan</a>
@@ -227,6 +240,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0___">UiElement.TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt;, out EffectiveStyle&lt;T&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_GetFocusTarget">UiElement.GetFocusTarget()</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeAttached">UiElement.OnTreeAttached()</a>
@@ -314,7 +330,7 @@
     <pre><code class="lang-csharp hljs">public class Label : Control, IDisposable</code></pre>
   </div>
   <h5 id="Gubb_Controls_Label_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>The label does not edit its text. Set <a class="xref" href="Gubb.Controls.Label.html#Gubb_Controls_Label_Target">Target</a> to associate it with a supported input control.</p>
+  <div class="markdown level0 remarks"><p>The label does not edit its text. Set <a class="xref" href="Gubb.Controls.Label.html#Gubb_Controls_Label_Target">Target</a> to focus an associated control or an element that selects a focus part. A directly associated Button, CheckBox, or RadioButton also receives its normal label action.</p>
 </div>
   <h3 id="constructors">Constructors
 </h3>
@@ -392,7 +408,7 @@
   </div>
   <a id="Gubb_Controls_Label_Target_" data-uid="Gubb.Controls.Label.Target*"></a>
   <h4 id="Gubb_Controls_Label_Target" data-uid="Gubb.Controls.Label.Target">Target</h4>
-  <div class="markdown level1 summary"><p>Gets or sets the supported control activated when this label is pressed.</p>
+  <div class="markdown level1 summary"><p>Gets or sets the element whose focus target receives focus when this label is pressed.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -410,7 +426,7 @@
     <tbody>
       <tr>
         <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
-        <td><p>A supported input control, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the label has no associated target.</p>
+        <td><p>An element with a current focus target, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when the label has no associated target.</p>
 </td>
       </tr>
     </tbody>
@@ -426,7 +442,7 @@
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
-        <td><p>The value is not a supported label target.</p>
+        <td><p>The label belongs to a passive ListBox row and the value is not <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
 </td>
       </tr>
     </tbody>

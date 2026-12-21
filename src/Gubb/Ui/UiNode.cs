@@ -150,6 +150,13 @@ public abstract class UiNode : IDisposable
         return -1;
     }
 
+    internal int FindChildIndexByReferenceChecked(UiNode child)
+    {
+        ArgumentNullException.ThrowIfNull(child);
+        VerifyOwnerThread();
+        return FindChildIndexByReference(child);
+    }
+
     private bool RemoveOwnedChildLink(UiNode child)
     {
         if (!ReferenceEquals(child._parent, this) || child._ownerThreadId.HasValue) return false;

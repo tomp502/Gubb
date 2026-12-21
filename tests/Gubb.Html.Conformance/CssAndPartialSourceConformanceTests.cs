@@ -352,7 +352,8 @@ public sealed class CssAndPartialSourceConformanceTests
         Assert.That(billingAttach, Does.Contain("FindAll<global::Gubb.Ui.UiInstance>(\"billing\")"));
         Assert.That(billingAttach, Does.Contain("scope.Find<global::Gubb.Controls.TextBox>(\"street\")"));
         Assert.That(billingAttach, Does.Contain("UiBinding.BindTextOwned(target_1, model, \"Street\", m => m.Street, (m, v) => m.Street = v,"));
-        Assert.That(billingAttach, Does.Contain("state.SetPartial(\"partial:billing\", model)"));
+        Assert.That(billingAttach, Does.Not.Contain("state.SetPartial"));
+        Assert.That(generated, Does.Contain("state.SetPartial(\"partial:billing\", model_1)"));
         Assert.That(generated, Does.Not.Contain("partialTarget_2_"));
         Assert.That(generated.IndexOf("GeneratedBindingCapture.Capture(form, scopes_0[0]", StringComparison.Ordinal),
             Is.LessThan(generated.IndexOf("model.ShippingAddress", StringComparison.Ordinal)));

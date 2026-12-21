@@ -334,6 +334,25 @@ public sealed class CompiledLeafControlCoverageTests
     }
 
     [Test]
+    public void Compiled_label_for_can_target_a_rating()
+    {
+        CompiledUiDescription description = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content:
+                [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("label", id: "score-label", tag: "label",
+                properties: [new("label-for", CompiledValue.From("score"))], content: [CompiledContent.TextRun("Score")]),
+            new CompiledNodeDefinition("rating", id: "score", tag: "div")
+        ]));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+
+        Label label = prepared.Instance.Find<Label>("score-label")!;
+        Rating rating = prepared.Instance.Find<Rating>("score")!;
+        Assert.That(label.Target, Is.SameAs(rating));
+    }
+
+    [Test]
     public void Compiled_rating_leaf_is_rejected_before_its_factory_runs()
     {
         int factoryCalls = 0;
@@ -486,6 +505,108 @@ public sealed class CompiledLeafControlCoverageTests
     }
 
     [Test]
+    public void Compiled_scrollpanel_horizontal_option_uses_the_same_viewport_for_both_bars()
+    {
+        CompiledUiDescription description = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", inlineStyle:
+                [new CompiledStyleValue("display", StyleKeyword.Value, CompiledValue.From("block"))],
+                content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("scrollpanel", id: "results", tag: "div",
+                properties:
+                [
+                    new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(true)),
+                    new CompiledPropertyValue("viewport-height", CompiledValue.From(80d))
+                ],
+                content: [CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("element", id: "long-content", tag: "div", inlineStyle:
+            [
+                new CompiledStyleValue("width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(600))),
+                new CompiledStyleValue("height", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(240)))
+            ])
+        ]));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+        ScrollPanel panel = prepared.Instance.Find<ScrollPanel>("results")!;
+        Assert.That(panel.HorizontalScrollBar, Is.Not.Null);
+        Assert.That(panel.HorizontalScrollBar!.HasCompiledTarget(panel.Viewport, ScrollBarOrientation.Horizontal), Is.True);
+        Assert.That(panel.VerticalScrollBar.HasCompiledTarget(panel.Viewport, ScrollBarOrientation.Vertical), Is.True);
+
+        var hostRoot = new UiRoot();
+        hostRoot.AddChild(prepared.Instance);
+        using var coordinator = new ControlCoordinator(hostRoot, static () => { });
+        LogicalBounds hostBounds = new(0, 0, 320, 160);
+        coordinator.Update(hostBounds);
+        panel.Viewport.ScrollTo(600, 240);
+        coordinator.Update(hostBounds);
+
+        Assert.That(panel.Viewport.ScrollOffsetX, Is.GreaterThan(0));
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.GreaterThan(0));
+        Assert.That(panel.Viewport.ScrollOffsetX, Is.LessThan(600));
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.LessThan(240));
+
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<DerivedScrollPanel>("scrollpanel", construction => new DerivedScrollPanel(construction));
+        using PreparedUi derived = CompiledUiLoader.Prepare(description, registry: registry);
+        DerivedScrollPanel derivedPanel = derived.Instance.Find<DerivedScrollPanel>("results")!;
+        Assert.That(derivedPanel.HorizontalScrollBar, Is.Not.Null);
+        Assert.That(derivedPanel.HorizontalScrollBar!.HasCompiledTarget(derivedPanel.Viewport, ScrollBarOrientation.Horizontal), Is.True);
+    }
+
+    [Test]
+    public void Compiled_scrollbar_retires_a_factory_result_with_a_disposed_viewport_and_allows_retry()
+    {
+        ScrollViewport? compiledViewport = null;
+        using var wrongLiveViewport = new ScrollViewport();
+        var disposedViewport = new ScrollViewport();
+        disposedViewport.Dispose();
+        FactoryScrollBar? returnedBar = null;
+        int factoryAttempt = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<ScrollViewport>("scrollviewport", _ => compiledViewport = new ScrollViewport())
+            .UseControlFactory<FactoryScrollBar>("scrollbar", construction =>
+                returnedBar = factoryAttempt switch
+                {
+                    0 => new FactoryScrollBar(wrongLiveViewport),
+                    1 => new FactoryScrollBar(disposedViewport),
+                    _ => new FactoryScrollBar(construction)
+                });
+        CompiledUiDescription description = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content:
+                [CompiledContent.Child(1), CompiledContent.Child(3)]),
+            new CompiledNodeDefinition("scrollviewport", id: "expected", tag: "div", content:
+                [CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("element", tag: "div"),
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(4)]),
+            new CompiledNodeDefinition("scrollbar", id: "bar", tag: "div", properties:
+                [new("viewport-id", CompiledValue.From("expected")), new("orientation", CompiledValue.From("vertical"))])
+        ]));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+            CompiledUiLoader.Prepare(description, registry: registry))!;
+        Assert.That(error.Message, Does.Contain("bound to the expected fresh viewport and orientation"));
+        Assert.That(returnedBar, Is.Not.Null);
+        Assert.That(returnedBar!.IsDisposed, Is.True);
+        Assert.That(wrongLiveViewport.IsDisposed, Is.False);
+
+        factoryAttempt = 1;
+        error = Assert.Throws<InvalidOperationException>(() =>
+            CompiledUiLoader.Prepare(description, registry: registry))!;
+        Assert.That(error.Message, Does.Contain("bound to the expected fresh viewport and orientation"));
+        Assert.That(returnedBar, Is.Not.Null);
+        Assert.That(returnedBar!.IsDisposed, Is.True);
+        Assert.That(wrongLiveViewport.IsDisposed, Is.False);
+
+        factoryAttempt = 2;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+        ScrollBar loadedBar = UiNode.EnumerateAllElements(prepared.Instance).OfType<ScrollBar>().Single();
+        Assert.That(loadedBar.Viewport, Is.SameAs(compiledViewport));
+        Assert.That(loadedBar.Orientation, Is.EqualTo(ScrollBarOrientation.Vertical));
+        Assert.That(wrongLiveViewport.IsDisposed, Is.False);
+    }
+
+    [Test]
     public void Guide_csharp_scrollviewport_example_scrolls_to_both_document_edges_and_back()
     {
         using var root = new UiRoot();
@@ -538,6 +659,90 @@ public sealed class CompiledLeafControlCoverageTests
         Assert.That(root.TryGetLayoutBounds(line, out _), Is.True);
     }
 
+    [Test]
+    public void ScrollViewport_reports_only_changed_completed_state_and_supports_application_following()
+    {
+        var root = new UiRoot();
+        var viewport = new ScrollViewport();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var content = GuideBlock();
+        var document = GuideBlock(height: 200);
+        content.AddChild(document);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var bounds = new LogicalBounds(0, 0, 320, 160);
+        var changes = new List<ScrollViewportChangedEventArgs>();
+        int followRequests = 0;
+        viewport.ScrollChanged += (_, args) =>
+        {
+            changes.Add(args);
+            if (args.Previous.ViewportHeight > 0 &&
+                args.Previous.OffsetY == args.Previous.MaximumScrollOffsetY &&
+                args.Current.MaximumScrollOffsetY > args.Previous.MaximumScrollOffsetY)
+            {
+                followRequests++;
+                viewport.ScrollTo(args.Current.MaximumScrollOffsetY);
+            }
+        };
+
+        coordinator.Update(bounds);
+        Assert.That((viewport.ViewportWidth, viewport.ViewportHeight), Is.EqualTo((320d, 80d)));
+        Assert.That((viewport.MaximumScrollOffsetX, viewport.MaximumScrollOffsetY), Is.EqualTo((0d, 120d)));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].Previous, Is.EqualTo(default(ScrollViewportState)));
+        Assert.That(changes[0].Current, Is.EqualTo(new ScrollViewportState(0, 0, 320, 80, 0, 120)));
+
+        coordinator.Update(bounds);
+        Assert.That(changes, Has.Count.EqualTo(1), "An unchanged completed layout does not notify subscribers.");
+
+        content.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+        coordinator.Update(bounds);
+        Assert.That(changes, Has.Count.EqualTo(1), "A layout recalculation with the same viewport state does not notify subscribers.");
+
+        viewport.ScrollTo(viewport.MaximumScrollOffsetY);
+        coordinator.Update(bounds);
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(120));
+
+        document.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(260));
+        coordinator.Update(bounds);
+        Assert.That(followRequests, Is.EqualTo(1), "The handler can follow new output only when it was already at the old end.");
+        Assert.That(changes[^1].Previous.OffsetY, Is.EqualTo(120));
+        Assert.That(changes[^1].Previous.MaximumScrollOffsetY, Is.EqualTo(120));
+        Assert.That(changes[^1].Current.MaximumScrollOffsetY, Is.EqualTo(180));
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(120), "A handler's new request is not reported as completed in the same event.");
+
+        coordinator.Update(bounds);
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(180));
+
+        viewport.ScrollTo(40);
+        coordinator.Update(bounds);
+        document.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
+        coordinator.Update(bounds);
+        Assert.That(followRequests, Is.EqualTo(1), "A reader above the old end stays at the same offset when content grows.");
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(40));
+        Assert.That(viewport.MaximumScrollOffsetY, Is.EqualTo(220));
+
+        viewport.ScrollTo(220);
+        coordinator.Update(bounds);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(160));
+        coordinator.Update(bounds);
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(140));
+        Assert.That(changes[^1].Previous.MaximumScrollOffsetY, Is.EqualTo(220));
+        Assert.That(changes[^1].Current.MaximumScrollOffsetY, Is.EqualTo(140));
+
+        int beforeFailedLayout = changes.Count;
+        viewport.AddChild(GuideBlock());
+        Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(bounds));
+        Assert.That(changes, Has.Count.EqualTo(beforeFailedLayout));
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(140));
+
+        viewport.RemoveChild(viewport.Children[^1]);
+        coordinator.Update(bounds);
+        Assert.That(changes, Has.Count.EqualTo(beforeFailedLayout), "A recovered layout with the same scroll facts does not notify.");
+    }
+
     private static UiElement GuideBlock(double? width = null, double? height = null)
     {
         var element = new UiElement();
@@ -570,4 +775,14 @@ public sealed class CompiledLeafControlCoverageTests
     }
 
     private sealed class DerivedRating : Rating { }
+
+    private sealed class DerivedScrollPanel(CompiledControlConstruction construction) : ScrollPanel(construction)
+    {
+    }
+
+    private sealed class FactoryScrollBar : ScrollBar
+    {
+        internal FactoryScrollBar(CompiledControlConstruction construction) : base(construction) { }
+        internal FactoryScrollBar(ScrollViewport viewport) : base(viewport) { }
+    }
 }

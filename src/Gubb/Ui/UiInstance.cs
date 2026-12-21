@@ -17,6 +17,34 @@ public sealed class UiInstance : UiElement
         return UiNode.EnumerateScopeElements(this).FirstOrDefault(element => element.Id == id && element is T) as T;
     }
 
+    /// <summary>Finds a required element of the requested type by its case-sensitive ID in this instance's own scope.</summary>
+    /// <remarks>For an element in a nested instance, find that instance first and call <see cref="GetControl{T}(string)"/> on it. IDs in a nested scope are not returned by this instance's lookup.</remarks>
+    /// <typeparam name="T">The element type to return.</typeparam>
+    /// <param name="id">The ID to find.</param>
+    /// <returns>The matching element.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">No element with this ID has the requested type.</exception>
+    /// <example>
+    /// <code>
+    /// using System.Linq;
+    ///
+    /// UiInstance form = new();
+    /// var save = new Button { Id = "save" };
+    /// var name = new TextBox { Id = "name" };
+    /// form.AddChild(save);
+    /// form.AddChild(name);
+    /// TextBox requiredName = form.GetControl&lt;TextBox&gt;("name");
+    ///
+    /// var shipping = new UiInstance { Id = "shipping" };
+    /// shipping.AddChild(new TextBox { Id = "postcode" });
+    /// form.AddChild(shipping);
+    /// UiInstance shippingForm = form.FindAll&lt;UiInstance&gt;("shipping").Single();
+    /// TextBox postcode = shippingForm.GetControl&lt;TextBox&gt;("postcode");
+    /// </code>
+    /// </example>
+    public T GetControl<T>(string id) where T : UiElement =>
+        Find<T>(id) ?? throw new InvalidOperationException($"No control with id '{id}' has type {typeof(T).Name}.");
+
     /// <summary>Finds matching elements across nested instance scopes, including duplicate IDs.</summary>
     public IReadOnlyList<T> FindAll<T>(string id) where T : UiElement
     {

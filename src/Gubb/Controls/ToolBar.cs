@@ -216,7 +216,7 @@ public class ToolBar : UiElement
                 (focus is null || !focus.IsDisposed && focus.AttachmentVersion == focusAttachment) &&
                 !button.IsDisposed && button.AttachmentVersion == retirement.TargetAttachment &&
                 root.IsInRootForOwner(button);
-            if (!root.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent())
+            if (!root.SetActivePathGuarded(null, CleanupCurrent))
             { RetirePressVisual(root, capture); return true; }
 
             if (reconciliation) root.RunInputStateMutation(button.Cancel);
@@ -286,7 +286,7 @@ public class ToolBar : UiElement
 
         try
         {
-            if (!root.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent())
+            if (!root.SetActivePathGuarded(null, CleanupCurrent))
             { RetirePressVisual(root, admission); return; }
             button.Release(activate: false);
             if (!CleanupCurrent()) return;

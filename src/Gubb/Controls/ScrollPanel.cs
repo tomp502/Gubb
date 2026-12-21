@@ -39,7 +39,10 @@ public partial class ScrollPanel : UiElement
     /// <summary>Initialises a derived scroll panel from viewport data in a compiled control construction.</summary>
     /// <param name="construction">The construction supplied by the compiled-control factory.</param>
     protected ScrollPanel(Gubb.Compilation.CompiledControlConstruction construction)
-        : this(construction.GetData<Gubb.Compilation.CompiledControlConstructionData.ScrollPanel>().ViewportHeight, horizontalScrollBar: false) { }
+        : this(construction.GetData<Gubb.Compilation.CompiledControlConstructionData.ScrollPanel>()) { }
+
+    private ScrollPanel(Gubb.Compilation.CompiledControlConstructionData.ScrollPanel data)
+        : this(data.ViewportHeight, data.HorizontalScrollBar) { }
 
     /// <summary>Creates a scroll panel with an optional permanently reserved horizontal scrollbar gutter.</summary>
     /// <param name="viewportHeight">A finite, positive height in logical pixels.</param>

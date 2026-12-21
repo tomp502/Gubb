@@ -64,7 +64,6 @@ public sealed partial class UiWindow
                 if (child.State == UiWindowState.Open) child.RequestClose();
                 throw new InvalidOperationException("The owner-modal form did not remain open.");
             }
-            reservation.Child = child;
             reservation.Started = true;
             started = true;
             return session.Handle;
@@ -94,18 +93,16 @@ public sealed partial class UiWindow
     internal bool IsContextOpening => _context.IsOpening;
     internal bool CanPublishOwnerModalFormOutcome => !_context.IsRetained && _context.CapturedFailure is null;
 
-    internal bool RequestOwnerModalFormClose(OwnerModalFormSession session, object attempt,
-        UiFormDialogOutcome outcome)
+    internal bool RequestOwnerModalFormClose(OwnerModalFormSession session, UiFormDialogOutcome outcome)
     {
         VerifyOpen();
         using var operation = EnterOperation();
-        if (!ReferenceEquals(_ownerModalFormSession, session) || !session.IsCurrentCloseAttempt(attempt)) return false;
-        return _context.RequestCloseGroup(this, session, attempt, outcome);
+        if (!ReferenceEquals(_ownerModalFormSession, session)) return false;
+        return _context.RequestCloseGroup(this, session, outcome);
     }
 
-    internal bool ApproveOwnerModalFormClose(OwnerModalFormSession session, object attempt,
-        UiFormDialogOutcome outcome) =>
-        ReferenceEquals(_ownerModalFormSession, session) && session.ApproveCloseAttempt(attempt, outcome);
+    internal bool ApproveOwnerModalFormClose(OwnerModalFormSession session, UiFormDialogOutcome outcome) =>
+        ReferenceEquals(_ownerModalFormSession, session) && session.ApproveCloseAttempt(outcome);
 
     internal void SetOwnerModalFormSession(OwnerModalFormSession session) => _ownerModalFormSession = session;
 }

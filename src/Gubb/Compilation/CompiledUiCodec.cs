@@ -221,7 +221,14 @@ public static class CompiledUiCodec
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="source"/> cannot be read.</exception>
     /// <exception cref="InvalidDataException">The stream is not a valid supported compiled UI file or exceeds a format limit.</exception>
-    public static CompiledUiDescription Read(Stream source, CompiledUiRegistry? registry = null)
+    public static CompiledUiDescription Read(Stream source, CompiledUiRegistry? registry = null) =>
+        ReadCore(source, registry, formName: null, resourceName: null);
+
+    internal static CompiledUiDescription ReadForHostedForm(Stream source, CompiledUiRegistry registry,
+        string formName, string resourceName) => ReadCore(source, registry, formName, resourceName);
+
+    private static CompiledUiDescription ReadCore(Stream source, CompiledUiRegistry? registry,
+        string? formName, string? resourceName)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead) throw new ArgumentException("The source stream must be readable.", nameof(source));
@@ -314,37 +321,68 @@ public static class CompiledUiCodec
         var sourceMap = sourceLocations.Length == 0 ? null : new CompiledSourceMap(sourceLocations);
         if (input.Position != input.Length) throw new InvalidDataException("Trailing bytes follow the compiled UI records.");
         var description = new CompiledUiDescription(nodes, rules, rootIndex, sourceMap);
-        ValidateDescription(description, registry);
+        ValidateDescription(description, registry, formName: formName, resourceName: resourceName);
         return description;
+    }
+
+    internal static string FormatComponentReference(CompiledUiDescription description, int nodeIndex,
+        string key, string? id, string? formName, string? resourceName)
+    {
+        string? location = null;
+        if (description.SourceMap is { } sourceMap)
+        {
+            foreach (CompiledSourceLocation? candidate in sourceMap.Locations)
+            {
+                if (candidate is null || !Enum.IsDefined(candidate.Kind) || candidate.Kind != CompiledSourceRecordKind.Node ||
+                    candidate.OwnerIndex != nodeIndex || candidate.ItemIndex != 0 ||
+                    nodeIndex < 0 || nodeIndex >= description.Nodes.Count || candidate.Line < 1 || candidate.Column < 1 ||
+                    string.IsNullOrWhiteSpace(candidate.File))
+                    continue;
+
+                location = $"{candidate.File}({candidate.Line},{candidate.Column})";
+                break;
+            }
+        }
+
+        string formContext = string.IsNullOrWhiteSpace(formName) || string.IsNullOrWhiteSpace(resourceName)
+            ? string.Empty
+            : $"Form '{formName}' resource '{resourceName}': ";
+        if (location is not null)
+        {
+            string identity = string.IsNullOrWhiteSpace(id) ? $" (node {nodeIndex})" : $" (id '{id}', node {nodeIndex})";
+            return $"{formContext}Component '{key}'{identity} at {location}";
+        }
+
+        string authoredId = string.IsNullOrWhiteSpace(id) ? string.Empty : $" on '{id}'";
+        return $"{formContext}Component '{key}'{authoredId} at node {nodeIndex}";
     }
 
     internal sealed class LoadingMetadata(
         (int ParentIndex, int ContentIndex)[] authoredParents, Dictionary<int, int>? scrollBarTargets,
         Dictionary<int, AuthoredMenuModel>? authoredMenus,
-        Dictionary<int, IReadOnlyDictionary<string, string>>? componentParameters)
+        Dictionary<int, (CompiledComponentRegistration Registration, IReadOnlyDictionary<string, string> Parameters)>? components)
     {
         internal (int ParentIndex, int ContentIndex)[] AuthoredParents { get; } = authoredParents;
         internal IReadOnlyDictionary<int, AuthoredMenuModel>? AuthoredMenus { get; } = authoredMenus;
         internal int GetScrollBarTarget(int nodeIndex) => scrollBarTargets![nodeIndex];
         internal AuthoredMenuModel GetAuthoredMenu(int nodeIndex) => AuthoredMenus?.GetValueOrDefault(nodeIndex)
             ?? throw new InvalidDataException("Validated authored menu metadata is missing from the loading descriptor.");
-        internal IReadOnlyDictionary<string, string> GetComponentParameters(int nodeIndex) => componentParameters![nodeIndex];
+        internal (CompiledComponentRegistration Registration, IReadOnlyDictionary<string, string> Parameters) GetComponent(int nodeIndex) => components![nodeIndex];
     }
 
-    internal static LoadingMetadata ValidateForLoading(CompiledUiDescription description, IReadOnlyDictionary<string, EventHandler> handlers, CompiledUiRegistry registry)
+    internal static LoadingMetadata ValidateForLoading(CompiledUiDescription description,
+        IReadOnlyDictionary<string, EventHandler> handlers, CompiledUiRegistry registry,
+        string? formName = null, string? resourceName = null)
     {
         ArgumentNullException.ThrowIfNull(handlers);
-        LoadingMetadata metadata = ValidateDescription(description, registry, collectLoadingMetadata: true)!;
-        if (description.Nodes[description.RootNodeIndex].Kind != "element")
-            throw new InvalidDataException("The root record must use the generic 'element' kind.");
-        var requiredHandlers = new HashSet<string>(StringComparer.Ordinal);
+        LoadingMetadata metadata = ValidateDescription(description, registry, collectLoadingMetadata: true,
+            formName, resourceName)!;
         foreach (var node in description.Nodes)
         {
-            foreach (var binding in node.Events) requiredHandlers.Add(binding.HandlerKey);
+            foreach (var binding in node.Events)
+                if (!handlers.TryGetValue(binding.HandlerKey, out var handler) || handler is null)
+                    throw new InvalidDataException($"Required event handler '{binding.HandlerKey}' was not supplied.");
         }
-        foreach (var key in requiredHandlers)
-            if (!handlers.TryGetValue(key, out var handler) || handler is null)
-                throw new InvalidDataException($"Required event handler '{key}' was not supplied.");
         return metadata;
     }
 
@@ -512,7 +550,8 @@ public static class CompiledUiCodec
             throw new InvalidDataException("A compiled FileBrowser requires a nested div with a non-blank id and no properties, content, events, or instance boundary.");
     }
 
-    private static LoadingMetadata? ValidateDescription(CompiledUiDescription description, CompiledUiRegistry registry, bool collectLoadingMetadata = false)
+    private static LoadingMetadata? ValidateDescription(CompiledUiDescription description, CompiledUiRegistry registry,
+        bool collectLoadingMetadata = false, string? formName = null, string? resourceName = null)
     {
         if (description.Nodes.Count == 0 || description.Nodes.Count > MaximumRecords || description.RootNodeIndex < 0 || description.RootNodeIndex >= description.Nodes.Count)
             throw new InvalidDataException("The compiled UI node count or root index is invalid.");
@@ -523,7 +562,7 @@ public static class CompiledUiCodec
         List<int>? scrollBars = null;
         Dictionary<int, string>? authoredMenuLayouts = null;
         Dictionary<int, AuthoredMenuModel>? authoredMenuHeaders = null;
-        Dictionary<int, IReadOnlyDictionary<string, string>>? componentParameters = null;
+        Dictionary<int, (CompiledComponentRegistration Registration, IReadOnlyDictionary<string, string> Parameters)>? components = null;
         HashSet<int>? directTabViewPages = null;
         int autofocusCandidates = 0;
         int defaultButtonCandidates = 0;
@@ -555,36 +594,36 @@ public static class CompiledUiCodec
                     throw new InvalidDataException($"Compiled component export name '{export.Value.Value}' is blank or repeated.");
             if (node.Kind == "component")
             {
-                if (i == description.RootNodeIndex || node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0)
-                    throw new InvalidDataException("A compiled component must be a nested, empty component reference without event bindings.");
                 CompiledPropertyValue[] componentKeys = node.Properties.Where(property => property?.Key == "component-key").ToArray();
                 if (componentKeys.Length != 1 || componentKeys[0]?.Value.Value is not string key || !CompiledComponentRegistration.IsValidKey(key))
-                    throw new InvalidDataException("A compiled component requires one valid namespaced 'component-key'.");
+                    throw new InvalidDataException($"Compiled component at node {i} requires one valid namespaced 'component-key'.");
+                string Reference() => FormatComponentReference(description, i, key, node.Id, formName, resourceName);
+                if (i == description.RootNodeIndex || node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0)
+                    throw new InvalidDataException($"{Reference()} must be a nested, empty component reference without event bindings.");
                 CompiledPropertyValue[] parameterMaps = node.Properties.Where(property => property?.Key == "component-parameters").ToArray();
                 int autofocusMarkers = node.Properties.Count(property => property?.Key == "autofocus");
                 if (parameterMaps.Length > 1 || autofocusMarkers > 1 ||
                     node.Properties.Count != 1 + parameterMaps.Length + autofocusMarkers)
-                    throw new InvalidDataException("A compiled component accepts its 'component-key', one optional valid 'component-parameters' map and one optional autofocus marker.");
+                    throw new InvalidDataException($"{Reference()} accepts one optional valid 'component-parameters' map and one optional autofocus marker.");
                 IReadOnlyDictionary<string, string> authored = CompiledComponentParameters.Empty;
                 if (parameterMaps.Length == 1)
                 {
                     if (parameterMaps[0]?.Value is not { Kind: CompiledValueKind.String, Value: string json } ||
                         !CompiledComponentParameters.TryDeserialize(json, out authored))
-                        throw new InvalidDataException("A compiled component accepts only its 'component-key' and one valid 'component-parameters' map.");
+                        throw new InvalidDataException($"{Reference()} has an invalid 'component-parameters' map.");
                 }
-                if (collectLoadingMetadata) (componentParameters ??= []).Add(i, authored);
-                if (registry.Components.TryGetValue(key, out CompiledComponentRegistration? registration))
+                CompiledComponentRegistration? registration = null;
+                if (registry.Components.TryGetValue(key, out registration))
                 {
                     foreach (string name in authored.Keys)
                         if (!registration.ParameterDefaults.ContainsKey(name))
-                            throw new InvalidDataException($"Compiled component '{key}' does not declare parameter '{name}'.");
+                            throw new InvalidDataException($"{Reference()} has no parameter '{name}'.");
                 }
-                if (collectLoadingMetadata && !registry.Components.ContainsKey(key))
+                if (collectLoadingMetadata)
                 {
-                    CompiledSourceLocation? location = description.SourceMap?.Locations.FirstOrDefault(candidate =>
-                        candidate.Kind == CompiledSourceRecordKind.Node && candidate.OwnerIndex == i);
-                    string source = location is null ? $"node {i}" : $"{location.File}({location.Line},{location.Column})";
-                    throw new InvalidDataException($"Compiled component key '{key}' at {source} has no registration in this form.");
+                    if (registration is null)
+                        throw new InvalidDataException($"{Reference()} has no registration in this form.");
+                    (components ??= []).Add(i, (registration, authored));
                 }
             }
             if (node.Kind == "tabview") ValidateTabViewNode(description, i, node);
@@ -780,7 +819,8 @@ public static class CompiledUiCodec
             if (node.Kind == "textarea" && node.Events.Count(binding => binding is { EventKey: "TextChanged" }) > 1)
                 throw new InvalidDataException("A compiled textarea can have at most one TextChanged binding.");
             foreach (var binding in node.Events)
-                if (binding is null || !registry.Events.ContainsKey((node.Kind, binding.EventKey)) || string.IsNullOrWhiteSpace(binding.HandlerKey))
+                if (binding is null || !registry.Events.ContainsKey((node.Kind, binding.EventKey)) ||
+                    string.IsNullOrWhiteSpace(binding.HandlerKey) || !IsRepresentableSymbolicHandlerKey(binding.HandlerKey))
                     throw new InvalidDataException($"Unknown event or invalid handler key on kind '{node.Kind}'.");
         }
         if (description.Nodes.Any(node => node.Properties.Any(property => property.Key == "text-field")) &&
@@ -879,7 +919,7 @@ public static class CompiledUiCodec
                     (location.Kind is CompiledSourceRecordKind.Node or CompiledSourceRecordKind.Rule) && location.ItemIndex != 0)
                     throw new InvalidDataException("A source-map record index is invalid.");
             }
-        return authoredParents is null ? null : new LoadingMetadata(authoredParents, scrollBarTargets, authoredMenuHeaders, componentParameters);
+        return authoredParents is null ? null : new LoadingMetadata(authoredParents, scrollBarTargets, authoredMenuHeaders, components);
     }
 
     private static void ValidateAuthoredMenuTree(CompiledUiDescription description, CompiledUiRegistry registry,
@@ -951,13 +991,47 @@ public static class CompiledUiCodec
     {
         if (!registry.Properties.TryGetValue(("scrollpanel", "viewport-height"), out var heightDefinition) || heightDefinition.Kind != CompiledValueKind.Number)
             throw new InvalidDataException("The reserved ScrollPanel viewport-height property must be registered as a Number.");
-        bool validHeight = node.Properties.Count == 0 || node.Properties.Count == 1 &&
-            node.Properties[0] is { Key: "viewport-height", Value: { Kind: CompiledValueKind.Number, Value: double height } } &&
-            double.IsFinite(height) && height > 0;
+        if (!registry.Properties.TryGetValue(("scrollpanel", "horizontal-scroll-bar"), out var horizontalDefinition) || horizontalDefinition.Kind != CompiledValueKind.Boolean)
+            throw new InvalidDataException("The reserved ScrollPanel horizontal-scroll-bar property must be registered as a Boolean.");
+        bool horizontalScrollBar = false;
+        bool hasHeight = false;
+        bool hasHorizontalScrollBar = false;
+        bool validProperties = true;
+        foreach (CompiledPropertyValue? property in node.Properties)
+        {
+            if (property is null)
+            {
+                validProperties = false;
+                continue;
+            }
+            if (property.Key == "viewport-height")
+            {
+                if (hasHeight || property.Value is not { Kind: CompiledValueKind.Number, Value: double fixedHeight } ||
+                    !double.IsFinite(fixedHeight) || fixedHeight <= 0)
+                {
+                    validProperties = false;
+                    continue;
+                }
+                hasHeight = true;
+                continue;
+            }
+            if (property.Key == "horizontal-scroll-bar")
+            {
+                if (hasHorizontalScrollBar || property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool enabled })
+                {
+                    validProperties = false;
+                    continue;
+                }
+                hasHorizontalScrollBar = true;
+                horizontalScrollBar = enabled;
+                continue;
+            }
+            validProperties = false;
+        }
         if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(node.Id) || !validHeight || node.Events.Count != 0 ||
+            string.IsNullOrWhiteSpace(node.Id) || !validProperties || horizontalScrollBar && !hasHeight || node.Events.Count != 0 ||
             node.Content.Any(content => content is not CompiledContent.Node))
-            throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, an optional finite positive viewport-height Number, no events or instance boundary, and node-only content.");
+            throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, an optional finite positive viewport-height Number and horizontal-scroll-bar Boolean, a fixed height when horizontal scrolling is enabled, no events or instance boundary, and node-only content.");
     }
 
     private static void ValidateScrollViewportNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)

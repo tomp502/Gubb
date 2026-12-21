@@ -17,13 +17,14 @@
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
       <a href="index.html">Docs home</a>
+      <a href="samples.html">Samples</a>
       <a href="api/index.html">API reference</a>
       <details class="guide-menu" open>
         <summary>Guides</summary>
         <details class="guide-group">
           <summary>Get started</summary>
           <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="form-authoring.html">Choose how to build a form</a>
           <a href="layout.html">Let the form resize</a>
           <a href="settings-form.html">Settings form</a>
           <a href="calculator.html">Calculator</a>
@@ -164,6 +165,27 @@ protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompile
 <pre><code class="language-html">&lt;div id="shipping-search"
      data-gubb-component="example.search-field"&gt;&lt;/div&gt;
 </code></pre>
+<p>The library's <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.html">SearchField.html</a> supplies the TextBox and three Buttons; its <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.css">SearchField.css</a> lays them out. The consumer's <code>SearchFieldForm.css</code> gives the Shipping and Orders instances different scoped colours. The SearchField class exposes <code>Query</code> and raises three action events; it does not own search data or perform a search.</p>
+
+<p>Each SearchField owns its own TextBox and exposes the current text as <code>Query</code>. The consumer sets an initial value, then handles its actions. Editing or submitting one instance does not change the other instance:</p>
+<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    SearchField shipping = GetControl&lt;SearchField&gt;("shipping-search");
+    SearchField orders = GetControl&lt;SearchField&gt;("orders-search");
+    Label result = GetControl&lt;Label&gt;("result");
+
+    shipping.Query = "Contoso delivery";
+    orders.Query = "Open orders";
+    shipping.Submitted += (_, _) =&gt; result.Text = "Shipping search submitted.";
+    orders.Submitted += (_, _) =&gt; result.Text = "Order search submitted.";
+    shipping.Previous += (_, _) =&gt; result.Text = "Previous shipping result";
+    shipping.Next += (_, _) =&gt; result.Text = "Next shipping result";
+    orders.Previous += (_, _) =&gt; result.Text = "Previous order result";
+    orders.Next += (_, _) =&gt; result.Text = "Next order result";
+}</code></pre>
+<p><code>Query</code> is the initial value and live text property, not a model binding. The component raises <code>Submitted</code>, <code>Previous</code> and <code>Next</code>; the application decides what those actions do. The indicator is separate: its <code>Activated</code> event changes its state and the form updates the readout.</p>
+
+<p>The library builds and embeds the SearchField asset once. Its registration makes a fresh component for each markup occurrence; the library owns each instance's private controls and normal child cleanup. The consumer registers the two library components once in the form, then sets the public properties and handles the events. It does not load the component resource or manage its internal TextBox and Buttons.</p>
 
 <p>Put the library and consumer in separate projects: the library owns the compiled asset and C# component type; the consuming form owns the registration and its authored usage. This boundary lets another application register the same public component without copying its internal tree. A factory that returns a shared instance cannot safely represent multiple occurrences.</p>
 <p>A component factory may return captions and anonymous controls or groups. Put a named private child inside a <code>UiInstance</code>: ordinary <code>Find</code> lookup stays within its instance scope, while <code>FindAll</code> deliberately searches across those boundaries and can return repeated private names.</p>
@@ -202,12 +224,14 @@ protected override void BuildContentDrawing(CustomControlPaintInput input,
 <p>See <a href="build-and-distribute.html">Build and distribute</a>, <a href="designer.html">Designer</a> and <a href="recipes.html">Recipes</a> for consumer project structure and packaging.</p>
 
 <h2>Build the sample against matched packages</h2>
-<p>The SearchField sample defaults to source project references. Its <code>PackageDebug</code> and <code>WaylandPackageDebug</code> configurations use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> from a development SDK feed. The SDK contains the platform, compiler, build and testing packages; it does not contain the sample's SearchField or CustomControls libraries. Use one exact matching SDK version because the public 0.8.1 packages predate APIs used by the current examples. The ordinary package build needs only this platform package setting:</p>
+<p>The SearchField sample defaults to source project references. Its <code>PackageDebug</code> and <code>WaylandPackageDebug</code> configurations use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> from a development SDK feed. The SDK contains the platform, compiler, build and testing packages; it does not contain the sample's SearchField or CustomControls libraries. Use one exact matching SDK version because the public 0.8.1 packages predate APIs used by the current examples. The package configuration can use the runtime package with the two sample libraries still built from their source projects. To use packages for all three, set the matching runtime and both library package versions:</p>
 <pre><code class="language-powershell">$env:GUBB_PACKAGE_FEED = '&lt;path-to-matched-feed&gt;'
 $matchedVersion = '&lt;matched-version&gt;'
 dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c PackageDebug `
-  "-p:GubbPackageVersion=$matchedVersion"</code></pre>
-<p>Replace the placeholders with the exact version and feed from one matched kit. Use <code>WaylandPackageDebug</code> for the Wayland package route. SearchField and CustomControls remain source project references in the ordinary sample build. If you have separately packed matching library packages, you can opt into them with <code>-p:GubbSearchFieldLibraryVersion=$matchedVersion</code> and/or <code>-p:GubbCustomControlsLibraryVersion=$matchedVersion</code>; leave those properties unset otherwise. Do not mix packages from different source revisions.</p>
+  "-p:GubbPackageVersion=$matchedVersion" `
+  "-p:GubbSearchFieldLibraryVersion=$matchedVersion" `
+  "-p:GubbCustomControlsLibraryVersion=$matchedVersion"</code></pre>
+<p>Replace the placeholders with the exact version and feed from one matched kit. Use <code>WaylandPackageDebug</code> for the Wayland package route. This package-only route is available only when the matching runtime and both library packages have been built and published to that feed. The ordinary sample build uses project references for SearchField and CustomControls instead. A project reference is still a checkout build, even when the runtime comes from packages. The public 0.8.1 runtime does not include the later APIs used by the current example. Keep all package versions on one source revision.</p>
 
 <h2>Extend a supplied control</h2>
 <p>Derive from an existing control when its normal layout, drawing, focus and input behaviour are still useful. Override the protected hook for the one behaviour you need, and call <code>base</code> when the supplied behaviour should run too. This example keeps Button's Click publication, then adds a second notification:</p>
@@ -238,6 +262,7 @@ using Gubb.Ui;
 protected override void ConfigureCompiledControls(CompiledUiRegistry registry)
 {
     registry.UseControlFactory&lt;NotifyingButton&gt;("button", static _ =&gt; new NotifyingButton(""));
+    registry.UseControlFactory&lt;ViewportLabelEditor&gt;("textarea", static _ =&gt; new ViewportLabelEditor());
 }
 
 protected override void OnLoad(UiWindow window)
@@ -245,7 +270,7 @@ protected override void OnLoad(UiWindow window)
     NotifyingButton save = GetControl&lt;NotifyingButton&gt;("save");
     save.AfterClick += (_, _) =&gt; Console.WriteLine("Save requested.");
 }</code></pre>
-<p><code>ConfigureCompiledControls</code> runs before Gubb loads the form resource; the authored kind remains <code>button</code> and the GUI driver reports the control as a Button. The factory creates a fresh derived control for each compiled button. If the new type is a composite made from ordinary controls, derive from <code>UiElement</code> and add children with <code>AddChild</code>; use <code>CustomControl</code> for a new drawn leaf instead of inheriting a composite's private child structure.</p>
+<p><code>ConfigureCompiledControls</code> runs before Gubb loads the form resource, and each factory runs during construction for every matching authored node. <code>UseControlFactory</code> immediately replaces the current factory for that kind for future loads through the same registry; if it is called twice for one kind, only the last factory is used. The authored kind remains <code>button</code> or <code>textarea</code>, and the GUI driver reports the control as a Button or TextEditor. <code>RegisterKind</code> adds a new kind and still rejects duplicate keys. If a new type is a composite made from ordinary controls, derive from <code>UiElement</code> and add children with <code>AddChild</code>; use <code>CustomControl</code> for a new drawn leaf instead of inheriting a composite's private child structure.</p>
 
 <p>Registered component sheets are ordinary form CSS, loaded once in registration order before the form sheet. They are not isolated to component instances. The SearchField library qualifies its rules with its own classes: <code>.search-field-host .search-field button</code> sets the button minimum width. A broad <code>button</code> rule cannot beat that more-specific selector. A later rule with the same selector can override it. The library sets both the component host and inner row to 52px high; an app changing one instance should override both boxes:</p>
 <pre><code class="language-css">/* SearchField.css */

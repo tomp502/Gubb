@@ -22,7 +22,11 @@ public sealed record UiBindingFault(
     string? TargetId,
     Type TargetType,
     string MemberName,
-    UiBindingFaultDirection Direction);
+    UiBindingFaultDirection Direction)
+{
+    /// <summary>The ID of the compiled partial scope that owns this binding, when one was supplied.</summary>
+    public string? ScopeId { get; init; }
+}
 
 internal sealed class UiBindingFaultReporter
 {

@@ -912,6 +912,152 @@ public sealed class DesignerManagedConformanceTests
         }
     }
 
+    [Test]
+    public void Designer_canvas_gap_probe_keeps_source_order_across_resolved_hidden_child()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "form.html");
+        string source = """
+            <div id="form" style="display:block;width:300px;height:220px">
+              <div id="flow" style="display:flex;flex-direction:row;width:260px;height:180px">
+                <div id="a" style="display:block;width:60px;height:30px;margin:10px">A</div>
+                <div id="hidden" style="display:none">Hidden</div>
+                <div id="b" style="display:block;width:60px;height:30px;margin:10px">B</div>
+                <div id="c" style="display:block;width:60px;height:30px;margin:10px">C</div>
+              </div>
+            </div>
+            """;
+        File.WriteAllText(path, source, new UTF8Encoding(false));
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, path);
+        int flowIndex = IndexOf(original, "flow");
+        var worker = CreateDesignerCanvasWorker();
+        try
+        {
+            CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 1,
+                Operation = "render",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 220,
+                Scale = 1
+            });
+            Assert.That(rendered.Success, Is.True, rendered.Error);
+            CanvasSourceControl first = rendered.SourceControls.Single(control => control.NodeIndex == IndexOf(original, "a"));
+            CanvasSourceControl second = rendered.SourceControls.Single(control => control.NodeIndex == IndexOf(original, "b"));
+            Assert.That(first.HasPlacement && second.HasPlacement, Is.True);
+            double dropX = (first.X + first.Width + second.X) / 2;
+            double dropY = first.Y + first.Height / 2;
+
+            CanvasResponse probe = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 2,
+                Operation = "probe",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 220,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                DropX = dropX,
+                DropY = dropY,
+                ControlKind = "button"
+            });
+            Assert.That(probe.Success, Is.True, probe.Error);
+            Assert.That(probe.DropHint, Is.Not.Null);
+            Assert.That(probe.DropHint!.Kind, Is.EqualTo("line"));
+            Assert.That(probe.DropHint.X, Is.EqualTo(second.X - 1));
+
+            CanvasResponse dropped = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 3,
+                Operation = "drop",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 220,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                DropX = dropX,
+                DropY = dropY,
+                ControlKind = "button"
+            });
+            Assert.That(dropped.Success, Is.True, dropped.Error);
+            string insertedSource = source.Insert(dropped.InsertionOffset!.Value, dropped.InsertionMarkup);
+            CompiledUiDescription inserted = HtmlUiCompiler.Compile(insertedSource, path);
+            string[] insertedOrder = inserted.Nodes[flowIndex].Content.OfType<CompiledContent.Node>()
+                .Select(item => inserted.Nodes[item.Index].Tag == "button"
+                    ? "button"
+                    : inserted.Nodes[item.Index].Id!).ToArray();
+            Assert.That(insertedOrder, Is.EqualTo(new[] { "a", "hidden", "button", "b", "c" }));
+        }
+        finally
+        {
+            worker.Dispose();
+        }
+    }
+
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Designer_canvas_move_probe_matches_explicit_paragraph_source_range(bool hasExplicitEndTag, bool canMove)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "form.html");
+        string paragraphClose = hasExplicitEndTag ? "</p>" : string.Empty;
+        string source = $"""
+            <div id="form" style="display:block;width:300px;height:220px">
+              <p id="paragraph" style="display:block;width:120px;height:30px;margin:10px">Paragraph{paragraphClose}
+              <div id="next" style="display:block;width:120px;height:30px;margin:10px">Next</div>
+            </div>
+            """;
+        File.WriteAllText(path, source, new UTF8Encoding(false));
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, path);
+        int paragraphIndex = IndexOf(original, "paragraph");
+        int nextIndex = IndexOf(original, "next");
+        var worker = CreateDesignerCanvasWorker();
+        try
+        {
+            CanvasResponse rendered = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 1,
+                Operation = "render",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 220,
+                Scale = 1
+            });
+            Assert.That(rendered.Success, Is.True, rendered.Error);
+            CanvasSourceControl next = rendered.SourceControls.Single(control => control.NodeIndex == nextIndex);
+            CanvasResponse probe = RunDesignerCanvas(worker, new CanvasRequest
+            {
+                RequestId = 2,
+                Operation = "move-probe",
+                FormPath = path,
+                ProjectRoot = directory.Path,
+                Html = source,
+                Width = 300,
+                Height = 220,
+                Scale = 1,
+                FrameId = rendered.FrameId,
+                NodeIndex = paragraphIndex,
+                DropX = next.X + next.Width / 2,
+                DropY = next.Y + next.Height / 2
+            });
+            Assert.That(probe.Success, Is.EqualTo(canMove), probe.Error);
+            Assert.That(probe.DropHint is not null, Is.EqualTo(canMove));
+        }
+        finally
+        {
+            worker.Dispose();
+        }
+    }
+
     [TestCase("<div id=\"structure\" data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"left-right\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:70px;height:100px\"></div><div style=\"display:block;width:70px;height:100px\"></div></div>")]
     [TestCase("<div id=\"structure\" data-gubb-tabview=\"true\" data-gubb-selected-index=\"0\" style=\"display:block;width:160px;height:100px\"><div data-gubb-tab-title=\"First\" style=\"display:block;width:160px;height:100px\"><div style=\"display:block;width:150px;height:80px\">First</div></div></div>")]
     public void Designer_canvas_structural_move_probe_and_edit_refuse_the_same_target(string structureMarkup)
@@ -1562,6 +1708,14 @@ public sealed class DesignerManagedConformanceTests
         using PreparedUi splitPrepared = CompiledUiLoader.Prepare(reopenedSplit);
         Assert.That(splitPrepared.InitialFocusTarget,
             Is.SameAs(splitPrepared.Instance.Find<SplitButton>("save")!.PrimaryButton));
+
+        const string focusSource = "<div id=\"form\"><input id=\"first\"><input id=\"second\" autofocus></div>";
+        CompiledUiDescription initialFocus = HtmlUiCompiler.Compile(focusSource, "designer-focus.html");
+        string savedFocus = Program.HtmlSourceWriter.Write(initialFocus);
+        CompiledUiDescription reopenedFocus = HtmlUiCompiler.Compile(savedFocus, "designer-focus.html");
+        using PreparedUi focusPrepared = CompiledUiLoader.Prepare(reopenedFocus);
+        Assert.That(focusPrepared.InitialFocusTarget,
+            Is.SameAs(focusPrepared.Instance.Find<TextBox>("second")));
     }
 
     [Test]
@@ -1723,6 +1877,41 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(File.ReadAllBytes(path), Is.EqualTo(original));
     }
 
+    [Test]
+    public void ScrollPanel_viewport_inspector_edits_fixed_and_automatic_without_changing_css_height()
+    {
+        const string source = "<div><div id=\"panel\" class=\"custom\" data-gubb-scrollpanel=\"true\" style=\"height: 300px\"><div></div></div></div>";
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source);
+        int index = IndexOf(original, "panel");
+        string fixedSource = DesignerSourceEdits.ApplyIdentitySizeFields(source, original, index,
+            "panel", "custom", string.Empty, "300px", _ => throw new AssertionException("Identity did not change."), "120");
+        CompiledUiDescription fixedDescription = HtmlUiCompiler.Compile(fixedSource);
+        CompiledNodeDefinition fixedPanel = fixedDescription.Nodes[IndexOf(fixedDescription, "panel")];
+        Assert.That(fixedPanel.Properties.Single(property => property.Key == "viewport-height").Value.Value, Is.EqualTo(120d));
+        Assert.That(DesignerSourceEdits.InlineDimensionText(fixedPanel, "height"), Is.EqualTo("300px"));
+        Assert.That(DesignerSourceEdits.InspectorCandidateMatches(original, fixedDescription, index,
+            fixedSource, "panel", "custom", string.Empty, "300px", "120"), Is.True);
+
+        string automaticSource = DesignerSourceEdits.ApplyIdentitySizeFields(fixedSource, fixedDescription, index,
+            "panel", "custom", string.Empty, "300px", _ => throw new AssertionException("Identity did not change."), "Automatic");
+        CompiledUiDescription automatic = HtmlUiCompiler.Compile(automaticSource);
+        Assert.That(automatic.Nodes[IndexOf(automatic, "panel")].Properties, Is.Empty);
+        Assert.That(automaticSource, Does.Not.Contain("data-gubb-viewport-height"));
+        Assert.That(DesignerSourceEdits.InspectorCandidateMatches(fixedDescription, automatic,
+            index, automaticSource, "panel", "custom", string.Empty, "300px", "Automatic"), Is.True);
+
+        string horizontalSource = source.Replace("data-gubb-scrollpanel=\"true\"",
+            "data-gubb-scrollpanel=\"true\" data-gubb-viewport-height=\"200\" data-gubb-horizontal-scroll-bar=\"true\"", StringComparison.Ordinal);
+        CompiledUiDescription horizontal = HtmlUiCompiler.Compile(horizontalSource);
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.ApplyIdentitySizeFields(horizontalSource,
+            horizontal, IndexOf(horizontal, "panel"), "panel", "custom", string.Empty, "300px",
+            _ => throw new AssertionException("Identity did not change."), "Automatic"));
+        Assert.That(Program.HtmlSourceWriter.Write(horizontal), Does.Contain("data-gubb-horizontal-scroll-bar=\"true\""));
+
+        string saved = Program.HtmlSourceWriter.Write(fixedDescription);
+        Assert.That(saved, Does.Contain("data-gubb-viewport-height=\"120\""));
+    }
+
     private static int IndexOf(CompiledUiDescription model, string? id) =>
         model.Nodes.Select((node, index) => (node, index)).Single(pair => pair.node.Id == id).index;
 
@@ -1743,9 +1932,12 @@ public sealed class DesignerManagedConformanceTests
     private static IDisposable CreateDesignerApplicationDocument(CompiledUiDescription model,
         IReadOnlyDictionary<string, EventHandler>? handlers = null)
     {
-        Type documentType = DesignerProgramType().GetNestedType("ApplicationDocument", BindingFlags.NonPublic)!;
-        MethodInfo create = documentType.GetMethod("Create", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
-        object document = create.Invoke(null, [model, handlers ?? new Dictionary<string, EventHandler>(StringComparer.Ordinal), null])!;
+        Type programType = DesignerProgramType();
+        Type documentType = programType.GetNestedType("ApplicationDocument", BindingFlags.NonPublic)!;
+        MethodInfo browserFactoryMethod = programType.GetMethod("CreateFileBrowserPreview", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var browserFactory = (Func<UiElement>)browserFactoryMethod.CreateDelegate(typeof(Func<UiElement>));
+        MethodInfo create = documentType.GetMethod("CreateForDesigner", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+        object document = create.Invoke(null, [model, handlers ?? new Dictionary<string, EventHandler>(StringComparer.Ordinal), browserFactory])!;
         PropertyInfo rootProperty = documentType.GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic)!;
         new StyleResolver().Update((UiRoot)rootProperty.GetValue(document)!, 640, 480);
         return (IDisposable)document;

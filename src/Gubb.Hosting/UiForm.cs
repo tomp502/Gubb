@@ -19,7 +19,7 @@ public sealed record UiMenuCommand(Action<UiWindow> Invoke,
 }
 
 /// <summary>A command's presentation and action captured for one authored menu opening.</summary>
-/// <param name="Invoke">The action for this opening, or null to display the command without an action.</param>
+/// <param name="Invoke">The action for this opening, or null when the command is absent.</param>
 /// <param name="Caption">Optional caption replacing the authored command caption.</param>
 /// <param name="IsPresent">Whether the authored command appears in this opening.</param>
 /// <param name="IsEnabled">Whether the displayed command can be invoked.</param>
@@ -27,11 +27,13 @@ public sealed record UiMenuCommand(Action<UiWindow> Invoke,
 public sealed record UiResolvedMenuCommand(Action<UiWindow>? Invoke, string? Caption = null,
     bool IsPresent = true, bool IsEnabled = true, bool IsChecked = false);
 
-/// <summary>A single-use host for one compiled UI resource and its window.</summary>
+/// <summary>A single-use host for compiled or C#-created UI content and its window.</summary>
 /// <remarks>A form prepares and owns its own root and registered resources, then retires them after its window detaches. A window opened with <see cref="UiContext.OpenWindow(UiContent, UiWindowOptions)"/> instead borrows the application's root.</remarks>
 public abstract class UiForm
 {
-    private readonly string _resourceName;
+    private readonly string? _resourceName;
+    private readonly Func<UiInstance>? _createContent;
+    private readonly StyleSheet[]? _styleSheets;
     private readonly UiWindowOptions _options;
     private int _useStarted;
     private int _runThread;
@@ -54,7 +56,27 @@ public abstract class UiForm
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
-    /// <summary>Runs on the window owner thread after the compiled controls and authored menu are connected, before authored initial focus is applied.</summary>
+    /// <summary>Initialises a single-use form whose UI tree is created in C#.</summary>
+    /// <param name="options">Window title, dimensions, frame and optional owner.</param>
+    /// <param name="createContent">Creates and returns a live, detached UI instance on the form's owner thread.</param>
+    /// <param name="styleSheets">Application style sheets, applied in the supplied cascade order.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">A style sheet is null.</exception>
+    /// <remarks>The factory transfers ownership of its returned detached instance to the form. If construction fails before it returns, the factory remains responsible for any partial tree.</remarks>
+    protected UiForm(UiWindowOptions options, Func<UiInstance> createContent, params StyleSheet[] styleSheets)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(createContent);
+        ArgumentNullException.ThrowIfNull(styleSheets);
+        if (styleSheets.Any(static styleSheet => styleSheet is null))
+            throw new ArgumentException("Style sheets cannot contain null.", nameof(styleSheets));
+
+        _options = options;
+        _createContent = createContent;
+        _styleSheets = styleSheets.ToArray();
+    }
+
+    /// <summary>Runs on the window owner thread after the form content and any authored menu are connected, before authored initial focus is applied.</summary>
     /// <param name="window">The opened window that owns this form's prepared content.</param>
     protected virtual void OnLoad(UiWindow window) { }
 
@@ -80,19 +102,28 @@ public abstract class UiForm
     protected virtual IReadOnlyDictionary<string, UiMenuCommand> GetMenuCommands() =>
         new Dictionary<string, UiMenuCommand>(StringComparer.Ordinal);
 
-    /// <summary>Resolves command presentation and actions once for each authored root menu opening.</summary>
-    protected virtual Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? GetMenuOpeningResolver() => null;
+    /// <summary>Gets the optional resolver called once for each authored root menu opening.</summary>
+    protected Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? MenuOpeningResolver { get; init; }
 
     /// <summary>Supplies handlers for event attributes in the compiled resource.</summary>
     /// <returns>A map keyed by event-handler name; the default is empty.</returns>
     protected virtual IReadOnlyDictionary<string, EventHandler> GetEventHandlers() =>
         new Dictionary<string, EventHandler>(StringComparer.Ordinal);
 
-    /// <summary>Finds a compiled element by its authored ID after the form UI has been prepared.</summary>
+    /// <summary>Finds a prepared control by its exact ID.</summary>
     /// <typeparam name="T">Required element type.</typeparam>
     /// <param name="id">The exact, case-sensitive authored ID.</param>
     /// <returns>The matching element.</returns>
     /// <exception cref="InvalidOperationException">The call is outside the form's owner-thread active lifetime, or the ID/type does not match.</exception>
+    /// <example>
+    /// <code>
+    /// protected override void OnLoad(UiWindow window)
+    /// {
+    ///     Button save = GetControl&lt;Button&gt;("save");
+    ///     save.Click += (_, _) =&gt; Save(GetControl&lt;TextBox&gt;("name").Text);
+    /// }
+    /// </code>
+    /// </example>
     protected T GetControl<T>(string id) where T : UiElement
     {
         if (Environment.CurrentManagedThreadId != _runThread)
@@ -100,11 +131,10 @@ public abstract class UiForm
         if (_runFinished) throw new InvalidOperationException("Form execution has finished.");
         ArgumentNullException.ThrowIfNull(id);
         PreparedUi prepared = _preparedUi ?? throw new InvalidOperationException("The form UI has not been prepared.");
-        return prepared.Instance.Find<T>(id) ??
-            throw new InvalidOperationException($"No control with id '{id}' has type {typeof(T).Name}.");
+        return prepared.Instance.GetControl<T>(id);
     }
 
-    /// <summary>Gets the prepared compiled instance while this form is active on its owner thread.</summary>
+    /// <summary>Gets the form's prepared instance while it is active on the owner thread.</summary>
     protected UiInstance Instance
     {
         get
@@ -281,9 +311,25 @@ public abstract class UiForm
 
     private void PrepareContent()
     {
+        var root = new UiRoot();
+        _root = root;
+        StyleSheet[] styleSheets;
+
+        if (_createContent is { } createContent)
+            styleSheets = PrepareCodeContent(createContent);
+        else
+            styleSheets = PrepareCompiledContent(root);
+
+        root.AddChild((_preparedUi ?? throw new InvalidOperationException("The form UI was not prepared.")).Instance);
+        root.SetStyleSheets(styleSheets);
+    }
+
+    private StyleSheet[] PrepareCompiledContent(UiRoot root)
+    {
         Assembly assembly = GetType().Assembly;
-        using Stream resource = assembly.GetManifestResourceStream(_resourceName) ??
-            throw new InvalidOperationException($"Embedded UI resource '{_resourceName}' was not found in {assembly.GetName().Name}.");
+        string resourceName = _resourceName ?? throw new InvalidOperationException("A compiled UI resource name is required.");
+        using Stream resource = assembly.GetManifestResourceStream(resourceName) ??
+            throw new InvalidOperationException($"Embedded UI resource '{resourceName}' was not found in {assembly.GetName().Name}.");
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
         ConfigureCompiledControls(registry);
         registry.ValidateControlFactoryType("filebrowser", typeof(UiFileBrowser));
@@ -302,30 +348,34 @@ public abstract class UiForm
         StyleSheet[] componentStyleSheets = registry.Components.Values
             .SelectMany(registration => registration.DefaultStyleSheets)
             .ToArray();
-        CompiledUiDescription description = CompiledUiCodec.Read(resource, registry);
-        LoadTemplateResources(assembly, description, registry);
+        CompiledUiDescription description = CompiledUiCodec.ReadForHostedForm(resource, registry,
+            GetType().Name, resourceName);
+        LoadTemplateResources(assembly, description, registry, resourceName);
         StyleSheet[] templateStyleSheets = registry.Templates.Values.Concat(registry.TemplateResources.Values).Distinct()
             .Select(template => template.StyleSheet)
             .ToArray();
         IReadOnlyDictionary<string, EventHandler> suppliedEventHandlers = GetEventHandlers() ??
             throw new InvalidOperationException($"Form '{GetType().Name}' returned a null event handler map.");
-        Dictionary<string, EventHandler> eventHandlerSnapshot = CompiledUiLoader.SnapshotHostedEventHandlers(suppliedEventHandlers);
-        var root = new UiRoot();
-        _root = root;
-        try
-        {
-            _preparedUi = CompiledUiLoader.PrepareHostedForRoot(root, description, CreateHostedFileBrowser, registry,
-                eventHandlerSnapshot);
-        }
-        catch (InvalidDataException error) when (error.Message.Contains("component key", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException($"Form '{GetType().Name}' could not prepare resource '{_resourceName}': {error.Message}", error);
-        }
-        root.AddChild(_preparedUi.Instance);
-        root.SetStyleSheets(componentStyleSheets.Concat(templateStyleSheets).Append(_preparedUi.StyleSheet).ToArray());
+        Dictionary<string, EventHandler> eventHandlerSnapshot = CompiledUiLoader.SnapshotEventHandlers(suppliedEventHandlers);
+        _preparedUi = CompiledUiLoader.PrepareHostedForRoot(root, description, CreateHostedFileBrowser, registry,
+            eventHandlerSnapshot, GetType().Name, resourceName);
+        return componentStyleSheets.Concat(templateStyleSheets).Append(_preparedUi.StyleSheet).ToArray();
     }
 
-    private void LoadTemplateResources(Assembly assembly, CompiledUiDescription description, CompiledUiRegistry registry)
+    private StyleSheet[] PrepareCodeContent(Func<UiInstance> createContent)
+    {
+        UiInstance instance = createContent() ??
+            throw new InvalidOperationException("A code-built form factory returned null.");
+        instance.VerifyOwnerThread();
+        if (instance.OwnerThreadId.HasValue || instance.Parent is not null)
+            throw new InvalidOperationException("A code-built form factory must return a live, detached UI instance.");
+
+        _preparedUi = new PreparedUi(instance, new StyleSheet([]), initialFocusTarget: null);
+        return _styleSheets!;
+    }
+
+    private void LoadTemplateResources(Assembly assembly, CompiledUiDescription description,
+        CompiledUiRegistry registry, string formResourceName)
     {
         string[] resourceNames = description.Nodes
             .SelectMany(node => node.Properties)
@@ -336,7 +386,7 @@ public abstract class UiForm
         foreach (string resourceName in resourceNames)
         {
             using Stream templateResource = assembly.GetManifestResourceStream(resourceName) ??
-                throw new InvalidOperationException($"Compiled UI resource '{_resourceName}' references missing compiled template resource '{resourceName}' in {assembly.GetName().Name}.");
+                throw new InvalidOperationException($"Compiled UI resource '{formResourceName}' references missing compiled template resource '{resourceName}' in {assembly.GetName().Name}.");
             CompiledUiDescription templateDescription;
             CompiledUiTemplate template;
             try
@@ -346,7 +396,7 @@ public abstract class UiForm
             }
             catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
             {
-                throw new InvalidDataException($"Compiled UI resource '{_resourceName}' references invalid compiled template resource '{resourceName}': {error.Message}", error);
+                throw new InvalidDataException($"Compiled UI resource '{formResourceName}' references invalid compiled template resource '{resourceName}': {error.Message}", error);
             }
             registry.RegisterTemplateResource(resourceName, template);
         }
@@ -376,7 +426,7 @@ public abstract class UiForm
         IReadOnlyList<AuthoredMenuBinding> authoredMenus = prepared.AuthoredMenus;
         if (authoredMenus.Count != 0)
         {
-            Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? resolver = GetMenuOpeningResolver();
+            Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? resolver = MenuOpeningResolver;
             IReadOnlyDictionary<string, UiMenuCommand> supplied = GetMenuCommands() ??
                 throw new InvalidOperationException($"Form '{GetType().Name}' returned a null menu command map.");
             var commands = new Dictionary<string, UiMenuCommand>(StringComparer.Ordinal);

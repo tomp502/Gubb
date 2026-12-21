@@ -874,8 +874,7 @@ public partial class ListView
         { RetireHeaderClickCapture(root, reserved); return; }
         root.SetPointer(x, y);
         if (!root.SetHoverAtGuarded(x, y, () => IsCurrentHeaderClickCapture(root, reserved,
-                requireCurrentGeometry: false)) ||
-            !IsCurrentHeaderClickCapture(root, reserved, requireCurrentGeometry: false))
+                requireCurrentGeometry: false)))
         { RetireHeaderClickCapture(root, reserved); return; }
         root.EnsureCurrentForInput();
         if (IsCurrentHeaderClickCapture(root, reserved) &&
@@ -903,8 +902,7 @@ public partial class ListView
         { RetireHeaderClickCapture(root, capture); return; }
         root.SetPointer(x, y);
         if (!root.SetHoverAtGuarded(x, y, () => IsCurrentHeaderClickCapture(root, capture,
-                requireCurrentGeometry: false)) ||
-            !IsCurrentHeaderClickCapture(root, capture, requireCurrentGeometry: false))
+                requireCurrentGeometry: false)))
         { RetireHeaderClickCapture(root, capture); return; }
         root.EnsureCurrentForInput();
         if (!IsCurrentHeaderClickCapture(root, capture) ||

@@ -35,3 +35,27 @@
 #indicator:enabled { background-color: #29343e; border-color: #506073; color: #56d395; }
 #indicator:hover:enabled { background-color: #394957; }
 #indicator:active:enabled { background-color: #1d2730; }
+
+.editor-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 120px;
+  flex-basis: 120px;
+  flex-shrink: 0;
+  min-height: 0;
+}
+
+.editor-panel textarea {
+  display: block;
+  flex-grow: 1;
+  min-height: 0px;
+  padding-left: 32px;
+}
+
+.editor-panel button {
+  display: block;
+  height: 28px;
+  flex-basis: 28px;
+  flex-shrink: 0;
+}

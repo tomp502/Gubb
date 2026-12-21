@@ -11,6 +11,7 @@ using Gubb.Compilation;
 using Gubb.Contracts.Hosting;
 using Gubb.Controls;
 using Gubb.Diagnostics;
+using Gubb.Drawing;
 using Gubb.Hosting;
 #if WINDOWS
 using Gubb.Hosting.Win32;
@@ -33,18 +34,76 @@ internal static partial class Program
     private const string SelectionChangedHandler = "selection-changed";
     private const int PageSize = 5;
     private const int HtmlSourceMaximumBytes = 1_000_000;
-    private static readonly IconImage FormFileFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.File);
-    private static readonly IconImage FormFolderFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.Folder);
+    private static readonly IconImage FormFileFallback = FrameworkStyleDefaults.ListBoxFileImage.Value.Value ??
+        throw new InvalidOperationException("The compiled ListBox file artwork is missing.");
+    private static readonly IconImage FormFolderFallback = FrameworkStyleDefaults.ListBoxFolderImage.Value.Value ??
+        throw new InvalidOperationException("The compiled ListBox folder artwork is missing.");
     private sealed record CssInput(string Identity, string Path);
     private sealed record StartupOptions(string? SourcePath, string? DocumentIdentity, IReadOnlyList<CssInput> CssInputs,
         bool PreserveSource = false, string? WorkbenchProjectPath = null, string? ProjectRoot = null,
         bool OpenKnownPartialSource = false);
     private sealed record PrivateRunSnapshot(int Version, byte[] CompiledUi, string Title, string ThemeName,
         UiFrameMode FrameMode, double Width, double Height, byte[]? AppThemeCss, byte[]? FrameCss);
-    private static readonly HashSet<string> SupportedRunHandlers = new(StringComparer.Ordinal)
+    private sealed class RunHandlerContext
     {
-        "read-field", "field-changed", "change-layout", "advance-progress", SelectionChangedHandler, NoopHandler
-    };
+        internal UiRoot Root { get; set; } = null!;
+        internal UiInstance Instance { get; set; } = null!;
+        internal bool ChangedLayout { get; set; }
+    }
+
+    private static readonly IReadOnlyDictionary<string, Func<RunHandlerContext, EventHandler>> RunHandlerFactories =
+        new Dictionary<string, Func<RunHandlerContext, EventHandler>>(StringComparer.Ordinal)
+        {
+            ["read-field"] = context => (sender, _) =>
+            {
+                UiInstance scope = FindScope(sender as UiElement ?? throw new InvalidOperationException("Read requires its sender."));
+                TextBox field = scope.Find<TextBox>("field") ?? throw new InvalidOperationException("Field is missing from its scope.");
+                Label echo = scope.Find<Label>("echo") ?? throw new InvalidOperationException("Echo is missing from its scope.");
+                echo.Text = $"{scope.Id}: {field.Text}";
+                context.Root.UpdateLayout();
+            },
+            ["field-changed"] = _ => (sender, _) =>
+            {
+                TextBox field = sender as TextBox ?? throw new InvalidOperationException("Text change requires its TextBox sender.");
+                UiInstance scope = FindScope(field);
+                Label echo = scope.Find<Label>("echo") ?? throw new InvalidOperationException("Echo is missing from its scope.");
+                echo.Text = field.Text.Length == 0 ? $"{scope.Id}: enter a value." : $"{scope.Id}: ready to read.";
+            },
+            ["change-layout"] = context => (_, _) =>
+            {
+                context.ChangedLayout = !context.ChangedLayout;
+                UiElement layout = context.Instance.Find<UiElement>("layout") ?? throw new InvalidOperationException("Layout element is missing.");
+                UiElement paragraph = context.Instance.Find<UiElement>("paragraph") ?? throw new InvalidOperationException("Paragraph element is missing.");
+                if (context.ChangedLayout)
+                {
+                    paragraph.LocalStyle.Set(StyleProperties.FontSize, 20d);
+                    paragraph.LocalStyle.Set(StyleProperties.TextAlign, TextAlignment.Right);
+                    layout.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(520));
+                }
+                else
+                {
+                    paragraph.LocalStyle.Clear(StyleProperties.FontSize);
+                    paragraph.LocalStyle.Clear(StyleProperties.TextAlign);
+                    layout.LocalStyle.Clear(LayoutProperties.Width);
+                }
+                context.Root.UpdateLayout();
+            },
+            ["advance-progress"] = context => (_, _) =>
+            {
+                ProgressBar progress = context.Instance.Find<ProgressBar>("progress") ?? throw new InvalidOperationException("Progress control is missing.");
+                progress.Value = progress.Value >= 100 ? 0 : Math.Min(100, progress.Value + 25);
+            },
+            [SelectionChangedHandler] = _ => (sender, args) =>
+            {
+                DropDownList choice = sender as DropDownList ?? throw new InvalidOperationException("Selection change requires its DropDownList sender.");
+                DropDownListSelectionChangedEventArgs selection = args as DropDownListSelectionChangedEventArgs
+                    ?? throw new InvalidOperationException("Selection change requires its original typed arguments.");
+                UiInstance scope = FindScope(choice);
+                Label echo = scope.Find<Label>("selection-echo") ?? throw new InvalidOperationException("Selection echo is missing from its scope.");
+                echo.Text = $"{scope.Id}: {FormatSelection(selection.OldIndex, selection.OldValue)} -> {FormatSelection(selection.NewIndex, selection.NewValue)}";
+            },
+            [NoopHandler] = _ => (_, _) => { }
+        };
 
     [STAThread]
     private static int Main(string[] args)
@@ -268,16 +327,24 @@ internal static partial class Program
             return false;
 
         int? previousIndex = null;
+        bool hasUnknownUnplacedChild = false;
         foreach (CompiledContent item in model.Nodes[parentIndex].Content)
         {
             if (item is not CompiledContent.Node node) continue;
             if (!placements.TryGetValue(document.ElementAt(node.Index), out var current))
             {
-                previousIndex = node.Index;
+                UiElement child = document.ElementAt(node.Index);
+                bool isResolvedHidden = child.TryGetEffectiveStyle(LayoutProperties.Display,
+                    out EffectiveStyle<LayoutDisplay> display) && display.Value == LayoutDisplay.None;
+                if (!isResolvedHidden)
+                {
+                    previousIndex = null;
+                    hasUnknownUnplacedChild = true;
+                }
                 continue;
             }
 
-            if (previousIndex is null)
+            if (previousIndex is null && !hasUnknownUnplacedChild)
             {
                 double childEdge = Along(current.Bounds, reverse);
                 double parentEdge = Along(parentPlacement.Bounds, reverse);
@@ -289,7 +356,8 @@ internal static partial class Program
                     return true;
                 }
             }
-            else if (placements.TryGetValue(document.ElementAt(previousIndex.Value), out var previous))
+            else if (previousIndex is int priorIndex &&
+                placements.TryGetValue(document.ElementAt(priorIndex), out var previous))
             {
                 var physicalFirst = reverse ? current : previous;
                 var physicalSecond = reverse ? previous : current;
@@ -303,6 +371,7 @@ internal static partial class Program
             }
 
             previousIndex = node.Index;
+            hasUnknownUnplacedChild = false;
         }
 
         return false;
@@ -353,68 +422,11 @@ internal static partial class Program
     {
         if (UnsupportedRunHandlerMessage(description) is { } unsupported)
             throw new InvalidDataException(unsupported);
-        UiInstance? instance = null;
-        UiRoot? root = null;
-        bool changedLayout = false;
-        var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal);
-        foreach (string key in description.Nodes.SelectMany(node => node.Events).Select(binding => binding.HandlerKey).Distinct(StringComparer.Ordinal))
-        {
-            handlers.Add(key, key switch
-            {
-                "read-field" => (sender, _) =>
-                {
-                    UiInstance scope = FindScope(sender as UiElement ?? throw new InvalidOperationException("Read requires its sender."));
-                    TextBox field = scope.Find<TextBox>("field") ?? throw new InvalidOperationException("Field is missing from this scope.");
-                    Label echo = scope.Find<Label>("echo") ?? throw new InvalidOperationException("Echo is missing from this scope.");
-                    echo.Text = $"{scope.Id}: {field.Text}";
-                    root!.UpdateLayout();
-                },
-                "field-changed" => (sender, _) =>
-                {
-                    TextBox field = sender as TextBox ?? throw new InvalidOperationException("Text change requires its TextBox sender.");
-                    UiInstance scope = FindScope(field);
-                    Label echo = scope.Find<Label>("echo") ?? throw new InvalidOperationException("Echo is missing from this scope.");
-                    echo.Text = field.Text.Length == 0 ? $"{scope.Id}: enter a value." : $"{scope.Id}: ready to read.";
-                },
-                "change-layout" => (_, _) =>
-                {
-                    if (instance is null || root is null) throw new InvalidOperationException("The compiled UI is not ready.");
-                    changedLayout = !changedLayout;
-                    UiElement layout = instance.Find<UiElement>("layout") ?? throw new InvalidOperationException("Layout element is missing.");
-                    UiElement paragraph = instance.Find<UiElement>("paragraph") ?? throw new InvalidOperationException("Paragraph element is missing.");
-                    if (changedLayout)
-                    {
-                        paragraph.LocalStyle.Set(StyleProperties.FontSize, 20d);
-                        paragraph.LocalStyle.Set(StyleProperties.TextAlign, TextAlignment.Right);
-                        layout.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(520));
-                    }
-                    else
-                    {
-                        paragraph.LocalStyle.Clear(StyleProperties.FontSize);
-                        paragraph.LocalStyle.Clear(StyleProperties.TextAlign);
-                        layout.LocalStyle.Clear(LayoutProperties.Width);
-                    }
-                    root.UpdateLayout();
-                },
-                "advance-progress" => (_, _) =>
-                {
-                    ProgressBar progress = instance?.Find<ProgressBar>("progress") ?? throw new InvalidOperationException("Progress control is missing.");
-                    progress.Value = progress.Value >= 100 ? 0 : Math.Min(100, progress.Value + 25);
-                },
-                SelectionChangedHandler => (sender, args) =>
-                {
-                    DropDownList choice = sender as DropDownList ?? throw new InvalidOperationException("Selection change requires its DropDownList sender.");
-                    DropDownListSelectionChangedEventArgs selection = args as DropDownListSelectionChangedEventArgs
-                        ?? throw new InvalidOperationException("Selection change requires its original typed arguments.");
-                    UiInstance scope = FindScope(choice);
-                    Label echo = scope.Find<Label>("selection-echo") ?? throw new InvalidOperationException("Selection echo is missing from this scope.");
-                    echo.Text = $"{scope.Id}: {FormatSelection(selection.OldIndex, selection.OldValue)} -> {FormatSelection(selection.NewIndex, selection.NewValue)}";
-                },
-                NoopHandler => (_, _) => { },
-                _ => throw new InvalidDataException($"Run handler '{key}' is not available in this prototype.")
-            });
-        }
-        using var document = ApplicationDocument.Create(description, handlers, static () => new UiFileBrowser());
+        var handlerContext = new RunHandlerContext();
+        Dictionary<string, EventHandler> handlers = description.Nodes.SelectMany(node => node.Events)
+            .Select(binding => binding.HandlerKey).Distinct(StringComparer.Ordinal)
+            .ToDictionary(key => key, key => RunHandlerFactories[key](handlerContext), StringComparer.Ordinal);
+        using var document = ApplicationDocument.CreateForRun(description, handlers);
         StyleSheet[] appThemeSheets = presentation is null
             ? []
             : BuildRunThemeSheets(presentation.ThemeName, presentation.AppThemeCss);
@@ -422,12 +434,15 @@ internal static partial class Program
             ? BuildFrameThemeSheets(presentation.ThemeName, frameCssDescription)
             : null;
         if (presentation is not null) document.Root.SetThemeStyleSheets(appThemeSheets);
-        root = document.Root;
-        instance = document.Root.Children.OfType<UiInstance>().Single();
+        handlerContext.Root = document.Root;
+        handlerContext.Instance = document.Instance;
         using UiContext context = CreateHostContext(VulkanHosting.CreateRendering());
         UiWindow window = context.OpenWindow(UiContent.Automatic(document.Root), presentation is null
             ? new UiWindowOptions(legacyTitle ?? "Gubb Designer Run", 800, 500)
             : new UiWindowOptions(presentation.Title, presentation.Width, presentation.Height, Frame: presentation.FrameMode));
+        UiElement? initialFocusTarget = document.InitialFocusTarget;
+        if (initialFocusTarget is not null)
+            window.ArmAuthoredAutofocus(initialFocusTarget, initialFocusTarget.AttachmentVersion);
         if (frameThemeSheets is not null) window.SetFrameThemeStyleSheets(frameThemeSheets);
         var menuEntries = document.AuthoredMenus.Select(menu => new UiMenuBarEntry(menu.Header, () =>
             AuthoredMenuProjection.CreateItems(menu.Model.Headers.Single().Items,
@@ -485,7 +500,7 @@ internal static partial class Program
     {
         string? unknown = description.Nodes.SelectMany(node => node.Events)
             .Select(binding => binding.HandlerKey)
-            .FirstOrDefault(key => !SupportedRunHandlers.Contains(key));
+            .FirstOrDefault(key => !RunHandlerFactories.ContainsKey(key));
         return unknown is null ? null : $"Run handler '{unknown}' is not available in this prototype.";
     }
 
@@ -690,6 +705,7 @@ internal static partial class Program
         private readonly Label _colourLabel = new() { Text = "Text colour" };
         private readonly Label _widthLabel = new() { Text = "Inline width" };
         private readonly Label _heightLabel = new() { Text = "Inline height" };
+        private readonly Label _viewportHeightLabel = new() { Text = "Viewport height" };
         private readonly Label _dimensionHelp = new() { Text = "Blank clears the inline override and restores stylesheet/default sizing; auto stays explicit. Numbers use px." };
         private readonly Label _measuredSize = new();
         private readonly Label _propertyAvailability = new();
@@ -699,8 +715,9 @@ internal static partial class Program
         private readonly TextBox _authoredClasses = new();
         private readonly TextBox _inlineWidth = new();
         private readonly TextBox _inlineHeight = new();
+        private readonly TextBox _viewportHeight = new();
         private readonly Button _applyPropertiesButton = new("Apply content and colour");
-        private readonly Button _applyInspectorFields = new("Apply ID, classes and size");
+        private readonly Button _applyInspectorFields = new("Apply ID, classes and dimensions");
         private readonly Label _valueHeading = new() { FontSize = 14 };
         private readonly Label _inlineStyleHeading = new() { Text = "Authored inline CSS (raw declarations)", FontSize = 14 };
         private readonly Label _inlineStyleNote = new() { Text = "CSS display controls layout participation." };
@@ -820,14 +837,12 @@ internal static partial class Program
 
         private sealed record DesignerDragPayload(string Kind);
         private readonly record struct ToolboxAddTarget(CompiledUiDescription Model, string Kind, int Parent, int? After);
-        private enum DropPosition { Before, After, Append }
-        private enum DropAxis { Horizontal, Vertical }
         private sealed record DropDestination(int ParentIndex, int InsertionIndex, int? ReferenceNodeIndex,
-            int? ReferenceChildIndex, DropPosition Position, DropAxis Axis, bool Reverse,
+            int? ReferenceChildIndex, PreviewInsertionPosition Position, PreviewInsertionAxis Axis, bool Reverse,
             UiElement HintParent, UiElement? HintReference,
             long Revision, UiRoot ContentRoot);
         private sealed record IdReplacementConfirmation(ApplicationDocument Document, int Index, string ExistingId,
-            string ReplacementId, string ClassText, string WidthText, string HeightText);
+            string ReplacementId, string ClassText, string WidthText, string HeightText, string ViewportHeightText);
         private readonly record struct DropHit(int NodeIndex, bool BlocksFallback, bool RequiresDescendant);
 
         private enum PendingDecision { None, Open, Close }
@@ -956,7 +971,7 @@ internal static partial class Program
             _selectionContextButton.Click += (_, _) => SelectInspectorContext(form: false);
             _formContextButton.Click += (_, _) => SelectInspectorContext(form: true);
             _editPartialSourceButton.Click += (_, _) => OpenSelectedPartialSource();
-            foreach (TextBox editor in new[] { _authoredId, _authoredClasses, _inlineWidth, _inlineHeight })
+            foreach (TextBox editor in new[] { _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _viewportHeight })
                 editor.TextChanged += (_, _) => _idReplacementConfirmation = null;
             _source = new TextEditor(_sourceHistory)
             {
@@ -1068,6 +1083,8 @@ internal static partial class Program
             _inlineWidth.Id = "designer-property-width";
             _heightLabel.Id = "designer-property-height-label";
             _inlineHeight.Id = "designer-property-height";
+            _viewportHeightLabel.Id = "designer-property-viewport-height-label";
+            _viewportHeight.Id = "designer-property-viewport-height";
             _dimensionHelp.Id = "designer-property-dimension-help";
             _measuredSize.Id = "designer-property-measured-size";
             _propertyAvailability.Id = "designer-property-availability";
@@ -1137,6 +1154,8 @@ internal static partial class Program
             _valueHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _checkedValue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _numericValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _viewportHeightLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _viewportHeight.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
             _inlineStyleNote.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             foreach (Label label in _statusLines) label.AddClass("designer-status");
             _addTargetHint.AddClass("designer-target-hint");
@@ -1146,7 +1165,7 @@ internal static partial class Program
             _formFiles.AddClass("designer-tree");
             _formFiles.AddClass("designer-form-files-tree");
             foreach (UiElement field in new UiElement[] { _path, _text, _checkedValue, _numericValue, _rangeUpperValue,
-                         _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _source, _inlineStyle, _colour.Editor })
+                         _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _viewportHeight, _source, _inlineStyle, _colour.Editor })
                 field.AddClass("designer-field");
             foreach (Control field in new Control[] { _frameTitleField, _appThemeCssPathField, _frameCssPathField })
                 field.AddClass("designer-field");
@@ -1246,7 +1265,7 @@ internal static partial class Program
             _inspectorCanvas.AddChild(_frameSettingsCanvas);
             foreach (Label label in new[] { _identitySection, _contentSection, _layoutSection, _appearanceSection,
                          _controlTypeLabel, _controlType, _idLabel, _classesLabel, _textLabel, _colourLabel,
-                         _widthLabel, _heightLabel, _dimensionHelp, _measuredSize, _propertyAvailability })
+                         _widthLabel, _heightLabel, _viewportHeightLabel, _dimensionHelp, _measuredSize, _propertyAvailability })
             { _selectionInspectorCanvas.AddChild(label); _chromeControls.Add(label); }
             _selectionInspectorCanvas.AddChild(_selection); _chromeControls.Add(_selection);
             _selectionInspectorCanvas.AddChild(_editPartialSourceButton); _chromeControls.Add(_editPartialSourceButton);
@@ -1259,7 +1278,7 @@ internal static partial class Program
             _selectionInspectorCanvas.AddChild(_rangeUpperValueHost); _chromeControls.Add(_rangeUpperValueHost); _chromeControls.Add(_rangeUpperValue);
             _selectionInspectorCanvas.AddChild(_colour); _chromeControls.Add(_colour.Editor); _chromeControls.Add(_colour.Swatch);
             foreach (Control control in new Control[]
-                { _applyPropertiesButton, clearColor, _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _applyInspectorFields })
+                { _applyPropertiesButton, clearColor, _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _viewportHeight, _applyInspectorFields })
             { _selectionInspectorCanvas.AddChild(control); _chromeControls.Add(control); }
             _frameSettingsCanvas.AddChild(_frameSettingsHeading);
             foreach (Label label in new[] { _frameSizeLabel, _frameTitleLabel, _frameModeLabel, _frameThemeLabel,
@@ -1965,6 +1984,7 @@ internal static partial class Program
             PlaceRow(_dimensionHelp, WrappedTextHeight(_dimensionHelp.Text, width, 14));
             PlaceLabeledField(_widthLabel, _inlineWidth);
             PlaceLabeledField(_heightLabel, _inlineHeight);
+            if (IsVisible(_viewportHeightLabel)) PlaceLabeledField(_viewportHeightLabel, _viewportHeight);
             PlaceRow(_measuredSize, labelHeight);
             PlaceRow(_applyInspectorFields, buttonHeight);
 
@@ -3302,7 +3322,7 @@ internal static partial class Program
         private ApplicationDocument CreatePreviewDocument(CompiledUiDescription description,
             IReadOnlyList<StyleSheet>? themeSheets = null)
         {
-            ApplicationDocument candidate = ApplicationDocument.Create(description, InertHandlers(description), CreateFileBrowserPreview);
+            ApplicationDocument candidate = ApplicationDocument.CreateForDesigner(description, InertHandlers(description), CreateFileBrowserPreview);
             try
             {
                 candidate.Root.ResolveAllStyles = true;
@@ -3692,7 +3712,8 @@ internal static partial class Program
                         "textbox" => node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? "",
                         _ => ""
                     };
-                    if (text.Length == 0 && !IsInspectorTextRepresentable(originalEditableText)) text = originalEditableText;
+                    if (text.Length == 0 && !IsInspectorTextRepresentable(node, originalEditableText))
+                        text = originalEditableText;
                 }
                 CompiledUiDescription next;
                 string status;
@@ -3927,21 +3948,21 @@ internal static partial class Program
             CompiledContent.Node[] children = model.Nodes[parent].Content.OfType<CompiledContent.Node>().ToArray();
             int selectedChild = Array.FindIndex(children, child => child.Index == selected);
             if (parent == selected)
-                return CreateAddedNodeAt(model, kind, parent, null, DropPosition.Append, out addedIndex, out sourceIndexMap);
+                return CreateAddedNodeAt(model, kind, parent, null, PreviewInsertionPosition.Append, out addedIndex, out sourceIndexMap);
             if (selectedChild < 0)
                 throw new InvalidOperationException("The selected insertion sibling is not a direct child of its parent.");
-            return CreateAddedNodeAt(model, kind, parent, selected, DropPosition.After, out addedIndex, out sourceIndexMap);
+            return CreateAddedNodeAt(model, kind, parent, selected, PreviewInsertionPosition.After, out addedIndex, out sourceIndexMap);
         }
 
         internal static CompiledUiDescription CreateVisualStudioStarter(CompiledUiDescription model,
             string kind, int parentIndex, out int addedIndex)
         {
-            return CreateAddedNodeAt(model, kind, parentIndex, null, DropPosition.Append,
+            return CreateAddedNodeAt(model, kind, parentIndex, null, PreviewInsertionPosition.Append,
                 out addedIndex, out _);
         }
 
         private static CompiledUiDescription CreateAddedNodeAt(CompiledUiDescription model, string kind, int parent,
-            int? referenceNodeIndex, DropPosition position, out int addedIndex, out Dictionary<int, int> sourceIndexMap)
+            int? referenceNodeIndex, PreviewInsertionPosition position, out int addedIndex, out Dictionary<int, int> sourceIndexMap)
         {
             int contentInsertionIndex = GetContentInsertionIndex(model.Nodes[parent], referenceNodeIndex, position);
             if (GetAddKindError(model.Nodes[parent], kind) is { } kindError)
@@ -4303,9 +4324,9 @@ internal static partial class Program
             return normalized;
         }
 
-        private static int GetContentInsertionIndex(CompiledNodeDefinition parent, int? referenceNodeIndex, DropPosition position)
+        private static int GetContentInsertionIndex(CompiledNodeDefinition parent, int? referenceNodeIndex, PreviewInsertionPosition position)
         {
-            if (position == DropPosition.Append)
+            if (position == PreviewInsertionPosition.Append)
             {
                 if (referenceNodeIndex is not null)
                     throw new InvalidOperationException("An append slot cannot name a reference child.");
@@ -4317,7 +4338,7 @@ internal static partial class Program
             for (int contentIndex = 0; contentIndex < parent.Content.Count; contentIndex++)
             {
                 if (parent.Content[contentIndex] is not CompiledContent.Node child || child.Index != reference) continue;
-                return position == DropPosition.Before ? contentIndex : contentIndex + 1;
+                return position == PreviewInsertionPosition.Before ? contentIndex : contentIndex + 1;
             }
             throw new InvalidOperationException("The insertion reference is not a direct authored child of its parent.");
         }
@@ -4856,8 +4877,8 @@ internal static partial class Program
         }
 
         private static bool InspectorCandidateMatches(CompiledUiDescription original, CompiledUiDescription candidate,
-            int index, string source, string id, string classes, string width, string height)
-            => DesignerSourceEdits.InspectorCandidateMatches(original, candidate, index, source, id, classes, width, height);
+            int index, string source, string id, string classes, string width, string height, string? viewportHeight)
+            => DesignerSourceEdits.InspectorCandidateMatches(original, candidate, index, source, id, classes, width, height, viewportHeight);
 
         private void ReplaceSourceBeforePreviewRetirement(string expectedText, string replacementText)
         {
@@ -5766,6 +5787,13 @@ internal static partial class Program
             _authoredClasses.Text = classes;
             _inlineWidth.Text = DesignerSourceEdits.InlineDimensionText(node, "width");
             _inlineHeight.Text = DesignerSourceEdits.InlineDimensionText(node, "height");
+            bool isScrollPanel = node.Kind == "scrollpanel";
+            SetIfChanged(_viewportHeightLabel.LocalStyle, LayoutProperties.Display, isScrollPanel ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_viewportHeight.LocalStyle, LayoutProperties.Display, isScrollPanel ? LayoutDisplay.Block : LayoutDisplay.None);
+            _viewportHeight.Text = isScrollPanel ? DesignerSourceEdits.ScrollPanelViewportHeightText(node) : string.Empty;
+            _dimensionHelp.Text = isScrollPanel
+                ? "Viewport height is a positive pixel number or Automatic; Automatic needs a definite parent height. Inline height sizes the outer CSS box."
+                : "Blank clears the inline override and restores stylesheet/default sizing; auto stays explicit. Numbers use px.";
         }
 
         private void RefreshMeasuredSize()
@@ -5847,13 +5875,14 @@ internal static partial class Program
             string classes = _authoredClasses.Text;
             string width = _inlineWidth.Text;
             string height = _inlineHeight.Text;
+            string? viewportHeight = node.Kind == "scrollpanel" ? _viewportHeight.Text : null;
             if (existingId.Length > 0 && !string.Equals(existingId, replacementId, StringComparison.Ordinal))
             {
-                var confirmation = new IdReplacementConfirmation(document, index, existingId, replacementId, classes, width, height);
+                var confirmation = new IdReplacementConfirmation(document, index, existingId, replacementId, classes, width, height, viewportHeight ?? string.Empty);
                 if (_idReplacementConfirmation != confirmation)
                 {
                     _idReplacementConfirmation = confirmation;
-                    SetStatus("Changing an existing ID affects only this document element. CSS selectors and external references keep the old ID. Choose Apply ID, classes and size again to confirm.");
+                    SetStatus("Changing an existing ID affects only this document element. CSS selectors and external references keep the old ID. Apply the same values again to confirm.");
                     return;
                 }
             }
@@ -5864,7 +5893,8 @@ internal static partial class Program
                 string source = DesignerSourceEdits.ApplyIdentitySizeFields(_source.Text, model, index,
                     replacementId, classes, width, height, identitySource => RelativeCssEditMode
                         ? CompileRelativeHtmlEdit(identitySource, _sourcePath ?? _path.Text.Trim()).Description
-                        : CompileSource(identitySource, _sourcePath ?? _path.Text.Trim()).Description);
+                        : CompileSource(identitySource, _sourcePath ?? _path.Text.Trim()).Description,
+                    viewportHeight);
                 if (string.Equals(source, _source.Text, StringComparison.Ordinal))
                 {
                     SetStatus("Inspector fields are unchanged.");
@@ -5878,7 +5908,7 @@ internal static partial class Program
                 if (!SameHtmlPartials(_appliedHtmlPartials, inspectorCompile.HtmlPartials))
                     throw new InvalidDataException("A consumed HTML partial changed on disk. Apply the source before editing Inspector fields.");
                 CompiledUiDescription parsed = inspectorCompile.Description;
-                if (!InspectorCandidateMatches(model, parsed, index, source, replacementId, classes, width, height))
+                if (!InspectorCandidateMatches(model, parsed, index, source, replacementId, classes, width, height, viewportHeight))
                     throw new InvalidDataException("The source edits did not produce the requested inspector fields without changing other authored elements.");
                 var candidate = CreatePreviewDocument(parsed);
                 ReplaceDocument(candidate, () =>
@@ -5890,7 +5920,9 @@ internal static partial class Program
                     _lastAppliedText = source;
                 }, () => ReplaceSourceBeforePreviewRetirement(sourceBeforeEdit, source));
                 RefreshEditor();
-                SetStatus("Authored identity and inline dimensions applied to the selected element.");
+                SetStatus(node.Kind == "scrollpanel"
+                    ? "Authored identity, dimensions and ScrollPanel viewport height applied to the selected element."
+                    : "Authored identity and inline dimensions applied to the selected element.");
             }
             catch (Exception error) { SetStatus(error.Message); }
         }
@@ -5910,9 +5942,12 @@ internal static partial class Program
             {
                 _showEditPartialSource = false;
                 _editPartialSourceButton.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                SetIfChanged(_viewportHeightLabel.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+                SetIfChanged(_viewportHeight.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+                _dimensionHelp.Text = "Blank clears the inline override and restores stylesheet/default sizing; auto stays explicit. Numbers use px.";
                 _selection.Text = _description is null ? "No valid preview for this source" : "No element selected";
-                _authoredId.Text = _authoredClasses.Text = _inlineWidth.Text = _inlineHeight.Text = string.Empty;
-                _authoredId.IsEnabled = _authoredClasses.IsEnabled = _inlineWidth.IsEnabled = _inlineHeight.IsEnabled = false;
+                _authoredId.Text = _authoredClasses.Text = _inlineWidth.Text = _inlineHeight.Text = _viewportHeight.Text = string.Empty;
+                _authoredId.IsEnabled = _authoredClasses.IsEnabled = _inlineWidth.IsEnabled = _inlineHeight.IsEnabled = _viewportHeight.IsEnabled = false;
                 _applyInspectorFields.IsEnabled = false;
                 _controlType.Text = "—";
                 _measuredSize.Text = "Measured preview size: unavailable";
@@ -5957,6 +5992,7 @@ internal static partial class Program
             RefreshInspectorFields(node, selectedNodeIndex);
             bool inspectorFieldsEnabled = !SourceOnly && !partialNode && !HasUnappliedSource && _document is not null;
             _authoredId.IsEnabled = _authoredClasses.IsEnabled = _inlineWidth.IsEnabled = _inlineHeight.IsEnabled = inspectorFieldsEnabled;
+            _viewportHeight.IsEnabled = inspectorFieldsEnabled && node.Kind == "scrollpanel";
             _applyInspectorFields.IsEnabled = inspectorFieldsEnabled;
             _controlType.Text = DisplayControlType(node);
             _propertyAvailability.Text = SourceOnly ? "Read-only: source-only preview; edit the source to change authored values." :
@@ -5994,7 +6030,7 @@ internal static partial class Program
             _text.Text = PreserveSource && (node.Kind is "label" or "button" or "splitbutton")
                 ? (IsTextBoxSingleLine(valueText) ? valueText : "")
                 : isTabViewPage ? (IsTextBoxSingleLine(pageCaption) ? pageCaption : "")
-                : IsInspectorTextRepresentable(valueText) ? valueText : "";
+                : IsInspectorTextRepresentable(node, valueText) ? valueText : "";
             _text.IsEnabled = !SourceOnly && !partialNode && !HasUnappliedSource && (PreserveSource
                 ? (node.Kind is "label" or "button" or "splitbutton") && IsTextBoxSingleLine(valueText)
                 : isTabViewPage ? IsTextBoxSingleLine(pageCaption)
@@ -6095,7 +6131,8 @@ internal static partial class Program
             else if (node.Kind == "togglebutton") SetStatus("ToggleButton caption and initial checked state are authored in source; the text and value fields do not apply.");
             else if (!canFormatInlineStyle)
                 SetStatus("This selection contains inline CSS that the visual editor cannot write back. Its preview remains available; edit that CSS in the HTML source.");
-            else if (NonAsciiText(node)) SetStatus("Text contains non-ASCII characters; it remains unchanged unless you enter replacement text.");
+            else if (node.Kind != "textbox" && NonAsciiText(node))
+                SetStatus("Text contains non-ASCII characters; it remains unchanged unless you enter replacement text.");
             if (!SourceOnly && !partialNode && !HasUnappliedSource && !_text.IsEnabled && !hasCheckedValue && !hasNumericValue && _propertyAvailability.Text.Length == 0)
                 _propertyAvailability.Text = $"Text is authored in source for {DisplayControlType(node)}; this field is read-only here.";
             KeepPromptControlsDisabled();
@@ -6133,6 +6170,8 @@ internal static partial class Program
 
         private static bool IsInspectorTextRepresentable(string value) =>
             value.All(character => character is >= ' ' and <= '~');
+        private static bool IsInspectorTextRepresentable(CompiledNodeDefinition node, string value) =>
+            node.Kind == "textbox" ? IsTextBoxSingleLine(value) : IsInspectorTextRepresentable(value);
         private bool IsStylesheetUnapplied(RelativeCssFile file)
         {
             RelativeCssInput? applied = _relativeCssSession.AppliedInputs.FirstOrDefault(input => PathEquals(input.Path, file.Path));
@@ -6273,26 +6312,20 @@ internal static partial class Program
                 !IsDropDestinationCurrent(destination)) return false;
             int childIndex = destination.ReferenceChildIndex ?? destination.InsertionIndex;
             UiElement? reference = destination.HintReference;
-            DesignerInsertionPosition position = destination.Position switch
-                {
-                    DropPosition.Before => DesignerInsertionPosition.Before,
-                    DropPosition.After => DesignerInsertionPosition.After,
-                    _ => DesignerInsertionPosition.Append
-                };
-            if (destination.Position == DropPosition.Append && destination.HintParent.Children.Count != 0)
+            PreviewInsertionPosition position = destination.Position;
+            if (destination.Position == PreviewInsertionPosition.Append && destination.HintParent.Children.Count != 0)
             {
                 for (int index = destination.HintParent.Children.Count - 1; index >= 0; index--)
                 {
                     if (destination.HintParent.Children[index] is not UiElement element) continue;
                     childIndex = index;
                     reference = element;
-                    position = DesignerInsertionPosition.After;
+                    position = PreviewInsertionPosition.After;
                     break;
                 }
             }
             _preview.SetDesignerInsertionHint(destination.HintParent, childIndex, reference, position,
-                destination.Axis == DropAxis.Horizontal ? DesignerInsertionAxis.Horizontal : DesignerInsertionAxis.Vertical,
-                destination.Reverse);
+                destination.Axis, destination.Reverse);
             return true;
         }
 
@@ -6303,11 +6336,11 @@ internal static partial class Program
 
         private static string DescribeDropSlot(CompiledUiDescription model, DropDestination destination)
         {
-            if (destination.Position == DropPosition.Append) return "Inside panel";
+            if (destination.Position == PreviewInsertionPosition.Append) return "Inside panel";
             CompiledNodeDefinition reference = model.Nodes[destination.ReferenceNodeIndex!.Value];
             int paletteIndex = Array.FindIndex(PaletteKinds, item => item.Kind == reference.Kind);
             string name = paletteIndex >= 0 ? PaletteKinds[paletteIndex].Caption : reference.Tag ?? reference.Kind;
-            return $"{(destination.Position == DropPosition.Before ? "Before" : "After")} {name}";
+            return $"{(destination.Position == PreviewInsertionPosition.Before ? "Before" : "After")} {name}";
         }
 
         private void ClearValidatedInsertionHint()
@@ -6353,7 +6386,7 @@ internal static partial class Program
                 {
                     if (payload.Kind != "label" || model.Nodes[destination.ParentIndex].Kind != "element" ||
                         model.Nodes[destination.ParentIndex].Tag != "div" ||
-                        destination.Position != DropPosition.After || destination.ReferenceNodeIndex is not int anchorIndex ||
+                        destination.Position != PreviewInsertionPosition.After || destination.ReferenceNodeIndex is not int anchorIndex ||
                         model.Nodes[anchorIndex].Kind != "label" || ParentOf(model, anchorIndex) != destination.ParentIndex)
                         throw new InvalidOperationException("Preserve-source Label insertion requires a Label anchor inside an ordinary div.");
                     return InsertPreservedLabel(model, destination.ParentIndex, anchorIndex);
@@ -6373,8 +6406,8 @@ internal static partial class Program
                 if (RequiresSourcePreservingEdits)
                 {
                     string source = DesignerSourceEdits.InsertSubtree(_source.Text, model, destination.ParentIndex,
-                        destination.Position == DropPosition.After ? destination.ReferenceNodeIndex : null, edited, selectedIndex,
-                        originalBeforeIndex: destination.Position == DropPosition.Before ? destination.ReferenceNodeIndex : null);
+                        destination.Position == PreviewInsertionPosition.After ? destination.ReferenceNodeIndex : null, edited, selectedIndex,
+                        originalBeforeIndex: destination.Position == PreviewInsertionPosition.Before ? destination.ReferenceNodeIndex : null);
                     return CommitSourcePreservingEdit(source, CanonicalizeAddedSubtree(edited, selectedIndex), selectedIndex,
                         $"Added {PaletteKinds.First(item => item.Kind == payload.Kind).Caption} by drag and drop.");
                 }
@@ -6498,7 +6531,7 @@ internal static partial class Program
                     hits.Add(new(index, BlocksFallback: true, RequiresDescendant: true));
                     continue;
                 }
-                if (PreserveSource && sibling.Position != DropPosition.After)
+                if (PreserveSource && sibling.Position != PreviewInsertionPosition.After)
                 {
                     hits.Add(new(index, BlocksFallback: true, RequiresDescendant: true));
                     continue;
@@ -6508,7 +6541,7 @@ internal static partial class Program
             }
 
             if (PreserveSource)
-                candidates.RemoveAll(candidate => candidate.Position != DropPosition.After ||
+                candidates.RemoveAll(candidate => candidate.Position != PreviewInsertionPosition.After ||
                     model.Nodes[candidate.ParentIndex].Kind != "element" || model.Nodes[candidate.ParentIndex].Tag != "div" ||
                     candidate.ReferenceNodeIndex is not int reference || model.Nodes[reference].Kind != "label" ||
                     ParentOf(model, reference) != candidate.ParentIndex);
@@ -6533,7 +6566,7 @@ internal static partial class Program
                 bool sameOrDescendant = hit.NodeIndex == effectiveIndex || IsAuthoredAncestor(model, hit.NodeIndex, effectiveIndex);
                 if (!sameOrDescendant || hit.RequiresDescendant && hit.NodeIndex == effectiveIndex) return false;
             }
-            if (!PreserveSource && chosen.Position == DropPosition.Append &&
+            if (!PreserveSource && chosen.Position == PreviewInsertionPosition.Append &&
                 model.Nodes[chosen.ParentIndex].Kind == "element" &&
                 !hits.Any(hit => hit.NodeIndex != chosen.ParentIndex && IsAuthoredAncestor(model, chosen.ParentIndex, hit.NodeIndex)) &&
                 TryCreateClearSpaceDestination(document, model, chosen, x, y, placements,
@@ -6551,10 +6584,10 @@ internal static partial class Program
             destination = null!;
             int parentIndex = append.ParentIndex;
             UiElement parent = document.ElementAt(parentIndex);
-            DropAxis axis = append.Axis;
+            PreviewInsertionAxis axis = append.Axis;
             bool reverse = append.Reverse;
             return TryFindClearSpaceReference(document, model, parentIndex, x, y,
-                axis == DropAxis.Horizontal, reverse, placements,
+                axis == PreviewInsertionAxis.Horizontal, reverse, placements,
                 out int referenceIndex) && TryBefore(referenceIndex, out destination);
 
             bool TryBefore(int referenceIndex, out DropDestination before)
@@ -6568,7 +6601,7 @@ internal static partial class Program
                     InsertionIndex = referenceChildIndex,
                     ReferenceNodeIndex = referenceIndex,
                     ReferenceChildIndex = referenceChildIndex,
-                    Position = DropPosition.Before,
+                    Position = PreviewInsertionPosition.Before,
                     HintReference = document.ElementAt(referenceIndex)
                 };
                 return true;
@@ -6581,8 +6614,8 @@ internal static partial class Program
         {
             destination = null!;
             if (!TryGetSupportedInsertionLayout(_document!, model, parentIndex, actualParent, null,
-                    out int insertionIndex, out DropAxis axis, out bool reverse)) return false;
-            destination = new DropDestination(parentIndex, insertionIndex, null, null, DropPosition.Append, axis, reverse,
+                    out int insertionIndex, out PreviewInsertionAxis axis, out bool reverse)) return false;
+            destination = new DropDestination(parentIndex, insertionIndex, null, null, PreviewInsertionPosition.Append, axis, reverse,
                 actualParent, null, _dragRevision, root);
             return true;
         }
@@ -6593,12 +6626,12 @@ internal static partial class Program
         {
             destination = null!;
             if (!TryGetSupportedInsertionLayout(_document!, model, parentIndex, actualParent, referenceIndex,
-                    out int referenceChildIndex, out DropAxis axis, out bool reverse)) return false;
-            bool physicalLeadingHalf = axis == DropAxis.Horizontal
+                    out int referenceChildIndex, out PreviewInsertionAxis axis, out bool reverse)) return false;
+            bool physicalLeadingHalf = axis == PreviewInsertionAxis.Horizontal
                 ? x < bounds.X + bounds.Width / 2
                 : y < bounds.Y + bounds.Height / 2;
             bool sourceBefore = reverse ? !physicalLeadingHalf : physicalLeadingHalf;
-            DropPosition position = sourceBefore ? DropPosition.Before : DropPosition.After;
+            PreviewInsertionPosition position = sourceBefore ? PreviewInsertionPosition.Before : PreviewInsertionPosition.After;
             destination = new DropDestination(parentIndex, referenceChildIndex + (sourceBefore ? 0 : 1), referenceIndex, referenceChildIndex,
                 position, axis, reverse, actualParent, _document!.ElementAt(referenceIndex), _dragRevision, root);
             return true;
@@ -6606,11 +6639,11 @@ internal static partial class Program
 
         private static bool TryGetSupportedInsertionLayout(ApplicationDocument document, CompiledUiDescription model,
             int parentIndex, UiElement actualParent, int? referenceNodeIndex, out int rawContentIndex,
-            out DropAxis axis, out bool reverse)
+            out PreviewInsertionAxis axis, out bool reverse)
         {
             bool supported = TryGetCanvasInsertionLayout(document, model, parentIndex, actualParent,
                 referenceNodeIndex, out rawContentIndex, out bool horizontal, out reverse);
-            axis = horizontal ? DropAxis.Horizontal : DropAxis.Vertical;
+            axis = horizontal ? PreviewInsertionAxis.Horizontal : PreviewInsertionAxis.Vertical;
             return supported;
         }
 
@@ -6622,10 +6655,10 @@ internal static partial class Program
             UiElement currentParent = GetAuthoredContent(_description, destination.ParentIndex);
             if (!ReferenceEquals(currentParent, destination.HintParent) ||
                 !TryGetSupportedInsertionLayout(_document, _description, destination.ParentIndex, currentParent,
-                    destination.ReferenceNodeIndex, out int rawContentIndex, out DropAxis axis, out bool reverse) ||
+                    destination.ReferenceNodeIndex, out int rawContentIndex, out PreviewInsertionAxis axis, out bool reverse) ||
                 axis != destination.Axis || reverse != destination.Reverse ||
                 (uint)destination.InsertionIndex > (uint)_description.Nodes[destination.ParentIndex].Content.Count) return false;
-            if (destination.Position == DropPosition.Append)
+            if (destination.Position == PreviewInsertionPosition.Append)
                 return destination.ReferenceNodeIndex is null && destination.ReferenceChildIndex is null && destination.HintReference is null &&
                     destination.InsertionIndex == rawContentIndex;
             if (destination.ReferenceNodeIndex is not int referenceIndex || destination.ReferenceChildIndex is not int referenceChildIndex ||
@@ -6634,7 +6667,7 @@ internal static partial class Program
                 !ReferenceEquals(_document.ElementAt(referenceIndex), destination.HintReference) ||
                 ParentOf(_description, referenceIndex) != destination.ParentIndex) return false;
             if (!ReferenceEquals(destination.HintReference.Parent, currentParent)) return false;
-            int expectedIndex = rawContentIndex + (destination.Position == DropPosition.After ? 1 : 0);
+            int expectedIndex = rawContentIndex + (destination.Position == PreviewInsertionPosition.After ? 1 : 0);
             return referenceChildIndex == rawContentIndex && destination.InsertionIndex == expectedIndex;
         }
 
@@ -6936,46 +6969,83 @@ internal static partial class Program
     private sealed class ApplicationDocument : IDisposable
     {
         private readonly PreparedUi _prepared;
-        private readonly IReadOnlyList<UiElement> _elements;
-        private readonly Dictionary<UiElement, int> _indicesByElement;
+        private readonly IReadOnlyList<UiElement>? _elements;
+        private readonly Dictionary<UiElement, int>? _indicesByElement;
         internal UiRoot Root { get; }
+        internal UiInstance Instance => _prepared.Instance;
+        internal UiElement? InitialFocusTarget => _prepared.InitialFocusTarget;
         internal IReadOnlyList<AuthoredMenuBinding> AuthoredMenus => _prepared.AuthoredMenus;
-        internal UiElement ElementAt(int index) => (uint)index < (uint)_elements.Count ? _elements[index] : throw new ArgumentOutOfRangeException(nameof(index));
-        internal bool TryGetIndex(UiElement element, out int index) => _indicesByElement.TryGetValue(element, out index);
+        internal UiElement ElementAt(int index) => _elements is { } elements && (uint)index < (uint)elements.Count
+            ? elements[index]
+            : throw new ArgumentOutOfRangeException(nameof(index), "This prepared document has no Designer node index.");
+        internal bool TryGetIndex(UiElement element, out int index)
+        {
+            if (_indicesByElement is null)
+            {
+                index = -1;
+                return false;
+            }
+            return _indicesByElement.TryGetValue(element, out index);
+        }
         private bool _disposed;
         private ApplicationDocument(PreparedUi prepared, UiRoot root)
         {
             _prepared = prepared;
-            _elements = prepared.DesignerNodeIndex ?? throw new InvalidOperationException("Designer preparation did not publish its node index.");
-            _indicesByElement = new Dictionary<UiElement, int>(ReferenceEqualityComparer.Instance);
-            for (int index = 0; index < _elements.Count; index++) _indicesByElement.Add(_elements[index], index);
+            _elements = prepared.DesignerNodeIndex;
+            if (_elements is not null)
+            {
+                _indicesByElement = new Dictionary<UiElement, int>(ReferenceEqualityComparer.Instance);
+                for (int index = 0; index < _elements.Count; index++) _indicesByElement.Add(_elements[index], index);
+            }
             Root = root;
         }
-        internal static ApplicationDocument Create(CompiledUiDescription description, IReadOnlyDictionary<string, EventHandler> handlers,
-            Func<UiElement>? fileBrowserFactory = null)
+        internal static ApplicationDocument CreateForRun(CompiledUiDescription description,
+            Dictionary<string, EventHandler> handlers) => CreatePrepared(description, root =>
+            CompiledUiLoader.PrepareHostedForRoot(root, description,
+                selectedFactory => UiForm.CreateHostedFileBrowser(selectedFactory ?? (static () => new UiFileBrowser())),
+                CompiledUiRegistry.CreateDefault(), handlers));
+
+        internal static ApplicationDocument CreateForDesigner(CompiledUiDescription description,
+            IReadOnlyDictionary<string, EventHandler> handlers, Func<UiElement> fileBrowserFactory)
         {
+            ArgumentNullException.ThrowIfNull(fileBrowserFactory);
+            return CreatePrepared(description, root => CompiledUiLoader.PrepareHostedForDesignerForRoot(root, description,
+                selectedFactory => UiForm.CreateHostedFileBrowser(selectedFactory ?? fileBrowserFactory),
+                CompiledUiRegistry.CreateDefault(), handlers));
+        }
+
+        private static ApplicationDocument CreatePrepared(CompiledUiDescription description,
+            Func<UiRoot, PreparedUi> prepare)
+        {
+            ArgumentNullException.ThrowIfNull(description);
+            ArgumentNullException.ThrowIfNull(prepare);
+            UiRoot root = new();
             PreparedUi? prepared = null;
-            UiRoot? root = null;
             try
             {
-                root = new UiRoot();
-                prepared = fileBrowserFactory is null
-                    ? CompiledUiLoader.PrepareForDesignerForRoot(root, description, handlers)
-                    : CompiledUiLoader.PrepareHostedForDesignerForRoot(root, description,
-                        selectedFactory => UiForm.CreateHostedFileBrowser(selectedFactory ?? fileBrowserFactory),
-                        CompiledUiRegistry.CreateDefault(), handlers);
+                prepared = prepare(root);
                 root.SetStyleSheets([prepared.StyleSheet]);
                 root.AddChild(prepared.Instance);
                 return new ApplicationDocument(prepared, root);
             }
-            catch
+            catch (Exception primaryError)
             {
+                var failures = new List<Exception> { primaryError };
                 if (prepared is not null)
                 {
-                    if (root is not null && root.Children.Contains(prepared.Instance)) root.RemoveChild(prepared.Instance);
-                    prepared.Dispose();
+                    if (root.Children.Contains(prepared.Instance))
+                    {
+                        try { root.RemoveChild(prepared.Instance); }
+                        catch (Exception error) { failures.Add(error); }
+                    }
+                    try { prepared.Dispose(); }
+                    catch (Exception error) { failures.Add(error); }
                 }
-                root?.Dispose();
+                try { root.Dispose(); }
+                catch (Exception error) { failures.Add(error); }
+                if (failures.Count != 1)
+                    throw new AggregateException("The compiled document could not be prepared and cleaned up.", failures);
+                ExceptionDispatchInfo.Capture(primaryError).Throw();
                 throw;
             }
         }
@@ -8420,18 +8490,36 @@ internal static partial class Program
                 if (index == description.RootNodeIndex || !string.Equals(node.Tag, "div", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Id) ||
                     node.IsInstanceBoundary || node.Events.Count != 0 || pageTitle is not null)
                     throw new InvalidDataException("A ScrollPanel requires a nested div with a non-blank id, no instance boundary, events or TabView page placement.");
+                if (node.Properties.Any(property => property is null))
+                    throw new InvalidDataException("A ScrollPanel property cannot be null.");
                 double? height = null;
-                if (node.Properties.Count == 1)
+                bool horizontalScrollBar = false;
+                bool hasViewportHeight = false;
+                bool hasHorizontalScrollBar = false;
+                foreach (CompiledPropertyValue property in node.Properties)
                 {
-                    if (node.Properties[0] is not { Key: "viewport-height", Value: { Kind: CompiledValueKind.Number, Value: double fixedHeight } } ||
-                        !double.IsFinite(fixedHeight) || fixedHeight <= 0)
-                        throw new InvalidDataException("A ScrollPanel viewport-height property must be a finite positive Number.");
-                    height = fixedHeight;
+                    if (property.Key == "viewport-height")
+                    {
+                        if (hasViewportHeight || property.Value is not { Kind: CompiledValueKind.Number, Value: double fixedHeight } ||
+                            !double.IsFinite(fixedHeight) || fixedHeight <= 0)
+                            throw new InvalidDataException("A ScrollPanel viewport-height property must be a finite positive Number and appear once.");
+                        hasViewportHeight = true;
+                        height = fixedHeight;
+                    }
+                    else if (property.Key == "horizontal-scroll-bar")
+                    {
+                        if (hasHorizontalScrollBar || property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool enabled })
+                            throw new InvalidDataException("A ScrollPanel horizontal-scroll-bar property must be a Boolean and appear once.");
+                        hasHorizontalScrollBar = true;
+                        horizontalScrollBar = enabled;
+                    }
+                    else
+                    {
+                        throw new InvalidDataException("A ScrollPanel accepts only viewport-height and horizontal-scroll-bar properties.");
+                    }
                 }
-                else if (node.Properties.Count != 0)
-                {
-                    throw new InvalidDataException("A ScrollPanel accepts only an optional viewport-height property.");
-                }
+                if (horizontalScrollBar && height is null)
+                    throw new InvalidDataException("A ScrollPanel horizontal scrollbar requires a fixed positive viewport height.");
                 if (node.Content.Any(item => item is not CompiledContent.Node))
                     throw new InvalidDataException("A ScrollPanel can contain only authored child elements.");
                 string indent = new(' ', depth * 2);
@@ -8447,6 +8535,8 @@ internal static partial class Program
                 Attribute("data-gubb-scrollpanel", "true");
                 if (height is double fixedViewportHeight)
                     Attribute("data-gubb-viewport-height", fixedViewportHeight.ToString("R", CultureInfo.InvariantCulture));
+                if (horizontalScrollBar)
+                    Attribute("data-gubb-horizontal-scroll-bar", "true");
                 output.Append('>');
                 foreach (var child in node.Content.OfType<CompiledContent.Node>())
                     WriteNode(child.Index, depth + 1, inlineContext: true);

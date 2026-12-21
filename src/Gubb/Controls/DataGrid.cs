@@ -391,7 +391,7 @@ public partial class DataGrid : UiElement
         internal int Column => _column;
         internal string Text
         {
-            get { VerifyOwnerThread(); return GetPlainTextContent(); }
+            get => GetPlainTextContent();
             set => SetPlainTextContent(value);
         }
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
@@ -769,11 +769,6 @@ public partial class DataGrid : UiElement
         _selectionChanged?.Invoke(this, args);
     }
 
-    private void RaiseCellChanged(DataGridCellChangedEventArgs args)
-    {
-        OnCellChanged(args);
-    }
-
     /// <summary>Selects a keyed cell without moving focus or scrolling the grid.</summary>
     /// <param name="rowKey">The row key, compared with ordinal string comparison.</param>
     /// <param name="column">The zero-based column index.</param>
@@ -869,7 +864,7 @@ public partial class DataGrid : UiElement
         _keyedMutationRevision++;
         state.Values[column] = text;
         if ((uint)column < (uint)state.Displays.Length) state.Displays[column].Text = text;
-        RaiseCellChanged(new DataGridCellChangedEventArgs(row, column, old, text));
+        OnCellChanged(new DataGridCellChangedEventArgs(row, column, old, text));
     }
     /// <summary>Replaces the grid's rows with copied, unkeyed values.</summary>
     /// <remarks>This clears selection, cancels any draft and exits keyed mode. The replacement is validated before it is applied.</remarks>
@@ -1168,21 +1163,30 @@ public partial class DataGrid : UiElement
         if (_validating) return false;
         int row = IndexOf(draft.Row), column = draft.Column;
         if (row < 0 || draft.Row.ReadOnly[column]) { CancelEditCore(); return false; }
-        string old = draft.Row.Values[column], value = _draftText; long generation = _editGeneration;
+        string old = draft.Row.Values[column];
+        string value = _draftText;
+        long generation = _editGeneration;
+        bool valueChanged = !string.Equals(old, value, StringComparison.Ordinal);
         var args = new DataGridCellValidatingEventArgs(row, column, old, value);
         EventHandler<DataGridCellValidatingEventArgs>? handler = _cellValidating;
         _validating = true;
         try { DispatchEvent(args, OnCellValidating, () => handler?.Invoke(this, args)); }
         finally { _validating = false; }
-        if (IsDisposed || continuationCurrent?.Invoke() == false || _editGeneration != generation || !ReferenceEquals(_draftCell?.Row, draft.Row) || _draftCell?.Column != column ||
+        if (IsDisposed) return false;
+        if (continuationCurrent?.Invoke() == false) return false;
+        if (_editGeneration != generation || !ReferenceEquals(_draftCell?.Row, draft.Row) || _draftCell?.Column != column ||
             !string.Equals(_draftText, value, StringComparison.Ordinal)) return false;
         row = IndexOf(draft.Row);
         if (row < 0 || draft.Row.ReadOnly[column]) return false;
-        if (args.IsRejected) { SetValidationMessage(args.RejectionReason ?? string.Empty); return false; }
+        if (args.IsRejected)
+        {
+            SetValidationMessage(args.RejectionReason ?? string.Empty, draft.Row);
+            return false;
+        }
         _keyedMutationRevision++;
         _pendingDraftFocusReceipt = null;
         _draftCell = null; _draftText = null; _editGeneration++;
-        if (!string.Equals(old, value, StringComparison.Ordinal))
+        if (valueChanged)
         {
             draft.Row.Values[column] = value;
             if ((uint)column < (uint)draft.Row.Displays.Length) draft.Row.Displays[column].Text = value;
@@ -1191,9 +1195,9 @@ public partial class DataGrid : UiElement
         SetValidationMessage(string.Empty);
         ApplyCellState(draft.Row, column, IsSelectedCell(draft.Row, column));
         long committedGeneration = _editGeneration;
-        if (!string.Equals(old, value, StringComparison.Ordinal))
+        if (valueChanged)
         {
-            RaiseCellChanged(new DataGridCellChangedEventArgs(row, column, old, value));
+            OnCellChanged(new DataGridCellChangedEventArgs(row, column, old, value));
             if (IndexOf(draft.Row) < 0 || _editGeneration != committedGeneration || _draftCell is not null ||
                 continuationCurrent?.Invoke() == false) return false;
         }
@@ -1644,7 +1648,7 @@ public partial class DataGrid : UiElement
             if (node is UiElement element && !ReferenceEquals(element, this)) add(element);
         return true;
     }
-    internal override bool BlocksPrivateTextRepeat(Control part) => true;
+    internal override bool BlocksPrivateTextRepeat(Control part, EditorKey? action) => true;
     internal override void CollectDisableDependencies(UiElement dependent,
         DisableRevisionDependencyContext context, Action<UiElement> add)
     {
@@ -2674,7 +2678,7 @@ public partial class DataGrid : UiElement
     {
         if (row.Element is not { } rowElement || (uint)column >= (uint)row.Displays.Length) return;
         CellDisplay display = row.Displays[column];
-        int index = IndexOfChild(rowElement, display);
+        int index = rowElement.FindChildIndexByReferenceChecked(display);
         if (index < 0) return;
         rowElement.RemoveChild(display);
         var editor = new TextBox(this) { Text = text, IsTabStop = true, IsReadOnly = false, Tag = "input" };
@@ -2697,7 +2701,7 @@ public partial class DataGrid : UiElement
         if (editor is null || row.DraftColumn != column) return;
         long focusAttachment = editor.AttachmentVersion;
         if (row.Element is not { } rowElement || (uint)column >= (uint)row.Displays.Length) return;
-        int index = IndexOfChild(rowElement, editor);
+        int index = rowElement.FindChildIndexByReferenceChecked(editor);
         rowElement.RemoveChild(editor);
         row.DraftEditor = null;
         row.DraftColumn = -1;
@@ -2716,14 +2720,21 @@ public partial class DataGrid : UiElement
         if (cell.HasClass(className) == enabled) return;
         if (enabled) cell.AddClass(className); else cell.RemoveClass(className);
     }
-    private void SetValidationMessage(string message)
+    private void SetValidationMessage(string message, RowState? preserveDraftRow = null)
     {
         string previous = _validationLabel.Text;
         if (string.Equals(previous, message, StringComparison.Ordinal) && _layoutMetricsAllocationCurrent) return;
         double previousHeight = Math.Min(string.IsNullOrEmpty(previous) ? 0 : LayoutMetrics.ValidationBandHeight, _allocatedHeight);
+        long preserveDraftGeneration = _editGeneration;
         _validationLabel.Text = message;
         double nextHeight = Math.Min(ValidationStatusHeight, _allocatedHeight);
-        if (!_layoutMetricsAllocationCurrent || previousHeight != nextHeight) ReapplyAllocatedHeight();
+        if (!_layoutMetricsAllocationCurrent || previousHeight != nextHeight)
+        {
+            RowState? currentDraftRow = preserveDraftRow is not null && _editGeneration == preserveDraftGeneration &&
+                _draftCell is { } draft && ReferenceEquals(draft.Row, preserveDraftRow) ? preserveDraftRow : null;
+            ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight,
+                preserveDraftRow: previousHeight == 0 && nextHeight > 0 ? currentDraftRow : null);
+        }
     }
     private int IndexOf(RowState row) => (uint)row.Index < (uint)_rows.Count && ReferenceEquals(_rows[row.Index], row) ? row.Index : -1;
     private UiElement BuildHeader()
@@ -3097,9 +3108,11 @@ public partial class DataGrid : UiElement
         if (!IsCurrentKeyedUpdate()) return true;
         if (wanted.Count > 0)
         {
-            if (leadingHeight > 0) _rowsContainer.InsertChild(IndexOfChild(_rowsContainer, wanted[0].Element!), _leadingRowsSpacer);
+            if (leadingHeight > 0) _rowsContainer.InsertChild(
+                _rowsContainer.FindChildIndexByReferenceChecked(wanted[0].Element!), _leadingRowsSpacer);
             if (!IsCurrentKeyedUpdate()) return true;
-            if (betweenHeight > 0) _rowsContainer.InsertChild(IndexOfChild(_rowsContainer, wanted[betweenIndex].Element!), _betweenRowsSpacer);
+            if (betweenHeight > 0) _rowsContainer.InsertChild(
+                _rowsContainer.FindChildIndexByReferenceChecked(wanted[betweenIndex].Element!), _betweenRowsSpacer);
             if (!IsCurrentKeyedUpdate()) return true;
             if (trailingHeight > 0) _rowsContainer.AddChild(_trailingRowsSpacer);
             if (!IsCurrentKeyedUpdate()) return true;
@@ -3275,13 +3288,6 @@ public partial class DataGrid : UiElement
         row.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(height));
         row.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         return row;
-    }
-    private static int IndexOfChild(UiElement parent, UiNode child)
-    {
-        IReadOnlyList<UiNode> children = parent.InternalChildren;
-        for (int index = 0; index < children.Count; index++)
-            if (ReferenceEquals(children[index], child)) return index;
-        return -1;
     }
     private void SetCellStyle(UiElement cell, double width, double height)
     {

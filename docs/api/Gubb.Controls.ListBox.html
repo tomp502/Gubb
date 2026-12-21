@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -159,6 +160,12 @@
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">UiElement.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnHoverChanged_System_Boolean_">UiElement.OnHoverChanged(bool)</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
     </div>
     <div>
@@ -184,6 +191,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsEnabled">UiElement.IsEnabled</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_DisablesChildrenWhenDisabled">UiElement.DisablesChildrenWhenDisabled</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableColumnSpan">UiElement.TableColumnSpan</a>
@@ -220,6 +230,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0___">UiElement.TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt;, out EffectiveStyle&lt;T&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_GetFocusTarget">UiElement.GetFocusTarget()</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeAttached">UiElement.OnTreeAttached()</a>
@@ -698,6 +711,55 @@
   <h5 id="Gubb_Controls_ListBox_RevealSelectedItem_remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>The request is applied when current layout is available. It has no effect when there is no selected item.</p>
 </div>
+  <a id="Gubb_Controls_ListBox_SetItemTemplate_" data-uid="Gubb.Controls.ListBox.SetItemTemplate*"></a>
+  <h4 id="Gubb_Controls_ListBox_SetItemTemplate_System_Func_Gubb_Controls_ListItem_Gubb_Ui_UiInstance__System_String_" data-uid="Gubb.Controls.ListBox.SetItemTemplate(System.Func{Gubb.Controls.ListItem,Gubb.Ui.UiInstance},System.String)">SetItemTemplate(Func&lt;ListItem, UiInstance&gt;?, string?)</h4>
+  <div class="markdown level1 summary"><p>Sets an optional factory for passive content retained inside each item row.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetItemTemplate(Func&lt;ListItem, UiInstance&gt;? createContent, string? textLabelId = null)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;<a class="xref" href="Gubb.Controls.ListItem.html">ListItem</a>, <a class="xref" href="Gubb.Ui.UiInstance.html">UiInstance</a>&gt;</td>
+        <td><span class="parametername">createContent</span></td>
+        <td><p>Returns a fresh, detached instance for the specified item, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to use text rows.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">textLabelId</span></td>
+        <td><p>The optional instance-local label ID kept in sync with <a class="xref" href="Gubb.Controls.ListItem.html#Gubb_Controls_ListItem_Text">Text</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The list is populated, collection-bound, or currently creating or staging rows.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Controls_ListBox_SetSelectedItems_" data-uid="Gubb.Controls.ListBox.SetSelectedItems*"></a>
   <h4 id="Gubb_Controls_ListBox_SetSelectedItems_System_Collections_Generic_IEnumerable_Gubb_Controls_ListItem__" data-uid="Gubb.Controls.ListBox.SetSelectedItems(System.Collections.Generic.IEnumerable{Gubb.Controls.ListItem})">SetSelectedItems(IEnumerable&lt;ListItem&gt;)</h4>
   <div class="markdown level1 summary"><p>Replaces the selection with unique items owned by this list.</p>

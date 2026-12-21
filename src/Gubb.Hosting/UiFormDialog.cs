@@ -31,8 +31,7 @@ internal sealed class OwnerModalFormSession
     private readonly UiWindow _owner;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private Action<UiFormDialogOutcome>? _completed;
-    private object? _pendingAttempt;
-    private object? _approvedAttempt;
+    private bool _closeAttemptInProgress;
     private UiFormDialogOutcome? _approvedOutcome;
     private UiFormDialogOutcome? _outcome;
     private bool _retired;
@@ -65,35 +64,28 @@ internal sealed class OwnerModalFormSession
     internal bool RequestClose(UiFormDialogOutcome outcome)
     {
         VerifyOwnerThread();
-        if (_retired || _completionPublished || Child is not { State: UiWindowState.Open } child || _pendingAttempt is not null)
-            return false;
+        if (_retired || _completionPublished || _closeAttemptInProgress ||
+            Child is not { State: UiWindowState.Open } child) return false;
 
-        object attempt = new();
-        _pendingAttempt = attempt;
-        try { return child.RequestOwnerModalFormClose(this, attempt, outcome); }
+        _closeAttemptInProgress = true;
+        try
+        {
+            return child.RequestOwnerModalFormClose(this, outcome);
+        }
         finally
         {
-            if (ReferenceEquals(_pendingAttempt, attempt)) _pendingAttempt = null;
-            if (ReferenceEquals(_approvedAttempt, attempt) && child.State == UiWindowState.Open)
-            {
-                _approvedAttempt = null;
-                _approvedOutcome = null;
-            }
+            _closeAttemptInProgress = false;
+            if (child.State == UiWindowState.Open) _approvedOutcome = null;
         }
     }
 
-    internal bool ApproveCloseAttempt(object attempt, UiFormDialogOutcome outcome)
+    internal bool ApproveCloseAttempt(UiFormDialogOutcome outcome)
     {
         VerifyOwnerThread();
-        if (_retired || !ReferenceEquals(_pendingAttempt, attempt)) return false;
-        _approvedAttempt = attempt;
+        if (_retired || !_closeAttemptInProgress) return false;
         _approvedOutcome = outcome;
         return true;
     }
-
-    internal bool IsCurrentCloseAttempt(object attempt) =>
-        Environment.CurrentManagedThreadId == _ownerThread &&
-        !_retired && ReferenceEquals(_pendingAttempt, attempt);
 
     internal void Retired(bool ownerClosing, bool successful)
     {

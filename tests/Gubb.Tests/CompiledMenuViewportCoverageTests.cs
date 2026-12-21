@@ -35,7 +35,7 @@ public sealed class CompiledMenuViewportCoverageTests
     [Test]
     public void Codec_loaded_authored_menu_retains_nested_actions_separator_and_disabled_header()
     {
-        string menuJson = MenuModel().ToCanonicalJson();
+        string menuJson = EquivalentMenuJson();
         var description = MenuDescription(menuJson);
         CompiledUiDescription roundTrip = RoundTrip(description);
 
@@ -57,6 +57,53 @@ public sealed class CompiledMenuViewportCoverageTests
         Assert.That((submenu.Label, submenu.AriaLabel, submenu.Hidden), Is.EqualTo(("Recent", "Recent files", true)));
         Assert.That((AuthoredMenuAction)submenu.Items.Single(), Is.EqualTo(new AuthoredMenuAction("Report", "file.open-recent")));
     }
+
+    [Test]
+    public void Authored_menu_reader_accepts_equivalent_json_and_writer_stays_canonical()
+    {
+        const string json = """
+            { "headers" : [ { "items" : [ { "command":"file.open", "label":"Op\u0065n", "type":"action" } ],
+              "popupHidden":true, "popupLabel":null, "label":"File", "id":"file" } ],
+              "barLabelledBy":null, "barLabel":"Commands" }
+            """;
+
+        AuthoredMenuModel parsed = AuthoredMenuModel.Parse(json);
+        var expected = new AuthoredMenuModel(
+            [new AuthoredMenuHeader("file", "File", [new AuthoredMenuAction("Open", "file.open")])], "Commands");
+
+        Assert.That(parsed.ToCanonicalJson(), Is.EqualTo(expected.ToCanonicalJson()));
+    }
+
+    [TestCase("missing", "missing menu field")]
+    [TestCase("duplicate", "duplicate menu field")]
+    [TestCase("extra", "extra menu field")]
+    [TestCase("wrong-type", "wrong menu field type")]
+    public void Authored_menu_reader_rejects_invalid_root_fields(string defect, string reason)
+    {
+        string json = ValidMenuJson();
+        json = defect switch
+        {
+            "missing" => json.Replace("\"barLabel\":null,", string.Empty, StringComparison.Ordinal),
+            "duplicate" => json.Replace("\"barLabel\":null,", "\"barLabel\":null,\"barLabel\":null,", StringComparison.Ordinal),
+            "extra" => json[..^1] + ",\"extra\":true}",
+            "wrong-type" => json.Replace("\"barLabel\":null", "\"barLabel\":7", StringComparison.Ordinal),
+            _ => throw new ArgumentOutOfRangeException(nameof(defect))
+        };
+
+        Assert.That(() => AuthoredMenuModel.Parse(json), Throws.TypeOf<InvalidDataException>(), reason);
+    }
+
+    [Test]
+    public void Authored_menu_reader_keeps_the_incoming_byte_limit()
+    {
+        string json = "{" + new string(' ', AuthoredMenuModel.MaximumBytes) + "}";
+        Assert.That(() => AuthoredMenuModel.Parse(json), Throws.TypeOf<InvalidDataException>());
+    }
+
+    private static string ValidMenuJson() => """
+        {"barLabel":null,"barLabelledBy":null,"headers":[{"id":"file","label":"File","popupLabel":null,
+        "popupHidden":true,"items":[{"type":"action","label":"Open","command":"file.open"}]}]}
+        """.Trim();
 
     [TestCase("depth")]
     [TestCase("separator-only")]
@@ -231,14 +278,15 @@ public sealed class CompiledMenuViewportCoverageTests
                     : "{\"displayMonth\":\"2025-03-01\",\"selectedDate\":null}"))])
     ]);
 
-    private static AuthoredMenuModel MenuModel() => new(
-    [new AuthoredMenuHeader("file", "File",
-    [
-        new AuthoredMenuAction("Open", "file.open"),
-        new AuthoredMenuSeparator(),
-        new AuthoredMenuSubmenu("Recent",
-            [new AuthoredMenuAction("Report", "file.open-recent")], "Recent files", true)
-    ], "File commands", false)], "Application commands", "file");
+    private static string EquivalentMenuJson() => """
+        { "headers" : [ { "items" : [
+          { "command":"file.open", "label":"Op\u0065n", "type":"action" },
+          { "type":"separator" },
+          { "items":[{"type":"action","command":"file.open-recent","label":"Report"}],
+            "hidden":true,"ariaLabel":"Recent files","label":"Recent","type":"submenu" }
+          ], "popupHidden":false,"popupLabel":"File commands","label":"File","id":"file" } ],
+          "barLabelledBy":"file", "barLabel":"Application commands" }
+        """;
 
     private static CompiledUiDescription RoundTrip(CompiledUiDescription description)
     {

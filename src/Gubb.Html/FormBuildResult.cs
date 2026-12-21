@@ -230,7 +230,7 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             CompiledPropertyValue? resourceProperty = matches[0].Properties.SingleOrDefault(property => property.Key == "component-resource");
             if (resourceProperty?.Value.Value is string resourceName && slot != "enabled")
             {
-                if (resolveComponentResource is null)
+                if (resolveComponentResource is null && slot != "visible")
                 {
                     if (!allowUnresolvedStandaloneResourceBindings)
                         throw error(declaration.Source, "Binding a standalone compiled component requires the build-time component resource resolver.");
@@ -238,17 +238,23 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                         throw error(declaration.Source, "A standalone component binding slot must be a lowercase kebab-case name.");
                     continue;
                 }
-                CompiledUiDescription component = resolveComponentResource(resourceName)
-                    ?? throw error(declaration.Source, $"Compiled component resource '{resourceName}' is unavailable.");
-                if (!HtmlBindingPlan.TryResolveTemplateExport(component, slot,
-                    out HtmlBindingPlan.TemplateExport? export, out string? exportError))
-                    throw error(declaration.Source, $"Compiled component resource '{resourceName}': {exportError}");
-                if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, declaration.Mode, out string mode, out string? modeError))
-                    throw error(declaration.Source, modeError!);
-                declarations.Add(new HtmlBindingPlan.Declaration(declaration.TargetId, export!.TargetKind, declaration.PropertyName,
-                    mode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
-                    Export: export));
-                continue;
+                if (resolveComponentResource is not null)
+                {
+                    CompiledUiDescription component = resolveComponentResource(resourceName)
+                        ?? throw error(declaration.Source, $"Compiled component resource '{resourceName}' is unavailable.");
+                    if (HtmlBindingPlan.TryResolveTemplateExport(component, slot,
+                        out HtmlBindingPlan.TemplateExport? export, out string? exportError))
+                    {
+                        if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, declaration.Mode, out string mode, out string? modeError))
+                            throw error(declaration.Source, modeError!);
+                        declarations.Add(new HtmlBindingPlan.Declaration(declaration.TargetId, export!.TargetKind, declaration.PropertyName,
+                            mode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
+                            Export: export));
+                        continue;
+                    }
+                    if (slot != "visible")
+                        throw error(declaration.Source, $"Compiled component resource '{resourceName}': {exportError}");
+                }
             }
             if (declaration.Mode == "default")
                 throw error(declaration.Source, "Mode 'default' is only valid for a binding to a compiled component resource.");
@@ -264,18 +270,22 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                     StringComparer.Ordinal.Equals(candidate.Key, key));
                 if (component is null)
                     throw error(declaration.Source, $"No component declaration matches the compiled key '{key}'.");
-                if (!HtmlBindingPlan.TryResolveComponentBinding(component, slot, declaration.Mode,
+                if (HtmlBindingPlan.TryResolveComponentBinding(component, slot, declaration.Mode,
                     out GubbBindableProperty? bindable, out string componentMode, out string? modeError))
-                    throw error(declaration.Source, modeError!);
-                if (!usedComponentProperties.Add(declaration.TargetId + "\0" + bindable!.Name))
-                    throw error(declaration.Source, $"Component property '{bindable.Name}' is bound more than once through different aliases.");
-                declarations.Add(new HtmlBindingPlan.Declaration(declaration.TargetId, "component-property", declaration.PropertyName,
-                    componentMode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
-                    ComponentPropertyName: bindable!.Name, ComponentTypeName: component.TypeName,
-                    ComponentDescriptorName: bindable.PropertyDescriptorName));
-                continue;
+                {
+                    if (!usedComponentProperties.Add(declaration.TargetId + "\0" + bindable!.Name))
+                        throw error(declaration.Source, $"Component property '{bindable.Name}' is bound more than once through different aliases.");
+                    declarations.Add(new HtmlBindingPlan.Declaration(declaration.TargetId, "component-property", declaration.PropertyName,
+                        componentMode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
+                        ComponentPropertyName: bindable!.Name, ComponentTypeName: component.TypeName,
+                        ComponentDescriptorName: bindable.PropertyDescriptorName));
+                    continue;
+                }
+                if (slot != "visible") throw error(declaration.Source, modeError!);
             }
-            string bindingKind = kind == "component" && slot == "enabled" ? "element" : kind;
+            bool bindsElementVisibility = slot == "visible" && (kind == "component" || resourceProperty is not null);
+            bool bindsElementProperty = kind == "component" && slot == "enabled";
+            string bindingKind = bindsElementProperty || bindsElementVisibility ? "element" : kind;
             if (!HtmlBindingPlan.TryResolveTargetKind(slot, bindingKind, declaration.Mode, out string targetKind))
                 throw error(declaration.Source, $"Binding slot '{slot}' is not supported for control kind '{kind}' and mode '{declaration.Mode}'.");
             if (targetKind is "listbox-items" or "listbox-selection" or "template-item")

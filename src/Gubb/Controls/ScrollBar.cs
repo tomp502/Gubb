@@ -74,7 +74,7 @@ public class ScrollBar : Control
         bool CaptureCurrent() => root.IsCurrentPhysicalPointerCapture(this, operation, this, operation.Capture) &&
             operation.Capture.DisableStamp is { IsCurrent: true } && operation.Capture.OwnerDisableStamp.IsCurrent &&
             root.TryGetScrollBarGeometry(this, out PointerGeometry current) && current == operation.Geometry;
-        if (!root.SetActivePathGuarded(this, CaptureCurrent) || !CaptureCurrent()) return false;
+        if (!root.SetActivePathGuarded(this, CaptureCurrent)) return false;
         bool began = BeginPointerGestureAfterActivePath(operation, x, y, CaptureCurrent);
         if (!began || !IsCurrentOperation(operation, root, requireCurrentGeometry: true)) return false;
         if (ConsumePointerGestureRefresh(operation.Identity)) root.NotifyInputOwnerChanged();
@@ -117,7 +117,7 @@ public class ScrollBar : Control
         if (!TryAdvancePointerGestureRevisions(operation.Identity, previous, next)) return false;
         bool Current() => IsCurrentOperation(operation, root, requireCurrentGeometry: true);
         root.SetPointer(x, y);
-        if (!root.SetHoverAtGuarded(x, y, Current) || !Current() ||
+        if (!root.SetHoverAtGuarded(x, y, Current) ||
             !root.EnsureCurrentForInput() || !Current()) return false;
         if (!UpdateCapturedPointerGesture(operation.Identity, next, x, y, Current)) return false;
         if (ConsumePointerGestureRefresh(operation.Identity)) root.NotifyInputOwnerChanged();
@@ -156,7 +156,7 @@ public class ScrollBar : Control
         }
         bool Current() => IsCurrentOperation(operation, root, requireCurrentGeometry: true);
         root.SetPointer(x, y);
-        if (!root.SetHoverAtGuarded(x, y, Current) || !Current() ||
+        if (!root.SetHoverAtGuarded(x, y, Current) ||
             !root.EnsureCurrentForInput() || !Current())
         {
             CancelOwnedPointerOperation(token, root, reconciliation: true);
@@ -248,7 +248,7 @@ public class ScrollBar : Control
             retiredCapture = true;
             bool CleanupCurrent() => retiredCapture && root.IsRetiredPhysicalPointerGrantCurrent(operation.Capture,
                 retiredState) && IsRetiredPointerGestureCleanupCurrent(retired, rootRetired: true);
-            if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent()) return;
+            if (!CleanupCurrent() || !root.SetActivePathGuarded(null, CleanupCurrent)) return;
             if (!root.ReleaseRetiredContentPointerCapture(retiredState) || !CleanupCurrent()) return;
             root.EnsureCurrentForOwner();
             bool PublishCurrent() => CleanupCurrent() && !IsDisposed && !_viewport.IsDisposed &&
@@ -349,6 +349,8 @@ public class ScrollBar : Control
 
     internal ScrollViewport Viewport { get { VerifyOwnerThread(); ValidateViewport(); return _viewport; } }
     internal ScrollBarOrientation Orientation => _orientation;
+    internal bool HasCompiledTarget(ScrollViewport viewport, ScrollBarOrientation orientation) =>
+        !IsDisposed && !_viewport.IsDisposed && ReferenceEquals(_viewport, viewport) && _orientation == orientation;
     internal double Extent => _orientation == ScrollBarOrientation.Vertical ? _viewport.CommittedScrollExtent : _viewport.CommittedScrollExtentX;
     internal double ViewportLength => _orientation == ScrollBarOrientation.Vertical ? _viewport.CommittedScrollViewportHeight : _viewport.CommittedScrollViewportWidth;
     internal bool HasScrollableRange => HasPositiveScrollRange(Extent, ViewportLength);

@@ -1009,7 +1009,7 @@ internal readonly record struct PreviewInsertionMarker(LogicalBounds Bounds, Log
 internal enum PreviewInsertionAxis { Horizontal, Vertical }
 internal enum PreviewInsertionPosition { Before, After, Append }
 internal readonly record struct PreviewDesignerInsertionMarker(LogicalBounds ParentBounds,
-    LogicalBounds InsertionLine, LogicalBounds Clip, PreviewInsertionAxis Axis, PreviewInsertionPosition Position);
+    LogicalBounds InsertionLine, LogicalBounds Clip, PreviewInsertionAxis Axis);
 internal readonly record struct PreviewSelectionOutline(LogicalBounds Bounds, LogicalBounds Clip);
 
 internal sealed record PreviewDrawing(ControlFrame Frame, LogicalBounds Viewport, PreviewSelectionOutline? Selected,

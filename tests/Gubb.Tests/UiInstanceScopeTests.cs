@@ -1,3 +1,4 @@
+using Gubb.Controls;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -6,6 +7,23 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class UiInstanceScopeTests
 {
+    [Test]
+    public void Required_lookup_returns_the_typed_control_from_this_instance_scope()
+    {
+        var instance = new UiInstance();
+        var textBox = new TextBox { Id = "name" };
+        var nested = new UiInstance();
+        nested.AddChild(new TextBox { Id = "nested-name" });
+        instance.AddChild(textBox);
+        instance.AddChild(nested);
+
+        Assert.That(instance.GetControl<TextBox>("name"), Is.SameAs(textBox));
+        Assert.Throws<InvalidOperationException>(() => instance.GetControl<TextBox>("missing"));
+        Assert.Throws<InvalidOperationException>(() => instance.GetControl<Button>("name"));
+        Assert.Throws<InvalidOperationException>(() => instance.GetControl<TextBox>("nested-name"));
+        Assert.Throws<ArgumentNullException>(() => instance.GetControl<TextBox>(null!));
+    }
+
     [Test]
     public void Child_membership_and_removal_use_reference_identity()
     {

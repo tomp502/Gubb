@@ -819,6 +819,60 @@ public sealed class ControlTests
         Assert.That(label.IsActive, Is.False);
     }
 
+    [Test]
+    public void Label_can_focus_a_rating_or_the_current_part_of_a_composite_without_activating_it()
+    {
+        var root = new UiRoot();
+        var score = new Rating { Value = 2, IsTabStop = true };
+        var scoreLabel = new Label { Text = "Score", Target = score };
+        var peer = new TextBox { IsTabStop = true };
+        Place(scoreLabel, 0, 0, 60, 24);
+        Place(score, 70, 0, 120, 30);
+        Place(peer, 200, 0, 100, 24);
+
+        var search = new FocusPartComposite();
+        search.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var editor = new TextBox { Text = "find", IsTabStop = true };
+        var action = new Button("Run") { IsTabStop = true };
+        Place(editor, 0, 40, 100, 24);
+        Place(action, 110, 40, 60, 24);
+        search.AddChild(editor);
+        search.AddChild(action);
+        search.FocusTarget = editor;
+        var searchLabel = new Label { Text = "Search", Target = search };
+        Place(searchLabel, 0, 80, 60, 24);
+
+        root.AddChild(scoreLabel);
+        root.AddChild(score);
+        root.AddChild(peer);
+        root.AddChild(searchLabel);
+        root.AddChild(search);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 320, 120));
+        Assert.That(coordinator.SetKeyboardTarget(peer), Is.True);
+        int actionClicks = 0;
+        action.Click += (_, _) => actionClicks++;
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        coordinator.PointerReleased(10, 10);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(score));
+        Assert.That(score.Value, Is.EqualTo(2), "Focusing a directly associated Rating does not commit a score.");
+
+        Assert.That(coordinator.SetKeyboardTarget(peer), Is.True);
+        Assert.That(coordinator.PointerPressed(10, 90), Is.True);
+        search.FocusTarget = action;
+        coordinator.PointerReleased(10, 90);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(peer),
+            "The old selected part is not used after the composite changes its focus target during the press.");
+        Assert.That(actionClicks, Is.Zero, "A composite association focuses only; it does not invoke a selected Button.");
+
+        Assert.That(coordinator.PointerPressed(10, 90), Is.True);
+        coordinator.PointerReleased(10, 90);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(action));
+        Assert.That(actionClicks, Is.Zero);
+    }
+
     [TestCase("disable")]
     [TestCase("detach")]
     public void LabelHeldCheckboxTargetRetiresOnDisableOrDetach(string invalidation)
@@ -939,6 +993,13 @@ public sealed class ControlTests
         control.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
         control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
         control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+    }
+
+    private sealed class FocusPartComposite : UiElement
+    {
+        internal Control? FocusTarget { get; set; }
+
+        protected override Control? GetFocusTarget() => FocusTarget;
     }
 
     [Test]

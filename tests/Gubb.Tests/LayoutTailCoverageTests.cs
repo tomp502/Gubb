@@ -309,6 +309,77 @@ public sealed class LayoutTailCoverageTests
             Is.EqualTo(new StyleSource(StyleOrigin.Author, "#results-content", 0, 0)));
     }
 
+    [TestCase("wrap")]
+    [TestCase("padding")]
+    public void Auto_height_scroll_row_rejects_wrapping_or_padding(string restriction)
+    {
+        var root = new UiRoot();
+        UiElement pane = Block();
+        pane.Id = "scroll-row";
+        pane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        pane.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        pane.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        if (restriction == "wrap")
+            pane.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        else
+            pane.LocalStyle.Set(LayoutProperties.PaddingLeft, 4d);
+        pane.AddChild(Block());
+        pane.AddChild(Block());
+        root.AddChild(pane);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+            () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
+        Assert.That(error.Message, Does.Contain("one ordinary block content element"));
+        Assert.That(error.Message, Does.Contain("Element 'scroll-row', property 'children'."));
+    }
+
+    [Test]
+    public void Fixed_height_scroll_row_rejects_non_whitespace_text_sibling()
+    {
+        var root = new UiRoot();
+        UiElement pane = Block(height: 40);
+        pane.Id = "scroll-row";
+        pane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        pane.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        pane.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        pane.AddChild(Block());
+        pane.AddChild(new UiText("visible"));
+        root.AddChild(pane);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+            () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
+        Assert.That(error.Message, Does.Contain("A scrolling flex row cannot contain non-whitespace UiText siblings."));
+        Assert.That(error.Message, Does.Contain("Element 'scroll-row', property 'children'."));
+    }
+
+    [Test]
+    public void Auto_height_scroll_row_rejects_invalid_nested_content()
+    {
+        var root = new UiRoot();
+        UiElement pane = Block();
+        pane.Id = "scroll-row";
+        pane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        pane.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        pane.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        content.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        content.AddChild(Block());
+        pane.AddChild(content);
+        root.AddChild(pane);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+            () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
+        Assert.That(error.Message, Does.Contain("Auto-height overflow is supported only for a vertical pane allocated by a definite nowrap flex column."));
+        Assert.That(error.Message, Does.Contain("Element 'scroll-row', property 'overflow-x'."));
+    }
+
     private static (UiRoot Root, UiElement Column, UiElement Pane, UiElement Footer) AllocatedPane()
     {
         var root = new UiRoot();

@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -499,7 +500,7 @@
   </table>
   <a id="Gubb_Hosting_UiWindow_PickFileAsync_" data-uid="Gubb.Hosting.UiWindow.PickFileAsync*"></a>
   <h4 id="Gubb_Hosting_UiWindow_PickFileAsync_Gubb_Hosting_UiFilePickerOptions_System_Threading_CancellationToken_" data-uid="Gubb.Hosting.UiWindow.PickFileAsync(Gubb.Hosting.UiFilePickerOptions,System.Threading.CancellationToken)">PickFileAsync(UiFilePickerOptions, CancellationToken)</h4>
-  <div class="markdown level1 summary"><p>Opens a Gubb-drawn file picker owned by this window.</p>
+  <div class="markdown level1 summary"><p>Opens a file picker owned by this window, including file and folder selection modes.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -593,7 +594,7 @@
   </table>
   <h5 id="Gubb_Hosting_UiWindow_PickFilesAsync_Gubb_Hosting_UiFilePickerOptions_System_Threading_CancellationToken__remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>The Gubb picker selects files from its current directory. It returns at most 512 distinct paths.
-Native providers currently return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.html#Gubb_Hosting_UiFilePickerStatus_Unsupported">Unsupported</a>.</p>
+Native providers return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.html#Gubb_Hosting_UiFilePickerStatus_Unsupported">Unsupported</a> for multiple-file selection.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -612,6 +613,67 @@ Native providers currently return <a class="xref" href="Gubb.Hosting.UiFilePicke
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
         <td><p><code class="paramref">options</code> does not request Open mode.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterAnchoredMenu_" data-uid="Gubb.Hosting.UiWindow.RegisterAnchoredMenu*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterAnchoredMenu_Gubb_Ui_UiElement_Gubb_Controls_Button_Gubb_Controls_Button_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuItem___" data-uid="Gubb.Hosting.UiWindow.RegisterAnchoredMenu(Gubb.Ui.UiElement,Gubb.Controls.Button,Gubb.Controls.Button,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuItem}})">RegisterAnchoredMenu(UiElement, Button, Button, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers a standard Gubb menu opened from a trigger inside a composite control.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiAnchoredMenuRegistration RegisterAnchoredMenu(UiElement owner, Button primary, Button trigger, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt; items)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">owner</span></td>
+        <td><p>The live composite that owns the menu registration.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">primary</span></td>
+        <td><p>The button that receives focus and remains the keyboard source.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">trigger</span></td>
+        <td><p>The distinct button used to open and anchor the menu.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuItem.html">UiMenuItem</a>&gt;&gt;</td>
+        <td><span class="parametername">items</span></td>
+        <td><p>A provider called for each opening.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiAnchoredMenuRegistration.html">UiAnchoredMenuRegistration</a></td>
+        <td><p>A registration that can request keyboard opening and removes its handlers when disposed.</p>
 </td>
       </tr>
     </tbody>

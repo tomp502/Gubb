@@ -467,6 +467,19 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(combo.Text, Is.EqualTo("b"));
             Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.False,
                 "Typing remains ordinary free text when suggestions are left opt-out.");
+
+            combo.SuggestionsEnabled = true;
+            combo.Text = string.Empty;
+            combo.ValueChanged += (_, change) =>
+            {
+                if (change.NewText == "Al")
+                    Assert.That(combo.ReplaceItems(["Alice", "Alison"], -1), Is.True);
+            };
+            window.HandleInput(coordinator => coordinator.InputText("Al"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True,
+                "Items supplied by ValueChanged must be used for this edit's suggestion request.");
+            Assert.That(VisibleChoices(window, combo, [0, 1]), Is.EqualTo(new[] { "Alice", "Alison" }));
+            Assert.That((combo.Text, combo.SelectedIndex), Is.EqualTo(("Al", -1)));
         }
         finally
         {

@@ -64,9 +64,7 @@ internal sealed record DomainUpDownCompiledModel(string[] Items, int SelectedInd
     }
 }
 
-internal sealed record BarChartCompiledBar(string Label, double Value);
-
-internal sealed record BarChartCompiledModel(double Maximum, BarChartCompiledBar[] Bars)
+internal sealed record BarChartCompiledModel(double Maximum, BarChartBar[] Bars)
 {
     internal static BarChartCompiledModel Parse(string json)
     {
@@ -90,7 +88,7 @@ internal sealed record BarChartCompiledModel(double Maximum, BarChartCompiledBar
                 !double.IsFinite(maximum) || maximum <= 0 || barsElement.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("BarChart model requires a positive finite maximum and a bars array.");
 
-            BarChartCompiledBar[] bars = barsElement.EnumerateArray().Select(element =>
+            BarChartBar[] bars = barsElement.EnumerateArray().Select(element =>
             {
                 CompiledModelJson.RequireObjectKeys(element, "label", "value");
                 JsonElement labelElement = element.GetProperty("label");
@@ -102,7 +100,7 @@ internal sealed record BarChartCompiledModel(double Maximum, BarChartCompiledBar
                 string label = labelElement.GetString()!;
                 try { BarChart.ValidateLabel(label, "bars"); }
                 catch (ArgumentException error) { throw new InvalidDataException("BarChart label is invalid.", error); }
-                return new BarChartCompiledBar(label, value);
+                return new BarChartBar(label, value);
             }).ToArray();
 
             return new(maximum, bars);

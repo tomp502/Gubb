@@ -44,19 +44,38 @@ internal static class SampleActionsCase
         Require(resetGift.Value?.IsChecked == false, "Reset did not clear the quote gift-wrap choice.");
     }
 
-    internal static async Task RunSearchFieldAsync(GubbTestApp app, CancellationToken token)
+    internal static async Task RunSearchFieldAsync(GubbTestApp app, CancellationToken token,
+        bool viewportEditor = false)
     {
         GubbTestWindow window = app.MainWindow;
         await window.ById("indicator").ClickAsync(token);
         await window.ById("indicator-state").ExpectTextAsync("Indicator is on", token);
 
         await window.PressAsync(GubbTestKey.Tab, token);
+        if (viewportEditor)
+            await RunViewportEditorAsync(window, token);
+
         await SearchAsync(window, "shipping-search", 1, "Shipping search submitted.", token);
         await window.PressAsync(GubbTestKey.Tab, token);
         await SearchAsync(window, "orders-search", 2, "Order search submitted.", token);
 
         await window.ById("indicator").ClickAsync(token);
         await window.ById("indicator-state").ExpectTextAsync("Indicator is off", token);
+    }
+
+    private static async Task RunViewportEditorAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.ById("result").ExpectTextAsync("Editor contains 2 lines.", token);
+
+        await window.PressChordAsync(GubbTestChord.ShiftTab, token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await window.PressAsync(GubbTestKey.Digit7, token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.ById("result").ExpectTextAsync("Editor contains 1 lines.", token);
+        await window.PressAsync(GubbTestKey.Tab, token);
     }
 
     private static async Task SearchAsync(GubbTestWindow window, string fieldId, int digitCount,

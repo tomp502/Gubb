@@ -25,32 +25,17 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
         Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue, Func<bool>? ownerCurrent = null,
         UiBindingFaultReporter? faultReporter = null)
     {
-        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
-        ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue); ArgumentNullException.ThrowIfNull(setValue);
         _target = target; _source = source; _propertyName = propertyName; _getValue = getValue; _setValue = setValue;
         _ownerCurrent = ownerCurrent;
         _faultReporter = faultReporter;
-        try
-        {
-            _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
-            ConnectSource(source);
-            _faultReportingEnabled = true;
-        }
-        catch (Exception error)
-        {
-            Exception original = error;
-            List<Exception> cleanupErrors = [];
-            if (faultReporter is not null && error is UiBindingSetupFailure setupFailure)
-            {
-                original = setupFailure.Error;
-                cleanupErrors.Add(setupFailure.CleanupError);
-            }
-            try { Dispose(); } catch (Exception cleanupError) { cleanupErrors.Add(cleanupError); }
-            if (faultReporter is not null) faultReporter.Rethrow(original, UiBindingFaultDirection.Setup, [.. cleanupErrors]);
-            if (cleanupErrors.Count == 1) error = new AggregateException("Binding setup and cleanup both failed.", error, cleanupErrors[0]);
-            else if (cleanupErrors.Count > 1) error = new AggregateException("Binding setup and cleanup both failed.", new[] { original }.Concat(cleanupErrors));
-            ExceptionDispatchInfo.Capture(error).Throw(); throw;
-        }
+    }
+
+    internal void Connect()
+    {
+        TTarget target = _target!;
+        _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
+        ConnectSource(_source!);
+        _faultReportingEnabled = true;
     }
 
     private void ConnectSource(TSource source)
@@ -80,12 +65,6 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
         if (deferredRemovalError is not null) ExceptionDispatchInfo.Capture(deferredRemovalError).Throw();
         if (addError is not null)
         {
-            try { Disconnect(); }
-            catch (Exception cleanupError)
-            {
-                if (diagnosticsEnabled) throw new UiBindingSetupFailure(addError, cleanupError);
-                throw new AggregateException("Binding setup and cleanup both failed.", addError, cleanupError);
-            }
             ExceptionDispatchInfo.Capture(addError).Throw();
         }
         Refresh();

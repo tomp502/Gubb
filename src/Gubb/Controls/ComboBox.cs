@@ -53,7 +53,7 @@ public partial class ComboBox : UiElement
     }
 
     private sealed record TextInputAdmission(long OwnerAttachment, long ValueRevision);
-    private sealed record PendingSuggestions(long Serial, long OwnerAttachment, long EditorAttachment,
+    private sealed record PendingSuggestions(long Serial, long OriginSerial, long OwnerAttachment, long EditorAttachment,
         long ValueRevision, long EditorInputRevision, long ItemsRevision, string Text);
     internal override bool AllowsDescendantTextPointerAutoScroll(Control part) =>
         part is not TextBox textBox || !ReferenceEquals(textBox.Parent, this) || !IsEditor(textBox);
@@ -143,14 +143,20 @@ public partial class ComboBox : UiElement
         VerifyOwnerThread();
         EnsurePartsAvailable();
         if (selectedIndex < -1 || selectedIndex >= copy.Length) throw new ArgumentOutOfRangeException(nameof(selectedIndex));
-        _pendingSuggestions = null;
 
         string oldText = _editor.Text;
         int oldIndex = _selectedIndex;
         long valueRevision = _valueRevision;
         long attachment = AttachmentVersion, editorAttachment = _editor.AttachmentVersion;
         long inputRevision = _editor.InputRevision;
+        PendingSuggestions? pendingSuggestions = _pendingSuggestions;
+        bool keepPendingSuggestions = selectedIndex == -1 && oldIndex == -1 &&
+            pendingSuggestions is { } currentPending && currentPending.Serial == _operationSerial &&
+            currentPending.OwnerAttachment == attachment && currentPending.EditorAttachment == editorAttachment &&
+            currentPending.ValueRevision == valueRevision && currentPending.EditorInputRevision == inputRevision &&
+            currentPending.ItemsRevision == _itemsRevision && string.Equals(currentPending.Text, oldText, StringComparison.Ordinal);
         long operation = unchecked(++_operationSerial);
+        _pendingSuggestions = null;
         Action? cancel = _cancelPicker;
         _cancelPicker = null;
         cancel?.Invoke();
@@ -167,6 +173,10 @@ public partial class ComboBox : UiElement
         if (!tupleChanged)
         {
             unchecked { _valueRevision++; }
+            if (keepPendingSuggestions && pendingSuggestions is { } pending &&
+                string.Equals(nextText, oldText, StringComparison.Ordinal))
+                _pendingSuggestions = pending with
+                { Serial = operation, ValueRevision = _valueRevision, ItemsRevision = _itemsRevision };
             NotifyChanged(UiChangeKind.State | UiChangeKind.Layout);
             return true;
         }
@@ -497,8 +507,8 @@ public partial class ComboBox : UiElement
     internal override bool IsPrivateTextClipboardStateCurrent(Control part, object? admission) =>
         admission is TextInputAdmission captured && ReferenceEquals(part, _editor) && OwnsInputPart(part) &&
         AttachmentVersion == captured.OwnerAttachment && _valueRevision == captured.ValueRevision;
-    internal override bool BlocksPrivateTextRepeat(Control part) =>
-        part is TextBox editor && ReferenceEquals(editor.Parent, this) && IsEditor(editor);
+    internal override bool BlocksPrivateTextRepeat(Control part, EditorKey? action) =>
+        ReferenceEquals(part, _editor) && action != EditorKey.Backspace;
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {
         enabled = IsEnabled && !IsDisposed && PartsAlive && OwnsPart(part) && root.IsInRootForOwner(this);
@@ -737,12 +747,19 @@ public partial class ComboBox : UiElement
     internal void CompleteEditorMutation(ComboTransition transition)
     {
         _pendingSuggestions = null;
-        PublishValueChanged(transition);
         if (_suggestionsEnabled && transition.NewIndex == -1 &&
             !string.Equals(transition.Args.OldText, transition.NewText, StringComparison.Ordinal) &&
             IsCommittedCurrent(transition))
-            _pendingSuggestions = new(transition.Serial, AttachmentVersion, _editor.AttachmentVersion,
+        {
+            _pendingSuggestions = new(transition.Serial, transition.Serial, AttachmentVersion, _editor.AttachmentVersion,
                 transition.CommittedRevision, _editor.InputRevision, _itemsRevision, _editor.Text);
+        }
+        try { PublishValueChanged(transition); }
+        catch
+        {
+            if (_pendingSuggestions?.OriginSerial == transition.Serial) _pendingSuggestions = null;
+            throw;
+        }
     }
 
     internal override bool CompletePopupRequest(Control focused, ControlCoordinator coordinator, long expectedFocusRevision,

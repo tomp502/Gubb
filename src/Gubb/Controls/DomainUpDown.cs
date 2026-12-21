@@ -181,7 +181,7 @@ public class DomainUpDown : UiElement
         AttachmentVersion == admission.OwnerAttachment && _editor.AttachmentVersion == admission.EditorAttachment &&
         ReferenceEquals(_editor.Parent, this) && OwnsInputPart(_editor) && _revision == revision &&
         _editor.TryGetTextInputRevision(out long currentEditorRevision) && currentEditorRevision == editorRevision;
-    internal override bool BlocksPrivateTextRepeat(Control part) =>
+    internal override bool BlocksPrivateTextRepeat(Control part, EditorKey? action) =>
         !part.IsDisposed && ReferenceEquals(part.Parent, this) && OwnsPart(part);
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {

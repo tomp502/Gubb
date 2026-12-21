@@ -1148,7 +1148,6 @@ internal sealed unsafe class VulkanPaintResources
         float originX = editor.Area.X - (float)(editor.ScrollX * scale);
         float originY = editor.Area.Y - (float)(editor.ScrollY * scale);
         (int visibleFirst, int visibleEnd) = VisibleEditorRows(editor);
-        var colour = new Vector4(editor.Colour.R / 255f, editor.Colour.G / 255f, editor.Colour.B / 255f, 1);
         int selectionStart = Math.Min(editor.Anchor, editor.Caret), selectionEnd = Math.Max(editor.Anchor, editor.Caret);
         if (selectionStart != selectionEnd)
         {
@@ -1181,8 +1180,16 @@ internal sealed unsafe class VulkanPaintResources
             TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
             double x = originX;
             double baseline = originY + lineIndex * editor.Geometry.LineHeight * scale + line.Baseline * scale;
-            foreach (PreparedGlyph shaped in line.Glyphs)
+            int nextGlyphGroup = 0;
+            double? leftCut = null;
+            double? rightCut = null;
+            for (int glyphIndex = 0; glyphIndex < line.Glyphs.Count; glyphIndex++)
             {
+                PreparedGlyph shaped = line.Glyphs[glyphIndex];
+                if (selectionStart != selectionEnd && glyphIndex >= nextGlyphGroup)
+                    line.GetSelectionInkCuts(glyphIndex, selectionStart, selectionEnd,
+                        out nextGlyphGroup, out leftCut, out rightCut);
+
                 int sourceIndex = line.Start + shaped.SourceCluster;
                 bool selected = sourceIndex >= selectionStart && sourceIndex < selectionEnd;
                 AtlasGlyph glyph = _textAtlas!.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, size)];
@@ -1193,22 +1200,51 @@ internal sealed unsafe class VulkanPaintResources
                         (float)Math.Round(baseline - shaped.YOffset * scale - bitmap.Top), bitmap.Width, bitmap.Height);
                     if (!IsOutsideScissor(bounds, scissor))
                     {
-                        Vector4 glyphTint = colour;
-                        if (selected && editor.SelectedForeground is { } selectedForeground)
-                            glyphTint = new Vector4(selectedForeground.R / 255f, selectedForeground.G / 255f, selectedForeground.B / 255f, 1);
-                        else if (editor.HighlightingSnapshot is { } highlighting &&
-                            !(selected && highlighting.UseEditorForegroundForSelectedSpans))
-                        {
-                            RgbColor glyphColour = highlighting.GetForeground(sourceIndex, editor.Colour);
-                            if (glyphColour != editor.Colour)
-                                glyphTint = new Vector4(glyphColour.R / 255f, glyphColour.G / 255f, glyphColour.B / 255f, 1);
-                        }
-                        var uv = new Vector4(glyph.X / (float)_textAtlas.Width, glyph.Y / (float)_textAtlas.Height,
+                        Vector4 uv = new(glyph.X / (float)_textAtlas.Width, glyph.Y / (float)_textAtlas.Height,
                             bitmap.Width / (float)_textAtlas.Width, bitmap.Height / (float)_textAtlas.Height);
-                        DrawQuad(bounds, glyphTint, uv, true);
+                        RgbColor ordinaryColour = editor.HighlightingSnapshot?.GetForeground(sourceIndex, editor.Colour) ?? editor.Colour;
+                        RgbColor selectedInk = editor.SelectedForeground ??
+                            (editor.HighlightingSnapshot?.UseEditorForegroundForSelectedSpans == true
+                                ? editor.Colour
+                                : ordinaryColour);
+
+                        if ((leftCut is not null || rightCut is not null) && ordinaryColour != selectedInk)
+                        {
+                            Vector4 ordinaryTint = ToTint(ordinaryColour);
+                            Vector4 selectedTint = ToTint(selectedInk);
+                            float originalLeft = bounds.X;
+                            float originalRight = bounds.X + bounds.Width;
+                            float selectionLeft = leftCut is { } leftBoundary
+                                ? Math.Clamp(originX + (float)(leftBoundary * scale), originalLeft, originalRight)
+                                : originalLeft;
+                            float selectionRight = rightCut is { } rightBoundary
+                                ? Math.Clamp(originX + (float)(rightBoundary * scale), originalLeft, originalRight)
+                                : originalRight;
+
+                            if (leftCut is not null)
+                                DrawGlyphBand(bounds, uv, originalLeft, selectionLeft, ordinaryTint);
+                            DrawGlyphBand(bounds, uv, selectionLeft, selectionRight, selectedTint);
+                            if (rightCut is not null)
+                                DrawGlyphBand(bounds, uv, selectionRight, originalRight, ordinaryTint);
+                        }
+                        else
+                        {
+                            Vector4 glyphTint = ToTint(selected ? selectedInk : ordinaryColour);
+                            DrawQuad(bounds, glyphTint, uv, true);
+                        }
                     }
                 }
                 x += shaped.XAdvance * scale;
+            }
+
+            Vector4 ToTint(RgbColor ink) => new(ink.R / 255f, ink.G / 255f, ink.B / 255f, 1);
+
+            void DrawGlyphBand(PixelBounds originalBounds, Vector4 originalUv,
+                float bandLeft, float bandRight, Vector4 tint)
+            {
+                if (!TryCropGlyphBand(originalBounds, originalUv, bandLeft, bandRight,
+                        out PixelBounds bandBounds, out Vector4 bandUv)) return;
+                DrawQuad(bandBounds, tint, bandUv, true);
             }
         }
         float caretWidth = editor.CaretWidth <= 0 ? 0 : Math.Min(AlignedCaretPixels(editor.CaretWidth), editor.Area.Width);
@@ -1220,6 +1256,27 @@ internal sealed unsafe class VulkanPaintResources
                 caretWidth, (float)(editor.Geometry.LineHeight * scale)),
                 new Vector4(caretInk.R / 255f, caretInk.G / 255f, caretInk.B / 255f, 1), default, false);
         }
+    }
+
+    internal static bool TryCropGlyphBand(PixelBounds originalBounds, Vector4 originalUv,
+        float bandLeft, float bandRight, out PixelBounds bandBounds, out Vector4 bandUv)
+    {
+        float originalRight = originalBounds.X + originalBounds.Width;
+        bandLeft = Math.Clamp(bandLeft, originalBounds.X, originalRight);
+        bandRight = Math.Clamp(bandRight, bandLeft, originalRight);
+        float bandWidth = bandRight - bandLeft;
+        if (bandWidth <= 0 || originalBounds.Width <= 0)
+        {
+            bandBounds = default;
+            bandUv = default;
+            return false;
+        }
+
+        float uOffset = (bandLeft - originalBounds.X) / originalBounds.Width * originalUv.Z;
+        float uWidth = bandWidth / originalBounds.Width * originalUv.Z;
+        bandBounds = new PixelBounds(bandLeft, originalBounds.Y, bandWidth, originalBounds.Height);
+        bandUv = new Vector4(originalUv.X + uOffset, originalUv.Y, uWidth, originalUv.W);
+        return true;
     }
 
     private static float AlignedCaretPixels(float requestedWidth) => requestedWidth <= 0

@@ -742,7 +742,7 @@ public class TextEditor : Control
         operation.HasPhysicalCapture = true;
         if (!IsCurrentScrollBarPointerOperation(operation, root, requireGeometry: true)) return false;
         bool Current() => IsCurrentScrollBarPointerOperation(operation, root, requireGeometry: true);
-        if (!root.SetActivePathGuarded(this, Current) || !Current()) return false;
+        if (!root.SetActivePathGuarded(this, Current)) return false;
         if (!operation.Dragging)
         {
             bool changed = ApplyScrollBarGestureOffset(operation.Capture.Identity, operation.PageOffset);
@@ -840,7 +840,7 @@ public class TextEditor : Control
             physicalRetired = true;
             bool CleanupCurrent() => operation.HasPhysicalCapture &&
                 root.IsRetiredPhysicalPointerGrantCurrent(operation.PhysicalCapture, retiredState);
-            if (!root.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent() ||
+            if (!root.SetActivePathGuarded(null, CleanupCurrent) ||
                 !root.ReleaseRetiredContentPointerCapture(retiredState) || !CleanupCurrent()) return;
 
             root.EnsureCurrentForOwner();
@@ -890,13 +890,7 @@ public class TextEditor : Control
                     bool pathCleared = false;
                     try { pathCleared = root.SetActivePathGuarded(null, CleanupCurrent); }
                     catch (Exception error) { cleanupFailure = cleanupFailure is null ? error : new AggregateException(cleanupFailure, error); }
-                    bool stillCurrent = false;
                     if (pathCleared)
-                    {
-                        try { stillCurrent = CleanupCurrent(); }
-                        catch (Exception error) { cleanupFailure = cleanupFailure is null ? error : new AggregateException(cleanupFailure, error); }
-                    }
-                    if (stillCurrent)
                     {
                         try { root.ReleaseRetiredContentPointerCapture(retiredState); }
                         catch (Exception error) { cleanupFailure = cleanupFailure is null ? error : new AggregateException(cleanupFailure, error); }
@@ -933,7 +927,7 @@ public class TextEditor : Control
             !root.TryRetirePhysicalPointerCapture(this, operation, this, operation.PhysicalCapture,
                 out ControlCoordinator.MenuInputState retiredState)) return true;
         bool CleanupCurrent() => root.IsRetiredPhysicalPointerGrantCurrent(operation.PhysicalCapture, retiredState);
-        if (!root.SetActivePathGuarded(null, CleanupCurrent) || !CleanupCurrent()) return true;
+        if (!root.SetActivePathGuarded(null, CleanupCurrent)) return true;
         root.ReleaseRetiredContentPointerCapture(retiredState);
         return true;
     }

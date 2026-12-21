@@ -78,7 +78,7 @@ Calculator keeps 84 while cycling through four themes. [View the Gubb Dark still
 
 ## Documentation
 
-Start with the [first application guide](https://tomp502.github.io/Gubb/first-application.html) or [browse the documentation](https://tomp502.github.io/Gubb/). Download the [Gubb 0.8.1 SDK ZIP](https://github.com/tomp502/Gubb/releases/download/v0.8.1/Gubb-SDK-0.8.1.zip) for the starter template and local NuGet packages. The Calculator commands above build from source.
+Start with the [first application guide](https://tomp502.github.io/Gubb/first-application.html), [browse the samples](https://tomp502.github.io/Gubb/samples.html), or [browse the documentation](https://tomp502.github.io/Gubb/). Download the [Gubb 0.8.1 SDK ZIP](https://github.com/tomp502/Gubb/releases/download/v0.8.1/Gubb-SDK-0.8.1.zip) for the starter template and local NuGet packages. The Calculator commands above build from source.
 
 [Form authoring](https://tomp502.github.io/Gubb/form-authoring.html) · [Binding](https://tomp502.github.io/Gubb/binding.html) · [Components](https://tomp502.github.io/Gubb/components.html) · [Designer](https://tomp502.github.io/Gubb/designer.html) · [Themes and frames](https://tomp502.github.io/Gubb/themes-and-frames.html) · [UiPilot](https://tomp502.github.io/Gubb/testing.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Build and distribute](https://tomp502.github.io/Gubb/build-and-distribute.html) · [Changes](CHANGELOG.md)
 

@@ -82,15 +82,20 @@ public class NumericUpDown : UiElement
     private EventHandler<NumericValueChangedEventArgs>? _valueChanged;
     internal event EventHandler<NumericValueChangedEventArgs>? OwnerValueChanged;
     private EventHandler<NumericCommitRejectedEventArgs>? _commitRejected;
-    private readonly Dictionary<string, decimal> _compiledValues = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, bool> _compiledStates = new(StringComparer.Ordinal);
-    private bool _pendingCompiled;
+    private CompiledPreparation? _compiledPreparation;
     private bool _disposedParts;
     private long _inputGeneration;
     private InputCapture? _activeInputCapture;
     private PrivateInputPartCapture? _privateInputPartCapture;
     private NumericRepeatPress? _numericRepeatPress;
     private NumericRepeatPress? _retiredNumericRepeatPress;
+
+    private sealed class CompiledPreparation
+    {
+        internal readonly Dictionary<string, decimal> Values = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, bool> States = new(StringComparer.Ordinal);
+        internal bool Applied;
+    }
 
     /// <summary>Creates a numeric editor using a read-only copy of the current culture.</summary>
     public NumericUpDown() : this(CultureInfo.CurrentCulture) { }
@@ -127,8 +132,7 @@ public class NumericUpDown : UiElement
     protected NumericUpDown(Gubb.Compilation.CompiledControlConstruction construction)
         : this(construction.GetData<CultureInfo>())
     {
-        _pendingCompiled = true;
-        _compiledValues.Clear();
+        _compiledPreparation = new CompiledPreparation();
     }
 
     /// <summary>Gets the read-only culture copy used to format and parse the editor's value.</summary>
@@ -354,7 +358,7 @@ public class NumericUpDown : UiElement
 
     internal override bool OwnsInputPart(Control part) => !IsDisposed && !_disposedParts && PartsAlive &&
         !part.IsDisposed && ReferenceEquals(part.Parent, this) && OwnsPart(part);
-    internal override bool BlocksPrivateTextRepeat(Control part) =>
+    internal override bool BlocksPrivateTextRepeat(Control part, EditorKey? action) =>
         !part.IsDisposed && ReferenceEquals(part.Parent, this) && OwnsPart(part);
     internal override object? CapturePrivateTextKeyState(Control part) =>
         ReferenceEquals(part, _editor) ? CaptureInputAdmission(part) : null;
@@ -564,7 +568,7 @@ public class NumericUpDown : UiElement
     private void CancelDraft(out long completionGeneration, out long completionEditorRevision)
     {
         VerifyOwnerThread();
-        if (_pendingCompiled)
+        if (IsPendingCompiled)
         {
             CaptureNumericKeyCompletion(out completionGeneration, out completionEditorRevision);
             return;
@@ -619,7 +623,7 @@ public class NumericUpDown : UiElement
     {
         VerifyOwnerThread();
         if (!IsCurrentRepeatCapture(press) || _inputGeneration != expectedInputGeneration ||
-            _pendingCompiled || _disposedParts || IsDisposed || !IsEnabled || !PartsAlive || !IsSpinner(press.Spinner)) return false;
+            IsPendingCompiled || _disposedParts || IsDisposed || !IsEnabled || !PartsAlive || !IsSpinner(press.Spinner)) return false;
         string attempted = _editor.Text;
         if (!TryValidateDraft(attempted, _culture, _minimum, _maximum, _maxDecimalPlaces,
             out decimal parsed, out NumericCommitRejectionReason reason))
@@ -742,45 +746,35 @@ public class NumericUpDown : UiElement
     private void VerifyPublicAccess()
     {
         VerifyOwnerThread();
-        if (_pendingCompiled) throw new InvalidOperationException("A compiled NumericUpDown is not publicly available until initialisation completes.");
+        if (IsPendingCompiled) throw new InvalidOperationException("A compiled NumericUpDown is not publicly available until initialisation completes.");
     }
 
     internal static NumericUpDown CreatePendingCompiled(CultureInfo culture)
-    {
-        var result = new NumericUpDown(culture) { _pendingCompiled = true };
-        result._compiledValues.Clear();
-        return result;
-    }
+        => new(culture) { _compiledPreparation = new CompiledPreparation() };
 
-    internal bool IsPendingCompiled => _pendingCompiled;
-    internal bool HasCompleteCompiledTuple => _compiledValues.Count == 4 &&
-        _compiledValues.ContainsKey("value") && _compiledValues.ContainsKey("minimum") &&
-        _compiledValues.ContainsKey("maximum") && _compiledValues.ContainsKey("increment");
-
-    internal bool HasCompiledState(bool? isEnabled, bool? isTabStop) =>
-        _compiledStates.Count == (isEnabled.HasValue ? 1 : 0) + (isTabStop.HasValue ? 1 : 0) &&
-        _compiledStates.TryGetValue("is-enabled", out bool enabled) == isEnabled.HasValue &&
-        (!isEnabled.HasValue || enabled == isEnabled.Value) &&
-        _compiledStates.TryGetValue("is-tab-stop", out bool tabStop) == isTabStop.HasValue &&
-        (!isTabStop.HasValue || tabStop == isTabStop.Value);
+    internal bool IsPendingCompiled => _compiledPreparation is { Applied: false };
 
     internal void StageCompiledValue(string propertyName, decimal value)
     {
         VerifyOwnerThread();
-        if (!_pendingCompiled || propertyName is not ("value" or "minimum" or "maximum" or "increment") || !_compiledValues.TryAdd(propertyName, value))
+        if (_compiledPreparation is not { Applied: false } preparation ||
+            propertyName is not ("value" or "minimum" or "maximum" or "increment") ||
+            !preparation.Values.TryAdd(propertyName, value))
             throw new InvalidOperationException("Compiled numeric properties must be staged once on a pending NumericUpDown.");
     }
 
     internal void StageCompiledState(string propertyName, bool value)
     {
         VerifyOwnerThread();
-        if (!_pendingCompiled || propertyName is not ("is-enabled" or "is-tab-stop") || !_compiledStates.TryAdd(propertyName, value))
+        if (_compiledPreparation is not { Applied: false } preparation ||
+            propertyName is not ("is-enabled" or "is-tab-stop") ||
+            !preparation.States.TryAdd(propertyName, value))
             throw new InvalidOperationException("Compiled NumericUpDown state must be staged once on a pending NumericUpDown.");
     }
 
-    internal bool HasCompiledTuple(decimal value, decimal minimum, decimal maximum, decimal increment) =>
-        HasCompleteCompiledTuple && _compiledValues["value"] == value && _compiledValues["minimum"] == minimum &&
-        _compiledValues["maximum"] == maximum && _compiledValues["increment"] == increment;
+    private static bool HasCompleteCompiledTuple(CompiledPreparation preparation) => preparation.Values.Count == 4 &&
+        preparation.Values.ContainsKey("value") && preparation.Values.ContainsKey("minimum") &&
+        preparation.Values.ContainsKey("maximum") && preparation.Values.ContainsKey("increment");
 
     internal bool HasOwnedPartStructure() => PartsAlive && InternalChildren.Count == 3 &&
         ReferenceEquals(InternalChildren[0], _editor) && ReferenceEquals(InternalChildren[1], _incrementButton) &&
@@ -794,7 +788,7 @@ public class NumericUpDown : UiElement
         IsEnabled == expectedEnabled && _isTabStop == expectedTabStop && _maxDecimalPlaces == 28 &&
         !_editor.IsPassword && !_editor.IsReadOnly && _editor.MaxLength is null && _editor.Placeholder.Length == 0 &&
         _editor.SizeInCharacters == 10 && _editor.IsTabStop == _isTabStop && _editor.IsEnabled &&
-        (_pendingCompiled ? _editor.Text == "0" : _editor.Text == Display(_value)) &&
+        (IsPendingCompiled ? _editor.Text == "0" : _editor.Text == Display(_value)) &&
         _incrementButton.IsTabStop == false &&
         _decrementButton.IsTabStop == false && _incrementButton.IsEnabled && _decrementButton.IsEnabled &&
         _incrementButton.Caption == "+" && _decrementButton.Caption == "-" &&
@@ -802,46 +796,65 @@ public class NumericUpDown : UiElement
         _incrementCaption.Text == "+" && _decrementCaption.Text == "-" &&
         ScaffoldStylesIntact();
 
-    internal void CompleteCompiledInitialisation()
+    internal void CompleteCompiledInitialisation(decimal value, decimal minimum, decimal maximum, decimal increment,
+        bool? isEnabled, bool? isTabStop)
     {
         VerifyOwnerThread();
-        if (!_pendingCompiled || !HasCompleteCompiledTuple || !HasPristineCompiledScaffold())
-            throw new InvalidOperationException("The pending NumericUpDown is incomplete or its private controls changed.");
-        decimal value = _compiledValues["value"], minimum = _compiledValues["minimum"], maximum = _compiledValues["maximum"], increment = _compiledValues["increment"];
+        if (_compiledPreparation is not { Applied: false } preparation ||
+            !HasCompleteCompiledTuple(preparation) || !HasPristineCompiledScaffold())
+            throw new InvalidDataException("The registered NumericUpDown factory or property setters did not preserve the pending descriptor and scaffold.");
+
+        bool valuesMatch = preparation.Values["value"] == value && preparation.Values["minimum"] == minimum &&
+            preparation.Values["maximum"] == maximum && preparation.Values["increment"] == increment;
+        bool stagedEnabledPresent = preparation.States.TryGetValue("is-enabled", out bool stagedEnabled);
+        bool stagedTabStopPresent = preparation.States.TryGetValue("is-tab-stop", out bool stagedTabStop);
+        bool statesMatch = preparation.States.Count == (isEnabled.HasValue ? 1 : 0) + (isTabStop.HasValue ? 1 : 0) &&
+            stagedEnabledPresent == isEnabled.HasValue && (!isEnabled.HasValue || stagedEnabled == isEnabled.Value) &&
+            stagedTabStopPresent == isTabStop.HasValue && (!isTabStop.HasValue || stagedTabStop == isTabStop.Value);
+        if (!valuesMatch || !statesMatch)
+            throw new InvalidDataException("The registered NumericUpDown factory or property setters did not preserve the pending descriptor and scaffold.");
+
         if (minimum > maximum || value < minimum || value > maximum || increment <= 0)
             throw new InvalidOperationException("The compiled NumericUpDown tuple is invalid.");
-        _minimum = minimum; _maximum = maximum; _increment = increment; _value = value;
-        if (_compiledStates.TryGetValue("is-enabled", out bool enabled)) IsEnabled = enabled;
-        if (_compiledStates.TryGetValue("is-tab-stop", out bool tabStop))
+        _minimum = minimum;
+        _maximum = maximum;
+        _increment = increment;
+        _value = value;
+        if (isEnabled.HasValue) IsEnabled = isEnabled.Value;
+        if (isTabStop.HasValue)
         {
-            _isTabStop = tabStop;
-            _editor.IsTabStop = tabStop;
+            _isTabStop = isTabStop.Value;
+            _editor.IsTabStop = isTabStop.Value;
         }
         _editor.Text = Display(value);
-        _pendingCompiled = false;
+        preparation.Applied = true;
     }
 
     internal void VerifyCompiledInitialisation()
     {
         VerifyOwnerThread();
-        bool expectedEnabled = _compiledStates.GetValueOrDefault("is-enabled", true);
-        bool expectedTabStop = _compiledStates.GetValueOrDefault("is-tab-stop", true);
-        if (_pendingCompiled || !HasCompleteCompiledTuple || !HasPristineCompiledScaffold(expectedEnabled, expectedTabStop) ||
-            !HasCompiledTuple(_value, _minimum, _maximum, _increment) || _editor.Text != Display(_value))
+        if (_compiledPreparation is not { Applied: true } preparation ||
+            !HasPristineCompiledScaffold(preparation.States.GetValueOrDefault("is-enabled", true),
+                preparation.States.GetValueOrDefault("is-tab-stop", true)) ||
+            preparation.Values["value"] != _value || preparation.Values["minimum"] != _minimum ||
+            preparation.Values["maximum"] != _maximum || preparation.Values["increment"] != _increment ||
+            _editor.Text != Display(_value))
             throw new InvalidOperationException("The compiled NumericUpDown changed after initialisation.");
+
+        _compiledPreparation = null;
     }
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {
         if (!current) _numericRepeatPress?.RetireFromOwner();
-        if (!current && !_pendingCompiled) CancelDraft();
+        if (!current && !IsPendingCompiled) CancelDraft();
     }
 
     internal override void OnDetaching()
     {
         _numericRepeatPress?.RetireFromOwner();
         ClearInputPartCapture();
-        if (!_pendingCompiled) CancelDraft();
+        if (!IsPendingCompiled) CancelDraft();
     }
 
     internal override void ReleaseOwnedResources()
@@ -849,7 +862,11 @@ public class NumericUpDown : UiElement
         _numericRepeatPress?.RetireFromOwner();
         ClearInputPartCapture();
         DetachSpinnerHandlers();
-        OwnerValueChanged = null; _valueChanged = null; _commitRejected = null; _compiledValues.Clear(); _compiledStates.Clear(); _pendingCompiled = false; _disposedParts = true;
+        OwnerValueChanged = null;
+        _valueChanged = null;
+        _commitRejected = null;
+        _compiledPreparation = null;
+        _disposedParts = true;
         if (ReferenceEquals(_incrementButton.CollectionOwner, this)) _incrementButton.CollectionOwner = null;
         if (ReferenceEquals(_decrementButton.CollectionOwner, this)) _decrementButton.CollectionOwner = null;
         UiElement.DisposeOwnedPart(this, _editor); UiElement.DisposeOwnedPart(this, _incrementButton); UiElement.DisposeOwnedPart(this, _decrementButton);

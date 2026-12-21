@@ -32,6 +32,26 @@ public sealed class ComponentPropertyBindingConformanceTests
     }
 
     [Test]
+    public void Explicit_component_visible_property_takes_precedence_over_element_visibility()
+    {
+        using var project = new TemporaryProject();
+        string path = project.Write("Form.html", "<div id=\"form\" data-gubb-model=\"Sample.Model\"><div id=\"control\" data-gubb-component=\"visibility-control\" data-gubb-bind-visible=\"Shown\"></div></div>");
+        HtmlBindingPlan? plan = null;
+        var declarations = new GubbComponentDeclarations(
+        [new("sample.visibility-control", "Example", ComponentType, [], [new("Visible", "VisibilityProperty")])]);
+
+        _ = HtmlUiCompiler.CompileRelativeHtmlFile(path, "Form.html", includeSourceMap: true,
+            projectRoot: project.Root, bindings: bindingPlan => plan = bindingPlan,
+            componentDeclarations: declarations);
+        string generated = plan!.GenerateCSharp("Example.ComponentBindings");
+
+        Assert.That(plan.Declarations.Single().TargetKind, Is.EqualTo("component-property"));
+        Assert.That(generated, Does.Contain("BindTwoWayOwned"));
+        Assert.That(generated, Does.Contain("VisibilityProperty"));
+        Assert.That(generated, Does.Not.Contain("BindVisibleOwned"));
+    }
+
+    [Test]
     public void Button_bindings_reject_toggle_buttons_but_accept_button_inputs()
     {
         HtmlBindingPlan? plan = null;

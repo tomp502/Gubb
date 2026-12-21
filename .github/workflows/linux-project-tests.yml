@@ -1,0 +1,77 @@
+name: Linux project tests
+
+on:
+  workflow_call:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-project-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install pinned Vulkan shader compiler
+        shell: bash
+        run: |
+          sdk_version='1.4.350.0'
+          archive="$RUNNER_TEMP/vulkansdk-linux-x86_64-$sdk_version.tar.xz"
+          sdk_root="$RUNNER_TEMP/vulkansdk-$sdk_version"
+          curl --fail --location --retry 3 \
+            "https://sdk.lunarg.com/sdk/download/$sdk_version/linux/vulkansdk-linux-x86_64-$sdk_version.tar.xz" \
+            --output "$archive"
+          mkdir -p "$sdk_root"
+          tar -xJf "$archive" -C "$sdk_root"
+          glslc="$sdk_root/$sdk_version/x86_64/bin/glslc"
+          test -x "$glslc"
+          echo "VULKAN_SDK=$sdk_root/$sdk_version/x86_64" >> "$GITHUB_ENV"
+          echo "$sdk_root/$sdk_version/x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Test portable Project fixtures
+        run: dotnet test tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj --configuration Release -p:GubbPortableProjectTests=true --logger "trx;LogFileName=Gubb.Project.Tests.net10.0.trx" --results-directory "TestResults/Gubb.Project.Tests.net10.0"
+
+      - name: Require executed tests and Wayland fixtures
+        shell: pwsh
+        run: |
+          $trxPath = 'TestResults/Gubb.Project.Tests.net10.0/Gubb.Project.Tests.net10.0.trx'
+          if (-not (Test-Path -LiteralPath $trxPath -PathType Leaf)) { throw 'Project test TRX was not produced.' }
+          [xml]$trx = Get-Content -LiteralPath $trxPath -Raw
+          $counters = $trx.SelectSingleNode('//*[local-name()="Counters"]')
+          if ($null -eq $counters -or [int]$counters.GetAttribute('executed') -le 0) { throw 'The portable Project job executed no tests.' }
+          $testClasses = @{}
+          foreach ($test in $trx.SelectNodes('//*[local-name()="UnitTest"]')) {
+            $method = $test.SelectSingleNode('.//*[local-name()="TestMethod"]')
+            if ($null -ne $method) { $testClasses[$test.GetAttribute('id')] = $method.GetAttribute('className') }
+          }
+          $passedClasses = @($trx.SelectNodes('//*[local-name()="UnitTestResult"]') |
+            Where-Object { $_.GetAttribute('outcome') -ceq 'Passed' } |
+            ForEach-Object { $testClasses[$_.GetAttribute('testId')] } | Sort-Object -Unique)
+          foreach ($fixture in @('Gubb.Project.Tests.WaylandAppIdValidationTests', 'Gubb.Project.Tests.WaylandGameWindowClientContractTests')) {
+            if ($fixture -cnotin $passedClasses) { throw "The portable Project job did not pass a test from the required fixture: $fixture" }
+          }
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-linux-project
+          path: TestResults/**/*.trx
+          retention-days: 7
+          if-no-files-found: warn

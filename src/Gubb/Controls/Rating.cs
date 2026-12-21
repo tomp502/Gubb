@@ -187,16 +187,26 @@ public class Rating : CustomControl
         VerifyOwnerThread();
         if (input.Shift || input.Control || input.Alt || input.Super) return false;
 
-        int next = input.Key switch
+        int next;
+        switch (input.Key)
         {
-            ControlNavigationKey.Left or ControlNavigationKey.Down => Math.Max(0, _value - 1),
-            ControlNavigationKey.Right or ControlNavigationKey.Up => (int)Math.Min(_maximum, (long)_value + 1),
-            ControlNavigationKey.Home => 0,
-            ControlNavigationKey.End => _maximum,
-            _ => _value
-        };
-        if (input.Key is not (ControlNavigationKey.Left or ControlNavigationKey.Right or ControlNavigationKey.Up or
-            ControlNavigationKey.Down or ControlNavigationKey.Home or ControlNavigationKey.End)) return false;
+            case ControlNavigationKey.Left:
+            case ControlNavigationKey.Down:
+                next = Math.Max(0, _value - 1);
+                break;
+            case ControlNavigationKey.Right:
+            case ControlNavigationKey.Up:
+                next = (int)Math.Min(_maximum, (long)_value + 1);
+                break;
+            case ControlNavigationKey.Home:
+                next = 0;
+                break;
+            case ControlNavigationKey.End:
+                next = _maximum;
+                break;
+            default:
+                return false;
+        }
 
         SetValue(next);
         return true;

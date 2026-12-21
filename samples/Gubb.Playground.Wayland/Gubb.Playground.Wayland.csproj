@@ -24,7 +24,6 @@
     <ProjectReference Include="..\..\src\Gubb.Hosting.Wayland\Gubb.Hosting.Wayland.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
-    <ProjectReference Include="..\..\src\Gubb.Shortcuts\Gubb.Shortcuts.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Rendering.Vulkan\Gubb.Rendering.Vulkan.csproj" />
     <Compile Include="../Shared/ThreeControlSample.cs" Link="ThreeControlSample.cs" />
     <Compile Include="../Shared/RasterImageSample.cs" Link="RasterImageSample.cs" />

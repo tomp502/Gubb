@@ -38,11 +38,23 @@ public sealed class GeneratedHtmlBindingSetupTests
             }
             public string Postcode { get { var action = OnPostcodeGet; OnPostcodeGet = null; action?.Invoke(); return _postcode; } set { PostcodeSets++; _postcode = value; _changed?.Invoke(this, new PropertyChangedEventArgs(nameof(Postcode))); } }
             public string City => "London";
+            private bool _visible;
+            public bool Visible
+            {
+                get => _visible;
+                set
+                {
+                    if (_visible == value) return;
+                    _visible = value;
+                    _changed?.Invoke(this, new PropertyChangedEventArgs(nameof(Visible)));
+                }
+            }
         }
         public sealed class RootModel : INotifyPropertyChanged
         {
             private PropertyChangedEventHandler? _handlers;
             private string _first = "First", _second = "Second", _rootPostcode = "R0";
+            private bool _showShipping;
             public RootModel() { _shippingAddress = new Address("shipping", RemovalLog, "S0"); _billingAddress = new Address("billing", RemovalLog, "B0"); }
             private readonly Address _shippingAddress, _billingAddress;
             public List<string> RemovalLog { get; } = new();
@@ -60,9 +72,15 @@ public sealed class GeneratedHtmlBindingSetupTests
                 add { Adds++; _handlers += value; var action = OnSubscribe; OnSubscribe = null; action?.Invoke(); }
                 remove { Removes++; _handlers -= value; RemovalLog.Add("root"); if (ThrowOnRemove) throw RemoveError!; }
             }
-            public string First { get { var action = OnFirstGet; OnFirstGet = null; action?.Invoke(); return _first; } set { _first = value; } }
+            public string First { get { var action = OnFirstGet; OnFirstGet = null; action?.Invoke(); return _first; } set { _first = value; _handlers?.Invoke(this, new PropertyChangedEventArgs(nameof(First))); } }
             public string Second { get { var action = OnSecondGet; OnSecondGet = null; action?.Invoke(); return _second; } set { _second = value; } }
             public string RootPostcode { get => _rootPostcode; set { RootPostcodeSets++; _rootPostcode = value; _handlers?.Invoke(this, new PropertyChangedEventArgs(nameof(RootPostcode))); } }
+            public Action? OnShowShippingGet;
+            public bool ShowShipping
+            {
+                get { var action = OnShowShippingGet; OnShowShippingGet = null; action?.Invoke(); return _showShipping; }
+                set { _showShipping = value; _handlers?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowShipping))); }
+            }
             public void Raise() => _handlers?.Invoke(this, new PropertyChangedEventArgs(nameof(First)));
         }
         }
@@ -207,7 +225,303 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assert.That(faults[0].TargetType, Is.EqualTo(typeof(TextBox)));
         Assert.That(faults[0].MemberName, Is.EqualTo("Postcode"));
         Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.ModelToTarget));
+        Assert.That(faults[0].ScopeId, Is.EqualTo("shipping"));
+
+        object billing = GetPropertyObject(witness.Model, "BillingAddress");
+        var billingError = new InvalidOperationException("billing model getter failed");
+        SetCallback(billing, "OnPostcodeGet", () => throw billingError);
+        TargetInvocationException billingThrown = Assert.Throws<TargetInvocationException>(() => SetProperty(billing, "Postcode", "B1"))!;
+        Assert.That(billingThrown.InnerException, Is.SameAs(billingError));
+        Assert.That(faults, Has.Count.EqualTo(2));
+        Assert.That(faults[1].Error, Is.SameAs(billingError));
+        Assert.That(faults[1].TargetId, Is.EqualTo("postcode"));
+        Assert.That(faults[1].MemberName, Is.EqualTo("Postcode"));
+        Assert.That(faults[1].ScopeId, Is.EqualTo("billing"));
         lifetime.Dispose();
+    }
+
+    [Test]
+    public void Generated_partial_target_setup_failure_names_scope_member_and_expected_type()
+    {
+        using PreparedUi prepared = PrepareShippingBilling(out string generated);
+        GeneratedWitness witness = CompileGenerated(generated);
+        UiInstance shipping = prepared.Instance.FindAll<UiInstance>("shipping").Single();
+        Assert.That(shipping.RemoveChild(shipping.Find<TextBox>("postcode")!), Is.True);
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Attach(witness, prepared.Instance))!;
+
+        Assert.That(error.Message, Does.Contain("postcode"));
+        Assert.That(error.Message, Does.Contain("TextBox"));
+        Assert.That(error.Message, Does.Contain("Postcode"));
+        Assert.That(error.Message, Does.Contain("shipping"));
+    }
+
+    [Test]
+    public void Generated_partial_replacement_fault_callback_reports_scope_and_keeps_billing_active()
+    {
+        using PreparedUi prepared = PrepareShippingBilling(out string generated);
+        GeneratedWitness witness = CompileGenerated(generated);
+        var faults = new List<UiBindingFault>();
+        MethodInfo attach = witness.Bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "AttachReplaceableWithDiagnostics" && method.GetParameters().Length == 3);
+        object attachment = Invoke(attach,
+            [prepared.Instance, witness.Model, new Action<UiBindingFault>(faults.Add)])!;
+        object billing = GetPropertyObject(witness.Model, "BillingAddress");
+        object shipping = GetPropertyObject(witness.Model, "ShippingAddress");
+        Type addressType = shipping.GetType();
+        object replacement = Activator.CreateInstance(addressType, ["replacement", GetPropertyObject(witness.Model, "RemovalLog"), "S1"])!;
+        MethodInfo replaceShipping = attachment.GetType().GetMethod("TryReplacePartial_ShippingAddress",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        var expected = new InvalidOperationException("replacement postcode getter failed");
+        SetCallback(replacement, "OnPostcodeGet", () => throw expected);
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => Invoke(replaceShipping, attachment, replacement))!;
+
+        Assert.That(thrown, Is.SameAs(expected));
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Error, Is.SameAs(expected));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.Setup));
+        Assert.That(faults[0].ScopeId, Is.EqualTo("shipping"));
+
+        Assert.That(InvokeBool(replaceShipping, attachment, replacement), Is.True);
+        SetProperty(billing, "Postcode", "B1");
+        Assert.That(prepared.Instance.FindAll<UiInstance>("billing").Single().Find<TextBox>("postcode")!.Text, Is.EqualTo("B1"));
+        ((IDisposable)attachment).Dispose();
+    }
+
+    [Test]
+    public void Generated_visible_binding_hides_without_replacing_css_and_releases_to_current_css()
+    {
+        const string html = "<style>.default-panel { display: flex; } .grid-panel { display: grid; } .css-hidden { display: none; }</style><div id=\"form\" data-gubb-model=\"Samples.RootModel\"><section id=\"panel\" class=\"default-panel\" data-gubb-bind-visible=\"ShowShipping\"><label id=\"retained\" data-gubb-bind-text=\"First\">Retained</label></section></div>";
+        using PreparedUi prepared = Prepare(html, out string generated);
+        GeneratedWitness witness = CompileGenerated(generated);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        var resolver = new Gubb.Styling.StyleResolver();
+        resolver.Update(root);
+        UiElement panel = prepared.Instance.Find<UiElement>("panel")!;
+        UiElement child = prepared.Instance.Find<UiElement>("retained")!;
+        IDisposable lifetime = Attach(witness, prepared.Instance);
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out var display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+        Assert.That(ReferenceEquals(child.Parent, panel), Is.True);
+        Assert.That(child is Label label && label.Text == "First", Is.True);
+
+        witness.Model.GetType().GetProperty("First")!.SetValue(witness.Model, "Updated while hidden");
+        Assert.That(child is Label updated && updated.Text == "Updated while hidden", Is.True);
+
+        panel.RemoveClass("default-panel");
+        panel.AddClass("grid-panel");
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+
+        witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, true);
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Grid));
+
+        panel.AddClass("css-hidden");
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+        witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, false);
+        witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, true);
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+
+        panel.RemoveClass("css-hidden");
+        witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, false);
+        resolver.Update(root);
+        lifetime.Dispose();
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Grid));
+        Assert.That(panel.LocalStyle.TryGet(Gubb.Layout.LayoutProperties.Display, out _), Is.False);
+        Assert.That(ReferenceEquals(child.Parent, panel), Is.True);
+    }
+
+    [Test]
+    public void Generated_visible_binding_reflows_the_following_sibling_and_detaches_with_the_form()
+    {
+        const string html = "<div id=\"form\" data-gubb-model=\"Samples.RootModel\"><div id=\"stack\" style=\"display:flex;flex-direction:column\"><div id=\"shipping\" style=\"display:block;height:40px\"></div><section id=\"conditional\" style=\"display:block;height:40px\" data-gubb-bind-visible=\"ShowShipping\"></section><div id=\"following\" style=\"display:block;height:40px\"></div></div></div>";
+        using PreparedUi prepared = Prepare(html, out string generated);
+        GeneratedWitness witness = CompileGenerated(generated);
+        using var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 160, 120);
+        UiElement stack = prepared.Instance.Find<UiElement>("stack")!;
+        UiElement conditional = prepared.Instance.Find<UiElement>("conditional")!;
+        UiElement following = prepared.Instance.Find<UiElement>("following")!;
+
+        IDisposable? lifetime = Attach(witness, prepared.Instance);
+        try
+        {
+            UpdateLayout();
+            AssertFollowingY(40);
+
+            witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, true);
+            UpdateLayout();
+            AssertFollowingY(80);
+            Assert.That(conditional.Parent, Is.SameAs(stack), "Showing the section keeps it in the same attached tree.");
+
+            witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, false);
+            UpdateLayout();
+            AssertFollowingY(40);
+
+            lifetime.Dispose();
+            lifetime = null;
+            UpdateLayout();
+            AssertFollowingY(80);
+            Assert.That(conditional.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out var display), Is.True);
+            Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Block),
+                "Disposing the generated binding releases only its hide and restores the authored display.");
+
+            witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, true);
+            witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, false);
+            UpdateLayout();
+            AssertFollowingY(80);
+            Assert.That(conditional.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+            Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Block));
+        }
+        finally
+        {
+            lifetime?.Dispose();
+        }
+
+        void UpdateLayout()
+        {
+            coordinator.Update(viewport);
+        }
+
+        void AssertFollowingY(double expectedY)
+        {
+            Assert.That(root.TryGetLayoutBounds(following, out Gubb.Layout.LayoutBox layout), Is.True);
+            Assert.That(layout.BorderBox.Y, Is.EqualTo(expectedY).Within(0.01));
+        }
+    }
+
+    [Test]
+    public void Replaced_visibility_binding_cannot_clear_the_new_binding_hide()
+    {
+        var target = new UiElement();
+        var first = new VisibilityModel { Visible = false };
+        var second = new VisibilityModel { Visible = false };
+        IDisposable oldBinding = UiBinding.BindVisibleOwned(target, first, nameof(VisibilityModel.Visible),
+            model => model.Visible, static () => true, null);
+        Assert.That(target.HasBindingVisibilityHide, Is.True);
+
+        IDisposable newBinding = UiBinding.BindVisibleOwned(target, second, nameof(VisibilityModel.Visible),
+            model => model.Visible, static () => true, null);
+        oldBinding.Dispose();
+        Assert.That(target.HasBindingVisibilityHide, Is.True);
+
+        newBinding.Dispose();
+        Assert.That(target.HasBindingVisibilityHide, Is.False);
+        target.Dispose();
+    }
+
+    [Test]
+    public void Failed_visible_binding_setup_keeps_css_and_a_retry_can_hide_the_target()
+    {
+        const string html = "<style>.default-panel { display: flex; }</style><div id=\"form\" data-gubb-model=\"Samples.RootModel\"><section id=\"panel\" class=\"default-panel\" data-gubb-bind-visible=\"ShowShipping\"></section></div>";
+        using PreparedUi prepared = Prepare(html, out string generated);
+        GeneratedWitness witness = CompileGenerated(generated);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        var resolver = new Gubb.Styling.StyleResolver();
+        resolver.Update(root);
+        UiElement panel = prepared.Instance.Find<UiElement>("panel")!;
+        var expected = new InvalidOperationException("visible getter failed");
+        witness.Model.GetType().GetField("OnShowShippingGet")!.SetValue(witness.Model, (Action)(() => throw expected));
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => Attach(witness, prepared.Instance))!;
+
+        Assert.That(thrown, Is.SameAs(expected));
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out var display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Flex));
+        Assert.That(panel.LocalStyle.TryGet(Gubb.Layout.LayoutProperties.Display, out _), Is.False);
+
+        IDisposable lifetime = Attach(witness, prepared.Instance);
+        resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+        lifetime.Dispose();
+    }
+
+    [Test]
+    public void Replacing_partial_visibility_source_rebinds_the_new_scope_and_retires_its_hide()
+    {
+        using var directory = new TemporaryDirectory();
+        string parts = Path.Combine(directory.Path, "parts");
+        Directory.CreateDirectory(parts);
+        string mainPath = Path.Combine(directory.Path, "order.html");
+        File.WriteAllText(Path.Combine(parts, "address.html"), "<div data-gubb-model=\"Samples.Address\"><section id=\"panel\" class=\"default-panel\" data-gubb-bind-visible=\"Visible\"></section></div>");
+        const string html = "<style>.default-panel { display: flex; }</style><div id=\"form\" data-gubb-model=\"Samples.RootModel\"><div id=\"shipping\" data-gubb-include=\"parts/address.html\" data-gubb-bind-model=\"ShippingAddress\"></div><div id=\"billing\" data-gubb-include=\"parts/address.html\" data-gubb-bind-model=\"BillingAddress\"></div></div>";
+        File.WriteAllText(mainPath, html);
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = HtmlUiCompiler.CompileWithRelativeCss(html, mainPath, includeSourceMap: true,
+            projectRoot: directory.Path, bindings: observed => plan = observed).Description;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+        GeneratedWitness witness = CompileGenerated(plan!.GenerateCSharp("Samples.Bindings"));
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        var resolver = new Gubb.Styling.StyleResolver();
+        resolver.Update(root);
+        object attachment = AttachReplaceable(witness, prepared.Instance);
+        resolver.Update(root);
+        UiElement initialShippingPanel = prepared.Instance.FindAll<UiInstance>("shipping").Single().Find<UiElement>("panel")!;
+        Assert.That(initialShippingPanel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out var display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+
+        object shipping = GetPropertyObject(witness.Model, "ShippingAddress");
+        Type addressType = shipping.GetType();
+        object replacement = Activator.CreateInstance(addressType, ["replacement", GetPropertyObject(witness.Model, "RemovalLog"), "S1"])!;
+        replacement.GetType().GetProperty("Visible")!.SetValue(replacement, true);
+        MethodInfo replaceShipping = attachment.GetType().GetMethod("TryReplacePartial_ShippingAddress",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        Assert.That(InvokeBool(replaceShipping, attachment, replacement), Is.True);
+        resolver.Update(root);
+
+        UiElement replacementPanel = prepared.Instance.FindAll<UiInstance>("shipping").Single().Find<UiElement>("panel")!;
+        UiElement billingPanel = prepared.Instance.FindAll<UiInstance>("billing").Single().Find<UiElement>("panel")!;
+        Assert.That(replacementPanel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Flex));
+        Assert.That(billingPanel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+
+        replacement.GetType().GetProperty("Visible")!.SetValue(replacement, false);
+        resolver.Update(root);
+        Assert.That(replacementPanel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+        ((IDisposable)attachment).Dispose();
+        resolver.Update(root);
+        Assert.That(replacementPanel.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Flex));
+    }
+
+    private sealed class VisibilityModel : INotifyPropertyChanged
+    {
+        private bool _visible;
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public bool Visible
+        {
+            get => _visible;
+            set
+            {
+                if (_visible == value) return;
+                _visible = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Visible)));
+            }
+        }
     }
 
     [Test]
@@ -228,6 +542,7 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assert.Throws<InvalidOperationException>(() => Invoke(replace, attachment, replacement));
         Assert.That(faults, Has.Count.EqualTo(1));
         Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.Setup));
+        Assert.That(faults[0].ScopeId, Is.Null);
         Assert.That(Invoke(replace, attachment, replacement), Is.EqualTo(true));
         SetCallback(replacement, "OnFirstGet", () => throw expected);
         MethodInfo raise = replacement.GetType().GetMethod("Raise")!;

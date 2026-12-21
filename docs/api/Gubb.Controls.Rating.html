@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -167,6 +168,18 @@
       <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_IsPressed">CustomControl.IsPressed</a>
     </div>
     <div>
+      <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnPointerDragStarted_Gubb_Controls_CustomControlPointerPosition_">CustomControl.OnPointerDragStarted(CustomControlPointerPosition)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnPointerDragMoved_Gubb_Controls_CustomControlPointerPosition_">CustomControl.OnPointerDragMoved(CustomControlPointerPosition)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnPointerDragReleased_Gubb_Controls_CustomControlPointerPosition_">CustomControl.OnPointerDragReleased(CustomControlPointerPosition)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnPointerDragCancelled">CustomControl.OnPointerDragCancelled()</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_InvalidatePaint">CustomControl.InvalidatePaint()</a>
     </div>
     <div>
@@ -209,6 +222,9 @@
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsEnabled">UiElement.IsEnabled</a>
     </div>
     <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_DisablesChildrenWhenDisabled">UiElement.DisablesChildrenWhenDisabled</a>
+    </div>
+    <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableColumnSpan">UiElement.TableColumnSpan</a>
     </div>
     <div>
@@ -243,6 +259,9 @@
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0___">UiElement.TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt;, out EffectiveStyle&lt;T&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_GetFocusTarget">UiElement.GetFocusTarget()</a>
     </div>
     <div>
       <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeAttached">UiElement.OnTreeAttached()</a>
@@ -438,6 +457,141 @@
   <div><a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_MeasureIntrinsicContent_Gubb_Controls_CustomControlMeasureInput_">CustomControl.MeasureIntrinsicContent(CustomControlMeasureInput)</a></div>
   <h5 id="Gubb_Controls_Rating_MeasureIntrinsicContent_Gubb_Controls_CustomControlMeasureInput__remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>Return finite, non-negative dimensions, with preferred width at least minimum width. Gubb applies CSS sizing, padding and layout constraints around this content measurement. The input is callback-scoped.</p>
+</div>
+  <a id="Gubb_Controls_Rating_ObserveResolvedPointerPosition_" data-uid="Gubb.Controls.Rating.ObserveResolvedPointerPosition*"></a>
+  <h4 id="Gubb_Controls_Rating_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_" data-uid="Gubb.Controls.Rating.ObserveResolvedPointerPosition(Gubb.Controls.CustomControlPointerPosition)">ObserveResolvedPointerPosition(CustomControlPointerPosition)</h4>
+  <div class="markdown level1 summary"><p>Receives pointer movement over the control, in content-local logical pixels.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected override void ObserveResolvedPointerPosition(CustomControlPointerPosition position)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CustomControlPointerPosition.html">CustomControlPointerPosition</a></td>
+        <td><span class="parametername">position</span></td>
+        <td><p>The current pointer position and content size.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_ObserveResolvedPointerPosition_Gubb_Controls_CustomControlPointerPosition_">CustomControl.ObserveResolvedPointerPosition(CustomControlPointerPosition)</a></div>
+  <a id="Gubb_Controls_Rating_OnHoverChanged_" data-uid="Gubb.Controls.Rating.OnHoverChanged*"></a>
+  <h4 id="Gubb_Controls_Rating_OnHoverChanged_System_Boolean_" data-uid="Gubb.Controls.Rating.OnHoverChanged(System.Boolean)">OnHoverChanged(bool)</h4>
+  <div class="markdown level1 summary"><p>Receives changes to whether the pointer is over the control.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected override void OnHoverChanged(bool hovered)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">hovered</span></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the control is hovered.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnHoverChanged_System_Boolean_">CustomControl.OnHoverChanged(bool)</a></div>
+  <a id="Gubb_Controls_Rating_OnNavigationKey_" data-uid="Gubb.Controls.Rating.OnNavigationKey*"></a>
+  <h4 id="Gubb_Controls_Rating_OnNavigationKey_Gubb_Controls_ControlNavigationKeyInput_" data-uid="Gubb.Controls.Rating.OnNavigationKey(Gubb.Controls.ControlNavigationKeyInput)">OnNavigationKey(ControlNavigationKeyInput)</h4>
+  <div class="markdown level1 summary"><p>Handles a navigation key while this control owns keyboard focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected override bool OnNavigationKey(ControlNavigationKeyInput input)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ControlNavigationKeyInput.html">ControlNavigationKeyInput</a></td>
+        <td><span class="parametername">input</span></td>
+        <td><p>The key, its actual modifiers and whether the host marked it as a repeat.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> to consume the key, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> to leave the usual Gubb operation available.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_OnNavigationKey_Gubb_Controls_ControlNavigationKeyInput_">Control.OnNavigationKey(ControlNavigationKeyInput)</a></div>
+  <a id="Gubb_Controls_Rating_OnPointerActivated_" data-uid="Gubb.Controls.Rating.OnPointerActivated*"></a>
+  <h4 id="Gubb_Controls_Rating_OnPointerActivated_Gubb_Controls_CustomControlPointerPosition_" data-uid="Gubb.Controls.Rating.OnPointerActivated(Gubb.Controls.CustomControlPointerPosition)">OnPointerActivated(CustomControlPointerPosition)</h4>
+  <div class="markdown level1 summary"><p>Handles an accepted pointer release over this control.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected override void OnPointerActivated(CustomControlPointerPosition position)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CustomControlPointerPosition.html">CustomControlPointerPosition</a></td>
+        <td><span class="parametername">position</span></td>
+        <td><p>The content-local position from that release and the current content size.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="overrides">Overrides</h5>
+  <div><a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnPointerActivated_Gubb_Controls_CustomControlPointerPosition_">CustomControl.OnPointerActivated(CustomControlPointerPosition)</a></div>
+  <h5 id="Gubb_Controls_Rating_OnPointerActivated_Gubb_Controls_CustomControlPointerPosition__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The default calls <a class="xref" href="Gubb.Controls.CustomControl.html#Gubb_Controls_CustomControl_OnActivated">OnActivated()</a>. Keyboard activation remains parameterless. Override this method when the release position determines the committed value.</p>
 </div>
   <a id="Gubb_Controls_Rating_OnValueChanged_" data-uid="Gubb.Controls.Rating.OnValueChanged*"></a>
   <h4 id="Gubb_Controls_Rating_OnValueChanged_Gubb_Controls_RatingValueChangedEventArgs_" data-uid="Gubb.Controls.Rating.OnValueChanged(Gubb.Controls.RatingValueChangedEventArgs)">OnValueChanged(RatingValueChangedEventArgs)</h4>

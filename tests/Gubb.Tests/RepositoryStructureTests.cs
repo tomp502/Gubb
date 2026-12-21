@@ -14,7 +14,6 @@ public sealed class RepositoryStructureTests
         "src/Gubb.Qt/Gubb.Qt.csproj",
         "src/Gubb.Assets/Gubb.Assets.csproj",
         "src/Gubb.Hosting/Gubb.Hosting.csproj",
-        "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj",
         "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj",
         "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj",
         "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj",
@@ -88,7 +87,6 @@ public sealed class RepositoryStructureTests
             ["src/Gubb.Qt/Gubb.Qt.csproj"] = ["src/Gubb.Html/Gubb.Html.csproj"],
             ["src/Gubb.Assets/Gubb.Assets.csproj"] = ["src/Gubb.Contracts/Gubb.Contracts.csproj"],
             ["src/Gubb.Hosting/Gubb.Hosting.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj"],
-            ["src/Gubb.Shortcuts/Gubb.Shortcuts.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj"],
             ["src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj"],
             ["src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj"],
             ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
@@ -101,13 +99,13 @@ public sealed class RepositoryStructureTests
             ["src/Gubb.UiPilot/Gubb.UiPilot.csproj"] = ["src/Gubb.Contracts/Gubb.Contracts.csproj"],
             ["tools/Gubb.Build/Gubb.Build.csproj"] = ["src/Gubb.Html/Gubb.Html.csproj"],
             ["tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj"] = ["src/Gubb.Qt/Gubb.Qt.csproj"],
-            ["tools/Gubb.Designer/Gubb.Designer.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj"],
+            ["tools/Gubb.Designer/Gubb.Designer.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
             ["tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"] = [],
             ["tools/Gubb.WinFormsReference/Gubb.WinFormsReference.csproj"] = [],
             ["tools/Gubb.UiPilot.Runner/Gubb.UiPilot.Runner.csproj"] = ["src/Gubb.UiPilot/Gubb.UiPilot.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Assets/Gubb.Assets.csproj"],
             ["tools/Gubb.Demos/Gubb.Demos.csproj"] = ["src/Gubb.UiPilot/Gubb.UiPilot.csproj"],
-            ["samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"],
-            ["samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"],
+            ["samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"],
+            ["samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"],
             ["samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj"],
             ["samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj"] = ["src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
             ["samples/Gubb.CustomControls/Gubb.CustomControls.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
@@ -127,16 +125,16 @@ public sealed class RepositoryStructureTests
             ["tests/Gubb.Html.Conformance/Gubb.Html.Conformance.csproj"] = ["src/Gubb.Html/Gubb.Html.csproj", "src/Gubb/Gubb.csproj"],
             ["tests/Gubb.Assets.Tests/Gubb.Assets.Tests.csproj"] = ["src/Gubb.Assets/Gubb.Assets.csproj"],
             ["tests/Gubb.PlatformHarness/Gubb.PlatformHarness.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.UiPilot/Gubb.UiPilot.csproj"],
-            ["tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj"] = ["src/Gubb.Qt/Gubb.Qt.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Settings/Gubb.Settings.csproj", "src/Gubb.UiPilot/Gubb.UiPilot.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "tools/Gubb.Build/Gubb.Build.csproj", "tools/Gubb.Designer/Gubb.Designer.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj", "tools/Gubb.UiPilot.Runner/Gubb.UiPilot.Runner.csproj", "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj", "samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj", "samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj", "samples/LiveDashboard/Gubb.LiveDashboard.csproj", "samples/Paint/Gubb.Paint.csproj", "samples/Calculator/Gubb.Calculator.csproj", "samples/Calculator.Qt/Gubb.Calculator.Qt.csproj", "samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj", "samples/JobsDesk/Gubb.JobsDesk.csproj", "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj", "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj", "samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj", "samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj", "samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj", "samples/QuoteForm.Qt/Gubb.QuoteForm.Qt.csproj", "samples/PictureChooser.Qt/Gubb.PictureChooser.Qt.csproj", "samples/ShippingBilling.Qt/Gubb.ShippingBilling.Qt.csproj", "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"],
-            ["tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"],
-            ["tests/Gubb.Proofs.Wayland/Gubb.Proofs.Wayland.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"],
-            ["samples/Calculator/Gubb.Calculator.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"],
-            ["samples/Calculator.Qt/Gubb.Calculator.Qt.csproj"] = ["tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"],
+            ["tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj"] = ["src/Gubb.Qt/Gubb.Qt.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Settings/Gubb.Settings.csproj", "src/Gubb.UiPilot/Gubb.UiPilot.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "tools/Gubb.Build/Gubb.Build.csproj", "tools/Gubb.Designer/Gubb.Designer.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj", "tools/Gubb.UiPilot.Runner/Gubb.UiPilot.Runner.csproj", "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj", "samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj", "samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj", "samples/LiveDashboard/Gubb.LiveDashboard.csproj", "samples/Paint/Gubb.Paint.csproj", "samples/Calculator/Gubb.Calculator.csproj", "samples/Calculator.Qt/Gubb.Calculator.Qt.csproj", "samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj", "samples/JobsDesk/Gubb.JobsDesk.csproj", "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj", "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj", "samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj", "samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj", "samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj", "samples/QuoteForm.Qt/Gubb.QuoteForm.Qt.csproj", "samples/PictureChooser.Qt/Gubb.PictureChooser.Qt.csproj", "samples/ShippingBilling.Qt/Gubb.ShippingBilling.Qt.csproj", "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"],
+            ["tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"],
+            ["tests/Gubb.Proofs.Wayland/Gubb.Proofs.Wayland.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"],
+            ["samples/Calculator/Gubb.Calculator.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"],
+            ["samples/Calculator.Qt/Gubb.Calculator.Qt.csproj"] = ["tools/Gubb.Qt.Compiler/Gubb.Qt.Compiler.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"],
             ["samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj"] = ["samples/Calculator/Gubb.Calculator.csproj"],
             ["samples/LiveDashboard/Gubb.LiveDashboard.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
             ["samples/JobsDesk/Gubb.JobsDesk.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
             ["samples/Paint/Gubb.Paint.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
-            ["samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Settings/Gubb.Settings.csproj"]
+            ["samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Settings/Gubb.Settings.csproj"]
         };
 
     private static string RepositoryRoot
@@ -250,6 +248,7 @@ public sealed class RepositoryStructureTests
                     or "samples/JobsDesk/Gubb.JobsDesk.csproj"
                     or "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
                     or "tools/Gubb.Designer/Gubb.Designer.csproj"
+                    or "tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj"
                     ? new[] { "net10.0", "net10.0-windows" }
                     : path is "samples/Gubb.CustomControls/Gubb.CustomControls.csproj"
                         or "samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj"
@@ -264,8 +263,7 @@ public sealed class RepositoryStructureTests
                         or "samples/SearchField.Library/Gubb.SearchField.csproj"
                         or "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"
                         ? new[] { "net10.0", "net10.0-windows" }
-                    : path is "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj"
-                        or "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"
+                    : path is "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"
                         or "samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj"
                         or "tests/Gubb.Proofs.Wayland/Gubb.Proofs.Wayland.csproj"
                         ? new[] { "net10.0" }
@@ -276,7 +274,6 @@ public sealed class RepositoryStructureTests
                     or "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj"
                     or "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj"
                     or "tests/Gubb.PlatformHarness/Gubb.PlatformHarness.csproj"
-                    or "tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj"
                     or "tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj"
                     ? new[] { "net10.0-windows" }
                     : path is "samples/LiveDashboard/Gubb.LiveDashboard.csproj"

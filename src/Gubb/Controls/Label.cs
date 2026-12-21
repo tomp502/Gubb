@@ -7,7 +7,7 @@ using Gubb.Ui;
 namespace Gubb.Controls;
 
 /// <summary>Displays text or an optional image and can associate a press with another control.</summary>
-/// <remarks>The label does not edit its text. Set <see cref="Target"/> to associate it with a supported input control.</remarks>
+/// <remarks>The label does not edit its text. Set <see cref="Target"/> to focus an associated control or an element that selects a focus part. A directly associated Button, CheckBox, or RadioButton also receives its normal label action.</remarks>
 public class Label : Control
 {
     internal override string TestingControlKind => "Label";
@@ -72,9 +72,9 @@ public class Label : Control
         }
     }
 
-    /// <summary>Gets or sets the supported control activated when this label is pressed.</summary>
-    /// <value>A supported input control, or <see langword="null"/> when the label has no associated target.</value>
-    /// <exception cref="ArgumentException">The value is not a supported label target.</exception>
+    /// <summary>Gets or sets the element whose focus target receives focus when this label is pressed.</summary>
+    /// <value>An element with a current focus target, or <see langword="null"/> when the label has no associated target.</value>
+    /// <exception cref="ArgumentException">The label belongs to a passive ListBox row and the value is not <see langword="null"/>.</exception>
     public UiElement? Target
     {
         get { VerifyOwnerThread(); return _target; }
@@ -83,8 +83,6 @@ public class Label : Control
             VerifyOwnerThread();
             if (UiElement.IsPassiveInputDescendant(this) && value is not null)
                 throw new ArgumentException("A label in a passive ListBox row cannot be associated with an input target.", nameof(value));
-            if (!IsSupportedTarget(value))
-                throw new ArgumentException("A label target must be a CheckBox, RadioButton, TextBox, TextEditor, Slider, Button, DropDownList, NumericUpDown, or ComboBox.", nameof(value));
             if (ReferenceEquals(_target, value)) return;
             _target = value;
             unchecked { _associationGeneration++; }
@@ -92,16 +90,13 @@ public class Label : Control
         }
     }
 
-    internal static bool IsSupportedTarget(UiElement? target) => target is null or
-        CheckBox or RadioButton or TextBox or TextEditor or Slider or Button or DropDownList or NumericUpDown or ComboBox;
-
     internal string? PendingTargetId { get { VerifyOwnerThread(); return _pendingTargetId; } }
     internal void StageTargetId(string id) { VerifyOwnerThread(); _pendingTargetId = id; }
     internal void ClearPendingTargetId() { VerifyOwnerThread(); _pendingTargetId = null; }
 
     private readonly record struct AssociationMapping(UiElement Association, Control FocusTarget,
         long LabelAttachment, long AssociationAttachment, long TargetAttachment, long AssociationGeneration,
-        object? RadioActivationAdmission);
+        object? RadioActivationAdmission, Func<bool>? FocusPartIsCurrent);
 
     private sealed class AssociationAdmission(AssociationMapping mapping)
     {
@@ -142,23 +137,24 @@ public class Label : Control
     private AssociationAdmission? PrepareAssociationAdmission(ControlCoordinator root)
     {
         UiElement? association = _target;
-        Control? focusTarget = association?.ResolveLabelAssociationFocusTarget();
-        if (association is null || focusTarget is null ||
-            focusTarget is not (CheckBox or RadioButton or TextBox or TextEditor or Slider or Button or DropDownList)) return null;
+        if (association is null) return null;
+        Control? focusTarget = ResolveAssociationFocusTarget(association, out Func<bool>? focusPartIsCurrent);
+        if (focusTarget is null) return null;
         long labelAttachment = AttachmentVersion;
         long associationAttachment = association.AttachmentVersion;
         long targetAttachment = focusTarget.AttachmentVersion;
         long generation = _associationGeneration;
-        if (!IsAssociationMappingCurrent(association, focusTarget, labelAttachment, associationAttachment, targetAttachment, generation) ||
+        if (!IsAssociationMappingCurrent(association, focusTarget, labelAttachment, associationAttachment, targetAttachment,
+            generation, focusPartIsCurrent) ||
             !root.IsOwnedPointerOperationTargetCurrent(this, focusTarget, labelAttachment, targetAttachment)) return null;
         object? radioAdmission = null;
-        if (focusTarget is RadioButton radio)
+        if (ReferenceEquals(association, focusTarget) && focusTarget is RadioButton radio)
         {
             radioAdmission = radio.CaptureLabelAssociationActivationAdmission(root, targetAttachment);
             if (radioAdmission is null) return null;
         }
         var mapping = new AssociationMapping(association, focusTarget, labelAttachment, associationAttachment, targetAttachment,
-            generation, radioAdmission);
+            generation, radioAdmission, focusPartIsCurrent);
         return new AssociationAdmission(mapping);
     }
 
@@ -239,7 +235,8 @@ public class Label : Control
                 out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return false;
             press.Capture = nextCapture;
         }
-        if (press.Mapping.FocusTarget is RadioButton radio &&
+        if (ReferenceEquals(press.Mapping.Association, press.Mapping.FocusTarget) &&
+            press.Mapping.FocusTarget is RadioButton radio &&
             !radio.IsLabelAssociationActivationAdmissionCurrent(press.Mapping.RadioActivationAdmission, root,
                 press.Mapping.TargetAttachment)) return false;
         root.SetPointer(x, y);
@@ -277,7 +274,7 @@ public class Label : Control
             root.SetPointer(x, y);
             bool HoverCurrent() => IsAssociationOperationCurrent(root, token) &&
                 root.IsOwnedPointerOperationReleaseCurrent(this, token, this, press.Capture, x, y);
-            current = root.SetHoverAtGuarded(x, y, HoverCurrent) && HoverCurrent();
+            current = root.SetHoverAtGuarded(x, y, HoverCurrent);
         }
         RetireAssociationPress(press);
         if (!root.TryRetirePhysicalPointerCapture(this, token, this, press.Capture,
@@ -323,16 +320,16 @@ public class Label : Control
         return _associationPress is { } press && !press.Consumed && ReferenceEquals(press.Mapping.FocusTarget, target) &&
             OwnsAssociationPress(press) && IsAssociationMappingCurrent(press.Mapping.Association,
                 press.Mapping.FocusTarget, press.Mapping.LabelAttachment, press.Mapping.AssociationAttachment,
-                press.Mapping.TargetAttachment, press.Mapping.AssociationGeneration);
+                press.Mapping.TargetAttachment, press.Mapping.AssociationGeneration, press.Mapping.FocusPartIsCurrent);
     }
 
     private bool IsAssociationCurrent(ControlCoordinator root, AssociationMapping mapping) =>
         IsAssociationMappingCurrent(mapping.Association, mapping.FocusTarget, mapping.LabelAttachment,
-            mapping.AssociationAttachment, mapping.TargetAttachment, mapping.AssociationGeneration) &&
+            mapping.AssociationAttachment, mapping.TargetAttachment, mapping.AssociationGeneration, mapping.FocusPartIsCurrent) &&
         root.IsOwnedPointerOperationTargetCurrent(this, mapping.FocusTarget, mapping.LabelAttachment,
             mapping.TargetAttachment) && root.IsOwnedPointerOperationElementCurrent(mapping.Association,
                 mapping.AssociationAttachment) &&
-        (mapping.FocusTarget is not RadioButton radio ||
+        (!ReferenceEquals(mapping.Association, mapping.FocusTarget) || mapping.FocusTarget is not RadioButton radio ||
             radio.IsLabelAssociationActivationAdmissionCurrent(mapping.RadioActivationAdmission, root,
                 mapping.TargetAttachment));
 
@@ -356,7 +353,7 @@ public class Label : Control
             press.Mapping.TargetAttachment, press.Capture.PressSequence, press.Capture.DisableStamp,
             press.Capture.OwnerDisableStamp, continuationGeneration, press.Mapping.LabelAttachment) &&
             IsAssociationCurrent(root, press.Mapping);
-        if (focusTarget is RadioButton radio)
+        if (ReferenceEquals(press.Mapping.Association, focusTarget) && focusTarget is RadioButton radio)
         {
             radio.CompleteLabelAssociationActivation(press.Mapping.RadioActivationAdmission!, root,
                 retiredState.InputRevision, retiredState.FocusRevision,
@@ -385,6 +382,7 @@ public class Label : Control
         if (_associationPressIdentity != press.Identity || _associationPress is not null || press.Consumed) return;
         press.Consumed = true;
         if (!IsContinuationCurrent()) return;
+        if (!ReferenceEquals(press.Mapping.Association, focusTarget)) return;
         switch (focusTarget)
         {
             case CheckBox checkBox:
@@ -397,13 +395,50 @@ public class Label : Control
     }
 
     private bool IsAssociationMappingCurrent(UiElement? association, Control focusTarget, long labelAttachment,
-        long associationAttachment, long targetAttachment, long generation)
+        long associationAttachment, long targetAttachment, long generation, Func<bool>? focusPartIsCurrent)
     {
         if (association is null || IsDisposed || AttachmentVersion != labelAttachment || !IsAttached ||
             _associationGeneration != generation || !ReferenceEquals(_target, association) ||
             association.AttachmentVersion != associationAttachment || association.IsDisposed ||
             focusTarget.IsDisposed || focusTarget.AttachmentVersion != targetAttachment || !focusTarget.IsAttached) return false;
-        return association.IsCurrentLabelAssociationTarget(focusTarget);
+        if (!IsAssociationFocusTargetCurrent(association, focusTarget, focusPartIsCurrent)) return false;
+
+        return !IsDisposed && AttachmentVersion == labelAttachment && IsAttached &&
+            _associationGeneration == generation && ReferenceEquals(_target, association) &&
+            !association.IsDisposed && association.AttachmentVersion == associationAttachment &&
+            !focusTarget.IsDisposed && focusTarget.IsAttached && focusTarget.AttachmentVersion == targetAttachment;
+    }
+
+    private static Control? ResolveAssociationFocusTarget(UiElement association, out Func<bool>? focusPartIsCurrent)
+    {
+        Control? directTarget = association.ResolveLabelAssociationFocusTarget();
+        if (directTarget is not null)
+        {
+            focusPartIsCurrent = null;
+            return directTarget;
+        }
+
+        Control? focusTarget = null;
+        Func<bool>? selectedIsCurrent = null;
+        bool selected = association.TryChooseFocusPart(null, (candidate, isCurrent) =>
+        {
+            if (!isCurrent()) return false;
+            focusTarget = candidate;
+            selectedIsCurrent = isCurrent;
+            return true;
+        });
+        focusPartIsCurrent = selected ? selectedIsCurrent : null;
+        return selected ? focusTarget : null;
+    }
+
+    private static bool IsAssociationFocusTargetCurrent(UiElement association, Control focusTarget,
+        Func<bool>? focusPartIsCurrent)
+    {
+        Control? directTarget = association.ResolveLabelAssociationFocusTarget();
+        if (directTarget is not null)
+            return ReferenceEquals(directTarget, focusTarget) && association.IsCurrentLabelAssociationTarget(focusTarget);
+
+        return focusPartIsCurrent?.Invoke() == true;
     }
     internal override void ReleaseOwnedResources()
     {

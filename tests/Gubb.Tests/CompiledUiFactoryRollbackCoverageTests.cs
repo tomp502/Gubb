@@ -92,6 +92,31 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         }
     }
 
+    [TestCase("cells")]
+    [TestCase("order")]
+    public void Derived_listview_selection_callback_cannot_change_the_compiled_model(string change)
+    {
+        ModelChangingListView.Change = change;
+        try
+        {
+            CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+                .UseControlFactory<ModelChangingListView>("listview", construction => new ModelChangingListView(construction));
+            var description = new CompiledUiDescription(
+            [
+                new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+                new CompiledNodeDefinition("listview", id: "reports", tag: "div", properties:
+                    [new CompiledPropertyValue("model", CompiledValue.From(
+                        "{\"columns\":[{\"caption\":\"Name\",\"width\":100}],\"rows\":[[\"Draft\"],[\"Second Report\"]],\"selectedIndex\":1}"))])
+            ]);
+
+            Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(description, registry: registry));
+        }
+        finally
+        {
+            ModelChangingListView.Change = null;
+        }
+    }
+
     [Test]
     public void Derived_rangeslider_that_is_adopted_during_range_notification_is_not_given_the_authored_selection()
     {
@@ -154,6 +179,26 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(invalidCandidate, Is.Not.Null);
         Assert.That(invalidCandidate!.IsDisposed, Is.True,
             "The loader owns a fresh result returned by the selected factory, including when its type is invalid.");
+    }
+
+    [Test]
+    public void Component_factory_exception_with_diagnostic_words_is_preserved()
+    {
+        var primary = new InvalidDataException("Application component key was rejected by its own policy.");
+        CompiledUiRegistry registry = ComponentRegistry().RegisterComponent(
+            new CompiledComponentRegistration("sample.failure", () => throw primary));
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("component", id: "failed-reference", properties:
+                [new CompiledPropertyValue("component-key", CompiledValue.From("sample.failure"))])
+        ]);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(
+            () => CompiledUiLoader.Prepare(description, registry: registry))!;
+
+        Assert.That(error, Is.SameAs(primary));
+        Assert.That(error.Message, Is.EqualTo("Application component key was rejected by its own policy."));
     }
 
     [Test]
@@ -1200,6 +1245,24 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         {
             base.OnSelectionChanged(args);
             if (args.NewItem is not null) ExternalParent!.AddChild(this);
+        }
+    }
+
+    private sealed class ModelChangingListView : ListView
+    {
+        internal static string? Change { get; set; }
+
+        internal ModelChangingListView(CompiledControlConstruction construction) : base(construction) { }
+
+        protected override void OnSelectionChanged(ListViewSelectionChangedEventArgs args)
+        {
+            base.OnSelectionChanged(args);
+            if (args.NewItem is null) return;
+
+            if (Change == "cells")
+                args.NewItem.SetCellText(0, "Changed");
+            else if (Change == "order")
+                SortItems((left, right) => string.Compare(right.Cells[0], left.Cells[0], StringComparison.Ordinal));
         }
     }
 }

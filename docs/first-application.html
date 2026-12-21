@@ -16,13 +16,14 @@
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
       <a href="index.html">Docs home</a>
+      <a href="samples.html">Samples</a>
       <a href="api/index.html">API reference</a>
       <details class="guide-menu" open>
         <summary>Guides</summary>
         <details class="guide-group" open>
           <summary>Get started</summary>
           <a href="first-application.html" aria-current="page">Your first Gubb app</a>
-          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="form-authoring.html">Choose how to build a form</a>
           <a href="layout.html">Let the form resize</a>
           <a href="settings-form.html">Settings form</a>
           <a href="calculator.html">Calculator</a>
@@ -109,7 +110,7 @@
   <h2 id="prerequisites-heading">Choose a route</h2>
   <p>To run a form now, <a href="#source-heading">build Counter from source</a>. Download the <a href="https://github.com/tomp502/Gubb/releases/download/v0.8.1/Gubb-SDK-0.8.1.zip"><code>Gubb-SDK-0.8.1.zip</code></a> and extract it into a directory named <code>gubb-sdk</code>. Keep its <code>README.md</code>, <code>packages/</code> and <code>starter/</code> together.</p>
   <p>For the SDK route, install the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 SDK</a> (10.0.401 or a later 10.0.4xx patch, as specified by <code>global.json</code>). Windows development in Visual Studio needs the <strong>.NET desktop development</strong> workload. The starter uses Vulkan by default and needs a working Vulkan graphics driver on the target system. The Gubb packages in the archive depend on packages from NuGet.org, so keep that source enabled alongside the local Gubb source.</p>
-  <p>The source-checkout route is separate: it builds Gubb from <code>Gubb.slnx</code> and requires the Vulkan SDK's <code>glslc</code>, even when running the GDI renderer. Ordinary package consumers do not need <code>glslc</code>. See <a href="build-and-distribute.html">Build and distribute</a> for the source-build details.</p>
+  <p>The source-checkout route is separate: it builds Gubb from <code>Gubb.slnx</code> and needs <code>glslc</code> from the Vulkan SDK to compile Gubb's shaders, even when running the GDI renderer. Ordinary package consumers do not need <code>glslc</code>. See <a href="build-and-distribute.html">Build and distribute</a> for the source-build details.</p>
 </section>
 
 <section aria-labelledby="packages-heading">
@@ -153,14 +154,64 @@ dotnet run -c Release</code></pre>
   <p>Follow the <a href="layout.html">layout guide</a> to adapt the form, or the <a href="button.html">Button</a>, <a href="label.html">Label</a> and <a href="text-box.html">TextBox</a> guides to add controls.</p>
 </section>
 
+<section aria-labelledby="edit-heading">
+  <h2 id="edit-heading">Change the caption and increment</h2>
+  <p>Keep the <code>increment</code> ID so <code>StarterForm.OnLoad</code> can still find the Button. Change its HTML caption, then change the event's step from one to two:</p>
+  <pre><code class="language-html">&lt;button id="increment" class="starter-increment"&gt;Add two&lt;/button&gt;</code></pre>
+  <pre><code class="language-csharp">increment.Click += (_, _) =&gt; count.Text = $"Count: {_count += 2}";</code></pre>
+  <p>Build and run again. The initial value remains 7; pressing <strong>Add two</strong> once displays <code>Count: 9</code>. This edit changes application behaviour in C# and the visible caption in HTML; it keeps the same Label, Button and event subscription.</p>
+</section>
+
 <section aria-labelledby="source-heading">
   <h2 id="source-heading">Build from the source checkout</h2>
   <p>Clone <a href="https://github.com/tomp502/Gubb">Gubb</a> and install the .NET SDK above and the <a href="https://vulkan.lunarg.com/">Vulkan SDK</a>. The source build needs <code>glslc</code> on <code>PATH</code> or through <code>VULKAN_SDK</code>. From the repository root on Windows, run the shared Counter form with GDI:</p>
   <pre><code class="language-powershell">dotnet run --project samples/Gubb.Counter.Win32 -- --renderer gdi</code></pre>
   <p>In Visual Studio open <code>Gubb.slnx</code>, set <strong>Gubb.Counter.Win32</strong> as startup project, select <strong>GDI renderer</strong> and press <strong>F5</strong>. Press Increment to see Count: 8. For an empty starting window, open the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj">HelloWorld project</a> instead.</p>
-  <p>On Linux with the same source prerequisites and a working Wayland and Vulkan session, run:</p>
+  <p>The checkout contains two host projects that compile the same files from <code>samples/Shared/Counter</code>. The Win32 and Wayland projects select HTML by default. On Linux, use a Wayland session with a working Vulkan driver:</p>
   <pre><code class="language-bash">dotnet run --project samples/Gubb.Counter.Wayland</code></pre>
-  <p>See <a href="form-authoring.html">three ways to build Counter</a> and <a href="compiled-format.html">how a form becomes a resource</a>.</p>
+  <p>The shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs">CounterForm.cs</a> selects the embedded resource by the <code>--ui</code> option. <code>html</code> uses <code>Gubb.Counter.CounterForm.gubb</code>; <code>xaml</code> uses <code>Gubb.Counter.CounterForm.Xaml.gubb</code>; <code>mixed</code> uses <code>Gubb.Counter.CounterForm.Mixed.gubb</code>. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj">Win32</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj">Wayland</a> project files list those resources. Their checkout build uses <code>GubbStarterForm</code> items pointing at the shared forms. The released 0.8.1 package copy-out route instead keeps C# and compiled forms in the consumer project, with forms under <code>Forms/</code> and <code>GubbForm</code> items; see the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/README.md">Counter README</a> for its copy instructions. That released package route does not establish a match for later source changes.</p>
+  <pre><code class="language-powershell">dotnet run --project samples/Gubb.Counter.Win32 -- --renderer gdi --ui html
+dotnet run --project samples/Gubb.Counter.Win32 -- --ui xaml
+dotnet run --project samples/Gubb.Counter.Win32 -- --ui mixed</code></pre>
+  <p>These commands run the source checkout on Windows. The Wayland project accepts the same authoring choices:</p>
+  <pre><code class="language-bash">dotnet run --project samples/Gubb.Counter.Wayland -c Release -r linux-x64 -- --ui xaml</code></pre>
+  <p>See <a href="form-authoring.html">three ways to build Counter</a> for the markup differences and <a href="compiled-format.html">how a form becomes a resource</a> for build details.</p>
+</section>
+
+<section aria-labelledby="code-form-heading">
+  <h2 id="code-form-heading">Build the same controls in C#</h2>
+  <p>A <code>UiForm</code> can create its <code>UiInstance</code> in C# instead of loading a compiled resource. The application still calls <code>GubbApplication.Run(new CounterForm())</code>; the form owns the returned tree and uses the same <code>OnLoad</code> event wiring:</p>
+  <pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Hosting;
+using Gubb.Ui;
+
+internal sealed class CounterForm : UiForm
+{
+    private int _count;
+
+    internal CounterForm()
+        : base(new UiWindowOptions("Counter", 360, 180), CreateContent)
+    {
+    }
+
+    private static UiInstance CreateContent()
+    {
+        var root = new UiInstance { Tag = "div" };
+        root.AddChild(new Label { Id = "count" });
+        root.AddChild(new Button("Increment") { Id = "increment" });
+        return root;
+    }
+
+    protected override void OnLoad(UiWindow window)
+    {
+        Label count = GetControl&lt;Label&gt;("count");
+        Button increment = GetControl&lt;Button&gt;("increment");
+        _count = 7;
+        count.Text = $"Count: {_count}";
+        increment.Click += (_, _) =&gt; count.Text = $"Count: {++_count}";
+    }
+}</code></pre>
+  <p>This replaces the form resource with a code-built tree. The event handler still starts at 7 and increments once per click. This C#-built <code>UiForm</code> constructor is available in the current checkout and a matching development SDK; it is not in the public 0.8.1 SDK. See the public <a href="api/Gubb.Hosting.UiForm.html">UiForm reference</a> and <a href="api/Gubb.Ui.UiInstance.html">UiInstance reference</a> for the constructor and tree API.</p>
 </section>
 
 <section aria-labelledby="next-heading">

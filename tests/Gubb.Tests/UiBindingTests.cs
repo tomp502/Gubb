@@ -111,6 +111,33 @@ public sealed class UiBindingTests
     }
 
     [Test]
+    public void One_way_attachment_reports_initial_read_failure_after_unsubscribing()
+    {
+        var target = new Label();
+        var model = new TextModel("initial");
+        var expected = new InvalidOperationException("initial getter failed");
+        var faults = new List<UiBindingFault>();
+        int listenersWhenReported = -1;
+        model.ReadFailure = expected;
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+            UiBinding.BindOneWayAttachment(target, model, nameof(model.Value), source => source.Value,
+                (label, value) => label.Text = value,
+                fault =>
+                {
+                    listenersWhenReported = model.ListenerCount;
+                    faults.Add(fault);
+                }))!;
+
+        Assert.That(thrown, Is.SameAs(expected));
+        Assert.That(model.ListenerCount, Is.Zero);
+        Assert.That(listenersWhenReported, Is.Zero);
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Error, Is.SameAs(expected));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.Setup));
+    }
+
+    [Test]
     public void Attachment_reports_established_transfer_once_and_stays_connected()
     {
         var target = new TextBox { Id = "name-editor" };
@@ -413,13 +440,19 @@ public sealed class UiBindingTests
         var model = new TextModel("01");
         var target = new TextBox();
         var policy = new UiTextDraftPolicy(format: value => int.Parse(value, CultureInfo.InvariantCulture)
-            .ToString(CultureInfo.InvariantCulture));
+            .ToString(CultureInfo.InvariantCulture),
+            parseAndValidate: draft => draft == "2"
+                ? UiTextDraftResult.Reject("Enter a different value.")
+                : UiTextDraftResult.Accept(draft));
         using UiTextDraftBinding binding = BindDraftText(target, model, policy);
 
         Assert.That(target.Text, Is.EqualTo("1"));
         target.Text = "2";
         int stateChanges = 0;
         binding.StateChanged += (_, _) => stateChanges++;
+        Assert.That(binding.Validate(), Is.False);
+        Assert.That(binding.ValidationError, Is.Not.Null);
+        stateChanges = 0;
         model.SetWithoutNotification("1");
         model.Raise(nameof(model.Value));
 
@@ -430,6 +463,15 @@ public sealed class UiBindingTests
         Assert.That(binding.TryCommit(), Is.False);
         Assert.That(model.SetCount, Is.Zero);
         Assert.That(stateChanges, Is.EqualTo(1));
+
+        model.SetWithoutNotification("01");
+        model.Raise(nameof(model.Value));
+        Assert.That(binding.HasConflict, Is.False);
+        Assert.That(binding.Draft, Is.EqualTo("2"));
+        Assert.That(target.Text, Is.EqualTo("2"));
+        Assert.That(binding.IsDirty, Is.True);
+        Assert.That(binding.ValidationError, Is.Not.Null);
+        Assert.That(stateChanges, Is.EqualTo(2));
 
         binding.Cancel();
         Assert.That(binding.Draft, Is.EqualTo("1"));

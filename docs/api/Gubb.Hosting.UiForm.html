@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -142,7 +143,7 @@
 
 
   <h1 id="Gubb_Hosting_UiForm" data-uid="Gubb.Hosting.UiForm" class="text-break">Class UiForm</h1>
-  <div class="markdown level0 summary"><p>A single-use host for one compiled UI resource and its window.</p>
+  <div class="markdown level0 summary"><p>A single-use host for compiled or C#-created UI content and its window.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
@@ -186,6 +187,69 @@
   <h3 id="constructors">Constructors
 </h3>
   <a id="Gubb_Hosting_UiForm__ctor_" data-uid="Gubb.Hosting.UiForm.#ctor*"></a>
+  <h4 id="Gubb_Hosting_UiForm__ctor_Gubb_Hosting_UiWindowOptions_System_Func_Gubb_Ui_UiInstance__Gubb_Styling_StyleSheet___" data-uid="Gubb.Hosting.UiForm.#ctor(Gubb.Hosting.UiWindowOptions,System.Func{Gubb.Ui.UiInstance},Gubb.Styling.StyleSheet[])">UiForm(UiWindowOptions, Func&lt;UiInstance&gt;, params StyleSheet[])</h4>
+  <div class="markdown level1 summary"><p>Initialises a single-use form whose UI tree is created in C#.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected UiForm(UiWindowOptions options, Func&lt;UiInstance&gt; createContent, params StyleSheet[] styleSheets)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiWindowOptions.html">UiWindowOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td><p>Window title, dimensions, frame and optional owner.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="Gubb.Ui.UiInstance.html">UiInstance</a>&gt;</td>
+        <td><span class="parametername">createContent</span></td>
+        <td><p>Creates and returns a live, detached UI instance on the form's owner thread.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.StyleSheet.html">StyleSheet</a>[]</td>
+        <td><span class="parametername">styleSheets</span></td>
+        <td><p>Application style sheets, applied in the supplied cascade order.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiForm__ctor_Gubb_Hosting_UiWindowOptions_System_Func_Gubb_Ui_UiInstance__Gubb_Styling_StyleSheet____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The factory transfers ownership of its returned detached instance to the form. If construction fails before it returns, the factory remains responsible for any partial tree.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>An argument is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>A style sheet is null.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiForm__ctor_" data-uid="Gubb.Hosting.UiForm.#ctor*"></a>
   <h4 id="Gubb_Hosting_UiForm__ctor_System_String_Gubb_Hosting_UiWindowOptions_" data-uid="Gubb.Hosting.UiForm.#ctor(System.String,Gubb.Hosting.UiWindowOptions)">UiForm(string, UiWindowOptions)</h4>
   <div class="markdown level1 summary"><p>Initialises a single-use form backed by an embedded compiled UI resource.</p>
 </div>
@@ -222,12 +286,21 @@
 </h3>
   <a id="Gubb_Hosting_UiForm_Instance_" data-uid="Gubb.Hosting.UiForm.Instance*"></a>
   <h4 id="Gubb_Hosting_UiForm_Instance" data-uid="Gubb.Hosting.UiForm.Instance">Instance</h4>
-  <div class="markdown level1 summary"><p>Gets the prepared compiled instance while this form is active on its owner thread.</p>
+  <div class="markdown level1 summary"><p>Gets the form's prepared instance while it is active on the owner thread.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">protected UiInstance Instance { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiForm_MenuOpeningResolver_" data-uid="Gubb.Hosting.UiForm.MenuOpeningResolver*"></a>
+  <h4 id="Gubb_Hosting_UiForm_MenuOpeningResolver" data-uid="Gubb.Hosting.UiForm.MenuOpeningResolver">MenuOpeningResolver</h4>
+  <div class="markdown level1 summary"><p>Gets the optional resolver called once for each authored root menu opening.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected Func&lt;UiWindow, string, IReadOnlyDictionary&lt;string, UiResolvedMenuCommand&gt;?&gt;? MenuOpeningResolver { get; init; }</code></pre>
   </div>
   <h3 id="methods">Methods
 </h3>
@@ -285,7 +358,7 @@
   </table>
   <a id="Gubb_Hosting_UiForm_GetControl_" data-uid="Gubb.Hosting.UiForm.GetControl*"></a>
   <h4 id="Gubb_Hosting_UiForm_GetControl__1_System_String_" data-uid="Gubb.Hosting.UiForm.GetControl``1(System.String)">GetControl&lt;T&gt;(string)</h4>
-  <div class="markdown level1 summary"><p>Finds a compiled element by its authored ID after the form UI has been prepared.</p>
+  <div class="markdown level1 summary"><p>Finds a prepared control by its exact ID.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -342,6 +415,13 @@
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Hosting_UiForm_GetControl__1_System_String__examples">Examples</h5>
+  <pre><code class="lang-csharp">protected override void OnLoad(UiWindow window)
+{
+    Button save = GetControl&lt;Button&gt;("save");
+    save.Click += (_, _) =&gt; Save(GetControl&lt;TextBox&gt;("name").Text);
+}</code></pre>
+
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
     <thead>
@@ -408,33 +488,9 @@
       </tr>
     </tbody>
   </table>
-  <a id="Gubb_Hosting_UiForm_GetMenuOpeningResolver_" data-uid="Gubb.Hosting.UiForm.GetMenuOpeningResolver*"></a>
-  <h4 id="Gubb_Hosting_UiForm_GetMenuOpeningResolver" data-uid="Gubb.Hosting.UiForm.GetMenuOpeningResolver">GetMenuOpeningResolver()</h4>
-  <div class="markdown level1 summary"><p>Resolves command presentation and actions once for each authored root menu opening.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">protected virtual Func&lt;UiWindow, string, IReadOnlyDictionary&lt;string, UiResolvedMenuCommand&gt;?&gt;? GetMenuOpeningResolver()</code></pre>
-  </div>
-  <h5 class="returns">Returns</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Description</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-3">Func</a>&lt;<a class="xref" href="Gubb.Hosting.UiWindow.html">UiWindow</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="Gubb.Hosting.UiResolvedMenuCommand.html">UiResolvedMenuCommand</a>&gt;&gt;</td>
-        <td></td>
-      </tr>
-    </tbody>
-  </table>
   <a id="Gubb_Hosting_UiForm_OnLoad_" data-uid="Gubb.Hosting.UiForm.OnLoad*"></a>
   <h4 id="Gubb_Hosting_UiForm_OnLoad_Gubb_Hosting_UiWindow_" data-uid="Gubb.Hosting.UiForm.OnLoad(Gubb.Hosting.UiWindow)">OnLoad(UiWindow)</h4>
-  <div class="markdown level1 summary"><p>Runs on the window owner thread after the compiled controls and authored menu are connected, before authored initial focus is applied.</p>
+  <div class="markdown level1 summary"><p>Runs on the window owner thread after the form content and any authored menu are connected, before authored initial focus is applied.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>

@@ -68,6 +68,79 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     }
 
     [Test]
+    public void Authored_scrollpanel_horizontal_bar_requires_fixed_height_and_loads_both_axes()
+    {
+        const string html = """
+            <div>
+              <div id="panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="80"
+                   data-gubb-horizontal-scroll-bar="true">
+                <div id="content" style="width: 600px; height: 240px"></div>
+              </div>
+            </div>
+            """;
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
+        CompiledNodeDefinition definition = Node(compiled, "panel");
+        Assert.That(definition.Properties.Select(property => property.Key), Is.EquivalentTo(new[] { "viewport-height", "horizontal-scroll-bar" }));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+        ScrollPanel panel = prepared.Instance.Find<ScrollPanel>("panel")!;
+        Assert.That(panel.HorizontalScrollBar, Is.Not.Null);
+
+        CompiledUiDescription derivedDescription = RoundTrip(HtmlUiCompiler.Compile(html));
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<DerivedScrollPanel>("scrollpanel", construction => new DerivedScrollPanel(construction));
+        using PreparedUi derived = CompiledUiLoader.Prepare(derivedDescription, registry: registry);
+        Assert.That(derived.Instance.Find<DerivedScrollPanel>("panel")!.HorizontalScrollBar, Is.Not.Null);
+    }
+
+    [Test]
+    public void Authored_scrollpanel_horizontal_option_keeps_false_and_rejects_invalid_combinations()
+    {
+        CompiledUiDescription vertical = HtmlUiCompiler.Compile("""
+            <div><div id="panel" data-gubb-scrollpanel="true" data-gubb-horizontal-scroll-bar="false">
+              <div></div>
+            </div></div>
+            """);
+        Assert.That(Node(vertical, "panel").Properties, Is.Empty);
+
+        HtmlCompilationException missingHeight = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile("""
+            <div><div id="panel" data-gubb-scrollpanel="true" data-gubb-horizontal-scroll-bar="true"></div></div>
+            """))!;
+        Assert.That(missingHeight.Message, Does.Contain("finite positive data-gubb-viewport-height"));
+
+        HtmlCompilationException invalidBoolean = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile("""
+            <div><div id="panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="80"
+              data-gubb-horizontal-scroll-bar="yes"></div></div>
+            """))!;
+        Assert.That(invalidBoolean.Message, Does.Contain("must be exactly \"true\" or \"false\""));
+
+        CompiledUiDescription duplicateKey = new(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("scrollpanel", id: "panel", tag: "div",
+                properties:
+                [
+                    new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(true)),
+                    new CompiledPropertyValue("viewport-height", CompiledValue.From(80d)),
+                    new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(true))
+                ])
+        ]);
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, duplicateKey));
+
+        CompiledUiDescription invalidBinary = new(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("scrollpanel", id: "panel", tag: "div",
+                properties: [new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(true))])
+        ]);
+        Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, invalidBinary));
+    }
+
+    private sealed class DerivedScrollPanel(CompiledControlConstruction construction) : ScrollPanel(construction)
+    {
+    }
+
+    [Test]
     public void AuthoredCalendarLoadsASelectedDateOutsideItsDisplayedMonth()
     {
         const string html = """
@@ -158,7 +231,9 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     }
 
     [Test]
-    public void Compiled_component_unknown_parameter_round_trips_but_fails_before_factory_invocation()
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Compiled_component_unknown_parameter_names_its_reference_and_fails_before_factory_invocation(bool includeSourceMap)
     {
         const string key = "sample.caption";
         const string source = """
@@ -179,12 +254,113 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         var registration = new CompiledComponentRegistration(key,
             new Dictionary<string, string>(StringComparer.Ordinal) { ["caption"] = "Default" },
             _ => { factoryCalls++; return CreateComponentRoot(); });
-        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source));
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source, "component-parameters.html", includeSourceMap));
         var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(registration);
         InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(decoded, registry: registry))!;
 
         Assert.That(error.Message, Does.Contain("undeclared"));
+        Assert.That(error.Message, Does.Contain(key));
+        Assert.That(error.Message, Does.Contain("invalid-second"));
+        Assert.That(error.Message, Does.Contain("node 2"));
+        Assert.That(error.Message, Does.Contain(includeSourceMap ? "component-parameters.html(" : "node 2"));
         Assert.That(factoryCalls, Is.Zero);
+    }
+
+    [Test]
+    public void Compiled_component_missing_registration_names_its_reference_before_any_factory_runs()
+    {
+        const string source = "<div><div id=\"first\" data-gubb-component=\"sample.caption\"></div><div id=\"missing\" data-gubb-component=\"sample.unknown\"></div></div>";
+        int factoryCalls = 0;
+        var registration = new CompiledComponentRegistration("sample.caption", () =>
+        {
+            factoryCalls++;
+            return new UiElement();
+        });
+        var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(registration);
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source, "component-registration.html"));
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(decoded, registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("sample.unknown"));
+        Assert.That(error.Message, Does.Contain("missing"));
+        Assert.That(error.Message, Does.Contain("component-registration.html("));
+        Assert.That(factoryCalls, Is.Zero);
+    }
+
+    [Test]
+    public void Compiled_component_rejected_factory_result_names_its_reference()
+    {
+        UiElement? returned = null;
+        Label? privateChild = null;
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(
+            "<div><div id=\"invalid-return\" data-gubb-component=\"sample.caption\"></div></div>",
+            "component-return.html"));
+        var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(
+            new CompiledComponentRegistration("sample.caption", () =>
+            {
+                returned = new UiElement();
+                privateChild = new Label { Id = "leaked-id" };
+                returned.AddChild(privateChild);
+                return returned;
+            }));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(decoded, registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("sample.caption"));
+        Assert.That(error.Message, Does.Contain("invalid-return"));
+        Assert.That(error.Message, Does.Contain("node 1"));
+        Assert.That(error.Message, Does.Contain("component-return.html("));
+        Assert.That(returned!.IsDisposed, Is.True);
+        Assert.That(privateChild!.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Compiled_component_null_factory_result_names_its_reference()
+    {
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(
+            "<div><div id=\"null-return\" data-gubb-component=\"sample.caption\"></div></div>",
+            "component-null.html"));
+        var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(
+            new CompiledComponentRegistration("sample.caption", static () => null!));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(decoded, registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("sample.caption"));
+        Assert.That(error.Message, Does.Contain("null-return"));
+        Assert.That(error.Message, Does.Contain("node 1"));
+        Assert.That(error.Message, Does.Contain("component-null.html("));
+        Assert.That(error.Message, Does.Contain("factory returned null"));
+    }
+
+    [Test]
+    public void Compiled_component_uses_the_registry_supplied_for_preparation()
+    {
+        const string key = "sample.caption";
+        const string source = "<div><div id=\"caption\" data-gubb-component=\"sample.caption\"></div></div>";
+        static CompiledComponentRegistration Registration(string value) => new(key,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["caption"] = value }, parameters =>
+            {
+                var root = new UiElement();
+                var scope = new UiInstance();
+                scope.AddChild(new Label { Id = "value", Text = parameters["caption"] });
+                root.AddChild(scope);
+                return root;
+            });
+
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source);
+        var readRegistry = CompiledUiRegistry.CreateDefault().RegisterComponent(Registration("read"));
+        using var bytes = new MemoryStream();
+        CompiledUiCodec.Write(bytes, compiled, readRegistry);
+        bytes.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(bytes, readRegistry);
+
+        var prepareRegistry = CompiledUiRegistry.CreateDefault().RegisterComponent(Registration("prepared"));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded, registry: prepareRegistry);
+
+        UiElement component = prepared.Instance.Find<UiElement>("caption")!;
+        Assert.That(component.Children.OfType<UiInstance>().Single().Find<Label>("value")!.Text, Is.EqualTo("prepared"));
     }
 
     [Test]

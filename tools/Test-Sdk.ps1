@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string] $SdkZip,
     [Parameter()][string] $Version,
-    [Parameter()][string] $Commit
+    [Parameter()][string] $Commit,
+    [Parameter()][switch] $BuildOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -182,6 +183,12 @@ try {
 
     if ($embeddedHash -cne (Get-GubbNuGetSha256 $forms[0].FullName)) {
         throw 'Compiled and embedded starter form bytes differ.'
+    }
+
+    if ($BuildOnly) {
+        Write-Output 'Skipped native starter launch because build-only verification was requested.'
+        Write-Output "Verified $platform starter from $([IO.Path]::GetFileName($zipPath)) ($Version, $Commit)."
+        return
     }
 
     $waylandSocket = $null

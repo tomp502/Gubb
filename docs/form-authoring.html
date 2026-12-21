@@ -16,13 +16,14 @@
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
       <a href="index.html">Docs home</a>
+      <a href="samples.html">Samples</a>
       <a href="api/index.html">API reference</a>
       <details class="guide-menu" open>
         <summary>Guides</summary>
         <details class="guide-group" open>
           <summary>Get started</summary>
           <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html" aria-current="page">Three ways to build a form</a>
+          <a href="form-authoring.html" aria-current="page">Choose how to build a form</a>
           <a href="layout.html">Let the form resize</a>
           <a href="settings-form.html">Settings form</a>
           <a href="calculator.html">Calculator</a>
@@ -156,6 +157,14 @@ internal static class CounterLogic
   <pre><code class="language-css">.counter-mixed .counter-increment { width: 150px !important; }</code></pre>
   <p>Both HTML <code>onclick</code> and XAML Button <code>Click</code> can name a handler supplied by the form. Here <code>Connect</code> already subscribes in C#, so leave those attributes out to avoid a second invocation. See <a href="events.html">events</a> for named handlers.</p>
   <p class="note-box"><strong>N.B.</strong> Gubb XAML supports View, Panel, Label and Button. It has no general WPF templates or binding expressions. For form fields, use HTML or C#.</p>
+</section>
+
+<section aria-labelledby="qt">
+  <h2 id="qt">Compile a Qt Designer form</h2>
+  <p>The Qt route accepts a small Qt Widgets Designer <code>.ui</code> subset. The included <code>Gubb.Qt.Compiler</code> converts it to a compiled Gubb form during the project build; the running app uses Gubb controls and has no Qt runtime dependency. Qt Designer is optional: it is one way to edit the source file, not a dependency of the generated application.</p>
+  <p>The source-checkout <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Qt/Gubb.Calculator.Qt.csproj">Calculator Qt project</a> builds the compiler as a build tool. On Windows the app can use GDI or Vulkan; on Wayland it uses Vulkan. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.ui">calculator.ui</a> source is shared with that project:</p>
+  <pre><code class="language-powershell">dotnet build samples/Calculator.Qt/Gubb.Calculator.Qt.csproj -c Release</code></pre>
+  <p>The public 0.8.1 SDK ZIP does not include <code>Gubb.Qt.Compiler</code>, so use the checkout project for this route. For other current examples, see the <a href="samples.html">sample catalogue</a>. The Qt compiler supports only its documented subset; it does not load arbitrary Qt widgets or require an installed Qt runtime.</p>
 </section>
 
 <section aria-labelledby="compiled">

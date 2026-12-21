@@ -84,6 +84,41 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Hosted_component_factory_exception_keeps_its_original_message_and_identity()
+    {
+        Type formType = CompileHostedFormFixture(componentFailure: true);
+        var form = (UiForm)Activator.CreateInstance(formType, "valid", null, null, null, null, true)!;
+        Exception primary = (Exception)formType.GetProperty("ComponentFactoryError")!.GetValue(form)!;
+        MethodInfo prepare = typeof(UiForm).GetMethod("PrepareContent", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        TargetInvocationException invocation = Assert.Throws<TargetInvocationException>(() => prepare.Invoke(form, null))!;
+        UiRoot root = (UiRoot)typeof(UiForm).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        root.Dispose();
+
+        Assert.That(invocation.InnerException, Is.SameAs(primary));
+        Assert.That(invocation.InnerException!.Message, Is.EqualTo("Application component key was rejected by its own policy."));
+    }
+
+    [Test]
+    public void Hosted_component_error_names_its_form_resource_reference_and_source()
+    {
+        Type formType = CompileHostedFormFixture(missingComponentRegistration: true);
+        var form = (UiForm)Activator.CreateInstance(formType, "valid", null, null, null, null, false)!;
+        MethodInfo prepare = typeof(UiForm).GetMethod("PrepareContent", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        TargetInvocationException invocation = Assert.Throws<TargetInvocationException>(() => prepare.Invoke(form, null))!;
+        UiRoot root = (UiRoot)typeof(UiForm).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        root.Dispose();
+
+        InvalidDataException error = (InvalidDataException)invocation.InnerException!;
+        Assert.That(error.Message, Does.Contain("Form 'FixtureForm' resource 'FormLifetime.Form.gubb'"));
+        Assert.That(error.Message, Does.Contain("sample.failure"));
+        Assert.That(error.Message, Does.Contain("failed-reference"));
+        Assert.That(error.Message, Does.Contain("node 1"));
+        Assert.That(error.Message, Does.Contain("FormLifetimeFixture.html("));
+    }
+
+    [Test]
     public void Authored_form_button_roles_register_enter_and_escape_before_on_load()
     {
         object form = Activator.CreateInstance(AuthoredRoleFormFixture.Value, "compiled-roles", null, null, null, null)!;
@@ -728,8 +763,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     [Test]
     public void Authored_menu_resolves_one_pruned_snapshot_and_captures_its_actions_per_opening()
     {
-        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
-        SetProperty(fixture, "UseResolver", true);
+        object fixture = CreateResolvedInteractionFormFixture();
         int oldTarget = 0;
         int currentTarget = 0;
         int capturedTarget = currentTarget;
@@ -782,8 +816,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     [Test]
     public void Authored_menu_resolver_null_uses_the_legacy_map_and_invalid_root_keys_are_rejected()
     {
-        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
-        SetProperty(fixture, "UseResolver", true);
+        object fixture = CreateResolvedInteractionFormFixture();
         SetProperty(fixture, "ReturnNullResolverSnapshot", true);
         int legacyActions = 0;
         SetFixtureAction((UiForm)fixture, "FileAction", () => legacyActions++);
@@ -797,8 +830,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(legacyActions, Is.EqualTo(1), "A null opening result uses the copied legacy command map.");
         });
 
-        object invalidFixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
-        SetProperty(invalidFixture, "UseResolver", true);
+        object invalidFixture = CreateResolvedInteractionFormFixture();
         SetProperty(invalidFixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
         {
             ["file.open"] = new(_ => { }),
@@ -839,8 +871,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     [Test]
     public void Authored_menu_resolver_focus_change_cancels_the_opening()
     {
-        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
-        SetProperty(fixture, "UseResolver", true);
+        object fixture = CreateResolvedInteractionFormFixture();
         SetProperty(fixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
         {
             ["file.open"] = new(_ => { }),
@@ -867,8 +898,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     [Test]
     public void Authored_menu_resolver_cannot_retire_a_callback_created_registration_successor()
     {
-        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
-        SetProperty(fixture, "UseResolver", true);
+        object fixture = CreateResolvedInteractionFormFixture();
         SetProperty(fixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
         {
             ["file.open"] = new(_ => { }),
@@ -909,8 +939,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
     private static Exception? OpenResolverSnapshot(IReadOnlyDictionary<string, UiResolvedMenuCommand> snapshot)
     {
-        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
-        SetProperty(fixture, "UseResolver", true);
+        object fixture = CreateResolvedInteractionFormFixture();
         SetProperty(fixture, "ResolverSnapshot", snapshot);
         return Assert.Catch<Exception>(() => RunActualForm((UiForm)fixture, window =>
         {
@@ -3735,9 +3764,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
 
 
-    [TestCase("invalid")]
     [TestCase("missing")]
-    public void Invalid_or_missing_compiled_event_handler_fails_before_form_load(string mode)
+    public void Missing_compiled_event_handler_fails_before_form_load(string mode)
     {
         Type formType = HostedFormFixture.Value;
         object form = Activator.CreateInstance(formType, mode, null, null, null, null)!;
@@ -3748,6 +3776,23 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Assert.That(error.Message, Is.Not.Empty);
         Assert.That(ReadFixtureInt(form, "HandlerMapCalls"), Is.EqualTo(1));
         Assert.That(ReadFixtureInt(form, "LoadCalls"), Is.Zero);
+    }
+
+    [Test]
+    public void Hosted_form_ignores_unused_invalid_and_null_handler_entries()
+    {
+        Type formType = HostedFormFixture.Value;
+        object form = Activator.CreateInstance(formType, "unused-invalid", null, null, null, null)!;
+        MethodInfo prepare = typeof(UiForm).GetMethod("PrepareContent", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        UiRoot? root = null;
+        try
+        {
+            prepare.Invoke(form, null);
+            root = (UiRoot)typeof(UiForm).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            Assert.That(ReadFixtureInt(form, "HandlerMapCalls"), Is.EqualTo(1));
+            Assert.That(root.Children.OfType<UiInstance>().Count(), Is.EqualTo(1));
+        }
+        finally { root?.Dispose(); }
     }
 
     [Test]
@@ -3816,6 +3861,94 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Assert.Throws<InvalidOperationException>(() => InvokeFixtureMethod(form, "OwnResource", afterClose));
         Assert.That(afterClose.DisposeCount, Is.Zero, "A rejected post-close Own does not adopt the resource.");
         Assert.That(beforeRun.DisposeCount, Is.Zero, "A rejected pre-run Own remains caller-owned after the form closes.");
+    }
+
+    [Test]
+    public void Code_built_form_uses_the_normal_window_and_resource_lifetime()
+    {
+        int factoryCalls = 0;
+        var instance = new UiInstance { Tag = "div" };
+        var button = new Button("Save") { Id = "save" };
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        instance.AddChild(button);
+        var owned = new BorrowedProbe();
+        RgbColor firstColour = new(20, 40, 60);
+        RgbColor lastColour = new(160, 180, 200);
+        StyleSheet[] sheets =
+        [
+            new([new StyleRule("#save", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(firstColour)))]),
+            new([new StyleRule("#save", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(lastColour)))])
+        ];
+        var form = new CodeBuiltFixtureForm(() =>
+        {
+            factoryCalls++;
+            return instance;
+        }, owned, sheets);
+        sheets[1] = sheets[0];
+
+        RunActualForm(form, window =>
+        {
+            Assert.That(window.Content.Root.Children.OfType<UiInstance>().Single(), Is.SameAs(instance));
+            Assert.That(form.LoadedButton, Is.SameAs(button));
+            Assert.That(button.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour), Is.True);
+            Assert.That(colour.Value, Is.EqualTo(lastColour));
+            Assert.That(factoryCalls, Is.EqualTo(1));
+            Assert.That(owned.DisposeCount, Is.Zero);
+            Close(window);
+        });
+
+        Assert.That(factoryCalls, Is.EqualTo(1));
+        Assert.That(owned.DisposeCount, Is.EqualTo(1));
+        Assert.That(instance.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Code_built_form_rejects_a_factory_failure_and_an_instance_owned_by_another_root()
+    {
+        var factoryFailure = new InvalidOperationException("Code form factory sentinel.");
+        var factoryForm = new CodeBuiltFixtureForm(() => throw factoryFailure, new BorrowedProbe());
+        Exception observed = Assert.Catch<Exception>(() => RunActualForm(factoryForm, _ =>
+            Assert.Fail("OnLoad must not run when code-built content creation fails.")))!;
+        Assert.That(ContainsExceptionIdentity(observed, factoryFailure), Is.True);
+        Assert.Throws<InvalidOperationException>(() => RunActualForm(
+            new CodeBuiltFixtureForm(() => null!, new BorrowedProbe()), _ =>
+                Assert.Fail("OnLoad must not run when the factory returns null.")));
+
+        var disposedInstance = new UiInstance();
+        disposedInstance.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => RunActualForm(
+            new CodeBuiltFixtureForm(() => disposedInstance, new BorrowedProbe()), _ =>
+                Assert.Fail("OnLoad must not run for a disposed instance.")));
+
+        var parent = new UiElement();
+        var parentedInstance = new UiInstance();
+        parent.AddChild(parentedInstance);
+        Assert.Throws<InvalidOperationException>(() => RunActualForm(
+            new CodeBuiltFixtureForm(() => parentedInstance, new BorrowedProbe()), _ =>
+                Assert.Fail("OnLoad must not run for a parented instance.")));
+        Assert.That(parentedInstance.IsDisposed, Is.False);
+        Assert.That(parentedInstance.Parent, Is.SameAs(parent));
+
+        using var foreignRoot = new UiRoot();
+        foreignRoot.AttachWithChangeDetails(static (_, _) => { });
+        try
+        {
+            var foreignInstance = new UiInstance();
+            foreignInstance.AddChild(new Button("Foreign") { Id = "save" });
+            foreignRoot.AddChild(foreignInstance);
+            var ownedFormResource = new BorrowedProbe();
+            var attachedForm = new CodeBuiltFixtureForm(() => foreignInstance, ownedFormResource);
+
+            Assert.Throws<InvalidOperationException>(() => RunActualForm(attachedForm, _ =>
+                Assert.Fail("OnLoad must not run for an instance owned by another root.")));
+
+            Assert.That(foreignInstance.IsDisposed, Is.False);
+            Assert.That(foreignInstance.Parent, Is.SameAs(foreignRoot));
+            Assert.That(ownedFormResource.DisposeCount, Is.Zero);
+        }
+        finally { foreignRoot.Detach(); }
     }
 
     [Test]
@@ -6463,6 +6596,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
     private static UiForm CreateInteractionFormFixture() =>
         (UiForm)Activator.CreateInstance(InteractionFormFixture.Value)!;
 
+    private static UiForm CreateResolvedInteractionFormFixture() =>
+        (UiForm)Activator.CreateInstance(ResolvedInteractionFormFixture.Value, new object?[] { false, true })!;
+
     private static Type CompileInteractionFormFixture(bool extendedResolverMenu = false)
     {
         string html = extendedResolverMenu ? """
@@ -6525,7 +6661,6 @@ public sealed class ShippingBillingBindingAcceptanceTests
             public sealed class FixtureForm : UiForm
             {
                 private readonly bool _omitEditCommand;
-                public bool UseResolver { get; set; }
                 public bool ReturnNullResolverSnapshot { get; set; }
                 public Action<UiWindow>? ResolverAction { get; set; }
                 public int ResolverCalls { get; private set; }
@@ -6536,8 +6671,12 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 public int MenuCommandMapCalls { get; private set; }
                 public int OnLoadCalls { get; private set; }
                 public FixtureForm() : this(false) { }
-                public FixtureForm(bool omitEditCommand) : base("HostedInteraction.Form.gubb", new UiWindowOptions("Hosted interaction", 320, 200)) =>
+                public FixtureForm(bool omitEditCommand) : this(omitEditCommand, false) { }
+                public FixtureForm(bool omitEditCommand, bool useResolver) : base("HostedInteraction.Form.gubb", new UiWindowOptions("Hosted interaction", 320, 200))
+                {
                     _omitEditCommand = omitEditCommand;
+                    if (useResolver) MenuOpeningResolver = ResolveMenu;
+                }
                 protected override IReadOnlyDictionary<string, UiMenuCommand> GetMenuCommands()
                 {
                     MenuCommandMapCalls++;
@@ -6550,8 +6689,6 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     if (_omitEditCommand) commands.Remove("edit.copy");
                     return commands;
                 }
-                protected override Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? GetMenuOpeningResolver() =>
-                    UseResolver ? ResolveMenu : null;
                 private IReadOnlyDictionary<string, UiResolvedMenuCommand>? ResolveMenu(UiWindow window, string rootId)
                 {
                     ResolverCalls++;
@@ -6585,15 +6722,19 @@ public sealed class ShippingBillingBindingAcceptanceTests
         return Assembly.Load(image.ToArray()).GetType("HostedInteractionFixture.FixtureForm", throwOnError: true)!;
     }
 
-    private static Type CompileHostedFormFixture(bool authoredRoles = false)
+    private static Type CompileHostedFormFixture(bool authoredRoles = false, bool componentFailure = false,
+        bool missingComponentRegistration = false)
     {
         string defaultRole = authoredRoles ? " data-gubb-default=\"true\"" : string.Empty;
         string cancelRole = authoredRoles ? " data-gubb-cancel=\"true\"" : string.Empty;
-        string html = $"<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" onclick=\"button-action\">Button</button><span id=\"link\" data-gubb-linklabel=\"true\" onclick=\"link-action\">Link</span><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label><input id=\"draft\" type=\"text\" value=\"original\"><div id=\"owner-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\" style=\"display: none; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0\"><option>Alpha</option></div><button id=\"default-action\"{defaultRole} style=\"display: none\">Default</button><button id=\"cancel-action\"{cancelRole} style=\"display: none\">Cancel</button></div>";
+        string html = componentFailure || missingComponentRegistration
+            ? "<div><div id=\"failed-reference\" data-gubb-component=\"sample.failure\"></div></div>"
+            : $"<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" onclick=\"button-action\">Button</button><span id=\"link\" data-gubb-linklabel=\"true\" onclick=\"link-action\">Link</span><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label><input id=\"draft\" type=\"text\" value=\"original\"><div id=\"owner-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\" style=\"display: none; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0\"><option>Alpha</option></div><button id=\"default-action\"{defaultRole} style=\"display: none\">Default</button><button id=\"cancel-action\"{cancelRole} style=\"display: none\">Cancel</button></div>";
         const string source = """
             using System;
             using System.Collections.Generic;
             using System.ComponentModel;
+            using Gubb.Compilation;
             using Gubb.Controls;
             using Gubb.Hosting;
             using Gubb.Layout;
@@ -6606,6 +6747,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 private readonly Exception? _loadFailure;
                 private readonly Exception? _cleanupFailure;
                 private readonly object? _borrowed;
+                private readonly bool _componentFailure;
+                public Exception ComponentFactoryError { get; } = new System.IO.InvalidDataException("Application component key was rejected by its own policy.");
                 public int HandlerMapCalls { get; private set; }
                 public int LoadCalls { get; private set; }
                 public int DirectButtonCalls { get; private set; }
@@ -6625,13 +6768,25 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 public bool AcceptFromButton() => RequestAccept();
                 public bool CancelFromButton() => RequestCancel();
                 public FixtureForm(string mode, List<string>? log, Exception? loadFailure, Exception? cleanupFailure, object? borrowed)
+                    : this(mode, log, loadFailure, cleanupFailure, borrowed, false) { }
+                public FixtureForm(string mode, List<string>? log, Exception? loadFailure, Exception? cleanupFailure, object? borrowed, bool componentFailure)
                     : base("FormLifetime.Form.gubb", new UiWindowOptions("Form lifetime", 320, 200,
                         Frame: mode == "native-theme" ? UiFrameMode.Native : UiFrameMode.GubbDrawn))
-                { _mode = mode; _log = log; _loadFailure = loadFailure; _cleanupFailure = cleanupFailure; _borrowed = borrowed; }
+                { _mode = mode; _log = log; _loadFailure = loadFailure; _cleanupFailure = cleanupFailure; _borrowed = borrowed; _componentFailure = componentFailure; }
+                protected override IReadOnlyList<CompiledComponentRegistration> GetCompiledComponents() =>
+                    _componentFailure
+                        ? new[] { new CompiledComponentRegistration("sample.failure", () => throw ComponentFactoryError) }
+                        : Array.Empty<CompiledComponentRegistration>();
                 protected override IReadOnlyDictionary<string, EventHandler> GetEventHandlers()
                 {
                     HandlerMapCalls++;
-                    if (_mode == "invalid") return new Dictionary<string, EventHandler> { ["bad\rkey"] = (_, _) => { } };
+                    if (_mode == "unused-invalid") return new Dictionary<string, EventHandler>
+                    {
+                        ["bad\rkey"] = (_, _) => { },
+                        ["unused-null"] = null!,
+                        ["button-action"] = (_, _) => ButtonAction(),
+                        ["link-action"] = (_, _) => LinkAction()
+                    };
                     if (_mode == "missing") return new Dictionary<string, EventHandler> { ["button-action"] = (_, _) => ButtonAction() };
                     return new Dictionary<string, EventHandler>
                     {
@@ -6705,7 +6860,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         byte[] resourceBytes = encoded.ToArray();
         string[] paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Concat([typeof(UiForm).Assembly.Location, typeof(UiInstance).Assembly.Location,
-                typeof(HtmlUiCompiler).Assembly.Location, typeof(LinkLabel).Assembly.Location])
+                typeof(HtmlUiCompiler).Assembly.Location, typeof(LinkLabel).Assembly.Location,
+                typeof(CompiledComponentRegistration).Assembly.Location])
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         MetadataReference[] references = paths.Select(path => MetadataReference.CreateFromFile(path)).ToArray();
         CSharpCompilation compilation = CSharpCompilation.Create("FormLifetimeFixture_" + Guid.NewGuid().ToString("N"),
@@ -6784,6 +6940,23 @@ public sealed class ShippingBillingBindingAcceptanceTests
         else if (exception.InnerException is { } inner)
         {
             foreach (Exception nested in EnumerateExceptions(inner)) yield return nested;
+        }
+    }
+
+    private sealed class CodeBuiltFixtureForm : UiForm
+    {
+        private readonly IDisposable _ownedResource;
+        public Button? LoadedButton { get; private set; }
+
+        internal CodeBuiltFixtureForm(Func<UiInstance> createContent, IDisposable ownedResource,
+            params StyleSheet[] styleSheets)
+            : base(new UiWindowOptions("Code-built form", 320, 200), createContent, styleSheets) =>
+            _ownedResource = ownedResource;
+
+        protected override void OnLoad(UiWindow window)
+        {
+            LoadedButton = GetControl<Button>("save");
+            Own(_ownedResource);
         }
     }
 

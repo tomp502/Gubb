@@ -42,8 +42,9 @@ internal sealed class AuthoredMenuModel
         {
             using JsonDocument document = JsonDocument.Parse(json);
             JsonElement root = document.RootElement;
-            RequireObject(root, "Authored menu metadata must be an object.");
-            if (root.EnumerateObject().Count() != 3 || !root.TryGetProperty("headers", out JsonElement headers) || headers.ValueKind != JsonValueKind.Array)
+            RequireExactProperties(root, "barLabel", "barLabelledBy", "headers");
+            JsonElement headers = root.GetProperty("headers");
+            if (headers.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("Authored menu metadata must contain bar labels and a headers array.");
             var parsed = new List<AuthoredMenuHeader>();
             foreach (JsonElement header in headers.EnumerateArray())
@@ -54,10 +55,7 @@ internal sealed class AuthoredMenuModel
                 parsed.Add(new AuthoredMenuHeader(ReadString(header, "id"), ReadString(header, "label"), items.EnumerateArray().Select(item => ParseItem(item)).ToArray(),
                     ReadOptionalString(header, "popupLabel"), ReadBoolean(header, "popupHidden")));
             }
-            var result = new AuthoredMenuModel(parsed, ReadOptionalString(root, "barLabel"), ReadOptionalString(root, "barLabelledBy"));
-            if (!string.Equals(result.ToCanonicalJson(), json, StringComparison.Ordinal))
-                throw new InvalidDataException("Authored menu metadata must use its canonical JSON encoding.");
-            return result;
+            return new AuthoredMenuModel(parsed, ReadOptionalString(root, "barLabel"), ReadOptionalString(root, "barLabelledBy"));
         }
         catch (JsonException error) { throw new InvalidDataException("Authored menu metadata is malformed JSON.", error); }
     }

@@ -17,13 +17,14 @@
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
       <a href="index.html">Docs home</a>
+      <a href="samples.html">Samples</a>
       <a href="api/index.html">API reference</a>
       <details class="guide-menu" open>
         <summary>Guides</summary>
         <details class="guide-group" open>
           <summary>Get started</summary>
           <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="form-authoring.html">Choose how to build a form</a>
           <a href="layout.html">Let the form resize</a>
           <a href="settings-form.html">Settings form</a>
           <a href="calculator.html">Calculator</a>
@@ -125,6 +126,7 @@
 <p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj">Counter project</a> imports <code>samples/Shared/Gubb.SourceForms.targets</code> and uses <code>GubbStarterForm</code> for its shared HTML and XAML files. Leave its source references in place. From the repository root:</p>
 <pre><code class="language-powershell">dotnet publish samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj -c Release -r win-x64 --self-contained true -o ./out/counter
 ./out/counter/Gubb.Counter.Win32.exe --renderer gdi</code></pre>
+<p>HTML and supported XAML are compiled to Gubb form resources as part of the project build. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Qt/Gubb.Calculator.Qt.csproj">Calculator Qt project</a> adds the separately built <code>Gubb.Qt.Compiler</code> for Qt Designer <code>.ui</code> input. The running application still uses Gubb controls and needs no Qt runtime; Qt Designer is optional source-editing software. The released 0.8.1 SDK ZIP does not include the Qt compiler, so use the source-checkout project for this example. See the <a href="samples.html">sample catalogue</a> for other project routes and <a href="form-authoring.html#qt">how the Qt form is built</a> for the authoring distinction.</p>
 <p><a href="binding.html">Shipping and billing</a> uses source references by default. Its optional <code>GubbUsePackages=true</code> route switches to the platform package and <code>GubbForm</code>. Keep the compiler and runtime together when upgrading. A <a href="compiled-format.html">compiled form</a> stores control definitions and rules, but receives model objects and handlers from C# at run time.</p>
 <h2>Distribution and notices</h2>
 <p>Gubb’s original work is licensed under GNU GPL version 3 only. GPLv3 permits commercial use under its terms. For proprietary/closed-source distribution under non-GPL terms, a separate commercial licence can be agreed in writing with Gubb’s copyright holders. Bundled third-party code, data and fonts retain their own licences and notices. When redistributing, include the project licence and preserve applicable third-party notice files. Consult <code>LICENSE</code> and <code>THIRD-PARTY-NOTICES.txt</code>; this summary is not a replacement for those files. The project is under construction and makes no API or binary compatibility guarantee.</p>

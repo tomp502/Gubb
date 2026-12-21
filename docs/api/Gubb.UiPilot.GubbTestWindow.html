@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -352,6 +353,47 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_UiPilot_GubbTestWindow_ListBox_" data-uid="Gubb.UiPilot.GubbTestWindow.ListBox*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestWindow_ListBox_System_String_" data-uid="Gubb.UiPilot.GubbTestWindow.ListBox(System.String)">ListBox(string)</h4>
+  <div class="markdown level1 summary"><p>Creates typed occurrence access for one ListBox in the ordinary window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestListBox ListBox(string id)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">id</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestListBox.html">GubbTestListBox</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_UiPilot_GubbTestWindow_PressAsync_" data-uid="Gubb.UiPilot.GubbTestWindow.PressAsync*"></a>
   <h4 id="Gubb_UiPilot_GubbTestWindow_PressAsync_Gubb_UiPilot_GubbTestKey_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestWindow.PressAsync(Gubb.UiPilot.GubbTestKey,System.Threading.CancellationToken)">PressAsync(GubbTestKey, CancellationToken)</h4>
   <div class="markdown level1 summary"><p>Sends one supported key to the current keyboard target in this window.</p>
@@ -456,7 +498,7 @@
 </div>
   <a id="Gubb_UiPilot_GubbTestWindow_ReadGeometryAsync_" data-uid="Gubb.UiPilot.GubbTestWindow.ReadGeometryAsync*"></a>
   <h4 id="Gubb_UiPilot_GubbTestWindow_ReadGeometryAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestWindow.ReadGeometryAsync(System.Threading.CancellationToken)">ReadGeometryAsync(CancellationToken)</h4>
-  <div class="markdown level1 summary"><p>Reads committed client geometry and verifies it against the exact Win32 window.</p>
+  <div class="markdown level1 summary"><p>Reads committed client geometry and verifies it against the selected native window.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -498,7 +540,7 @@
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestWindow_ReadGeometryAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process.</p>
+  <div class="markdown level1 remarks"><p>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Win32 geometry is checked against the current HWND and process; Wayland geometry is checked against the authenticated surface and application window.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -511,7 +553,7 @@
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.notsupportedexception">NotSupportedException</a></td>
-        <td><p>The selected test host does not expose Win32 window geometry.</p>
+        <td><p>The selected test host does not expose native window geometry.</p>
 </td>
       </tr>
     </tbody>
@@ -556,6 +598,57 @@
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestMenuSnapshot.html">GubbTestMenuSnapshot</a>&gt;</td>
         <td><p>The current menu rows and state, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when no menu is registered.</p>
 </td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestWindow_ReadScopedLabelAsync_" data-uid="Gubb.UiPilot.GubbTestWindow.ReadScopedLabelAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestWindow_ReadScopedLabelAsync_System_String_System_String_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestWindow.ReadScopedLabelAsync(System.String,System.String,System.Threading.CancellationToken)">ReadScopedLabelAsync(string, string, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads a Label through one container's sole direct card UiInstance.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestScopedLabelState?&gt; ReadScopedLabelAsync(string scopeHostId, string labelId, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">scopeHostId</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">labelId</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestScopedLabelState.html">GubbTestScopedLabelState</a>&gt;</td>
+        <td></td>
       </tr>
     </tbody>
   </table>

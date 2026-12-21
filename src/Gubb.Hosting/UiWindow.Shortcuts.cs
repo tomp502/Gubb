@@ -102,11 +102,6 @@ public sealed partial class UiWindow
         return true;
     }
 
-    internal IDisposable RegisterCharacterShortcut(char character, Action action)
-    {
-        if (character is < '!' or > '~') throw new ArgumentOutOfRangeException(nameof(character));
-        return RegisterFunctionKey(character, UiKeyModifiers.None, action);
-    }
 
     internal bool DispatchCharacterShortcut(char character, UiKeyModifiers modifiers, bool repeat)
     {

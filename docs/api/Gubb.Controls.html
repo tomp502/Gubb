@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -263,6 +264,9 @@ Classes
       <h4><a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a></h4>
       <section><p>A flat retained list of <a class="xref" href="Gubb.Controls.ListItem.html">ListItem</a> values with single or extended selection.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Controls.ListBoxBinding-1.html">ListBoxBinding&lt;TItem&gt;</a></h4>
+      <section><p>Owns a compiled ListBox template binding and resolves currently published rows to their source items.</p>
+</section>
       <h4><a class="xref" href="Gubb.Controls.ListBoxSelectionChangedEventArgs.html">ListBoxSelectionChangedEventArgs</a></h4>
       <section><p>Immutable old and new selections for a <a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a>.</p>
 </section>
@@ -345,7 +349,7 @@ Classes
       <section><p>A themed scrollbar for one scroll viewport.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.ScrollPanel.html">ScrollPanel</a></h4>
-      <section><p>A fixed-height scroll viewport with permanently reserved scrollbar gutters.</p>
+      <section><p>A scroll viewport with permanently reserved scrollbar gutters.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.Slider.html">Slider</a></h4>
       <section><p>A horizontal integer value control with configurable bounds.</p>
@@ -470,11 +474,17 @@ Structs
       <h4><a class="xref" href="Gubb.Controls.ControlMeasurement.html">ControlMeasurement</a></h4>
       <section><p>Reports the result of the simple single-line control measurement helper.</p>
 </section>
+      <h4><a class="xref" href="Gubb.Controls.ControlNavigationKeyInput.html">ControlNavigationKeyInput</a></h4>
+      <section><p>Captures the logical navigation key and modifier state delivered to a focused control.</p>
+</section>
       <h4><a class="xref" href="Gubb.Controls.ControlPlacement.html">ControlPlacement</a></h4>
       <section><p>Associates a control with its logical layout bounds.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.CustomContentMeasurement.html">CustomContentMeasurement</a></h4>
       <section><p>Intrinsic content dimensions supplied by a custom control to Gubb's layout engine.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomControlPointerPosition.html">CustomControlPointerPosition</a></h4>
+      <section><p>Content-local pointer coordinates and the current custom-control content size.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.LogicalBounds.html">LogicalBounds</a></h4>
       <section><p>A rectangle in Gubb's logical, scale-independent coordinate space.</p>
@@ -493,6 +503,9 @@ Enums
 </section>
       <h4><a class="xref" href="Gubb.Controls.CheckBoxCheckState.html">CheckBoxCheckState</a></h4>
       <section><p>The current state of a <a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ControlNavigationKey.html">ControlNavigationKey</a></h4>
+      <section><p>Identifies a key used to move or choose within a focused control.</p>
 </section>
       <h4><a class="xref" href="Gubb.Controls.CustomContentMeasurementRequest.html">CustomContentMeasurementRequest</a></h4>
       <section><p>Identifies which intrinsic measurement the layout engine is requesting.</p>

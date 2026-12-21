@@ -1317,6 +1317,9 @@ public sealed class StyleResolver
         foreach (var local in element.LocalStyle.Entries)
             AddPropertyCandidate(winners.Typed, local.Key, new Candidate(local.Value, StyleKeyword.Value,
                 new StyleSource(StyleOrigin.Local), 7, default, int.MaxValue, local.Order));
+        if (element.HasBindingVisibilityHide)
+            AddPropertyCandidate(winners.Typed, LayoutProperties.Display, new Candidate(LayoutDisplay.None, StyleKeyword.Value,
+                new StyleSource(StyleOrigin.Local), 8, default, int.MaxValue, int.MaxValue));
         return winners;
     }
 
@@ -1562,15 +1565,18 @@ public sealed class StyleResolver
         {
             if (element.Parent is UiElement parent)
             {
-                IEffectiveStyle? inherited = parentStyle?.Invoke(parent, property);
-                if (inherited is null && parentStyle is null && TryGetUnderlying(parent, property, out IEffectiveStyle stored))
+                IEffectiveStyle? inherited = null;
+                if (parentStyle is not null)
+                    inherited = parentStyle(parent, property);
+                else if (TryGetUnderlying(parent, property, out IEffectiveStyle stored))
                     inherited = stored;
+
                 if (inherited is { } effective)
                     return MakeResetEffective(property, effective.ValueUntyped, new StyleSource(StyleOrigin.Inherited,
                         source.Selector, source.RuleOrder, source.DeclarationOrder, parent), authoredColourReset);
             }
-            return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredColourReset);
         }
+
         return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredColourReset);
     }
 
@@ -1788,27 +1794,58 @@ public sealed class StyleResolver
                 boundaryBeforeNext = false;
                 continue;
             }
-            if (fallbackDepth >= 128 || !TryReadVar(tokens, i, out string name, out int comma, out int close))
-            { output = string.Empty; referenceHeight = 0; reason = fallbackDepth >= 128 ? "CSS variable fallback nesting exceeds the token framing limit." : "A var() argument is malformed."; return false; }
+            if (fallbackDepth >= 128)
+            {
+                output = string.Empty;
+                referenceHeight = 0;
+                reason = "CSS variable fallback nesting exceeds the token framing limit.";
+                return false;
+            }
+
+            if (!TryReadVar(tokens, i, out string name, out int comma, out int close))
+            {
+                output = string.Empty;
+                referenceHeight = 0;
+                reason = "A var() argument is malformed.";
+                return false;
+            }
+
             ComputedCustomValue resolved = resolveCustom(name);
             string replacement;
             int selectedHeight;
             if (resolved.IsValid)
             {
                 selectedHeight = 1 + resolved.ReferenceHeight;
-                if (selectedHeight > 32)
-                { output = string.Empty; referenceHeight = 0; reason = "CSS variable reference depth exceeds 32."; return false; }
                 replacement = resolved.Text;
             }
             else if (comma >= 0)
             {
                 if (!TrySubstitute(new CssTokenView(value.Source, tokens, comma + 1, close), inherited, local, resolveCustom, fallbackDepth + 1, context, budget,
-                    out replacement, out int fallbackHeight, out reason)) { output = string.Empty; referenceHeight = 0; return false; }
+                    out replacement, out int fallbackHeight, out reason))
+                {
+                    output = string.Empty;
+                    referenceHeight = 0;
+                    return false;
+                }
+
                 selectedHeight = 1 + fallbackHeight;
-                if (selectedHeight > 32)
-                { output = string.Empty; referenceHeight = 0; reason = "CSS variable reference depth exceeds 32."; return false; }
             }
-            else { output = string.Empty; referenceHeight = 0; reason = resolved.InvalidReason ?? $"Custom property '{name}' is invalid and has no fallback."; return false; }
+            else
+            {
+                output = string.Empty;
+                referenceHeight = 0;
+                reason = resolved.InvalidReason ?? $"Custom property '{name}' is invalid and has no fallback.";
+                return false;
+            }
+
+            if (selectedHeight > 32)
+            {
+                output = string.Empty;
+                referenceHeight = 0;
+                reason = "CSS variable reference depth exceeds 32.";
+                return false;
+            }
+
             referenceHeight = Math.Max(referenceHeight, selectedHeight);
 
             if (replacement.Length != 0)

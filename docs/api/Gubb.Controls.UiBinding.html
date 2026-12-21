@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -181,7 +182,7 @@
     <pre><code class="lang-csharp hljs">public static class UiBinding</code></pre>
   </div>
   <h5 id="Gubb_Controls_UiBinding_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>Connection performs its initial model read and subscribes on the target's owner thread. A returned token removes the subscriptions when disposed. If setup fails, the binding attempts cleanup before throwing or invoking <code>onFault</code>. Later scalar or draft transfer failures do not disconnect an established binding automatically. The callback receives the original exception; it is rethrown when reporting and cleanup succeed, or aggregated with any cleanup or callback exception.</p>
+  <div class="markdown level0 remarks"><p>Connection performs its initial model read and subscribes on the target's owner thread. A returned token removes the subscriptions when disposed. If setup fails, the binding attempts cleanup before throwing or invoking <code>onFault</code>. Later scalar or draft transfer failures do not disconnect an established binding automatically. The callback receives the original exception; it is rethrown when reporting and cleanup succeed, or aggregated with any cleanup or callback exception. For a fixed model, choose the ordinary <code>BindText</code>, <code>BindOneWay</code>, <code>BindTwoWay</code> or control-specific helper and pass its returned token to <code>UiForm.Own</code> for form cleanup. Retain an attachment when its source can change. Generated form helpers call the <code>*Owned</code> overloads to stop an old source from updating a replaced target; application code managing only form cleanup does not need to call those overloads.</p>
 </div>
   <h3 id="methods">Methods
 </h3>
@@ -420,7 +421,7 @@
   </table>
   <a id="Gubb_Controls_UiBinding_BindCheckedOwned_" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindCheckedOwned__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned``1(Gubb.Controls.CheckBox,``0,System.String,System.Func{``0,System.Boolean},System.Action{``0,System.Boolean},System.Func{System.Boolean})">BindCheckedOwned&lt;TSource&gt;(CheckBox, TSource, string, Func&lt;TSource, bool&gt;, Action&lt;TSource, bool&gt;, Func&lt;bool&gt;)</h4>
-  <div class="markdown level1 summary"><p>Creates a checked-state binding guarded by its owning attachment generation.</p>
+  <div class="markdown level1 summary"><p>Connects a checked-state binding under the current owner supplied by generated or attachment code.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -500,9 +501,12 @@ public static IDisposable BindCheckedOwned&lt;TSource&gt;(CheckBox target, TSour
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindCheckedOwned__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__System_Func_System_Boolean___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Use <code>BindChecked</code> for one fixed model. Use <code>BindCheckedAttachment</code> when the source can change. This owner check prevents an old generated or attachment binding from updating the control after replacement.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindCheckedOwned_" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindCheckedOwned__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned``1(Gubb.Controls.CheckBox,``0,System.String,System.Func{``0,System.Boolean},System.Action{``0,System.Boolean},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindCheckedOwned&lt;TSource&gt;(CheckBox, TSource, string, Func&lt;TSource, bool&gt;, Action&lt;TSource, bool&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
-  <div class="markdown level1 summary"><p>Creates an attachment-managed checked-state binding with an optional operational fault callback.</p>
+  <div class="markdown level1 summary"><p>Connects a checked-state binding under the current owner and reports operational faults.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -587,6 +591,9 @@ public static IDisposable BindCheckedOwned&lt;TSource&gt;(CheckBox target, TSour
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindCheckedOwned__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Generated form code and replacement attachments use this overload to report the original checked-state error. Use <code>BindCheckedAttachment</code> to manage source replacement in application code.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindDraftText_" data-uid="Gubb.Controls.UiBinding.BindDraftText*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindDraftText__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_" data-uid="Gubb.Controls.UiBinding.BindDraftText``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy)">BindDraftText&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?)</h4>
   <div class="markdown level1 summary"><p>Creates an opt-in staged text binding. User edits remain local until the returned token commits them.</p>
@@ -840,7 +847,7 @@ public static IDisposable BindCheckedOwned&lt;TSource&gt;(CheckBox target, TSour
   </table>
   <a id="Gubb_Controls_UiBinding_BindDraftTextOwned_" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindDraftTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy,System.Func{System.Boolean})">BindDraftTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?, Func&lt;bool&gt;)</h4>
-  <div class="markdown level1 summary"><p>Creates an attachment-managed draft text binding guarded by its replacement generation.</p>
+  <div class="markdown level1 summary"><p>Connects a staged text binding under the current owner supplied by generated or attachment code.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -925,9 +932,12 @@ public static UiTextDraftBinding BindDraftTextOwned&lt;TSource&gt;(TextBox targe
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindDraftTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_System_Func_System_Boolean___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Use <code>BindDraftText</code> for one fixed model. Use <code>BindDraftTextAttachment</code> when the source can change. This owner check prevents an old generated or attachment binding from applying to a replacement target.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindDraftTextOwned_" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindDraftTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy,System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindDraftTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
-  <div class="markdown level1 summary"><p>Creates an attachment-managed draft binding with an optional operational fault callback.</p>
+  <div class="markdown level1 summary"><p>Connects a staged text binding under the current owner and reports operational faults.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1017,6 +1027,9 @@ public static UiTextDraftBinding BindDraftTextOwned&lt;TSource&gt;(TextBox targe
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindDraftTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Generated form code and replacement attachments use this overload to report draft commit or model-to-control errors. Use <code>BindDraftTextAttachment</code> to manage source replacement in application code.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindItems_" data-uid="Gubb.Controls.UiBinding.BindItems*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindItems__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__System_Func___0_Gubb_Controls_ListItem__" data-uid="Gubb.Controls.UiBinding.BindItems``1(Gubb.Controls.ListBox,System.Collections.Generic.IReadOnlyList{``0},System.Func{``0,Gubb.Controls.ListItem})">BindItems&lt;TItem&gt;(ListBox, IReadOnlyList&lt;TItem&gt;, Func&lt;TItem, ListItem&gt;)</h4>
   <div class="markdown level1 summary"><p>Projects collection structure into ListBox rows. Item property changes are not observed.</p>
@@ -1355,7 +1368,7 @@ public static UiTextDraftBinding BindDraftTextOwned&lt;TSource&gt;(TextBox targe
   </table>
   <a id="Gubb_Controls_UiBinding_BindOneWayAttachment_" data-uid="Gubb.Controls.UiBinding.BindOneWayAttachment*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindOneWayAttachment__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindOneWayAttachment``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1},System.Action{Gubb.Controls.UiBindingFault})">BindOneWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;, Action&lt;UiBindingFault&gt;)</h4>
-  <div class="markdown level1 summary"><p>Creates a typed one-way binding whose source can be explicitly replaced and reports operational failures.</p>
+  <div class="markdown level1 summary"><p>Connects a typed one-way binding under the current owner supplied by generated or attachment code.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1442,6 +1455,9 @@ public static UiTextDraftBinding BindDraftTextOwned&lt;TSource&gt;(TextBox targe
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindOneWayAttachment__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Action_Gubb_Controls_UiBindingFault___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>For one fixed source use <code>BindOneWay</code>. For a source that can change use <code>BindOneWayAttachment</code>. This owner check prevents an old binding from updating the target after replacement.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindOneWayOwned_" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindOneWayOwned__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1},System.Func{System.Boolean})">BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;, Func&lt;bool&gt;)</h4>
   <div class="markdown level1 summary"><p>Creates a typed one-way binding guarded by its owning attachment generation.</p>
@@ -1534,7 +1550,7 @@ public static IDisposable BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarge
   </table>
   <a id="Gubb_Controls_UiBinding_BindOneWayOwned_" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindOneWayOwned__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
-  <div class="markdown level1 summary"><p>Creates an attachment-managed typed one-way binding with an optional operational fault callback.</p>
+  <div class="markdown level1 summary"><p>Connects a typed one-way binding under the current owner and reports operational faults.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1623,6 +1639,495 @@ public static IDisposable BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarge
       </tr>
       <tr>
         <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindOneWayOwned__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Generated form code and typed attachments use this overload to report faults with the target and model member. For a fixed source use <code>BindOneWay</code>; for a replaceable source use <code>BindOneWayAttachment</code>.</p>
+</div>
+  <a id="Gubb_Controls_UiBinding_BindSelectedItem_" data-uid="Gubb.Controls.UiBinding.BindSelectedItem*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindSelectedItem__2_Gubb_Controls_ListBoxBinding___1____0_System_String_System_Func___0___1__System_Action___0___1__" data-uid="Gubb.Controls.UiBinding.BindSelectedItem``2(Gubb.Controls.ListBoxBinding{``1},``0,System.String,System.Func{``0,``1},System.Action{``0,``1})">BindSelectedItem&lt;TSource, TItem&gt;(ListBoxBinding&lt;TItem&gt;, TSource, string, Func&lt;TSource, TItem?&gt;, Action&lt;TSource, TItem?&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds a view model's nullable selected item to the current selection in a compiled ListBox binding.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindSelectedItem&lt;TSource, TItem&gt;(ListBoxBinding&lt;TItem&gt; items, TSource source, string propertyName, Func&lt;TSource, TItem?&gt; getValue, Action&lt;TSource, TItem?&gt; setValue) where TSource : class, INotifyPropertyChanged where TItem : class</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListBoxBinding-1.html">ListBoxBinding</a>&lt;TItem&gt;</td>
+        <td><span class="parametername">items</span></td>
+        <td><p>The live compiled ListBox binding that owns the rows and maps each row to its model.</p>
+</td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td><p>The notifying view model.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td><p>The selected-item property name used for notifications.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TItem&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td><p>Reads the selected model reference.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, TItem&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td><p>Writes the selected model reference or null.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that synchronises model and ListBox selection until disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TItem</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindSelectedItem__2_Gubb_Controls_ListBoxBinding___1____0_System_String_System_Func___0___1__System_Action___0___1___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The current selected row is preserved when it already represents the requested model reference. Otherwise the first matching occurrence is selected. A non-null model item that is absent from the current collection throws instead of being queued. Removing the selected row clears the model property even when another row represents the same model. Disposing either binding disconnects selection synchronisation.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A required argument is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">propertyName</code> is null or empty.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The selected non-null model item is absent from the current ListBox binding, or the binding is used from the wrong thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTemplate_" data-uid="Gubb.Controls.UiBinding.BindTemplate*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTemplate__2_Gubb_Ui_UiElement___0_System_String_System_Func___0___1__System_Func___1_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String___" data-uid="Gubb.Controls.UiBinding.BindTemplate``2(Gubb.Ui.UiElement,``0,System.String,System.Func{``0,``1},System.Func{``1,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String}})">BindTemplate&lt;TSource, TItem&gt;(UiElement, TSource, string, Func&lt;TSource, TItem?&gt;, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds a nullable item property to the compiled template resource authored on the host element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindTemplate&lt;TSource, TItem&gt;(UiElement target, TSource source, string propertyName, Func&lt;TSource, TItem?&gt; getValue, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt; projectValues) where TSource : class, INotifyPropertyChanged where TItem : class</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>The element with an authored <code>item-template-resource</code> property.</p>
+</td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td><p>The notifying view model.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td><p>The item property name used for notifications.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TItem&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td><p>Reads the current item or null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TItem, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">projectValues</span></td>
+        <td><p>Projects the item into the template's named fields.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that updates and owns the current template instance until disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TItem</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindTemplate__2_Gubb_Ui_UiElement___0_System_String_System_Func___0___1__System_Func___1_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The host's template is resolved once while its compiled form is loaded. This overload uses that template and the same update and cleanup behaviour as the explicit-template overload.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A required argument is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The host has no resolved compiled template resource.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTemplate_" data-uid="Gubb.Controls.UiBinding.BindTemplate*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTemplate__2_Gubb_Ui_UiElement_Gubb_Compilation_CompiledUiTemplate___0_System_String_System_Func___0___1__System_Func___1_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String___" data-uid="Gubb.Controls.UiBinding.BindTemplate``2(Gubb.Ui.UiElement,Gubb.Compilation.CompiledUiTemplate,``0,System.String,System.Func{``0,``1},System.Func{``1,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String}})">BindTemplate&lt;TSource, TItem&gt;(UiElement, CompiledUiTemplate, TSource, string, Func&lt;TSource, TItem?&gt;, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds one nullable model property to a single instance of a compiled UI template in a host element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindTemplate&lt;TSource, TItem&gt;(UiElement target, CompiledUiTemplate template, TSource source, string propertyName, Func&lt;TSource, TItem?&gt; getValue, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt; projectValues) where TSource : class, INotifyPropertyChanged where TItem : class</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>The element that hosts the current template instance.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiTemplate.html">CompiledUiTemplate</a></td>
+        <td><span class="parametername">template</span></td>
+        <td><p>The reusable compiled template.</p>
+</td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td><p>The notifying view model that supplies the current item.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td><p>The item property name used for notifications.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TItem&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td><p>Reads the current item or null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TItem, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">projectValues</span></td>
+        <td><p>Projects the item into the template's named fields.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that updates and owns the current template instance until disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TItem</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindTemplate__2_Gubb_Ui_UiElement_Gubb_Compilation_CompiledUiTemplate___0_System_String_System_Func___0___1__System_Func___1_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The existing instance is updated in place while the model reference stays the same. A different model replaces it and moves its item subscription; null removes the instance. Disposing the token removes the current instance and subscriptions. A notifying model item is observed when it implements <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.componentmodel.inotifypropertychanged">INotifyPropertyChanged</a>.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A required argument is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">propertyName</code> is null or empty, or projected fields do not match the template.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTemplateItems_" data-uid="Gubb.Controls.UiBinding.BindTemplateItems*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTemplateItems__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__Gubb_Compilation_CompiledUiTemplate_System_String_System_Func___0_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String___" data-uid="Gubb.Controls.UiBinding.BindTemplateItems``1(Gubb.Controls.ListBox,System.Collections.Generic.IReadOnlyList{``0},Gubb.Compilation.CompiledUiTemplate,System.String,System.Func{``0,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String}})">BindTemplateItems&lt;TItem&gt;(ListBox, IReadOnlyList&lt;TItem&gt;, CompiledUiTemplate, string, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds one compiled template row to each collection occurrence and resolves published ListItems to their models.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static ListBoxBinding&lt;TItem&gt; BindTemplateItems&lt;TItem&gt;(ListBox target, IReadOnlyList&lt;TItem&gt; source, CompiledUiTemplate template, string primaryField, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt; projectValues)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;TItem&gt;</td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiTemplate.html">CompiledUiTemplate</a></td>
+        <td><span class="parametername">template</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">primaryField</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TItem, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">projectValues</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListBoxBinding-1.html">ListBoxBinding</a>&lt;TItem&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TItem</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindTemplateItems__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__Gubb_Compilation_CompiledUiTemplate_System_String_System_Func___0_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The source must implement <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.specialized.inotifycollectionchanged">INotifyCollectionChanged</a>. Observable models are reprojected on any property change. Add and Replace create rows, Move preserves rows, and Remove retires rows and model subscriptions. Disposing the result removes subscriptions but leaves the displayed rows.</p>
+</div>
+  <a id="Gubb_Controls_UiBinding_BindTemplateItems_" data-uid="Gubb.Controls.UiBinding.BindTemplateItems*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTemplateItems__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__System_Func___0_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String___" data-uid="Gubb.Controls.UiBinding.BindTemplateItems``1(Gubb.Controls.ListBox,System.Collections.Generic.IReadOnlyList{``0},System.Func{``0,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String}})">BindTemplateItems&lt;TItem&gt;(ListBox, IReadOnlyList&lt;TItem&gt;, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds a ListBox to the registered template declaration compiled into its host form.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static ListBoxBinding&lt;TItem&gt; BindTemplateItems&lt;TItem&gt;(ListBox target, IReadOnlyList&lt;TItem&gt; source, Func&lt;TItem, IReadOnlyDictionary&lt;string, string&gt;&gt; projectValues)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;TItem&gt;</td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TItem, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">projectValues</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListBoxBinding-1.html">ListBoxBinding</a>&lt;TItem&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TItem</span></td>
         <td></td>
       </tr>
     </tbody>
@@ -1865,7 +2370,7 @@ public static IDisposable BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarge
   </table>
   <a id="Gubb_Controls_UiBinding_BindTextOwned_" data-uid="Gubb.Controls.UiBinding.BindTextOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},System.Func{System.Boolean})">BindTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, Func&lt;bool&gt;)</h4>
-  <div class="markdown level1 summary"><p>Creates an attachment-managed text binding guarded by the current replacement generation.</p>
+  <div class="markdown level1 summary"><p>Connects a text binding under the current owner supplied by generated or attachment code.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1945,9 +2450,12 @@ public static IDisposable BindTextOwned&lt;TSource&gt;(TextBox target, TSource s
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__System_Func_System_Boolean___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Use <code>BindText</code> for one fixed model. Use <code>BindTextAttachment</code> when the source can change. This helper's owner check prevents an old generated or attachment binding from updating the target after replacement; it does not register form cleanup.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindTextOwned_" data-uid="Gubb.Controls.UiBinding.BindTextOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
-  <div class="markdown level1 summary"><p>Creates an attachment-managed text binding with an optional operational fault callback.</p>
+  <div class="markdown level1 summary"><p>Connects a text binding under the current owner and reports operational faults.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -2032,6 +2540,9 @@ public static IDisposable BindTextOwned&lt;TSource&gt;(TextBox target, TSource s
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Generated form code and replacement attachments use this overload to report the original error with target and model-member details. Use <code>BindTextAttachment</code> to manage source replacement in application code.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindTwoWay_" data-uid="Gubb.Controls.UiBinding.BindTwoWay*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindTwoWay__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__" data-uid="Gubb.Controls.UiBinding.BindTwoWay``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1})">BindTwoWay&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;)</h4>
   <div class="markdown level1 summary"><p>Binds one typed UI element property to a notifying model property in both directions.</p>
@@ -2212,7 +2723,7 @@ public static IDisposable BindTextOwned&lt;TSource&gt;(TextBox target, TSource s
   </table>
   <a id="Gubb_Controls_UiBinding_BindTwoWayAttachment_" data-uid="Gubb.Controls.UiBinding.BindTwoWayAttachment*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindTwoWayAttachment__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindTwoWayAttachment``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1},System.Action{Gubb.Controls.UiBindingFault})">BindTwoWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;, Action&lt;UiBindingFault&gt;)</h4>
-  <div class="markdown level1 summary"><p>Creates a typed two-way binding whose source can be explicitly replaced and reports operational failures.</p>
+  <div class="markdown level1 summary"><p>Connects a typed two-way binding under the current owner and reports operational faults.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -2304,9 +2815,12 @@ public static IDisposable BindTextOwned&lt;TSource&gt;(TextBox target, TSource s
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindTwoWayAttachment__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Action_Gubb_Controls_UiBindingFault___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Generated form code and typed attachments use this overload to report faults with the target and model member. For a fixed source use <code>BindTwoWay</code>; for a replaceable source use <code>BindTwoWayAttachment</code>.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindTwoWayOwned_" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindTwoWayOwned__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1},System.Func{System.Boolean})">BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;, Func&lt;bool&gt;)</h4>
-  <div class="markdown level1 summary"><p>Creates a typed two-way binding guarded by its owning attachment generation.</p>
+  <div class="markdown level1 summary"><p>Connects a typed two-way binding under the current owner supplied by generated or attachment code.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -2399,6 +2913,9 @@ public static IDisposable BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarge
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Controls_UiBinding_BindTwoWayOwned__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Func_System_Boolean___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>For one fixed source use <code>BindTwoWay</code>. For a source that can change use <code>BindTwoWayAttachment</code>. This owner check prevents an old binding from updating the target or model after replacement.</p>
+</div>
   <a id="Gubb_Controls_UiBinding_BindTwoWayOwned_" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned*"></a>
   <h4 id="Gubb_Controls_UiBinding_BindTwoWayOwned__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
   <div class="markdown level1 summary"><p>Creates an attachment-managed typed two-way binding with an optional operational fault callback.</p>
@@ -2493,6 +3010,88 @@ public static IDisposable BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarge
         <td><span class="parametername">TValue</span></td>
         <td></td>
       </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindVisibleOwned_" data-uid="Gubb.Controls.UiBinding.BindVisibleOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindVisibleOwned__1_Gubb_Ui_UiElement___0_System_String_System_Func___0_System_Boolean__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindVisibleOwned``1(Gubb.Ui.UiElement,``0,System.String,System.Func{``0,System.Boolean},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindVisibleOwned&lt;TSource&gt;(UiElement, TSource, string, Func&lt;TSource, bool&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
+  <div class="markdown level1 summary"><p>Binds an element's visibility while leaving its CSS display value untouched.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindVisibleOwned&lt;TSource&gt;(UiElement target, TSource source, string propertyName, Func&lt;TSource, bool&gt; getValue, Func&lt;bool&gt; ownerCurrent, Action&lt;UiBindingFault&gt;? onFault) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
       <tr>
         <td><span class="parametername">TSource</span></td>
         <td></td>

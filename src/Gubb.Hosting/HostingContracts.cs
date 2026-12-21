@@ -23,9 +23,6 @@ internal enum UiPaintOutcome
     Terminal
 }
 
-internal enum DesignerInsertionAxis { Horizontal, Vertical }
-internal enum DesignerInsertionPosition { Before, After, Append }
-
 /// <summary>Creates renderer-backed previews for unattached UI trees.</summary>
 /// <remarks>Windows are opened through the application-created <see cref="UiContext"/>; previews do not create native windows.</remarks>
 public sealed class UiRendering
@@ -273,7 +270,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     }
 
     internal void SetDesignerInsertionHint(UiElement parent, int childIndex, UiElement? reference,
-        DesignerInsertionPosition position, DesignerInsertionAxis axis, bool reverse)
+        PreviewInsertionPosition position, PreviewInsertionAxis axis, bool reverse)
     {
         VerifyOwnerThread();
         ThrowIfPreviewDisposed();
@@ -281,19 +278,12 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         if (!IsCurrentMember(parent) || parent.IsDisposed || childIndex < 0 || !Enum.IsDefined(position) || !Enum.IsDefined(axis))
             throw new ArgumentException("The Designer insertion slot must belong to the current preview content.");
         IReadOnlyList<UiNode> children = parent.Children;
-        bool valid = position == DesignerInsertionPosition.Append
+        bool valid = position == PreviewInsertionPosition.Append
             ? reference is null && childIndex == children.Count
             : reference is not null && childIndex < children.Count && !reference.IsDisposed &&
                 ReferenceEquals(children[childIndex], reference) && ReferenceEquals(reference.Parent, parent);
         if (!valid) throw new ArgumentException("The Designer insertion reference is no longer at its validated child index.");
-        var next = new DesignerInsertionHint(parent, childIndex, reference,
-            position switch
-            {
-                DesignerInsertionPosition.Before => PreviewInsertionPosition.Before,
-                DesignerInsertionPosition.After => PreviewInsertionPosition.After,
-                _ => PreviewInsertionPosition.Append
-            },
-            axis == DesignerInsertionAxis.Horizontal ? PreviewInsertionAxis.Horizontal : PreviewInsertionAxis.Vertical, reverse);
+        var next = new DesignerInsertionHint(parent, childIndex, reference, position, axis, reverse);
         if (_designerInsertionHint == next && _insertionParent is null) return;
         _insertionParent = _insertionAfter = null;
         _designerInsertionHint = next;
@@ -445,15 +435,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
             {
                 if (!IsCurrentMember(designerHint.Parent) || designerHint.Parent.IsDisposed) return;
                 SetDesignerInsertionHint(designerHint.Parent, designerHint.ChildIndex, designerHint.Reference,
-                    designerHint.Position switch
-                    {
-                        PreviewInsertionPosition.Before => DesignerInsertionPosition.Before,
-                        PreviewInsertionPosition.After => DesignerInsertionPosition.After,
-                        _ => DesignerInsertionPosition.Append
-                    },
-                    designerHint.Axis == PreviewInsertionAxis.Horizontal
-                        ? DesignerInsertionAxis.Horizontal : DesignerInsertionAxis.Vertical,
-                    designerHint.Reverse);
+                    designerHint.Position, designerHint.Axis, designerHint.Reverse);
                 return;
             }
             if (previousInsertionParent is null || !IsCurrentMember(previousInsertionParent) || previousInsertionParent.IsDisposed ||
@@ -616,7 +598,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
                 _designerInsertionHint = null;
             else if (TryGetDesignerInsertionLine(designerHint, parentBounds, out LogicalBounds line))
                 designerInsertion = new PreviewDesignerInsertionMarker(parentBounds, line, parentClip,
-                    designerHint.Axis, designerHint.Position);
+                    designerHint.Axis);
             else _designerInsertionHint = null;
         }
     }
@@ -1949,11 +1931,9 @@ public sealed class UiContext : IDisposable
         owner.TryCleanupAfterChildrenRetire();
     }
     internal bool RequestCloseGroup(UiWindow root, OwnerModalFormSession? modalForm = null,
-        object? closeAttempt = null, UiFormDialogOutcome closeOutcome = UiFormDialogOutcome.Cancelled)
+        UiFormDialogOutcome closeOutcome = UiFormDialogOutcome.Cancelled)
     {
         if (_checkingCloseGroup || root.State != UiWindowState.Open) return false;
-        if (modalForm is not null &&
-            (closeAttempt is null || !modalForm.IsCurrentCloseAttempt(closeAttempt))) return false;
         List<UiWindow> group = SnapshotOpenOwnedGroup(root);
         _checkingCloseGroup = true;
         bool allApproved = true;
@@ -1968,7 +1948,7 @@ public sealed class UiContext : IDisposable
         }
         finally { _checkingCloseGroup = false; }
         if (!allApproved) return false;
-        if (modalForm is not null && !root.ApproveOwnerModalFormClose(modalForm, closeAttempt!, closeOutcome)) return false;
+        if (modalForm is not null && !root.ApproveOwnerModalFormClose(modalForm, closeOutcome)) return false;
         CommitCloseGroup(group);
         return true;
     }
@@ -2002,11 +1982,10 @@ public sealed class UiContext : IDisposable
             return true;
         }
     }
-    private static UiWindow[] ChildrenFirst(IEnumerable<UiWindow> windows)
+    private static UiWindow[] ChildrenFirst(IReadOnlyList<UiWindow> windows)
     {
-        UiWindow[] snapshot = windows.ToArray();
-        var selected = new HashSet<UiWindow>(snapshot, ReferenceEqualityComparer.Instance);
-        var result = new List<UiWindow>(snapshot.Length);
+        var selected = new HashSet<UiWindow>(windows, ReferenceEqualityComparer.Instance);
+        var result = new List<UiWindow>(windows.Count);
         var visited = new HashSet<UiWindow>(ReferenceEqualityComparer.Instance);
         void Visit(UiWindow current)
         {
@@ -2015,14 +1994,13 @@ public sealed class UiContext : IDisposable
                 if (selected.Contains(child)) Visit(child);
             result.Add(current);
         }
-        foreach (UiWindow window in snapshot) Visit(window);
+        foreach (UiWindow window in windows) Visit(window);
         return result.ToArray();
     }
-    private static void CommitCloseGroup(IEnumerable<UiWindow> windows)
+    private static void CommitCloseGroup(IReadOnlyList<UiWindow> windows)
     {
-        UiWindow[] snapshot = windows.ToArray();
-        UiWindow[] childrenFirst = ChildrenFirst(snapshot);
-        UiWindow[] newlyClosing = snapshot.Where(window => window.State == UiWindowState.Open).ToArray();
+        UiWindow[] childrenFirst = ChildrenFirst(windows);
+        UiWindow[] newlyClosing = windows.Where(window => window.State == UiWindowState.Open).ToArray();
         foreach (UiWindow window in newlyClosing) window.PublishApprovedClose();
         foreach (UiWindow window in newlyClosing) window.CancelApprovedClose();
         foreach (UiWindow window in newlyClosing) window.NotifyNativeClosing();

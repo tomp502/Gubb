@@ -33,6 +33,7 @@
         </div>
         <nav class="docs-nav" aria-label="Documentation">
           <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
           <a href="index.html" aria-current="page">API reference</a>
           <details class="api-type-menu">
             <summary>Browse API types</summary>
@@ -45,7 +46,7 @@
             <details class="guide-group">
               <summary>Get started</summary>
               <a href="../first-application.html">Your first Gubb app</a>
-              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../form-authoring.html">Choose how to build a form</a>
               <a href="../layout.html">Let the form resize</a>
               <a href="../settings-form.html">Settings form</a>
               <a href="../calculator.html">Calculator</a>
@@ -255,7 +256,7 @@
   </div>
   <a id="Gubb_Controls_ListItem_Text_" data-uid="Gubb.Controls.ListItem.Text*"></a>
   <h4 id="Gubb_Controls_ListItem_Text" data-uid="Gubb.Controls.ListItem.Text">Text</h4>
-  <div class="markdown level1 summary"><p>Gets or sets the single-line text displayed for the item.</p>
+  <div class="markdown level1 summary"><p>Gets or sets the single-line text used for type-ahead and row semantics, and optionally displayed by an item's primary template label.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -263,7 +264,7 @@
     <pre><code class="lang-csharp hljs">public string Text { get; set; }</code></pre>
   </div>
   <h5 id="Gubb_Controls_ListItem_Text_remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Changing the text of an inserted item updates its row immediately. Assigning the existing value does nothing.</p>
+  <div class="markdown level1 remarks"><p>Changing the text of an inserted item updates its row immediately. Assigning the existing value does nothing. A template with no primary label leaves visible content under application control.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">

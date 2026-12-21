@@ -171,9 +171,25 @@ public sealed class BlockLayoutResult
         }
         return changed;
     }
-    internal void CommitScrollState()
+    internal List<(ScrollViewport Viewport, ScrollViewportChangedEventArgs Args)>? CommitScrollState()
     {
-        foreach (var pair in _scrollStates) pair.Key.CommitScrollState(pair.Value.ModeX, pair.Value.ExtentX, pair.Value.Width, pair.Value.OffsetX, pair.Value.ModeY, pair.Value.ExtentY, pair.Value.Height, pair.Value.OffsetY);
+        List<(ScrollViewport Viewport, ScrollViewportChangedEventArgs Args)>? changed = null;
+        foreach (var pair in _scrollStates)
+        {
+            ScrollViewport? viewport = pair.Key as ScrollViewport;
+            ScrollViewportState previous = default;
+            if (viewport?.HasScrollChangedHandlers == true)
+                previous = viewport.CaptureCommittedState();
+
+            pair.Key.CommitScrollState(pair.Value.ModeX, pair.Value.ExtentX, pair.Value.Width, pair.Value.OffsetX,
+                pair.Value.ModeY, pair.Value.ExtentY, pair.Value.Height, pair.Value.OffsetY);
+
+            if (viewport?.HasScrollChangedHandlers != true) continue;
+            ScrollViewportState current = viewport.CaptureCommittedState();
+            if (previous == current) continue;
+            (changed ??= []).Add((viewport, new ScrollViewportChangedEventArgs(previous, current)));
+        }
+        return changed;
     }
     internal bool TryGetPreparedText(Control control, out PreparedTextLayout text)
     {
@@ -364,28 +380,24 @@ public static class BlockLayout
                 if (!omitted)
                 {
                     if (scroll is Control) throw Error(scroll, horizontal ? "overflow-x" : "overflow-y", "Controls cannot be overflow areas.");
-                    bool flexRow = display == LayoutDisplay.Flex && horizontal &&
-                        Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
-                        Get(scroll, LayoutProperties.Height).Kind == LayoutLengthKind.Pixels && Padding(scroll) == default &&
-                        Get(scroll, StyleProperties.BorderRadius) == 0;
-                    bool autoHeightFlexRow = display == LayoutDisplay.Flex && horizontal &&
-                        Get(scroll, LayoutProperties.OverflowY) == OverflowMode.Auto &&
-                        Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
-                        Get(scroll, LayoutProperties.Height).IsAuto && Padding(scroll) == default &&
-                        Get(scroll, StyleProperties.BorderRadius) == 0 && IsBoundedNoWrapFlexRowTree(scroll, ChargeLayoutWork);
+                    bool noWrapFlexRow = display == LayoutDisplay.Flex && horizontal &&
+                        Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap;
+                    LayoutLength height = Get(scroll, LayoutProperties.Height);
+                    bool pixelHeightFlexRow = noWrapFlexRow && height.Kind == LayoutLengthKind.Pixels;
+                    bool autoHeightFlexRow = noWrapFlexRow && height.IsAuto && IsBoundedNoWrapFlexRowTree(scroll, ChargeLayoutWork);
+                    bool hasDefaultRowPaddingAndRadius =
+                        (pixelHeightFlexRow || autoHeightFlexRow) && Padding(scroll) == default && Get(scroll, StyleProperties.BorderRadius) == 0;
+                    pixelHeightFlexRow &= hasDefaultRowPaddingAndRadius;
+                    autoHeightFlexRow &= hasDefaultRowPaddingAndRadius;
                     bool autoHeightColumnViewport = IsAutoHeightVerticalOverflow(scroll);
                     bool ownerAllocatedViewportHeight = scroll.Parent is UiElement owner && owner.AllowsAllocatedViewportHeight(scroll) &&
                         Get(scroll, LayoutProperties.Height) == LayoutLength.Percentage(100);
-                    if (flexRow)
+                    if (pixelHeightFlexRow)
                     {
                         if (scroll.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
                             throw Error(scroll, "children", "A scrolling flex row cannot contain non-whitespace UiText siblings.");
                     }
-                    else if (autoHeightFlexRow)
-                    {
-                        // Natural cross sizing is limited to a bounded, nonwrapping row of measured controls, empty leaves and rows.
-                    }
-                    else
+                    else if (!autoHeightFlexRow)
                     {
                         UiElement[] children = scroll.InternalChildren.OfType<UiElement>().ToArray();
                         if (children.Length != 1 || children[0] is Control or UiRoot ||

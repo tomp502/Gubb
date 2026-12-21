@@ -17,13 +17,14 @@
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
       <a href="index.html">Docs home</a>
+      <a href="samples.html">Samples</a>
       <a href="api/index.html">API reference</a>
       <details class="guide-menu" open>
         <summary>Guides</summary>
         <details class="guide-group">
           <summary>Get started</summary>
           <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="form-authoring.html">Choose how to build a form</a>
           <a href="layout.html">Let the form resize</a>
           <a href="settings-form.html">Settings form</a>
           <a href="calculator.html">Calculator</a>
@@ -126,6 +127,29 @@
 </code></pre>
 
 <p>The root <code>data-gubb-model</code> identifies the model shape to the compiler. <code>data-gubb-include</code> adds a reusable partial, and <code>data-gubb-bind-model</code> selects the parent property supplied to that partial. <code>data-gubb-bind-text</code> is one-way: model changes update the label. <code>data-gubb-bind-value</code> with <code>data-gubb-bind-mode="two-way"</code> also sends accepted editor values back to the model.</p>
+<h2 id="contacts-heading">Keep same-name contacts distinct</h2>
+<p>One element can declare several independent bindings. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/Form.html">Contacts form</a> binds the Edit button's caption, enabled state, command and command parameter separately. The ListBox displays <code>Name</code>, but its selected value is the <code>Contact</code> object. The sample includes two people called Alex Morgan with different email addresses and telephone numbers. The selected <code>Contact</code> feeds the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactCard.html">ContactCard template</a>, which shows all three fields, and the Edit command parameter. The command opens an edit form only for that same selected object. Matching the display text alone would target the wrong person.</p>
+<pre><code class="language-html">&lt;ul id="contacts" data-gubb-listbox="true"
+    data-gubb-item-template="ContactCard.gubb"
+    data-gubb-item-text="Name"
+    data-gubb-bind-items="Contacts"
+    data-gubb-bind-selected-item="SelectedContact"&gt;&lt;/ul&gt;
+
+&lt;contact-card id="selected-contact"
+              data-gubb-bind-item="SelectedContact"&gt;&lt;/contact-card&gt;
+&lt;button id="edit" data-gubb-bind-caption="EditCaption"
+        data-gubb-bind-enabled="CanEdit"
+        data-gubb-bind-command="EditCommand"
+        data-gubb-bind-command-parameter="SelectedContact"&gt;&lt;/button&gt;</code></pre>
+<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a>, <code>CanEdit</code> checks whether a contact is selected; <code>EditCaption</code> is a separate property. The generated binding helper connects the button's command to the view model, and the command receives the object from <code>SelectedContact</code>. The generated <code>ContactsFormBindings</code> is created during the normal project build; it is not a second runtime binding layer.</p>
+
+<h2>Hide a section without replacing its layout</h2>
+<p>Bind a Boolean property to <code>data-gubb-bind-visible</code> when a section should leave layout temporarily:</p>
+<pre><code class="language-html">&lt;div id="billing" class="billing-panel"
+     data-gubb-bind-visible="ShowBilling"&gt;
+  &lt;label id="billing-summary" data-gubb-bind-text="BillingSummary"&gt;&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+<p>False removes the section from layout but keeps its controls and bindings attached. True releases this binding's hide, so the current CSS display and ancestor visibility take effect again. Disposal also releases the hide. The binding does not save or restore a previous display value; changing CSS while hidden still determines what appears when shown. A component's explicitly exported property named <code>Visible</code> takes precedence over the ordinary element visibility binding.</p>
 
 <h2>Notify the summary when a postcode changes</h2>
 <p>The model remains ordinary .NET code. This excerpt uses <code>using System.ComponentModel;</code> and the <code>ShippingBilling.Binding</code> namespace required by the markup model names. Each address notifies when its postcode changes; the order relays either address change as a summary change.</p>
@@ -183,6 +207,7 @@ public sealed class OrderModel : INotifyPropertyChanged, IDisposable
     Own(FormBindings.Attach(Instance, order));
 }
 </code></pre>
+<p><code>FormBindings.Attach</code> performs its initial read and connection before returning. <a href="api/Gubb.Hosting.UiForm.html">UiForm.Own</a> registers the returned token for form cleanup and returns that same token; it does not delay connection. Use this when the model stays fixed for the form.</p>
 
 <p>This minimal example attaches once. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/ShippingBillingForm.cs">the complete sample</a>, both the source and matched package routes use <code>AttachReplaceable</code>. “Set billing from C#” replaces the Billing model only after its binding accepts the replacement; “Replace order model” replaces the complete order. The manual postcode remains an independent C# binding.</p>
 <h2>Generate the helper when building</h2>
@@ -231,6 +256,26 @@ Own(UiBinding.BindText(GetControl&lt;TextBox&gt;("manual-postcode"),
     manualAddress, nameof(AddressModel.Postcode),
     value =&gt; value.Postcode, (value, text) =&gt; value.Postcode = text));
 </code></pre>
+<p>Use an attachment instead when the displayed customer can change. Keep the attachment returned by <code>Own</code> and call <code>TryReplaceSource</code> after a replacement model is ready. Replace the <code>BindText</code> call above, while keeping <code>manualAddress</code> and the same TextBox:</p>
+<pre><code class="language-csharp">var addressBinding = Own(UiBinding.BindTextAttachment(
+    GetControl&lt;TextBox&gt;("manual-postcode"), manualAddress,
+    nameof(AddressModel.Postcode), value =&gt; value.Postcode,
+    (value, text) =&gt; value.Postcode = text,
+    fault =&gt; Console.Error.WriteLine(fault.Error.Message)));
+
+var nextAddress = new AddressModel("EH2 2YZ");
+bool replaced;
+try
+{
+    replaced = addressBinding.TryReplaceSource(nextAddress);
+}
+catch (Exception error)
+{
+    Console.Error.WriteLine($"Replacement setup failed: {error.Message}");
+    return;
+}
+Console.WriteLine(replaced ? nextAddress.Postcode : "A replacement is already in progress");</code></pre>
+<p>The attachment reads and connects immediately too. For this ordinary text binding, <code>false</code> means another replacement is already in progress. A dirty staged edit can refuse replacement only when using <code>BindDraftTextAttachment</code>; its current connection and draft remain active. Once replacement starts, the old connection retires first. If setup of the new source throws, the exception is reported to the fault callback and propagated, and the old source is not restored.</p>
 
 <h2 id="draft-heading">Validate before changing the model</h2>
 <p>For a staged edit, replace the manual binding above with the following code inside <code>OnLoad</code>. In the full sample, replace the call to <code>BindManualPostcode</code> so only one binding writes to that field. Use the same <code>AddressModel</code> and <code>manual-postcode</code> TextBox. Add these controls inside the manual comparison section.</p>
@@ -257,10 +302,10 @@ GetControl&lt;Button&gt;("cancel-address").Click += (_, _) =&gt;
     draft.Cancel();
     status.Text = address.Postcode;
 };</code></pre>
-<p>Clear the field and choose Apply. The draft stays blank with the message Enter a postcode. The model still holds AB1 2CD. Enter EH1 1YZ and apply again to commit it. Edit once more and choose Cancel to restore EH1 1YZ. This rule only rejects empty input.</p>
+<p>Clear the field and choose Apply. The draft stays blank with the message Enter a postcode. The model still holds AB1 2CD. Enter EH1 1YZ and apply again to commit it. Edit once more and choose Cancel to restore EH1 1YZ. This rule only rejects empty input. If the displayed customer can change, use <code>BindDraftTextAttachment</code>: a dirty draft refuses <code>TryReplaceSource</code> without disconnecting the current source. Cancel or commit the draft before retrying. If the model's original raw value returns during a conflict, the conflict clears and the edited draft remains available.</p>
 <p>Committing changes the model in memory. A later <a href="recipes.html#settings-heading">settings save</a> can still fail independently. Keep unsaved values available and report the save error separately.</p>
 <p class="note-box"><strong>N.B.</strong> The generated bindings above use HTML declarations. Gubb XAML does not understand a WPF binding expression.</p>
-<p>See <a href="api/Gubb.Controls.UiBinding.html">UiBinding</a>, <a href="api/Gubb.Controls.UiTextDraftBinding.html">UiTextDraftBinding</a> and <a href="events.html">events</a>.</p>
+<p>See <a href="api/Gubb.Controls.UiBinding.html">UiBinding</a>, <a href="api/Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment&lt;TSource&gt;</a>, <a href="api/Gubb.Controls.UiBindingFault.html">UiBindingFault</a>, <a href="api/Gubb.Controls.UiTextDraftBinding.html">UiTextDraftBinding</a> and <a href="events.html">events</a>.</p>
     </article></main>
     <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
