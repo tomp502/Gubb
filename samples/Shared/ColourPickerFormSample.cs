@@ -64,7 +64,6 @@ internal sealed class ColourPickerFormSample : IDisposable
         _root.LocalStyle.Set(LayoutProperties.PaddingRight, 16d);
         _root.LocalStyle.Set(LayoutProperties.PaddingBottom, 16d);
         _root.LocalStyle.Set(LayoutProperties.PaddingLeft, 16d);
-        _root.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(480));
         _root.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
         _root.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
 
@@ -73,6 +72,7 @@ internal sealed class ColourPickerFormSample : IDisposable
         SetFixedHeight(_readout, 28);
 
         _picker.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        _picker.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(448));
         _picker.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
         _picker.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(240));
         _picker.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
