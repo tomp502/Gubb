@@ -61,7 +61,8 @@ public sealed class RepositoryStructureTests
         "samples/LiveDashboard/Gubb.LiveDashboard.csproj",
         "samples/JobsDesk/Gubb.JobsDesk.csproj",
         "samples/Paint/Gubb.Paint.csproj",
-        "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
+        "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj",
+        "samples/Contacts/Gubb.Contacts.csproj"
     ];
 
     // These projects are independent templates, packaging entry points or standalone tools, not solution members.
@@ -112,6 +113,7 @@ public sealed class RepositoryStructureTests
             ["samples/Gubb.CustomControls/Gubb.CustomControls.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
             ["samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
             ["samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
+            ["samples/Contacts/Gubb.Contacts.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"],
             ["samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
             ["samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
             ["samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
@@ -252,6 +254,7 @@ public sealed class RepositoryStructureTests
                     : path is "samples/Gubb.CustomControls/Gubb.CustomControls.csproj"
                         or "samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj"
                         or "samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj"
+                        or "samples/Contacts/Gubb.Contacts.csproj"
                         or "samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj"
                         or "samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj"
                         or "samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj"

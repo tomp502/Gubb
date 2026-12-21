@@ -73,11 +73,21 @@ internal sealed partial class Win32GubbTestSession
     private async Task<TestingObservation> ObserveTreeViewActionAsync(string id, TestingTreeViewActionTarget target,
         ActionAttempt attempt, CancellationToken token)
     {
-        TestingObservation observation = await ObserveAsync(new TestingRequest(id)
+        TestingRequest request = new(id)
         {
             TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName,
             TreeViewActionTarget = target
-        }, attempt, token, allowUnsupported: true, allowAmbiguous: true, recordText: false).ConfigureAwait(false);
+        };
+        TestingObservation observation;
+        while (true)
+        {
+            observation = await ObserveAsync(request, attempt, token, allowUnsupported: true,
+                allowAmbiguous: true, recordText: false).ConfigureAwait(false);
+            if (observation.Status != "not-ready")
+                break;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
         if (observation.TreeViewActionProtocol != TestingProtocol.TreeViewActionProtocolName)
             throw new NotSupportedException("The application host does not support exact TreeView row protocol 'gubb-tree-row-actions-v1'.");
         if (observation.Status == "ambiguous")

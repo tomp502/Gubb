@@ -45,7 +45,7 @@ internal static class ShippingBillingKeyboardCase
         await manualPostcode.ClickAsync(token);
         await window.PressAsync(GubbTestKey.End, token);
         await manualPostcode.TypeTextAsync(" manual", token);
-        await ExpectManualPostcodeAsync(manualPostcode, "AB1 2CD manual", token);
+        await TypedTextBoxObservation.RequireAsync(manualPostcode, "AB1 2CD manual", token);
         await summary.ExpectTextAsync("Shipping: SW1A 2AA    Billing: EH1 1YZ", token);
 
         await window.ById("replace-order").ClickAsync(token);

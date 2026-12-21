@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Gubb.UiPilot;
 
 internal static class CombinedGalleryCase
@@ -346,7 +345,7 @@ internal static class CombinedGalleryCase
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await editor.TypeTextAsync("2026-12-05", token);
         await window.PressAsync(GubbTestKey.Enter, token);
-        await RequireTypedTextBoxAsync(editor, "2026-12-05", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "2026-12-05", token);
         GubbTestCalendarDateState committed = await picker.ReadStateAsync(token);
         if (committed.SelectedDate != committedDate)
             throw new InvalidOperationException($"The masked DatePicker committed {committed.SelectedDate}, expected {committedDate:yyyy-MM-dd}.");
@@ -355,9 +354,9 @@ internal static class CombinedGalleryCase
         await editor.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await editor.TypeTextAsync("20261", token);
-        await RequireTypedTextBoxAsync(editor, "2026-1_-__", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "2026-1_-__", token);
         await window.PressAsync(GubbTestKey.Escape, token);
-        await RequireTypedTextBoxAsync(editor, "2026-12-05", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "2026-12-05", token);
         committed = await picker.ReadStateAsync(token);
         if (committed.SelectedDate != committedDate)
             throw new InvalidOperationException("Cancelling an incomplete masked DatePicker edit changed its committed date.");
@@ -373,16 +372,17 @@ internal static class CombinedGalleryCase
         await editor.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await editor.TypeTextAsync("11:42:17", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "11:42:17", token);
         await window.PressAsync(GubbTestKey.Enter, token);
-        await RequireTypedTextBoxAsync(editor, "11:42:17", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "11:42:17", token);
         await window.ById("gallery-time-masked-committed").ExpectTextAsync("Committed time: 11:42:17", token);
 
         await editor.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await editor.TypeTextAsync("114", token);
-        await RequireTypedTextBoxAsync(editor, "11:4_:__", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "11:4_:__", token);
         await window.ById("gallery-control-search").ClickAsync(token);
-        await RequireTypedTextBoxAsync(editor, "11:42:17", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "11:42:17", token);
         await window.ById("gallery-time-masked-committed").ExpectTextAsync("Committed time: 11:42:17", token);
     }
 
@@ -397,22 +397,22 @@ internal static class CombinedGalleryCase
         await editor.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await editor.TypeTextAsync("#a1b2c3", token);
-        await RequireTypedTextBoxAsync(editor, "#a1b2c3", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "#a1b2c3", token);
         await swatchReadout.ExpectTextAsync("Swatch: #a1b2c3", token);
 
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await editor.TypeTextAsync("#12", token);
-        await RequireTypedTextBoxAsync(editor, "#12", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "#12", token);
         await swatchReadout.ExpectTextAsync("Swatch: none", token);
 
         await window.ById("gallery-control-search").ClickAsync(token);
-        await RequireTypedTextBoxAsync(editor, "#12", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "#12", token);
         await swatchReadout.ExpectTextAsync("Swatch: none", token);
 
         await editor.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await editor.TypeTextAsync("#abcdef", token);
-        await RequireTypedTextBoxAsync(editor, "#abcdef", token);
+        await TypedTextBoxObservation.RequireAsync(editor, "#abcdef", token);
         await swatchReadout.ExpectTextAsync("Swatch: #abcdef", token);
     }
 
@@ -781,28 +781,4 @@ internal static class CombinedGalleryCase
             throw new InvalidOperationException($"Expected TextBox contents '{expected}', observed '{state.Text}'.");
     }
 
-    private static async Task RequireTypedTextBoxAsync(GubbTestElement element, string expected, CancellationToken token)
-    {
-        Stopwatch elapsed = Stopwatch.StartNew();
-        GubbTestTextState state;
-
-        while (true)
-        {
-            state = await element.ReadTextStateAsync(token);
-            if (state.Kind != "TextBox" || state.IsMasked || state.TextOmitted ||
-                state.Text is not { } text || state.TextLength is not { } textLength || textLength != text.Length)
-            {
-                throw new InvalidOperationException($"Expected an ordinary TextBox text state, observed '{state}'.");
-            }
-
-            if (text == expected) break;
-            if (elapsed.Elapsed >= TimeSpan.FromSeconds(2))
-                throw new InvalidOperationException($"Expected TextBox contents '{expected}', observed '{text}'.");
-
-            await Task.Delay(TimeSpan.FromMilliseconds(30), token);
-        }
-
-        if (state.TextLength != expected.Length)
-            throw new InvalidOperationException($"Expected TextBox contents '{expected}' with length {expected.Length}, observed length {state.TextLength}.");
-    }
 }

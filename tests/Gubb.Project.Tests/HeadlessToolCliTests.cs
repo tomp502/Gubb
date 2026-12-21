@@ -839,14 +839,14 @@ public sealed class HeadlessToolCliTests
         {
             CompiledUiDescription description = CompiledUiCodec.Read(stream);
             Assert.That(description.Nodes.SelectMany(node => node.Properties)
-                .Any(property => property.Key == "item-template-resource" &&
+                .Any(property => property.Key == "component-resource" &&
                     Equals(property.Value.Value, "Example.ContactCard.gubb")), Is.True);
         }
         using (var stream = File.OpenRead(looseConsumerOutput))
         {
             CompiledUiDescription description = CompiledUiCodec.Read(stream);
             Assert.That(description.Nodes.SelectMany(node => node.Properties)
-                .Any(property => property.Key == "item-template-resource" &&
+                .Any(property => property.Key == "component-resource" &&
                     Equals(property.Value.Value, "Assets/LooseCard.gubb")), Is.True);
         }
         Assert.That(File.ReadAllText(manifest), Is.EqualTo(looseAsset + "\tAssets/LooseCard.gubb" + Environment.NewLine));

@@ -90,15 +90,13 @@ internal static class Program
             await WaitForLogicalClientSizeAsync(window, 800, 500, TimeSpan.FromSeconds(5));
             Console.WriteLine("Initial client area is 800 by 500 logical pixels.");
             ForceRepaint(window);
-            await WaitForThemeBackgroundAsync(window, expectedBackground, TimeSpan.FromSeconds(5));
-            await WaitForLabelInkAsync(window, expectedForeground, TimeSpan.FromSeconds(5));
+            await WaitForClientPixelsAsync(window, expectedBackground, expectedForeground, TimeSpan.FromSeconds(5));
             Console.WriteLine($"Client clear space and label ink match the selected {(expectedDark ? "dark" : "light")} system theme.");
 
             ResizeWindow(window, 160, 100);
             await WaitForLogicalClientSizeAsync(window, 960, 600, TimeSpan.FromSeconds(5));
             ForceRepaint(window);
-            await WaitForThemeBackgroundAsync(window, expectedBackground, TimeSpan.FromSeconds(5));
-            await WaitForLabelInkAsync(window, expectedForeground, TimeSpan.FromSeconds(5));
+            await WaitForClientPixelsAsync(window, expectedBackground, expectedForeground, TimeSpan.FromSeconds(5));
             Console.WriteLine("Resize and repaint preserve the selected theme and visible label ink.");
 
             if (!PostMessageW(window, WmClose, 0, 0))
@@ -370,85 +368,46 @@ internal static class Program
         internal nint DefaultScheme;
     }
 
-    private static async Task WaitForThemeBackgroundAsync(nint window, uint expectedColour, TimeSpan timeout)
+    private static async Task WaitForClientPixelsAsync(nint window, uint expectedBackground, uint expectedForeground, TimeSpan timeout)
     {
         var timer = Stopwatch.StartNew();
         while (timer.Elapsed < timeout)
         {
-            if (ClientClearSpaceMatches(window, expectedColour))
+            ClientPixelSnapshot pixels = ClientPixelSnapshot.Capture(window);
+            bool backgroundMatches = ClientClearSpaceMatches(window, pixels, expectedBackground);
+            bool foregroundMatches = ClientHasLabelInk(pixels, expectedForeground);
+            if (backgroundMatches && foregroundMatches)
                 return;
 
             await Task.Delay(50);
         }
 
-        throw new InvalidOperationException("The clear client area did not match the palette selected from the current Windows theme.");
+        throw new InvalidOperationException("The client background and label ink did not match the palette selected from the current Windows theme.");
     }
 
-    private static bool ClientClearSpaceMatches(nint window, uint expectedColour)
+    private static bool ClientClearSpaceMatches(nint window, ClientPixelSnapshot pixels, uint expectedColour)
     {
-        if (!GetClientRect(window, out Rect rect)) return false;
-        uint dpi = GetDpiForWindow(window);
-        if (dpi == 0) dpi = 96;
-        int inset = (24 * (int)dpi + 48) / 96;
-        int x = rect.Right - inset;
-        int y = rect.Bottom - inset;
+        int inset = (24 * (int)pixels.Dpi + 48) / 96;
+        int x = pixels.Width - inset;
+        int y = pixels.Height - inset;
         if (x <= inset || y <= inset) return false;
-        nint deviceContext = GetDC(window);
-        if (deviceContext == 0) return false;
-
-        try
-        {
-            return ColoursMatch(GetPixel(deviceContext, x, y), expectedColour, tolerance: 8) &&
-                !GetUpdateRect(window, 0, false);
-        }
-        finally
-        {
-            ReleaseDC(window, deviceContext);
-        }
+        return ColoursMatch(pixels.ColorRefAt(x, y), expectedColour, tolerance: 8) &&
+            !GetUpdateRect(window, 0, false);
     }
 
-    private static async Task WaitForLabelInkAsync(nint window, uint expectedColour, TimeSpan timeout)
+    private static bool ClientHasLabelInk(ClientPixelSnapshot pixels, uint expectedColour)
     {
-        var timer = Stopwatch.StartNew();
-        while (timer.Elapsed < timeout)
+        int inset = (24 * (int)pixels.Dpi + 48) / 96;
+        int labelRight = Math.Min(pixels.Width - inset, inset + (720 * (int)pixels.Dpi + 48) / 96);
+        int labelBottom = Math.Min(pixels.Height, inset + (40 * (int)pixels.Dpi + 48) / 96);
+        for (int y = inset; y < labelBottom; y++)
+        for (int x = inset; x < labelRight; x++)
         {
-            if (ClientHasLabelInk(window, expectedColour))
-                return;
-
-            await Task.Delay(50);
+            if (ColoursMatch(pixels.ColorRefAt(x, y), expectedColour, tolerance: 32))
+                return true;
         }
 
-        throw new TimeoutException("No label foreground pixels appeared in the expected label bounds.");
-    }
-
-    private static bool ClientHasLabelInk(nint window, uint expectedColour)
-    {
-        if (!GetClientRect(window, out Rect rect)) return false;
-        uint dpi = GetDpiForWindow(window);
-        if (dpi == 0) dpi = 96;
-        int inset = (24 * (int)dpi + 48) / 96;
-        int labelRight = Math.Min(rect.Right - inset, inset + (720 * (int)dpi + 48) / 96);
-        int labelBottom = Math.Min(rect.Bottom, inset + (40 * (int)dpi + 48) / 96);
-        nint deviceContext = GetDC(window);
-        if (deviceContext == 0) return false;
-
-        try
-        {
-            for (int y = inset; y < labelBottom; y++)
-            {
-                for (int x = inset; x < labelRight; x++)
-                {
-                    if (ColoursMatch(GetPixel(deviceContext, x, y), expectedColour, tolerance: 32))
-                        return true;
-                }
-            }
-
-            return false;
-        }
-        finally
-        {
-            ReleaseDC(window, deviceContext);
-        }
+        return false;
     }
 
     private static uint ToColorRef(byte red, byte green, byte blue) =>
@@ -553,12 +512,4 @@ internal static class Program
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetUpdateRect(nint window, nint rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern nint GetDC(nint window);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern int ReleaseDC(nint window, nint deviceContext);
-
-    [DllImport("gdi32.dll", SetLastError = true)]
-    private static extern uint GetPixel(nint deviceContext, int x, int y);
 }

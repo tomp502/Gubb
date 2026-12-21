@@ -28,7 +28,8 @@ public sealed class TwoFormStarterPublishAcceptanceTests
         Assert.That(initialPublish.ExitCode, Is.Zero, initialPublish.Output);
 
         string intermediate = Path.Combine(projectDirectory, "obj", "Release", platform == "Win32" ? "net10.0-windows" : "net10.0");
-        string outputDirectory = Path.Combine(projectDirectory, "bin", "Release", platform == "Win32" ? "net10.0-windows" : "net10.0", "publish");
+        string runtime = platform == "Win32" ? "win-x64" : "linux-x64";
+        string outputDirectory = Path.Combine(projectDirectory, "bin", "Release", platform == "Win32" ? "net10.0-windows" : "net10.0", runtime, "publish");
         string assemblyPath = Path.Combine(outputDirectory, "Gubb.Starter.TwoForm.dll");
         var outputPaths = new[]
         {

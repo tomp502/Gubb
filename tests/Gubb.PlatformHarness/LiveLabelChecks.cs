@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Gubb.Controls;
@@ -24,9 +23,6 @@ internal static class LiveLabelChecks
     private const uint ControlledBackground = 0x00342414;
     private const uint SwMinimize = 6;
     private const uint SwRestore = 9;
-    private const int NullRegion = 1;
-    private const int ClipScanAttempts = 3;
-    private static readonly TimeSpan ClipRetryDelay = TimeSpan.FromMilliseconds(50);
 
     internal static void Run()
     {
@@ -94,8 +90,9 @@ internal static class LiveLabelChecks
             nint handle = window.Handle;
             Require(handle != 0 && window.IsNativeWindow, "The live-label window was not created.");
             Require(snapshots.Count == 1 && snapshots[0].Text == "Initial live label", "Create did not capture and paint the initial label snapshot.");
-            Require(HasPixel(handle, ControlledBackground), "The label fixture did not paint its controlled background.");
-            Require(RightmostInkPixel(handle, White) >= 0, "The initial live label did not paint white glyph pixels in its label bounds.");
+            ClientPixelSnapshot pixels = ClientPixelSnapshot.Capture(handle);
+            Require(HasPixel(pixels, ControlledBackground), "The label fixture did not paint its controlled background.");
+            Require(RightmostInkPixel(pixels, White) >= 0, "The initial live label did not paint white glyph pixels in its label bounds.");
 
             // Font settings invalidate asynchronously; the next paint captures their current values.
             int before = paintCount;
@@ -109,9 +106,10 @@ internal static class LiveLabelChecks
             Update(window, handle);
             Require(paintCount == before + 1 && snapshots[^1].Text.Length == 24, "The pending long-text update did not paint once with the latest snapshot.");
             Require(snapshots[^1].FontFamily == "Arial" && snapshots[^1].FontSize == 30, "The live font configuration was not captured in the next snapshot.");
-            Require(HasPixel(handle, 0x001020FF), "The updated foreground color was not visible in the client pixels.");
-            Require(HasPixel(handle, ControlledBackground), "The label background did not remain visible behind the updated text.");
-            int longRight = RightmostInkPixel(handle, 0x001020FF);
+            pixels = ClientPixelSnapshot.Capture(handle);
+            Require(HasPixel(pixels, 0x001020FF), "The updated foreground color was not visible in the client pixels.");
+            Require(HasPixel(pixels, ControlledBackground), "The label background did not remain visible behind the updated text.");
+            int longRight = RightmostInkPixel(pixels, 0x001020FF);
             Require(longRight >= 150, "The long label did not paint across the expected client region.");
 
             before = paintCount;
@@ -121,16 +119,18 @@ internal static class LiveLabelChecks
             Require(GetUpdateRect(handle, 0, false), "Assigning equal text or foreground cleared a real pending update.");
             Update(window, handle);
             Require(paintCount == before + 1 && snapshots[^1].Text == "I", "The short-text update did not use a fresh snapshot.");
-            Require(HasPixel(handle, ControlledBackground), "The controlled background was not restored around the shorter text.");
-            int shortRight = RightmostInkPixel(handle, 0x001020FF);
+            pixels = ClientPixelSnapshot.Capture(handle);
+            Require(HasPixel(pixels, ControlledBackground), "The controlled background was not restored around the shorter text.");
+            int shortRight = RightmostInkPixel(pixels, 0x001020FF);
             Require(shortRight >= 0 && shortRight < longRight, "The short label did not erase the old long-text pixels.");
 
             before = paintCount;
             label.Text = string.Empty;
             Update(window, handle);
             Require(paintCount == before + 1 && snapshots[^1].Text.Length == 0, "The empty-text update did not use a fresh snapshot.");
-            Require(HasPixel(handle, ControlledBackground), "Clearing the text did not leave the controlled background visible.");
-            Require(RightmostInkPixel(handle, 0x001020FF) < 0, "Clearing the label left old foreground pixels in its label bounds.");
+            pixels = ClientPixelSnapshot.Capture(handle);
+            Require(HasPixel(pixels, ControlledBackground), "Clearing the text did not leave the controlled background visible.");
+            Require(RightmostInkPixel(pixels, 0x001020FF) < 0, "Clearing the label left old foreground pixels in its label bounds.");
 
             before = paintCount;
             label.Text = string.Empty;
@@ -160,7 +160,8 @@ internal static class LiveLabelChecks
             Require(GetUpdateRect(handle, 0, false), "The nested WM_PAINT consumed the deferred update region.");
             PumpUntil(() => paintCount >= before + 2 && snapshots[^1].Text == "from probe", TimeSpan.FromSeconds(5), "the deferred in-paint update", window);
             Require(maximumPaintDepth == 1, "A nested WM_PAINT reentered the paint probe.");
-            Require(HasPixel(handle, 0x00DCB428), "The in-paint foreground update was not applied on the follow-up paint.");
+            pixels = ClientPixelSnapshot.Capture(handle);
+            Require(HasPixel(pixels, 0x00DCB428), "The in-paint foreground update was not applied on the follow-up paint.");
 
             // An invalidation while minimized stays pending until Windows makes the client drawable again.
             before = paintCount;
@@ -362,119 +363,43 @@ internal static class LiveLabelChecks
         window.ThrowIfCallbackFailed();
     }
 
-    private static bool HasPixel(nint window, uint expected)
+    private static bool HasPixel(ClientPixelSnapshot pixels, uint expected)
     {
-        return ScanPixels(window, (_, _, color) => color == expected).Matched;
-    }
-
-    private static int RightmostInkPixel(nint window, uint expectedColor)
-    {
-        PixelScanResult scan = ScanPixels(window, (_, _, color) => IsNearColour(color, expectedColor), findRightmostMatch: true);
-        return scan.RightmostMatch;
-    }
-
-    private static PixelScanResult ScanPixels(nint window, Func<int, int, uint, bool> match, bool findRightmostMatch = false)
-    {
-        if (!GetClientRect(window, out Rect client))
+        GetLabelScanBounds(pixels, out int left, out int top, out int right, out int bottom);
+        for (int y = top; y < bottom; y++)
+        for (int x = left; x < right; x++)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetClientRect failed in live-label checks.");
-        }
-
-        uint dpi = GetDpiForWindow(window);
-        if (dpi == 0)
-        {
-            dpi = 96;
-        }
-
-        int scale = (int)dpi;
-        int left = (24 * scale + 48) / 96;
-        int top = left;
-        int right = Math.Min(client.Right, (776 * scale + 48) / 96);
-        int bottom = Math.Min(client.Bottom, (476 * scale + 48) / 96);
-        string? unavailableClip = null;
-        for (int attempt = 0; attempt < ClipScanAttempts; attempt++)
-        {
-            try
+            if (pixels.ColorRefAt(x, y) == expected)
             {
-                return ScanPixelsOnce(window, client, dpi, left, top, right, bottom, match, findRightmostMatch);
-            }
-            catch (ClientClipUnavailableException exception)
-            {
-                unavailableClip = exception.Message;
-                if (attempt + 1 < ClipScanAttempts)
-                {
-                    Thread.Sleep(ClipRetryDelay);
-                }
+                return true;
             }
         }
 
-        throw new InvalidOperationException(
-            $"The live-label pixel scan could not read the client clip after {ClipScanAttempts} fresh-DC attempts; " +
-            $"the desktop clip remained unavailable. Last observation: {unavailableClip}");
+        return false;
     }
 
-    private static PixelScanResult ScanPixelsOnce(nint window, Rect client, uint dpi, int left, int top,
-        int right, int bottom,
-        Func<int, int, uint, bool> match, bool findRightmostMatch)
+    private static int RightmostInkPixel(ClientPixelSnapshot pixels, uint expectedColor)
     {
-        nint dc = GetDC(window);
-        if (dc == 0)
+        GetLabelScanBounds(pixels, out int left, out int top, out int right, out int bottom);
+        int rightmost = -1;
+        for (int y = top; y < bottom; y++)
+        for (int x = left; x < right; x++)
         {
-            throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetDC failed in live-label checks.");
-        }
-
-        try
-        {
-            bool matched = false;
-            int rightmostMatch = -1;
-            for (int y = top; y < bottom; y++)
+            if (IsNearColour(pixels.ColorRefAt(x, y), expectedColor))
             {
-                for (int x = left; x < right; x++)
-                {
-                    uint color = GetPixel(dc, x, y);
-                    if (color == uint.MaxValue)
-                    {
-                        int pixelError = Marshal.GetLastPInvokeError();
-                        int clipStatus = GetClipBox(dc, out Rect clip);
-                        int clipError = Marshal.GetLastPInvokeError();
-                        bool pointVisible = PtVisible(dc, x, y);
-                        int visibilityError = Marshal.GetLastPInvokeError();
-                        bool hasWindowBounds = GetWindowRect(window, out Rect windowBounds);
-                        int boundsError = Marshal.GetLastPInvokeError();
-                        bool minimised = IsIconic(window);
-                        string actualWindowBounds = hasWindowBounds ? Format(windowBounds) : $"unavailable(error={boundsError})";
-                        string actualClip = clipStatus != 0 ? $"status={clipStatus}, bounds={Format(clip)}" : $"status={clipStatus}, error={clipError}";
-                        string diagnostic =
-                            $"at ({x},{y}); client={Format(client)}, dpi={dpi}, clip={actualClip}, " +
-                            $"PtVisible={pointVisible} (error={visibilityError}), window={actualWindowBounds}, minimised={minimised}, " +
-                            $"GetPixelError={pixelError}";
-                        if (pixelError == 0 && clipStatus == NullRegion && !pointVisible && !minimised)
-                        {
-                            throw new ClientClipUnavailableException(diagnostic);
-                        }
-
-                        throw new Win32Exception(pixelError,
-                            $"GetPixel failed in live-label checks; {diagnostic}.");
-                    }
-
-                    if (match(x, y, color))
-                    {
-                        matched = true;
-                        rightmostMatch = Math.Max(rightmostMatch, x);
-                        if (!findRightmostMatch)
-                        {
-                            return new PixelScanResult(true, rightmostMatch);
-                        }
-                    }
-                }
+                rightmost = Math.Max(rightmost, x);
             }
+        }
 
-            return new PixelScanResult(matched, rightmostMatch);
-        }
-        finally
-        {
-            ReleaseDC(window, dc);
-        }
+        return rightmost;
+    }
+
+    private static void GetLabelScanBounds(ClientPixelSnapshot pixels, out int left, out int top, out int right, out int bottom)
+    {
+        left = (24 * (int)pixels.Dpi + 48) / 96;
+        top = left;
+        right = Math.Min(pixels.Width, (776 * (int)pixels.Dpi + 48) / 96);
+        bottom = Math.Min(pixels.Height, (476 * (int)pixels.Dpi + 48) / 96);
     }
 
     private static bool IsNearColour(uint actual, uint expected)
@@ -485,10 +410,6 @@ internal static class LiveLabelChecks
             Math.Abs((int)((actual >> 16) & 0xFF) - (int)((expected >> 16) & 0xFF)) <= tolerance;
     }
 
-    private readonly record struct PixelScanResult(bool Matched, int RightmostMatch);
-
-    private sealed class ClientClipUnavailableException(string message) : Exception(message) { }
-
     private static void Require(bool condition, string message)
     {
         if (!condition)
@@ -497,23 +418,12 @@ internal static class LiveLabelChecks
         }
     }
 
-    private static string Format(Rect rect) => $"[{rect.Left},{rect.Top},{rect.Right},{rect.Bottom}]";
-
     private static bool IsOnlyInjectedFailure(Exception error, Exception injectedFailure)
     {
         if (ReferenceEquals(error, injectedFailure)) return true;
         if (error is AggregateException aggregate)
             return aggregate.InnerExceptions.Count != 0 && aggregate.InnerExceptions.All(inner => IsOnlyInjectedFailure(inner, injectedFailure));
         return error.InnerException is { } innerException && IsOnlyInjectedFailure(innerException, injectedFailure);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Rect
-    {
-        internal int Left;
-        internal int Top;
-        internal int Right;
-        internal int Bottom;
     }
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -546,31 +456,4 @@ internal static class LiveLabelChecks
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindow(nint window, uint command);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetClientRect(nint window, out Rect rect);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(nint window, out Rect rect);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint window);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern nint GetDC(nint window);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern int ReleaseDC(nint window, nint deviceContext);
-
-    [DllImport("gdi32.dll", SetLastError = true)]
-    private static extern uint GetPixel(nint deviceContext, int x, int y);
-
-    [DllImport("gdi32.dll", SetLastError = true)]
-    private static extern int GetClipBox(nint deviceContext, out Rect rect);
-
-    [DllImport("gdi32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PtVisible(nint deviceContext, int x, int y);
 }

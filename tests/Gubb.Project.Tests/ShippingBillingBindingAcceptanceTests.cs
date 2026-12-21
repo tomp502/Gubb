@@ -3323,10 +3323,17 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(owner.State, Is.EqualTo(UiWindowState.Open), "The owner close remains vetoed.");
             Assert.That(operation.IsCompleted, Is.False,
                 "Cancellation is deferred until the owner has finished checking whether it may close.");
+            Assert.That(child.State, Is.EqualTo(UiWindowState.Open),
+                "The child remains open until its deferred cancellation close is drained.");
 
             TestNativeWindow childNative = child.GetOpenNativeWindow<TestNativeWindow>();
-            Assert.That(childNative.WaitAndDrainPosted(), Is.EqualTo(1),
-                "The picker receives one posted cancellation after the veto returns.");
+            int childCloseCount = 0;
+            child.CloseRequested += (_, _) => childCloseCount++;
+
+            Assert.That(childNative.WaitAndDrainPosted(), Is.GreaterThan(0),
+                "The posted cancellation and any unrelated owner work are drained after the veto returns.");
+            Assert.That(childCloseCount, Is.EqualTo(1), "The deferred cancellation requests one child close.");
+            Assert.That(childNative.DestroyCount, Is.EqualTo(1), "The child native window is destroyed once.");
             Assert.That(operation.IsCompleted, Is.True);
             Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
             Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
