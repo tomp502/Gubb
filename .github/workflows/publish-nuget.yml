@@ -1,0 +1,164 @@
+name: Publish NuGet packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing published SDK release version (x.y.z)
+        required: true
+        type: string
+      target:
+        description: Upload destination; dry-run performs validation only
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - test
+          - production
+      confirmed_version:
+        description: For uploads, enter the exact version again
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: windows-latest
+    outputs:
+      release_commit: ${{ steps.release.outputs.commit }}
+    env:
+      NUGET_VERSION: ${{ inputs.version }}
+      NUGET_TARGET: ${{ inputs.target }}
+      CONFIRMED_VERSION: ${{ inputs.confirmed_version }}
+      GUBB_REPOSITORY: ${{ github.repository }}
+      IS_PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+      TEST_REPOSITORY: ${{ vars.NUGET_TEST_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check workflow ref and request
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -cne 'refs/heads/main') { throw 'Run this workflow from main.' }
+          if ($env:NUGET_VERSION -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z') { throw 'Version must be stable x.y.z.' }
+          if ($env:NUGET_TARGET -eq 'production' -and $env:NUGET_VERSION -ceq '0.8.2') { throw 'Production upload of 0.8.2 is explicitly disabled.' }
+          if ($env:NUGET_TARGET -in @('test', 'production') -and $env:CONFIRMED_VERSION -cne $env:NUGET_VERSION) { throw 'For uploads, confirmed_version must exactly match version.' }
+          if ($env:NUGET_TARGET -notin @('dry-run', 'test', 'production')) { throw 'Select dry-run, test or production.' }
+          if ($env:NUGET_TARGET -eq 'test' -and ($env:IS_PRIVATE_REPOSITORY -cne 'true' -or $env:TEST_REPOSITORY -cne $env:GUBB_REPOSITORY)) { throw 'Test uploads require the configured private staging repository.' }
+          if ($env:NUGET_TARGET -eq 'production' -and ($env:IS_PRIVATE_REPOSITORY -ceq 'true' -or $env:GUBB_REPOSITORY -cne 'tomp502/Gubb')) { throw 'Production uploads are restricted to public tomp502/Gubb.' }
+      - name: Check published release and resolve its tag commit
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $release = gh api "repos/$env:GUBB_REPOSITORY/releases/tags/v$env:NUGET_VERSION" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.tag_name -cne "v$env:NUGET_VERSION") { throw 'Select an existing published release from this repository.' }
+          $reference = gh api "repos/$env:GUBB_REPOSITORY/git/ref/tags/v$env:NUGET_VERSION" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the release tag.' }
+          $tagObject = $reference.object
+          while ($tagObject.type -ceq 'tag') {
+            $resolvedTag = gh api "repos/$env:GUBB_REPOSITORY/git/tags/$($tagObject.sha)" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the annotated release tag.' }
+            $tagObject = $resolvedTag.object
+          }
+          if ($tagObject.type -cne 'commit' -or $tagObject.sha -cnotmatch '\A[0-9a-fA-F]{40}\z') { throw 'Release tag does not resolve to a full commit.' }
+          "commit=$($tagObject.sha.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $assets = Join-Path $env:RUNNER_TEMP 'nuget-assets'
+          New-Item -ItemType Directory -Path $assets | Out-Null
+          gh release download "v$env:NUGET_VERSION" --repo $env:GUBB_REPOSITORY --dir $assets --pattern "Gubb-SDK-$env:NUGET_VERSION.zip" --pattern manifest.json --pattern SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the published SDK release assets.' }
+      - name: Validate release package identities and metadata
+        shell: pwsh
+        env:
+          RELEASE_COMMIT: ${{ steps.release.outputs.commit }}
+        run: ./tools/Publish-NuGet.ps1 -Action Validate -Version $env:NUGET_VERSION -AssetDirectory (Join-Path $env:RUNNER_TEMP 'nuget-assets') -ExpectedCommit $env:RELEASE_COMMIT
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.target != 'dry-run' }}
+        with:
+          name: nuget-release-${{ inputs.version }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/nuget-assets/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-test:
+    if: ${{ inputs.target == 'test' }}
+    needs: prepare
+    runs-on: windows-latest
+    env:
+      NUGET_VERSION: ${{ inputs.version }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.release_commit }}
+      NUGET_TEST_REPOSITORY: ${{ vars.NUGET_TEST_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-release-${{ inputs.version }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/nuget-assets
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Validate before upload
+        shell: pwsh
+        run: ./tools/Publish-NuGet.ps1 -Action Validate -Version $env:NUGET_VERSION -AssetDirectory (Join-Path $env:RUNNER_TEMP 'nuget-assets') -ExpectedCommit $env:RELEASE_COMMIT
+      - name: Upload to NuGet test feed
+        shell: pwsh
+        env:
+          NUGET_TEST_API_KEY: ${{ secrets.NUGET_TEST_API_KEY }}
+        run: ./tools/Publish-NuGet.ps1 -Action Push -Version $env:NUGET_VERSION -AssetDirectory (Join-Path $env:RUNNER_TEMP 'nuget-assets') -ExpectedCommit $env:RELEASE_COMMIT -FeedUrl 'https://apiint.nugettest.org/v3/index.json' -ApiKey $env:NUGET_TEST_API_KEY
+      - name: Verify test feed packages
+        shell: pwsh
+        run: ./tools/Publish-NuGet.ps1 -Action VerifyFeed -Version $env:NUGET_VERSION -AssetDirectory (Join-Path $env:RUNNER_TEMP 'nuget-assets') -ExpectedCommit $env:RELEASE_COMMIT -FeedUrl 'https://apiint.nugettest.org/v3/index.json'
+
+  publish-production:
+    if: ${{ inputs.target == 'production' }}
+    needs: prepare
+    runs-on: windows-latest
+    environment: nuget-production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NUGET_VERSION: ${{ inputs.version }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.release_commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget-release-${{ inputs.version }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/nuget-assets
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Validate before authentication
+        shell: pwsh
+        run: ./tools/Publish-NuGet.ps1 -Action Validate -Version $env:NUGET_VERSION -AssetDirectory (Join-Path $env:RUNNER_TEMP 'nuget-assets') -ExpectedCommit $env:RELEASE_COMMIT
+      - name: Obtain NuGet trusted publishing key
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Upload to NuGet.org
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: ./tools/Publish-NuGet.ps1 -Action Push -Version $env:NUGET_VERSION -AssetDirectory (Join-Path $env:RUNNER_TEMP 'nuget-assets') -ExpectedCommit $env:RELEASE_COMMIT -FeedUrl 'https://api.nuget.org/v3/index.json' -ApiKey $env:NUGET_API_KEY
+      - name: Verify NuGet.org packages
+        shell: pwsh
+        run: ./tools/Publish-NuGet.ps1 -Action VerifyFeed -Version $env:NUGET_VERSION -AssetDirectory (Join-Path $env:RUNNER_TEMP 'nuget-assets') -ExpectedCommit $env:RELEASE_COMMIT -FeedUrl 'https://api.nuget.org/v3/index.json'
