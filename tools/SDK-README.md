@@ -73,6 +73,19 @@ Cross-publishing on Windows creates Linux output; it does not run or validate
 the application on Linux. Run a Wayland build on a suitable Linux system to
 check its native libraries, compositor and graphics driver.
 
+To verify a downloaded SDK ZIP on the current Windows x64 or Linux x64
+machine, run the consumer check from the repository root:
+
+```powershell
+./tools/Test-Sdk.ps1 -SdkZip C:\path\to\Gubb-SDK-0.8.1.zip
+```
+
+The script reads the package version and source commit from the ZIP. CI may
+also pass `-Version` and `-Commit` to require an exact release identity. The
+check builds and publishes the shipped starter against the matching local
+packages; it does not establish that a Linux application runs on a native
+Wayland desktop when run elsewhere.
+
 ## Optional tools
 
 Ordinary form builds use the compiler included by the runtime package's build

@@ -84,9 +84,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  linux-consumer:
+  consumer:
     needs: pack
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     env:
       SDK_VERSION: ${{ inputs.version }}
       SOURCE_COMMIT: ${{ github.sha }}
@@ -112,11 +116,11 @@ jobs:
           $zip = Join-Path (Join-Path $env:RUNNER_TEMP 'sdk-assets') $manifest.Archive
           $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
           if ($actual -ine $manifest.Sha256) { throw 'SDK ZIP checksum mismatch.' }
-          ./tools/Test-SdkReleaseLinux.ps1 -SdkZip $zip -Version $env:SDK_VERSION -Commit $env:SOURCE_COMMIT
+          ./tools/Test-Sdk.ps1 -SdkZip $zip -Version $env:SDK_VERSION -Commit $env:SOURCE_COMMIT
 
   draft:
     if: ${{ inputs.draft }}
-    needs: [core, windows, pack, linux-consumer]
+    needs: [core, windows, pack, consumer]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -71,8 +71,8 @@ function Read-GubbNuGetArchive {
     param(
         [Parameter(Mandatory)][string] $Path,
         [Parameter(Mandatory)][string] $ExpectedId,
-        [Parameter(Mandatory)][string] $ExpectedVersion,
-        [Parameter(Mandatory)][string] $ExpectedCommit
+        [Parameter()][string] $ExpectedVersion,
+        [Parameter()][string] $ExpectedCommit
     )
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -88,7 +88,7 @@ function Read-GubbNuGetArchive {
         $version = $metadata.SelectSingleNode("*[local-name()='version']").InnerText
         $repository = $metadata.SelectSingleNode("*[local-name()='repository']")
         $commit = if ($null -eq $repository) { $null } else { $repository.GetAttribute('commit') }
-        if ($id -cne $ExpectedId -or $version -cne $ExpectedVersion -or $commit -ine $ExpectedCommit) {
+        if ($id -cne $ExpectedId -or ($ExpectedVersion -and $version -cne $ExpectedVersion) -or ($ExpectedCommit -and $commit -ine $ExpectedCommit)) {
             throw "Archive metadata mismatch in $Path. Expected $ExpectedId $ExpectedVersion from $ExpectedCommit; found $id $version from '$commit'."
         }
         $dependencies = @($metadata.SelectNodes(".//*[local-name()='dependency']") | ForEach-Object {

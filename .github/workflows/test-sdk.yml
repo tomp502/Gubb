@@ -1,0 +1,65 @@
+name: Test SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published SDK version (x.y.z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Download SDK release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_VERSION: ${{ inputs.version }}
+        shell: pwsh
+        run: |
+          if ($env:SDK_VERSION -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z') { throw 'Version must be stable x.y.z.' }
+          $assets = Join-Path $env:RUNNER_TEMP 'sdk-assets'
+          New-Item -ItemType Directory -Path $assets | Out-Null
+          gh release download "v$env:SDK_VERSION" --repo $env:GITHUB_REPOSITORY --dir $assets --pattern "Gubb-SDK-$env:SDK_VERSION.zip" --pattern manifest.json --pattern SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download SDK release assets.' }
+      - name: Verify and test SDK consumer
+        shell: pwsh
+        env:
+          SDK_VERSION: ${{ inputs.version }}
+        run: |
+          $assets = Join-Path $env:RUNNER_TEMP 'sdk-assets'
+          $zip = Join-Path $assets "Gubb-SDK-$env:SDK_VERSION.zip"
+          $manifestPath = Join-Path $assets 'manifest.json'
+          $sumsPath = Join-Path $assets 'SHA256SUMS.txt'
+          $hasManifest = Test-Path -LiteralPath $manifestPath -PathType Leaf
+          $hasSums = Test-Path -LiteralPath $sumsPath -PathType Leaf
+          if ($hasManifest -ne $hasSums) { throw 'Release must provide both manifest.json and SHA256SUMS.txt.' }
+          $commit = $null
+          if ($hasManifest) {
+            $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+            if ($manifest.Version -cne $env:SDK_VERSION -or $manifest.Archive -cne [IO.Path]::GetFileName($zip)) { throw 'Manifest release identity mismatch.' }
+            if ([string]::IsNullOrWhiteSpace($manifest.SourceCommit)) { throw 'Manifest source commit is missing.' }
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $manifest.Sha256) { throw 'SDK ZIP checksum mismatch.' }
+            $expected = "$($manifest.Sha256)  $($manifest.Archive)"
+            $matches = @(Get-Content $sumsPath | Where-Object { $_ -ceq $expected })
+            if ($matches.Count -ne 1) { throw 'SHA256SUMS.txt does not contain the exact manifest checksum line.' }
+            $commit = $manifest.SourceCommit
+          }
+          elseif ($env:SDK_VERSION -cne '0.8.1') { throw 'This release is missing the manifest and checksum sidecars required for SDK versions after 0.8.1.' }
+          $arguments = @{ SdkZip = $zip; Version = $env:SDK_VERSION }
+          if ($commit) { $arguments.Commit = $commit }
+          ./tools/Test-Sdk.ps1 @arguments
