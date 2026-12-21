@@ -104,6 +104,24 @@ internal static class RunnerScreenshotSupport
             return true;
         }
 
+        internal bool TryFindColourBounds(Rgb expected, out int left, out int right)
+        {
+            left = Width;
+            right = -1;
+            for (int x = 0; x < Width; x++)
+            {
+                int matchingPixels = 0;
+                for (int y = 0; y < Height; y++)
+                    if (_pixels[x, y].DistanceSquared(expected) <= 48) matchingPixels++;
+
+                if (matchingPixels < 2) continue;
+                left = Math.Min(left, x);
+                right = Math.Max(right, x);
+            }
+
+            return right >= left;
+        }
+
         internal int CountChangedPixels(PixelPatch other)
         {
             RequireSameSize(other);

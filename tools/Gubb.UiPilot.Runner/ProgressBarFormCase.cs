@@ -39,7 +39,7 @@ internal static class ProgressBarFormCase
         await ClickActionAsync(window, "progress-toggle-mode", token);
         await RequireModeAndValueAsync(progress, readout, 25, indeterminate: true,
             "Mode changed; Value is retained.", token);
-        (GubbTestWindowGeometry geometry, int movingStart) = await CaptureMovingFillAsync(window, progress, token);
+        GubbTestWindowGeometry geometry = await CaptureMovingFillAsync(window, progress, token);
 
         await ClickActionAsync(window, "progress-toggle-enabled", token);
         await RequireModeAndValueAsync(progress, readout, 25, indeterminate: true,
@@ -49,8 +49,8 @@ internal static class ProgressBarFormCase
         PixelFill disabledSecond = await CaptureFillAsync(window, progress, geometry, DisabledOverride, token);
         Require(disabledFirst == disabledSecond,
             "The disabled indeterminate ProgressBar fill moved instead of remaining centred.");
-        double trackCentre = disabledFirst.TrackLeft + disabledFirst.TrackWidth / 2;
-        double fillCentre = disabledFirst.FillLeft + disabledFirst.FillWidth / 2;
+        double trackCentre = disabledFirst.TrackWidth / 2d;
+        double fillCentre = disabledFirst.FillLeft + disabledFirst.FillWidth / 2d;
         Require(Math.Abs(fillCentre - trackCentre) <= 2,
             $"The disabled indeterminate fill was not centred; track centre={trackCentre:0.##}, fill centre={fillCentre:0.##}.");
 
@@ -68,7 +68,6 @@ internal static class ProgressBarFormCase
 
         await ClickActionAsync(window, "progress-toggle-override", token);
         await readout.ExpectTextAsync("Value: 25. Theme: Gubb Light. CSS: theme. Override cleared.", token);
-        Console.WriteLine($"ProgressBar form: enabled override fill moved from x={movingStart}; disabled override fill stayed centred at x={fillCentre:0.##}; latest value 100 survived indeterminate mode and was then updated to 25.");
     }
 
     private static async Task RequireModeAndValueAsync(GubbTestElement progress, GubbTestElement readout,
@@ -80,7 +79,7 @@ internal static class ProgressBarFormCase
         await readout.ExpectTextAsync($"Value: {value}.{mode} Theme: Gubb Light. CSS: app override. {message}", token);
     }
 
-    private static async Task<(GubbTestWindowGeometry Geometry, int FillLeft)> CaptureMovingFillAsync(
+    private static async Task<GubbTestWindowGeometry> CaptureMovingFillAsync(
         GubbTestWindow window, GubbTestElement progress, CancellationToken token)
     {
         GubbTestWindowGeometry initial = await window.ReadGeometryAsync(token);
@@ -90,7 +89,7 @@ internal static class ProgressBarFormCase
         {
             await Task.Delay(TimeSpan.FromMilliseconds(120), token);
             PixelFill next = await CaptureFillAsync(window, progress, initial, EnabledOverride, token);
-            if (next.FillLeft != first.FillLeft) return (initial, first.FillLeft);
+            if (next.FillLeft != first.FillLeft) return initial;
         }
 
         throw new InvalidOperationException("The enabled indeterminate ProgressBar fill did not move within ten screenshot observations.");
@@ -100,8 +99,9 @@ internal static class ProgressBarFormCase
         GubbTestWindowGeometry expectedGeometry, RunnerScreenshotSupport.Rgb fillColour, CancellationToken token)
     {
         GubbTestElementObservation observation = await progress.ObserveForCaseAsync(token);
-        if (observation.Kind != "ProgressBar" || !observation.Visible || observation.Bounds is not { } bounds ||
-            observation.ClipBounds is not { } clip || bounds.Width <= 0 || bounds.Height <= 0 || clip.Width <= 0 || clip.Height <= 0)
+        if (observation.Kind != "ProgressBar" || !observation.Visible || observation.Left is not double left ||
+            observation.Top is not double top || observation.Width is not double width ||
+            observation.Height is not double height || width <= 0 || height <= 0)
             throw new InvalidDataException("The ProgressBar did not have visible committed bounds for screenshot inspection.");
 
         var (geometry, screenshot) = await RunnerScreenshotSupport.CaptureStableAsync(window, token);
@@ -110,43 +110,15 @@ internal static class ProgressBarFormCase
 
         GubbTestWindowInfo content = window.WindowInfo
             ?? throw new InvalidDataException("The authenticated ProgressBar screenshot content offset was not available.");
-        int pixelLeft = checked((int)Math.Floor((bounds.Left + content.ContentX) * geometry.Scale));
-        int pixelTop = checked((int)Math.Floor((bounds.Top + content.ContentY) * geometry.Scale));
-        int pixelRight = checked((int)Math.Ceiling((bounds.Left + bounds.Width + content.ContentX) * geometry.Scale));
-        int pixelBottom = checked((int)Math.Ceiling((bounds.Top + bounds.Height + content.ContentY) * geometry.Scale));
-        if (pixelLeft < 0 || pixelTop < 0 || pixelRight > screenshot.Width || pixelBottom > screenshot.Height ||
-            pixelRight <= pixelLeft || pixelBottom <= pixelTop)
-            throw new InvalidDataException("The ProgressBar bounds fell outside the authenticated client screenshot.");
-
-        int fillLeft = int.MaxValue;
-        int fillRight = -1;
-        for (int x = pixelLeft; x < pixelRight; x++)
-        {
-            int matchingPixels = 0;
-            for (int y = pixelTop; y < pixelBottom; y++)
-            {
-                int offset = checked((y * screenshot.Width + x) * 4);
-                var pixel = new RunnerScreenshotSupport.Rgb(
-                    screenshot.Pixels[offset + 2], screenshot.Pixels[offset + 1], screenshot.Pixels[offset]);
-                if (pixel.DistanceSquared(fillColour) <= 48) matchingPixels++;
-            }
-
-            if (matchingPixels < 2) continue;
-            fillLeft = Math.Min(fillLeft, x);
-            fillRight = Math.Max(fillRight, x);
-        }
-
-        if (fillRight < fillLeft)
+        RunnerScreenshotSupport.PixelPatch patch = RunnerScreenshotSupport.CapturePatch(
+            screenshot, geometry, content, left, top, width, height);
+        if (!patch.TryFindColourBounds(fillColour, out int fillLeft, out int fillRight))
             throw new InvalidOperationException($"The ProgressBar fill colour RGB({fillColour.Red},{fillColour.Green},{fillColour.Blue}) was absent from its authenticated screenshot bounds.");
 
-        double trackLeft = pixelLeft / geometry.Scale;
-        double trackWidth = (pixelRight - pixelLeft) / geometry.Scale;
-        double logicalFillLeft = fillLeft / geometry.Scale;
-        double logicalFillWidth = (fillRight - fillLeft + 1) / geometry.Scale;
-        return new PixelFill(trackLeft, trackWidth, logicalFillLeft, logicalFillWidth);
+        return new PixelFill(patch.Width, fillLeft, fillRight - fillLeft + 1);
     }
 
-    private readonly record struct PixelFill(double TrackLeft, double TrackWidth, double FillLeft, double FillWidth);
+    private readonly record struct PixelFill(int TrackWidth, int FillLeft, int FillWidth);
 
     private static async Task ClickActionAsync(GubbTestWindow window, string id, CancellationToken token)
     {
