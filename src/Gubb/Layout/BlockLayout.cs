@@ -3091,15 +3091,13 @@ public static class BlockLayout
                         ? FitContentColumnWidth(child, container.Width, edges, margin)
                         : ContentLength(child, LayoutProperties.Width, container.Width, edges.Horizontal);
                 }
-                static bool NumericMainSize(LayoutLength value) =>
-                    value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
                 if (contentHeightColumn && item.Shrink != 0)
                 {
                     if (!basisValue.IsAuto) throw Error(child, "flex-basis", "A shrinking auto-height column item requires flex-basis: auto.");
-                    if (!(mainValue.IsAuto || NumericMainSize(mainValue))) throw Error(child, mainProperty.Name, "A shrinking auto-height column item requires auto or a definite pixel or font-relative main size.");
-                    if (!(minimumValue.IsAuto || NumericMainSize(minimumValue))) throw Error(child, minProperty.Name, "A shrinking auto-height column item requires an auto or definite pixel or font-relative minimum.");
+                    if (!(mainValue.IsAuto || IsNumericMainSize(mainValue))) throw Error(child, mainProperty.Name, "A shrinking auto-height column item requires auto or a definite pixel or font-relative main size.");
+                    if (!(minimumValue.IsAuto || IsNumericMainSize(minimumValue))) throw Error(child, minProperty.Name, "A shrinking auto-height column item requires an auto or definite pixel or font-relative minimum.");
                     var maximumValue = Get(child, maxProperty);
-                    if (maximumValue.Kind != LayoutLengthKind.None && !NumericMainSize(maximumValue))
+                    if (maximumValue.Kind != LayoutLengthKind.None && !IsNumericMainSize(maximumValue))
                         throw Error(child, maxProperty.Name, "A shrinking auto-height column item requires no maximum or a definite pixel or font-relative maximum.");
                 }
                 bool gridFlexItem = child.StoredDisplay == LayoutDisplay.Grid;
@@ -3463,10 +3461,19 @@ public static class BlockLayout
                     if (Get(child, LayoutProperties.OverflowX) == OverflowMode.Auto ||
                         Get(child, LayoutProperties.OverflowY) == OverflowMode.Auto)
                         throw Error(child, "overflow", "Auto-scroll descendants are unsupported in a natural-height static column.");
-                    if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or
+                    bool fixedAllocatedRow = element == column && display == LayoutDisplay.Flex &&
+                        Get(child, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
+                        Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+                        Get(child, LayoutProperties.Position) == PositionMode.Static &&
+                        Get(child, LayoutProperties.OverflowX) == OverflowMode.Visible &&
+                        Get(child, LayoutProperties.OverflowY) == OverflowMode.Visible &&
+                        Get(child, LayoutProperties.FlexGrow) == 0 && Get(child, LayoutProperties.FlexShrink) == 0 &&
+                        HasFixedColumnMainSize(child);
+                    bool isUnsupportedContainer = display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or
                         LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
-                        LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn)
-                        throw Error(child, "display", "A natural-height static column cannot contain a flex, grid or table descendant.");
+                        LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn;
+                    if (isUnsupportedContainer && !fixedAllocatedRow)
+                        throw Error(child, "display", "Only direct fixed, visible-overflow rows are supported as flex descendants of a natural-height static column.");
 
                     LayoutLength height = Get(child, LayoutProperties.Height);
                     if (!hasDefiniteHeight)
@@ -3479,12 +3486,27 @@ public static class BlockLayout
                             throw Error(child, LayoutProperties.MaxHeight.Name, "A percentage height cannot depend on an auto-height natural column.");
                     }
 
-                    bool childHasDefiniteHeight = height.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
+                    bool childHasDefiniteHeight = fixedAllocatedRow ||
+                        height.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
                         height.Kind == LayoutLengthKind.Percentage && hasDefiniteHeight;
                     if (child is not Control) Visit(child, childHasDefiniteHeight);
                 }
             }
+
+            static bool HasFixedColumnMainSize(UiElement row)
+            {
+                LayoutLength basis = Get(row, LayoutProperties.FlexBasis);
+                LayoutLength height = Get(row, LayoutProperties.Height);
+                LayoutLength minimum = Get(row, LayoutProperties.MinHeight);
+                LayoutLength maximum = Get(row, LayoutProperties.MaxHeight);
+
+                return (IsNumericMainSize(basis) || basis.IsAuto && IsNumericMainSize(height)) && IsNumericMainSize(minimum) &&
+                    (maximum.Kind == LayoutLengthKind.None || IsNumericMainSize(maximum));
+            }
         }
+
+        private static bool IsNumericMainSize(LayoutLength value) =>
+            value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
 
         private bool TryMeasureBoundedNoWrapFlexRow(UiElement row, UiElement parent, double availableWidth, out (double Min, double Max) intrinsic)
         {
@@ -3501,7 +3523,7 @@ public static class BlockLayout
                 result = default;
                 ChargeLayoutWork();
                 if (_intrinsic.TryGetValue(candidate, out result)) return true;
-                if (!IsBoundedFlexRowContainer(candidate)) return false;
+                if (!IsBoundedFlexRowContainer(candidate, allowRoundedVisibleOverflow: true)) return false;
 
                 double gap = Get(candidate, LayoutProperties.ColumnGap);
                 if (!double.IsFinite(gap) || gap < 0) return false;
@@ -3518,7 +3540,8 @@ public static class BlockLayout
                     if (node is not UiElement child) return false;
                     if (child.StoredDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
 
-                    if (!TryGetBoundedFlexRowChildShape(child, ChargeLayoutWork, out bool nestedRow)) return false;
+                    if (!TryGetBoundedFlexRowChildShape(child, ChargeLayoutWork, out bool nestedRow,
+                            allowRoundedVisibleOverflow: true)) return false;
                     LayoutLength childWidth = Get(child, LayoutProperties.Width);
                     LayoutLength basisValue = Get(child, LayoutProperties.FlexBasis);
                     LayoutLength minimumValue = Get(child, LayoutProperties.MinWidth);
@@ -3966,7 +3989,7 @@ public static class BlockLayout
         return element.TryGetEffectiveStyle(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
     }
     private static double Finite(double value) => double.IsFinite(value) ? value : throw new InvalidOperationException("Layout produced a non-finite value.");
-    private static bool IsBoundedFlexRowContainer(UiElement row)
+    private static bool IsBoundedFlexRowContainer(UiElement row, bool allowRoundedVisibleOverflow = false)
     {
         static bool DefiniteOrAuto(LayoutLength value) => value.IsAuto || value.Kind is
             LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
@@ -3978,9 +4001,12 @@ public static class BlockLayout
             DefiniteOrAuto(Get(row, LayoutProperties.FlexBasis)) &&
             DefiniteOrAuto(Get(row, LayoutProperties.MinWidth)) &&
             (Get(row, LayoutProperties.MaxWidth).Kind == LayoutLengthKind.None || DefiniteOrAuto(Get(row, LayoutProperties.MaxWidth))) &&
-            Get(row, StyleProperties.BorderRadius) == 0;
+            (Get(row, StyleProperties.BorderRadius) == 0 || allowRoundedVisibleOverflow &&
+                Get(row, LayoutProperties.OverflowX) == OverflowMode.Visible &&
+                Get(row, LayoutProperties.OverflowY) == OverflowMode.Visible);
     }
-    private static bool TryGetBoundedFlexRowChildShape(UiElement child, Action<int> chargeWork, out bool nestedRow)
+    private static bool TryGetBoundedFlexRowChildShape(UiElement child, Action<int> chargeWork, out bool nestedRow,
+        bool allowRoundedVisibleOverflow = false)
     {
         static bool NaturalOrNumeric(LayoutLength value) => value.IsAuto || value.Kind is
             LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
@@ -3988,7 +4014,7 @@ public static class BlockLayout
         nestedRow = child.StoredDisplay == LayoutDisplay.Flex;
         if (nestedRow)
         {
-            if (child is Control || !IsBoundedFlexRowContainer(child)) return false;
+            if (child is Control || !IsBoundedFlexRowContainer(child, allowRoundedVisibleOverflow)) return false;
         }
         else if (child is Control control)
         {

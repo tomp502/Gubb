@@ -453,6 +453,94 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void NaturalStaticColumnCountsDirectlyAllocatedFixedRowsAndReturnsSpaceWhenHidden()
+    {
+        var root = new UiRoot();
+        var parent = Flex(120, 180);
+        parent.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        parent.LocalStyle.Set(LayoutProperties.RowGap, 0d);
+        root.AddChild(parent);
+
+        var bar = Flex(120);
+        bar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        bar.LocalStyle.Set(LayoutProperties.RowGap, 2d);
+        bar.LocalStyle.Set(LayoutProperties.PaddingTop, 2d);
+        bar.LocalStyle.Set(LayoutProperties.PaddingBottom, 2d);
+        bar.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+        bar.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        var first = FixedRow(useHeight: false);
+        var second = FixedRow(useHeight: true);
+        var third = FixedRow(useHeight: false);
+        third.Id = "replace-row";
+        third.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        bar.AddChild(first);
+        bar.AddChild(second);
+        bar.AddChild(third);
+        var sibling = Block();
+        sibling.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        sibling.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        sibling.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        parent.AddChild(bar);
+        parent.AddChild(sibling);
+
+        var hidden = Layout(root, 120, 180);
+        Assert.That(Box(hidden, bar).BorderBox.Height, Is.EqualTo(70));
+        Assert.That(Box(hidden, first).BorderBox.Height, Is.EqualTo(32));
+        Assert.That(Box(hidden, second).BorderBox.Height, Is.EqualTo(32));
+        Assert.That(Box(hidden, (UiElement)first.Children[0]).BorderBox.Height, Is.EqualTo(16));
+        Assert.That(hidden.TryGetBounds(third, out _), Is.False);
+        Assert.That(Box(hidden, sibling).BorderBox.Y, Is.EqualTo(70));
+        Assert.That(Box(hidden, sibling).BorderBox.Height, Is.EqualTo(110));
+
+        third.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        var visible = Layout(root, 120, 180);
+        Assert.That(Box(visible, bar).BorderBox.Height, Is.EqualTo(104));
+        Assert.That(Box(visible, first).BorderBox.Y, Is.EqualTo(2));
+        Assert.That(Box(visible, second).BorderBox.Y, Is.EqualTo(36));
+        Assert.That(Box(visible, third).BorderBox.Y, Is.EqualTo(70));
+        Assert.That(Box(visible, first).BorderBox.Height, Is.EqualTo(32));
+        Assert.That(Box(visible, second).BorderBox.Height, Is.EqualTo(32));
+        Assert.That(Box(visible, third).BorderBox.Height, Is.EqualTo(32));
+        Assert.That(Box(visible, sibling).BorderBox.Y, Is.EqualTo(104));
+        Assert.That(Box(visible, sibling).BorderBox.Height, Is.EqualTo(76));
+
+        third.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var hiddenAgain = Layout(root, 120, 180);
+        Assert.That(Box(hiddenAgain, bar).BorderBox.Height, Is.EqualTo(70));
+        Assert.That(hiddenAgain.TryGetBounds(third, out _), Is.False);
+        Assert.That(Box(hiddenAgain, sibling).BorderBox.Y, Is.EqualTo(70));
+        Assert.That(Box(hiddenAgain, sibling).BorderBox.Height, Is.EqualTo(110));
+
+        bar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var noBar = Layout(root, 120, 180);
+        Assert.That(noBar.TryGetBounds(bar, out _), Is.False);
+        Assert.That(Box(noBar, sibling).BorderBox.Y, Is.EqualTo(0));
+        Assert.That(Box(noBar, sibling).BorderBox.Height, Is.EqualTo(180));
+
+        bar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(50));
+        FlexRowLayoutException percentageError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 120, 180))!;
+        Assert.That(percentageError.Message, Does.Contain("percentage height cannot depend on an auto-height natural column"));
+    }
+
+    private static UiElement FixedRow(bool useHeight)
+    {
+        var row = Flex(120);
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        if (useHeight)
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        else
+            row.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(32));
+        row.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        row.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+        row.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        UiElement content = Block();
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(50));
+        row.AddChild(content);
+        return row;
+    }
+
+    [Test]
     public void WrappedColumnStartsANewColumnWhenMainAxisSpaceRunsOut()
     {
         var root = new UiRoot();

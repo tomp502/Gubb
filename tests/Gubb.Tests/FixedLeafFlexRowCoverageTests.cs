@@ -32,6 +32,55 @@ public sealed class FixedLeafFlexRowCoverageTests
     }
 
     [Test]
+    public void Rounded_fixed_leaf_row_keeps_its_automatic_minimum()
+    {
+        static (BlockLayoutResult Layout, UiElement Toolbar, Button Primary, Button Arrow, UiElement Following) Build(double radius)
+        {
+            var root = new UiRoot();
+            UiElement outer = FlexRow(width: 240);
+            UiElement toolbar = FlexRow(gap: 1);
+            toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(164));
+            toolbar.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+            toolbar.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+            toolbar.LocalStyle.Set(StyleProperties.BorderRadius, radius);
+            toolbar.LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(1));
+            toolbar.LocalStyle.Set(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(1));
+            toolbar.LocalStyle.Set(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(1));
+            toolbar.LocalStyle.Set(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(1));
+            toolbar.LocalStyle.Set(LayoutProperties.BorderLeftStyle, LayoutBorderStyle.Solid);
+            toolbar.LocalStyle.Set(LayoutProperties.BorderRightStyle, LayoutBorderStyle.Solid);
+            toolbar.LocalStyle.Set(LayoutProperties.BorderTopStyle, LayoutBorderStyle.Solid);
+            toolbar.LocalStyle.Set(LayoutProperties.BorderBottomStyle, LayoutBorderStyle.Solid);
+            Button primary = Leaf("Save", 1);
+            primary.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+            primary.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            Button arrow = Leaf("⋯", 38);
+            arrow.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            UiElement following = Block(width: 40);
+            toolbar.AddChild(primary);
+            toolbar.AddChild(arrow);
+            outer.AddChild(toolbar);
+            outer.AddChild(following);
+            root.AddChild(outer);
+
+            return (Calculate(root, 240), toolbar, primary, arrow, following);
+        }
+
+        var square = Build(0);
+        AssertBounds(square.Layout, square.Toolbar, new LogicalBounds(0, 0, 164, 36));
+        AssertBounds(square.Layout, square.Primary, new LogicalBounds(1, 1, 123, 24));
+        AssertBounds(square.Layout, square.Arrow, new LogicalBounds(125, 1, 38, 24));
+        AssertBounds(square.Layout, square.Following, new LogicalBounds(164, 0, 40, 40));
+
+        var rounded = Build(4);
+        AssertBounds(rounded.Layout, rounded.Toolbar, new LogicalBounds(0, 0, 164, 36));
+        AssertBounds(rounded.Layout, rounded.Primary, new LogicalBounds(1, 1, 123, 24));
+        AssertBounds(rounded.Layout, rounded.Arrow, new LogicalBounds(125, 1, 38, 24));
+        AssertBounds(rounded.Layout, rounded.Following, new LogicalBounds(164, 0, 40, 40));
+    }
+
+    [Test]
     public void Fixed_leaf_toolbar_row_applies_leaf_maximum_before_preferred_width_sum()
     {
         var root = new UiRoot();
