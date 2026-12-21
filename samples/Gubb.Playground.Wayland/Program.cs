@@ -327,17 +327,24 @@ if (args.Contains("--tool-window", StringComparer.Ordinal))
 }
 if (args.Contains("--image-form", StringComparer.Ordinal))
 {
-    if (args is not ["--image-form"] and not ["--image-form", "--strict-resources"])
+    bool strictResources = args.Contains("--strict-resources", StringComparer.Ordinal);
+    bool gubbFrame = args.Contains("--frame", StringComparer.Ordinal);
+    bool validArguments = args is ["--image-form"] or ["--image-form", "--strict-resources"] or
+        ["--image-form", "--frame", "gubb"] or
+        ["--image-form", "--strict-resources", "--frame", "gubb"] or
+        ["--image-form", "--frame", "gubb", "--strict-resources"];
+    if (!validArguments)
     {
-        Console.Error.WriteLine("Use --image-form [--strict-resources] by itself.");
+        Console.Error.WriteLine("Use --image-form [--strict-resources] [--frame gubb].");
         return 2;
     }
     try
     {
-        if (args.Length == 2) VerifiedSampleResource.Preflight();
+        if (strictResources) VerifiedSampleResource.Preflight();
         var sample = new RasterImageSample();
-        Console.WriteLine("Raster image form: click the button to cycle A, B, no image and A. Resize to inspect centred aspect fit and clipping.");
-        WaylandHostedProgram.RunPlacements("Gubb Playground", sample.Placements, _ => sample.Placements);
+        Console.WriteLine("Raster image form: cycle source A, B and none, or cycle contain, cover and fill. Resize to inspect centred fit and clipping.");
+        WaylandHostedProgram.RunManual("Gubb Playground", sample.Root, sample.Layout,
+            frame: gubbFrame ? UiFrameMode.GubbDrawn : UiFrameMode.Native);
         return 0;
     }
     catch (Exception error)

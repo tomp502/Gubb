@@ -75,6 +75,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["shipping-billing-keyboard"] = ShippingBillingKeyboardCase.RunAsync,
     ["shipping-billing-replace"] = ShippingBillingKeyboardCase.RunReplacementAsync,
     ["quote-actions"] = SampleActionsCase.RunQuoteAsync,
+    ["image-fit"] = ImageFitCase.RunAsync,
     ["search-field-actions"] = (app, token) => SampleActionsCase.RunSearchFieldAsync(app, token,
         viewportEditor: childArguments is ["--viewport-editor"]),
     ["calculator-navigation"] = CalculatorXpCaptionCase.RunNavigationAsync,
@@ -113,6 +114,20 @@ if (testCase is null && caseName is not ("window-screenshot" or "rounded-rendere
 string? sharedArgumentsError = ValidateSharedArguments(caseName, childArguments);
 if (sharedArgumentsError is not null)
     return UsageError(sharedArgumentsError);
+if (caseName == "image-fit")
+{
+    bool validWayland = OperatingSystem.IsLinux() && childArguments is
+        ["--image-form", "--frame", "gubb"] or
+        ["--image-form", "--strict-resources", "--frame", "gubb"] or
+        ["--image-form", "--frame", "gubb", "--strict-resources"];
+    bool validWin32 = !OperatingSystem.IsLinux() && childArguments is
+        ["--image-form", "--renderer", "gdi", "--frame", "gubb"] or
+        ["--image-form", "--renderer", "vulkan", "--frame", "gubb"] or
+        ["--image-form", "--strict-resources", "--renderer", "gdi", "--frame", "gubb"] or
+        ["--image-form", "--strict-resources", "--renderer", "vulkan", "--frame", "gubb"];
+    if (!validWayland && !validWin32)
+        return UsageError("image-fit requires --image-form --frame gubb, plus --renderer gdi|vulkan on Win32.");
+}
 
 bool sharedDesignerCase = IsSharedDesignerCase(caseName);
 if (OperatingSystem.IsLinux() && sharedDesignerCase &&
@@ -150,7 +165,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         "tabs-themes" or "text-editor-themes" or "text-editor-middle-scroll" or "shipping-billing-keyboard" or "clipboard-shortcuts" or
         "retained-tab-command" or "retained-tab-drag" or "text-editor-caret-clip" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or
         "data-grid-locks" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wheel" or
-        "calculator-theme" or "calculator-xp-caption" or "property-grid-form" or "collections-acceptance" or "slider-values" or "combo-box-popup" or "calendar-date" or
+        "calculator-theme" or "calculator-xp-caption" or "property-grid-form" or "collections-acceptance" or "slider-values" or "image-fit" or "combo-box-popup" or "calendar-date" or
         "context-menu-overflow" or "quote-tooltip" or "tabs-close" or "colour-picker-channel" or "gallery-link" or "list-view-resize" or
         "message-box" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or
         "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme" or "tool-window-caption" or
@@ -1345,4 +1360,6 @@ static void WriteUsage(TextWriter output)
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <absolute-linux-apphost> -- --combined-themes (Linux)");
     output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <published-exe> -- --combined-themes --renderer gdi --frame gubb (Win32)");
+    output.WriteLine("       Gubb.UiPilot.Runner image-fit --app <absolute-linux-apphost> -- --image-form --frame gubb (Linux)");
+    output.WriteLine("       Gubb.UiPilot.Runner image-fit --app <published-exe> -- --image-form --renderer gdi|vulkan --frame gubb (Win32)");
 }

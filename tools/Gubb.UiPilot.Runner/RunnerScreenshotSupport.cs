@@ -149,6 +149,17 @@ internal static class RunnerScreenshotSupport
             return right >= left;
         }
 
+        internal int CountPixels(Func<Rgb, bool> matches)
+        {
+            ArgumentNullException.ThrowIfNull(matches);
+            int count = 0;
+            for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                if (matches(_pixels[x, y])) count++;
+
+            return count;
+        }
+
         internal int CountChangedPixels(PixelPatch other)
         {
             RequireSameSize(other);

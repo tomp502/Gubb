@@ -67,11 +67,18 @@ static bool TryContextMenuFormArgs(string[] selected, out bool shortInitial, out
 }
 
 static bool TrySampleRendererArgs(string[] selected, string mode, bool allowClientFrame,
-    bool allowStrictResources, out bool useGdi, out bool clientFrame, out bool strictResources)
+    bool allowStrictResources, out bool useGdi, out bool clientFrame, out bool strictResources) =>
+    TrySampleRendererArgsWithFrame(selected, mode, allowClientFrame, allowStrictResources, out useGdi,
+        out clientFrame, out strictResources, out _, allowGubbFrame: false);
+
+static bool TrySampleRendererArgsWithFrame(string[] selected, string mode, bool allowClientFrame,
+    bool allowStrictResources, out bool useGdi, out bool clientFrame, out bool strictResources,
+    out bool gubbFrame, bool allowGubbFrame)
 {
     useGdi = false;
     clientFrame = false;
     strictResources = false;
+    gubbFrame = false;
     bool rendererSpecified = false;
     string? optionError = null;
 
@@ -100,6 +107,15 @@ static bool TrySampleRendererArgs(string[] selected, string mode, bool allowClie
                 if (strictResources) { optionError = "--strict-resources may be specified once."; break; }
                 strictResources = true;
                 break;
+            case "--frame" when allowGubbFrame:
+                if (gubbFrame) { optionError = "--frame may be specified once."; break; }
+                if (i + 1 >= selected.Length || selected[++i] != "gubb")
+                {
+                    optionError = "--frame requires gubb.";
+                    break;
+                }
+                gubbFrame = true;
+                break;
             default:
                 optionError = $"Unexpected option: {selected[i]}.";
                 break;
@@ -109,7 +125,8 @@ static bool TrySampleRendererArgs(string[] selected, string mode, bool allowClie
     if (optionError is null) return true;
     Console.Error.WriteLine($"{optionError} Usage: {mode} [--renderer vulkan|gdi]" +
         (allowClientFrame ? " [--client-frame]" : "") +
-        (allowStrictResources ? " [--strict-resources]" : "") + ".");
+        (allowStrictResources ? " [--strict-resources]" : "") +
+        (allowGubbFrame ? " [--frame gubb]" : "") + ".");
     return false;
 }
 
@@ -435,14 +452,16 @@ if (args.Contains("--tool-window", StringComparer.Ordinal))
 
 if (args.Contains("--image-form", StringComparer.Ordinal))
 {
-    if (!TrySampleRendererArgs(args, "--image-form", allowClientFrame: false,
-            allowStrictResources: true, out bool useGdi, out _, out bool strictResources)) return 2;
+    if (!TrySampleRendererArgsWithFrame(args, "--image-form", allowClientFrame: false,
+            allowStrictResources: true, out bool useGdi, out _, out bool strictResources,
+            out bool gubbFrame, allowGubbFrame: true)) return 2;
     try
     {
         if (strictResources) VerifiedSampleResource.Preflight();
         var sample = new RasterImageSample();
-        Console.WriteLine("Raster image form: click the button to cycle A, B, no image and A. Resize to inspect centred aspect fit and clipping.");
-        return HostedPlayground.RunFlat(sample.Placements, useGdi: useGdi);
+        Console.WriteLine("Raster image form: cycle source A, B and none, or cycle contain, cover and fill. Resize to inspect centred fit and clipping.");
+        return HostedPlayground.RunManual(sample.Root, sample.Layout, useGdi: useGdi,
+            frame: gubbFrame ? UiFrameMode.GubbDrawn : UiFrameMode.Native);
     }
     catch (Exception error)
     {
