@@ -614,6 +614,72 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Designer_image_fit_save_and_clear_keep_the_relative_png_bytes()
+    {
+        using var directory = new TemporaryDirectory();
+        string htmlPath = Path.Combine(directory.Path, "form.html");
+        string pngPath = Path.Combine(directory.Path, "photo.png");
+        byte[] pngBytes = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/sXcAAAAASUVORK5CYII=");
+        const string source = "<div id=\"form\"><img id=\"photo\" src=\"photo.png\"></div>";
+        File.WriteAllBytes(pngPath, pngBytes);
+        File.WriteAllText(htmlPath, source, new UTF8Encoding(false));
+
+        CompiledUiDescription Compile(string html) => HtmlUiCompiler.CompileWithRelativeCss(
+            html, htmlPath, includeSourceMap: true, projectRoot: directory.Path).Description;
+
+        void SaveThroughDesigner(string authoredSource, CompiledUiDescription description)
+        {
+            string savedSource = Program.HtmlSourceWriter.Write(description,
+                authoredSource: authoredSource, authoredDescription: description);
+            using DesignerSourceFile.StagedFile staged = DesignerSourceFile.Stage(
+                htmlPath, savedSource, hasBom: false, 1_000_000);
+            staged.Replace();
+        }
+
+        void AssertSavedImage(ImageFit expectedFit)
+        {
+            string savedSource = File.ReadAllText(htmlPath, Encoding.UTF8);
+            Assert.That(savedSource, Does.Contain($"src=\"data:image/png;base64,{Convert.ToBase64String(pngBytes)}\""),
+                "Designer writes the exact PNG payload back to the Image source.");
+
+            CompiledUiDescription reopened = Compile(savedSource);
+            string embeddedPng = (string)reopened.Nodes.Single(node => node.Id == "photo").Properties
+                .Single(property => property.Key == "png-base64").Value.Value!;
+            Assert.That(embeddedPng, Is.EqualTo(Convert.ToBase64String(pngBytes)),
+                "Recompiling the saved source retains the exact PNG bytes.");
+
+            using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+            using var root = new UiRoot();
+            root.SetStyleSheets([prepared.StyleSheet]);
+            root.AddChild(prepared.Instance);
+            new StyleResolver().Update(root);
+
+            Image image = prepared.Instance.Find<Image>("photo")!;
+            Assert.That(image.Fit, Is.EqualTo(expectedFit));
+            Assert.That(image.Source, Is.Not.Null);
+            Assert.That(image.Source!.Width, Is.EqualTo(1));
+            Assert.That(image.Source.Height, Is.EqualTo(1));
+        }
+
+        CompiledUiDescription initial = Compile(source);
+        string covered = DesignerSourceEdits.SetInlineStyleProperty(source, initial,
+            IndexOf(initial, "photo"), "object-fit", "cover");
+        CompiledUiDescription coveredDescription = Compile(covered);
+        SaveThroughDesigner(covered, coveredDescription);
+        AssertSavedImage(ImageFit.Cover);
+
+        string savedCovered = File.ReadAllText(htmlPath, Encoding.UTF8);
+        CompiledUiDescription reopenedCovered = Compile(savedCovered);
+        string cleared = DesignerSourceEdits.SetInlineStyleProperty(savedCovered, reopenedCovered,
+            IndexOf(reopenedCovered, "photo"), "object-fit", " ");
+        CompiledUiDescription clearedDescription = Compile(cleared);
+        SaveThroughDesigner(cleared, clearedDescription);
+        AssertSavedImage(ImageFit.Contain);
+        Assert.That(File.ReadAllBytes(pngPath), Is.EqualTo(pngBytes));
+    }
+
+    [Test]
     public void Designer_preserves_progress_value_omission_until_the_numeric_value_is_edited()
     {
         const string source = "<div><progress id=\"busy\" max=\"100\"></progress></div>";

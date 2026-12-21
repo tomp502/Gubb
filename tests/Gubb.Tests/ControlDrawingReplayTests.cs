@@ -98,6 +98,68 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void ImageCoverInAPaddedScrolledPanelKeepsItsDestinationInsideTheCommittedClip()
+    {
+        using var root = new UiRoot();
+        var panel = new ScrollPanel(80);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        panel.Content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+
+        var image = new Image
+        {
+            Id = "photo",
+            Source = RasterImage.FromDecoded(new DecodedRasterImage(2, 1,
+                [1, 2, 3, 255, 4, 5, 6, 255]))
+        };
+        image.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        image.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        image.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        image.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        image.LocalStyle.Set(LayoutProperties.PaddingLeft, 8);
+        image.LocalStyle.Set(LayoutProperties.PaddingRight, 8);
+        image.LocalStyle.Set(LayoutProperties.PaddingTop, 8);
+        image.LocalStyle.Set(LayoutProperties.PaddingBottom, 8);
+        image.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Visible);
+        image.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Visible);
+        image.Fit = ImageFit.Cover;
+        panel.Content.AddChild(image);
+
+        var lowerContent = new UiElement();
+        lowerContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        lowerContent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        panel.Content.AddChild(lowerContent);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 160, 100);
+        coordinator.Update(viewport);
+
+        Assert.That(panel.Viewport.MaximumScrollOffsetY, Is.GreaterThan(0));
+        panel.Viewport.ScrollTo(24);
+        coordinator.Update(viewport);
+
+        using ControlFrame frame = coordinator.Capture();
+        CapturedControl captured = frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, image));
+        Assert.That(captured.Drawing, Is.TypeOf<ImageDrawing>());
+        Assert.That(captured.ContentBounds.Width, Is.EqualTo(104));
+        Assert.That(captured.ContentBounds.Height, Is.EqualTo(104));
+        Assert.That(captured.Clip.Y, Is.GreaterThan(captured.Bounds.Y),
+            "Scrolling leaves the image partly above its real ScrollPanel viewport.");
+        Assert.That(captured.Bounds.Intersect(captured.Clip).Height, Is.LessThan(captured.Bounds.Height),
+            "The captured image has a partial ancestor clip rather than a fitted smaller destination.");
+
+        var context = new RecordingContext { SupportsRasterImages = true };
+        frame.Draw(context, viewport);
+
+        Assert.That(context.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(-52, 0, 208, 104)),
+            "Cover retains the full centred image destination inside the padded content box.");
+        LogicalBounds contentBounds = new(captured.Bounds.X + captured.ContentBounds.X,
+            captured.Bounds.Y + captured.ContentBounds.Y, captured.ContentBounds.Width, captured.ContentBounds.Height);
+        Assert.That(context.Scopes, Does.Contain((contentBounds, contentBounds.Intersect(captured.Clip))),
+            "The actual scrolled ancestor clip reaches the Image drawing scope.");
+    }
+
+    [Test]
     public void CheckBoxDrawingKeepsMarkerWithinSmallBoundsAndAddsTickWhenChecked()
     {
         var uncheckedContext = new RecordingContext();
