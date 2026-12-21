@@ -106,7 +106,7 @@ public sealed class FixedLeafFlexRowCoverageTests
         var root = new UiRoot();
         UiElement outer = FlexRow(width: 140);
         UiElement toolbar = FlexRow(gap: 4);
-        toolbar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+        toolbar.LocalStyle.Set(StyleProperties.BorderRadius, 4d);
         Button first = Leaf("Build", 80, shrink: 1);
         Button second = Leaf("Ship", 60, shrink: 1);
         UiElement trailing = Block(width: 60);
@@ -117,6 +117,13 @@ public sealed class FixedLeafFlexRowCoverageTests
         outer.AddChild(trailing);
         root.AddChild(outer);
 
+        BlockLayoutResult automaticMinimumLayout = Calculate(root, 140);
+        AssertBounds(automaticMinimumLayout, toolbar, new LogicalBounds(0, 0, 144, 40));
+        AssertBounds(automaticMinimumLayout, first, new LogicalBounds(0, 0, 80, 24));
+        AssertBounds(automaticMinimumLayout, second, new LogicalBounds(84, 0, 60, 24));
+        AssertBounds(automaticMinimumLayout, trailing, new LogicalBounds(144, 0, 60, 40));
+
+        toolbar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         BlockLayoutResult layout = Calculate(root, 140);
         LogicalBounds toolbarBounds = Bounds(layout, toolbar);
         LogicalBounds firstBounds = Bounds(layout, first);
@@ -128,30 +135,6 @@ public sealed class FixedLeafFlexRowCoverageTests
         Assert.That(secondBounds.X, Is.EqualTo(firstBounds.Right + 4));
         Assert.That(secondBounds.Right, Is.EqualTo(toolbarBounds.Right));
         AssertBounds(layout, trailing, new LogicalBounds(80, 0, 60, 40));
-    }
-
-    [Test]
-    public void Automatic_row_minimum_keeps_fixed_preference_leaves_under_pressure()
-    {
-        var root = new UiRoot();
-        UiElement outer = FlexRow(width: 140);
-        UiElement toolbar = FlexRow(gap: 4);
-        Button first = Leaf("Build", 80, shrink: 1);
-        Button second = Leaf("Ship", 60, shrink: 1);
-        UiElement trailing = Block(width: 60);
-        trailing.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        toolbar.AddChild(first);
-        toolbar.AddChild(second);
-        outer.AddChild(toolbar);
-        outer.AddChild(trailing);
-        root.AddChild(outer);
-
-        BlockLayoutResult layout = Calculate(root, 140);
-
-        AssertBounds(layout, toolbar, new LogicalBounds(0, 0, 144, 40));
-        AssertBounds(layout, first, new LogicalBounds(0, 0, 80, 24));
-        AssertBounds(layout, second, new LogicalBounds(84, 0, 60, 24));
-        AssertBounds(layout, trailing, new LogicalBounds(144, 0, 60, 40));
     }
 
     [Test]
