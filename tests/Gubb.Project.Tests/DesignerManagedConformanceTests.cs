@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Contracts.Hosting;
 using Gubb.Controls;
@@ -621,7 +622,11 @@ public sealed class DesignerManagedConformanceTests
         string pngPath = Path.Combine(directory.Path, "photo.png");
         byte[] pngBytes = Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/sXcAAAAASUVORK5CYII=");
-        const string source = "<div id=\"form\"><img id=\"photo\" src=\"photo.png\"></div>";
+        byte[] expectedPixels;
+        using (var png = new MemoryStream(pngBytes))
+            expectedPixels = RasterImage.LoadPng(png).Decoded.RgbaPixels.ToArray();
+
+        const string source = "<div id=\"form\"><img id=\"photo\" src=\"photo.png\" style=\"object-fit: cover\"></div>";
         File.WriteAllBytes(pngPath, pngBytes);
         File.WriteAllText(htmlPath, source, new UTF8Encoding(false));
 
@@ -637,7 +642,7 @@ public sealed class DesignerManagedConformanceTests
             staged.Replace();
         }
 
-        void AssertSavedImage(ImageFit expectedFit)
+        void AssertSavedImage(bool hasAuthoredCover)
         {
             string savedSource = File.ReadAllText(htmlPath, Encoding.UTF8);
             Assert.That(savedSource, Does.Contain($"src=\"data:image/png;base64,{Convert.ToBase64String(pngBytes)}\""),
@@ -656,26 +661,34 @@ public sealed class DesignerManagedConformanceTests
             new StyleResolver().Update(root);
 
             Image image = prepared.Instance.Find<Image>("photo")!;
-            Assert.That(image.Fit, Is.EqualTo(expectedFit));
+            Assert.That(image.Fit, Is.EqualTo(hasAuthoredCover ? ImageFit.Cover : ImageFit.Contain));
+            Assert.That(image.TryGetEffectiveStyle(LayoutProperties.Width,
+                out EffectiveStyle<LayoutLength> width), Is.True);
+            Assert.That(width.Value, Is.EqualTo(LayoutLength.Pixels(80)),
+                "The supported Inspector width edit survives the Designer save.");
             Assert.That(image.Source, Is.Not.Null);
-            Assert.That(image.Source!.Width, Is.EqualTo(1));
-            Assert.That(image.Source.Height, Is.EqualTo(1));
+            Assert.That(image.Source!.Decoded.RgbaPixels.ToArray(), Is.EqualTo(expectedPixels),
+                "The recompiled Image decodes the same PNG pixels.");
         }
 
         CompiledUiDescription initial = Compile(source);
-        string covered = DesignerSourceEdits.SetInlineStyleProperty(source, initial,
-            IndexOf(initial, "photo"), "object-fit", "cover");
-        CompiledUiDescription coveredDescription = Compile(covered);
-        SaveThroughDesigner(covered, coveredDescription);
-        AssertSavedImage(ImageFit.Cover);
+        string savedCovered = DesignerSourceEdits.SetInlineStyleProperty(source, initial,
+            IndexOf(initial, "photo"), "width", "80px");
+        CompiledUiDescription editedDescription = Compile(savedCovered);
+        SaveThroughDesigner(savedCovered, editedDescription);
+        AssertSavedImage(hasAuthoredCover: true);
 
-        string savedCovered = File.ReadAllText(htmlPath, Encoding.UTF8);
-        CompiledUiDescription reopenedCovered = Compile(savedCovered);
-        string cleared = DesignerSourceEdits.SetInlineStyleProperty(savedCovered, reopenedCovered,
-            IndexOf(reopenedCovered, "photo"), "object-fit", " ");
+        string savedSource = File.ReadAllText(htmlPath, Encoding.UTF8);
+        const string fitDeclaration = "object-fit: cover; ";
+        Assert.That(savedSource, Does.Contain(fitDeclaration),
+            "The Designer writer preserves the authored fit while saving an Inspector width edit.");
+        string cleared = savedSource.Replace(fitDeclaration, string.Empty, StringComparison.Ordinal);
+        Assert.That(cleared, Does.Not.Contain("object-fit"),
+            "The ordinary HTML edit removes only the authored fit declaration.");
+
         CompiledUiDescription clearedDescription = Compile(cleared);
         SaveThroughDesigner(cleared, clearedDescription);
-        AssertSavedImage(ImageFit.Contain);
+        AssertSavedImage(hasAuthoredCover: false);
         Assert.That(File.ReadAllBytes(pngPath), Is.EqualTo(pngBytes));
     }
 
