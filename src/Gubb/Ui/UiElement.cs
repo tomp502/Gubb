@@ -193,6 +193,8 @@ public class UiElement : UiNode
             return OwnedButtonStartAdmission.Accept(new OwnedButtonInputPressAdmission(this, receipt));
         return OwnedButtonStartAdmission.Accept();
     }
+
+    internal virtual bool ShouldPreserveOwnedButtonPointerFocus(Button button, Control? currentFocus) => false;
     internal virtual bool IsOwnedButtonStartStateCurrent(Button button, object admission) => false;
     internal virtual object? CapturePrivateInputState(Control part) => null;
     internal virtual bool IsPrivateInputStateCurrent(Control part, object receipt) => false;

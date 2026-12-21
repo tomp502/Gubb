@@ -162,8 +162,8 @@ public sealed class InteractionLifetimeTests
     private sealed class TabsHarness : IDisposable
     {
         internal UiRoot Root { get; } = new();
-        internal UiElement FirstPage { get; } = new();
-        internal UiElement SecondPage { get; } = new();
+        internal UiElement FirstPage { get; }
+        internal UiElement SecondPage { get; }
         internal UiElement ThirdPage { get; } = new();
         internal TabView Tabs { get; }
         internal ControlCoordinator Coordinator { get; }
@@ -180,9 +180,12 @@ public sealed class InteractionLifetimeTests
             Coordinator.Update(Viewport);
         }
 
-        internal TabsHarness(bool showCloseButtons = false, bool allowReordering = false, int pageCount = 3)
+        internal TabsHarness(bool showCloseButtons = false, bool allowReordering = false, int pageCount = 3,
+            bool withEditors = false)
         {
             Assert.That(pageCount, Is.InRange(0, 3));
+            FirstPage = withEditors ? MakePageEditor("first page text") : new UiElement();
+            SecondPage = withEditors ? MakePageEditor("second page text") : new UiElement();
             Tabs = new(new[] { ("One", FirstPage), ("Two", SecondPage), ("Three", ThirdPage) }.Take(pageCount))
             {
                 ShowCloseButtons = showCloseButtons,
@@ -193,6 +196,15 @@ public sealed class InteractionLifetimeTests
             Root.AddChild(Tabs);
             Coordinator = new(Root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
             Coordinator.Update(Viewport);
+        }
+
+        private static TextEditor MakePageEditor(string text)
+        {
+            var editor = new TextEditor { Text = text };
+            editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(400));
+            editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+            return editor;
         }
 
         internal (double X, double Y) Centre(Control control)
@@ -222,6 +234,54 @@ public sealed class InteractionLifetimeTests
             Coordinator.Dispose();
             Root.Dispose();
         }
+    }
+
+    [Test]
+    public void Clicking_the_selected_tab_keeps_its_editor_focus_and_selection_for_typing()
+    {
+        using var fixture = new TabsHarness(pageCount: 2, withEditors: true);
+        TextEditor firstEditor = (TextEditor)fixture.FirstPage;
+        TextEditor secondEditor = (TextEditor)fixture.SecondPage;
+        fixture.Coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(firstEditor), Is.True);
+        firstEditor.Select(6, 4);
+        Assert.That(firstEditor.SelectionLength, Is.GreaterThan(0));
+
+        int editorSelectionChanges = 0;
+        firstEditor.SelectionChanged += (_, _) => editorSelectionChanges++;
+        int tabSelectionChanges = 0;
+        fixture.Tabs.SelectionChanged += (_, _) => tabSelectionChanges++;
+        var before = CaptureEditorState(fixture, firstEditor);
+
+        (double x, double y) = fixture.Centre(fixture.Tabs.Headers[0]);
+        Assert.That(fixture.Coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(fixture.Tabs.Headers[0].IsPressed, Is.True);
+        var during = CaptureEditorState(fixture, firstEditor);
+        Assert.That(during, Is.EqualTo(before));
+        fixture.Coordinator.PointerReleased(x, y);
+        Assert.That(fixture.Tabs.Headers[0].IsPressed, Is.False);
+        var after = CaptureEditorState(fixture, firstEditor);
+        Assert.That(after, Is.EqualTo(before));
+        Assert.That(tabSelectionChanges, Is.Zero);
+        Assert.That(editorSelectionChanges, Is.Zero);
+
+        fixture.Coordinator.InputText("X");
+
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(fixture.FirstPage));
+        Assert.That(firstEditor.Text, Is.EqualTo("first X text"));
+        Assert.That(secondEditor.Text, Is.EqualTo("second page text"));
+        Assert.That(tabSelectionChanges, Is.Zero);
+        Assert.That(editorSelectionChanges, Is.EqualTo(1));
+    }
+
+    private readonly record struct EditorState(Control? FocusedControl, long FocusRevision, int SelectionStart,
+        int SelectionLength, int Caret, double HorizontalScroll, double VerticalScroll);
+
+    private static EditorState CaptureEditorState(TabsHarness fixture, TextEditor editor)
+    {
+        var focus = fixture.Coordinator.CaptureKeyboardFocus();
+        return new(focus.Control, focus.FocusRevision, editor.SelectionStart, editor.SelectionLength,
+            editor.CaretIndex, editor.AccessibilityHorizontalScroll, editor.AccessibilityVerticalScroll);
     }
 
     private static StyleDeclaration<T> Declaration<T>(StyleProperty<T> property, T value) =>
@@ -428,14 +488,21 @@ public sealed class InteractionLifetimeTests
     [Test]
     public void TabHeaderPointerClickSelectsPageAndRaisesOneCoherentChange()
     {
-        using var fixture = new TabsHarness();
+        using var fixture = new TabsHarness(withEditors: true);
+        TextEditor firstEditor = (TextEditor)fixture.FirstPage;
+        fixture.Coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(firstEditor), Is.True);
         var changes = new List<(UiElement? Old, UiElement? New)>();
         fixture.Tabs.SelectionChanged += (_, args) => changes.Add((args.OldPage, args.NewPage));
 
-        fixture.Click(fixture.Tabs.Headers[1]);
+        (double x, double y) = fixture.Centre(fixture.Tabs.Headers[1]);
+        Assert.That(fixture.Coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tabs.Headers[1]));
+        fixture.Coordinator.PointerReleased(x, y);
 
         Assert.That(fixture.Tabs.SelectedIndex, Is.EqualTo(1));
         Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(fixture.SecondPage));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tabs.Headers[1]));
         Assert.That(changes, Is.EqualTo(new[] { ((UiElement?)fixture.FirstPage, (UiElement?)fixture.SecondPage) }));
     }
 
@@ -456,7 +523,9 @@ public sealed class InteractionLifetimeTests
     [Test]
     public void TabHeaderDragReordersPagesAtReleaseTarget()
     {
-        using var fixture = new TabsHarness(allowReordering: true);
+        using var fixture = new TabsHarness(allowReordering: true, withEditors: true);
+        fixture.Coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Coordinator.SetKeyboardTarget((Control)fixture.FirstPage), Is.True);
         (double sourceX, double sourceY) = fixture.Centre(fixture.Tabs.Headers[0]);
         (double destinationX, double destinationY) = fixture.Centre(fixture.Tabs.Headers[2]);
 

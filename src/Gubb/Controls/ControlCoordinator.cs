@@ -3741,8 +3741,14 @@ internal sealed class ControlCoordinator : IDisposable
         Control? expectedFocus = focus is Button requestedButton
             ? requestedButton.ResolveInputFocusTarget() as Control ?? requestedButton
             : focus;
-        bool focusRequestCompleted = SetFocusedControl(focus, NumericFocusDisposition.Commit, menuOperationSerial,
-            menuRegistrationId,
+        bool preserveOwnedButtonFocus = hit is Button pressedButton &&
+            ownedInputPressAdmissionBeforeHover is OwnedButtonInputPressAdmission pressAdmission &&
+            pressAdmission.Owner.ShouldPreserveOwnedButtonPointerFocus(pressedButton, priorFocus);
+        if (preserveOwnedButtonFocus)
+            expectedFocus = priorFocus;
+
+        bool focusRequestCompleted = preserveOwnedButtonFocus || SetFocusedControl(focus,
+            NumericFocusDisposition.Commit, menuOperationSerial, menuRegistrationId,
             ownerSourceAdmission: ownedInputPressTargetBeforeHover is null ? null :
                 () => OwnedInputPressAdmissionCurrent(afterFocus: false),
             ownerTargetAdmission: ownedInputPressTargetBeforeHover is null ? null :
@@ -3881,7 +3887,8 @@ internal sealed class ControlCoordinator : IDisposable
             return true;
         }
         if (!TryBeginOwnedInputPress(button, InputOwner.Mouse, expectedFocusRevision, pressInputRevision, pressDisableStamp,
-            admission: ownedInputPressAdmissionBeforeHover, buttonPressStart: buttonPressStart)) CancelInput(reconciliation: true);
+            admission: ownedInputPressAdmissionBeforeHover, buttonPressStart: buttonPressStart,
+            preservedFocus: preserveOwnedButtonFocus ? priorFocus : null)) CancelInput(reconciliation: true);
         return true;
     }
 
@@ -6518,7 +6525,7 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool TryBeginOwnedInputPress(UiElement candidate, InputOwner owner, long focusRevision,
         long inputRevision, DisableRevisionStamp? disableStamp, object? admission = null,
-        OwnedButtonPressStart? buttonPressStart = null)
+        OwnedButtonPressStart? buttonPressStart = null, Control? preservedFocus = null)
     {
         bool fixedSpaceTarget = owner == InputOwner.Space && _ownsRoot;
         if (candidate.ResolvePressTarget() is not { } target || !ReferenceEquals(target, candidate) ||
@@ -6526,9 +6533,14 @@ internal sealed class ControlCoordinator : IDisposable
             owner == InputOwner.Space && target is not Control ||
             !target.IsInputPressAdmissionCurrent(admission, this, afterFocus: true)) return false;
         Control? focusTarget = target.ResolveInputFocusTarget() as Control;
-        if (target is Control && (focusTarget is null ||
-            (fixedSpaceTarget ? !ReferenceEquals(_spaceTarget, focusTarget) : !ReferenceEquals(_focusedControl, focusTarget))))
-            return false;
+        if (target is Control)
+        {
+            if (focusTarget is null) return false;
+
+            Control? actualFocus = fixedSpaceTarget ? _spaceTarget : _focusedControl;
+            Control? expectedFocus = preservedFocus ?? focusTarget;
+            if (!ReferenceEquals(actualFocus, expectedFocus)) return false;
+        }
         long identity = _interactionGeneration;
         InputPressRootStamp rootStamp = new(inputRevision, focusRevision);
         _activeControl = target;

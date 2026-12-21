@@ -165,6 +165,15 @@ public partial class TabView : UiElement
     internal override object? CaptureOwnedButtonInputPressAdmission(Button button, ControlCoordinator root,
         bool pointer, double? x, double? y, bool shift, bool control, bool alt, bool super) =>
         TryCaptureHeaderGesture(button, x, y, out HeaderGesture? gesture) ? gesture : null;
+    internal override bool ShouldPreserveOwnedButtonPointerFocus(Button button, Control? currentFocus)
+    {
+        if (currentFocus is null) return false;
+        if (!TryGetOwnedHeaderIndex(button, out TabView owner, out int index)) return false;
+        if (!ReferenceEquals(owner, this)) return false;
+        if (index != SelectedIndex) return false;
+
+        return OwnsPage(currentFocus, index);
+    }
     internal override bool IsOwnedButtonInputPressAdmissionCurrent(Button button, object admission,
         ControlCoordinator root, bool afterFocus) => admission is HeaderGesture gesture &&
         ReferenceEquals(gesture.Owner, this) && ReferenceEquals(gesture.Header, button) && IsCurrentHeaderGesture(gesture);
