@@ -26,7 +26,7 @@ internal sealed class RasterImageSample
 
     internal Button Button { get; }
     internal UiRoot Root { get; } = new();
-    internal IReadOnlyList<ControlPlacement> InitialPlacements { get; }
+    internal IReadOnlyList<ControlPlacement> Placements { get; }
 
     internal RasterImageSample()
     {
@@ -67,8 +67,8 @@ internal sealed class RasterImageSample
             new(_fitButton, new LogicalBounds(220, 388, Math.Max(0, Math.Min(280, viewport.Width - 220)), 48))
         ]);
 
-        InitialPlacements = Layout(new LogicalBounds(0, 0, 800, 500));
-        foreach (ControlPlacement placement in InitialPlacements)
+        Placements = Layout(new LogicalBounds(0, 0, 800, 500));
+        foreach (ControlPlacement placement in Placements)
             Root.AddChild(placement.Control);
     }
 
