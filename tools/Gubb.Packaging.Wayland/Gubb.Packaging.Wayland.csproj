@@ -7,11 +7,11 @@
     <IsPackable>true</IsPackable>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)</PackageVersion>
-    <PackageReadmeFile Condition="Exists('README.md')">README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Authors>Gubb</Authors>
     <Description>Gubb framework assemblies for Linux Wayland.</Description>
+    <PackageTags>Gubb;Linux;Wayland;desktop;UI;GUI;framework;Vulkan</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
@@ -40,9 +40,10 @@
     <PackageReference Include="Silk.NET.Vulkan" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
 
-    <None Include="README.md" Pack="true" PackagePath="/" Condition="Exists('README.md')" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
     <None Include="Gubb.Wayland.targets" Pack="true" PackagePath="build/Gubb.Wayland.targets" />
   </ItemGroup>
 
   <Import Project="../Gubb.Packaging.Runtime.targets" />
+  <Import Project="../Gubb.PackageMetadata.props" />
 </Project>

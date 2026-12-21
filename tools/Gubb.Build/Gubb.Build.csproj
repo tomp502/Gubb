@@ -6,11 +6,11 @@
     <ToolCommandName>gubb-build</ToolCommandName>
     <PackageId>Gubb.Build</PackageId>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)</PackageVersion>
-    <PackageReadmeFile Condition="Exists('README.md')">README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Authors>Gubb</Authors>
     <Description>Gubb build and HTML compilation command-line tool.</Description>
+    <PackageTags>Gubb;build;HTML;XAML;compiler;MSBuild;desktop</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Svg.Skia" />
@@ -22,6 +22,7 @@
     <None Include="../../LICENSE" Pack="true" PackagePath="LICENSE" />
     <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="THIRD-PARTY-NOTICES.txt" />
     <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
-    <None Include="README.md" Pack="true" PackagePath="/" Condition="Exists('README.md')" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
   </ItemGroup>
+  <Import Project="../Gubb.PackageMetadata.props" />
 </Project>

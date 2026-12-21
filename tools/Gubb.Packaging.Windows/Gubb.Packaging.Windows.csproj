@@ -5,11 +5,11 @@
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <PackageId>Gubb.Windows</PackageId>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)</PackageVersion>
-    <PackageReadmeFile Condition="Exists('README.md')">README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Authors>Gubb</Authors>
     <Description>Gubb Windows x64 framework assemblies.</Description>
+    <PackageTags>Gubb;Windows;Win32;desktop;UI;GUI;framework;Vulkan</PackageTags>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <GubbIncludeFormsBuildCompiler>true</GubbIncludeFormsBuildCompiler>
   </PropertyGroup>
@@ -40,9 +40,10 @@
     <PackageReference Include="Silk.NET.Vulkan" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
 
-    <None Include="README.md" Pack="true" PackagePath="/" Condition="Exists('README.md')" />
+    <None Include="PACKAGE.md" Pack="true" PackagePath="README.md" />
     <None Include="Gubb.Windows.targets" Pack="true" PackagePath="build/Gubb.Windows.targets" />
   </ItemGroup>
 
   <Import Project="../Gubb.Packaging.Runtime.targets" />
+  <Import Project="../Gubb.PackageMetadata.props" />
 </Project>
