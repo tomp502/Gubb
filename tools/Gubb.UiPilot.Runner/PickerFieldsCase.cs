@@ -76,13 +76,13 @@ internal static class PickerFieldsCase
         await colourReadout.ExpectTextAsync("Selected colour: R 32, G 64, B 96", token);
 
         await window.PressChordAsync(GubbTestChord.ControlA, token);
-        await hex.TypeTextAsync("#104060", token);
+        await hex.TypeTextAsync("#104020", token);
         await red.ClickAsync(token);
         GubbTestSliderState clicked = await red.ReadSliderStateAsync(token);
         if (clicked.Value == 32 || clicked.Value == 16)
             throw new InvalidOperationException($"The first red track click did not adjust away from the old and drafted values: {clicked}.");
-        await ExpectHex(hex, $"#{clicked.Value:X2}4060", token);
-        await colourReadout.ExpectTextAsync($"Selected colour: R {clicked.Value}, G 64, B 96", token);
+        await ExpectHex(hex, $"#{clicked.Value:X2}4020", token);
+        await colourReadout.ExpectTextAsync($"Selected colour: R {clicked.Value}, G 64, B 32", token);
     }
 
     private static async Task ExpectHex(GubbTestElement editor, string expected, CancellationToken token)

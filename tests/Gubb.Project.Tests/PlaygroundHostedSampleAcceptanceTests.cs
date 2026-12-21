@@ -217,6 +217,16 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(ready.Status, Is.EqualTo("ok"), ready.Detail);
             Assert.That(ready.Element!.Kind, Is.EqualTo(timePicker is not null ? "Button" : "Slider"));
             TestingControlState readyState = ready.ControlState!;
+            if (colourPicker is not null)
+            {
+                TextBox hexEditor = UiNode.EnumerateAllElements(colourPicker).OfType<TextBox>().Single();
+                AssertUnclipped(hexEditor);
+                Label[] threeDigitChannels = UiNode.EnumerateAllElements(colourPicker).OfType<Label>()
+                    .Where(label => label.Text.Length == 3)
+                    .ToArray();
+                Assert.That(threeDigitChannels, Has.Length.EqualTo(2));
+                foreach (Label label in threeDigitChannels) AssertUnclipped(label);
+            }
             Assert.That(readyState.Enabled, Is.True);
             Assert.That(readyState.Visible, Is.True);
             Assert.That(readyState.PointerCandidateEligible, Is.True,
@@ -312,6 +322,15 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
         static TestingObservation ObserveHit(UiWindow window, string id) => window.ObserveForTesting("w",
             new TestingRequest(id), CancellationToken.None);
+
+        void AssertUnclipped(UiElement element)
+        {
+            Assert.That(window!.Coordinator!.TryGetDisplayPlacement(element,
+                out LogicalBounds bounds, out LogicalBounds clip), Is.True, element.GetType().Name);
+            var viewport = new LogicalBounds(0, 0, width, height);
+            Assert.That(bounds.Intersect(clip).Intersect(viewport), Is.EqualTo(bounds),
+                $"{element.GetType().Name} is clipped by its parent or the hosted viewport.");
+        }
 
         static void AssertPickerValue(TimePicker? time, ColourPicker? colour, object expected)
         {
