@@ -1114,6 +1114,48 @@ public sealed class UiBindingTests
     }
 
     [Test]
+    public void Generic_initial_write_failure_removes_target_listener_and_allows_rebind()
+    {
+        var target = new TextBox();
+        int targetListeners = 0;
+        int targetRemovals = 0;
+        var property = new UiBindingProperty<TextBox, string>(nameof(TextBox.Text),
+            textBox => textBox.Text, (textBox, value) => textBox.Text = value,
+            textBox => textBox.TextRevision,
+            (textBox, changed) =>
+            {
+                EventHandler handler = (_, _) => changed();
+                textBox.TextChanged += handler;
+                targetListeners++;
+                return () =>
+                {
+                    textBox.TextChanged -= handler;
+                    targetListeners--;
+                    targetRemovals++;
+                };
+            });
+        var invalidModel = new TextModel("line\nbreak");
+
+        Assert.Throws<ArgumentException>(() => UiBinding.BindTwoWay(target, property, invalidModel,
+            nameof(invalidModel.Value), source => source.Value, (source, value) => source.Value = value));
+
+        Assert.That(target.Text, Is.Empty);
+        Assert.That(targetListeners, Is.Zero);
+        Assert.That(targetRemovals, Is.EqualTo(1));
+        Assert.That(invalidModel.ListenerCount, Is.Zero);
+
+        var recoveredModel = new TextModel("recovered");
+        using IDisposable recovered = UiBinding.BindTwoWay(target, property, recoveredModel,
+            nameof(recoveredModel.Value), source => source.Value, (source, value) => source.Value = value);
+        Assert.That(target.Text, Is.EqualTo("recovered"));
+        target.Text = "edited";
+        Assert.That(recoveredModel.Value, Is.EqualTo("edited"));
+        Assert.That(targetListeners, Is.EqualTo(1));
+        Assert.That(targetRemovals, Is.EqualTo(1));
+        Assert.That(recoveredModel.ListenerCount, Is.EqualTo(1));
+    }
+
+    [Test]
     public void Generic_revision_failure_preserves_binding_and_property_reservation_for_later_updates()
     {
         var model = new TextModel("initial");
