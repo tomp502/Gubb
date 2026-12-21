@@ -6739,6 +6739,11 @@ internal sealed class ControlCoordinator : IDisposable
         target.ClearInputPressAppearance(this);
         if (target.IsDisposed || target.AttachmentVersion != attachment || !RetiredPathCurrent() ||
             !target.IsCurrentInputPressCompletion(identity)) return;
+        if (owner == InputOwner.Mouse && target is Button)
+        {
+            // A button Click can move focus while Win32 still holds capture for this release.
+            if (!ReleaseRetiredContentPointerCapture(CaptureMenuInputState())) return;
+        }
         bool ActivationCurrent() => pathCurrent && RetiredPathCurrent() && disableStamp is { IsCurrent: true } &&
             (owner == InputOwner.Mouse ? IsCurrentOrdinaryPressTarget(target, attachment, disableStamp) :
                 target is Control activationTargetCurrent && IsCurrentKeyboardTarget(activationTargetCurrent, attachment)) &&

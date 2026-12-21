@@ -3074,6 +3074,43 @@ public sealed class StatusBarTransitionClockTests
     [Test]
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeButtonClickCanFocusAnotherButtonBeforeTheReleaseReturns()
+    {
+        using var fixture = new Win32NativeMessageFixture("button click changes focus");
+        var first = CreateNativeMessageButton("First");
+        var second = CreateNativeMessageButton("Second");
+        fixture.Root.AddChild(first);
+        fixture.Root.AddChild(second);
+        int firstClicks = 0, secondClicks = 0;
+        first.Click += (_, _) =>
+        {
+            firstClicks++;
+            Assert.That(fixture.Window.TryFocus(second), Is.True);
+        };
+        second.Click += (_, _) => secondClicks++;
+        fixture.Paint();
+
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, fixture.ContentPoint(first));
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, fixture.ContentPoint(first));
+        fixture.Window.ThrowIfCallbackFailed();
+
+        Assert.That(firstClicks, Is.EqualTo(1));
+        Assert.That(secondClicks, Is.Zero);
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        SendKey(fixture.Handle, WmKeyDown, VkReturn, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkReturn, KeyUpLParam);
+        Assert.That(secondClicks, Is.EqualTo(1));
+        Assert.That(firstClicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
     [NonParallelizable]
     public void ContextMenuPressReleasedOverStatusBandRetiresCaptureWithoutInvokingActions()
