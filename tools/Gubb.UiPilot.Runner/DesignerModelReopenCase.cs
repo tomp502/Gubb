@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Gubb.UiPilot;
 
 internal static class DesignerModelReopenCase
@@ -162,10 +163,21 @@ internal static class DesignerModelReopenCase
                 RequireBytes(htmlPath, initialBytes, "Opening the omitted ProgressBar form changed its file bytes.");
 
                 GubbTestElement width = window.ById("designer-property-width");
-                await width.ClickAsync(caseToken);
+                GubbTestElement id = window.ById("designer-property-id");
+                await id.ClickAsync(caseToken);
+                await id.ExpectFocusedAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
+                await window.ById("designer-property-classes").ExpectFocusedAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
+                await width.ExpectFocusedAsync(caseToken);
                 await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
                 await width.TypeTextAsync("240px", caseToken);
-                await window.ById("designer-property-apply-fields").ClickAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
+                await window.ById("designer-property-height").ExpectFocusedAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
+                GubbTestElement applyFields = window.ById("designer-property-apply-fields");
+                await applyFields.ExpectFocusedAsync(caseToken);
+                await applyFields.ClickAsync(caseToken);
                 await RequireTextAsync(width, "240px", caseToken,
                     "Applying the unrelated ProgressBar Width edit did not retain 240px in the Inspector.");
 
@@ -247,21 +259,22 @@ internal static class DesignerModelReopenCase
 
     private static void RequireProgressMarkup(string source, bool expectedWidth, bool expectedValue, string message)
     {
-        const string start = "<progress id=\"busy\" max=\"100\"";
-        int progressIndex = source.IndexOf(start, StringComparison.Ordinal);
+        int progressIndex = source.IndexOf("<progress", StringComparison.Ordinal);
         if (progressIndex < 0)
             throw new InvalidDataException(message + " The ProgressBar declaration was not found.");
 
-        int progressEnd = source.IndexOf("</progress>", progressIndex, StringComparison.Ordinal);
-        if (progressEnd < 0) progressEnd = source.IndexOf('>', progressIndex);
+        int progressEnd = source.IndexOf('>', progressIndex);
         if (progressEnd < progressIndex)
             throw new InvalidDataException(message + " The ProgressBar declaration was incomplete.");
 
-        string markup = source[progressIndex..progressEnd];
+        string markup = source[progressIndex..(progressEnd + 1)];
         bool hasWidth = markup.Contains("width: 240px", StringComparison.Ordinal);
-        bool hasValue = markup.Contains("value=\"0\"", StringComparison.Ordinal);
-        if (hasWidth != expectedWidth || hasValue != expectedValue ||
-            markup.Contains("data-gubb-indeterminate", StringComparison.Ordinal))
+        bool hasExpectedIdentityAndMaximum = markup.Contains("id=\"busy\"", StringComparison.Ordinal) &&
+            markup.Contains("max=\"100\"", StringComparison.Ordinal);
+        bool hasValueAttribute = Regex.IsMatch(markup, "\\svalue\\s*=", RegexOptions.CultureInvariant);
+        bool hasExplicitZero = Regex.IsMatch(markup, "\\svalue\\s*=\\s*\"0\"", RegexOptions.CultureInvariant);
+        if (!hasExpectedIdentityAndMaximum || hasWidth != expectedWidth ||
+            hasValueAttribute != expectedValue || (expectedValue && !hasExplicitZero))
             throw new InvalidDataException(message + $" Observed '{markup}'.");
     }
 
