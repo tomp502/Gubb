@@ -20,6 +20,7 @@ internal static class PickerFieldsCase
     private static async Task RunColourAsync(GubbTestWindow window, CancellationToken token)
     {
         GubbTestElement red = window.ById("colour-picker-red-channel");
+        GubbTestElement hex = window.ById("colour-picker-hex-editor");
         GubbTestElement colourReadout = window.ById("colour-picker-proof-readout");
         await colourReadout.ExpectTextAsync("Selected colour: R 72, G 154, B 218", token);
         GubbTestSliderState before = await red.ReadSliderStateAsync(token);
@@ -40,5 +41,54 @@ internal static class PickerFieldsCase
         if (after.Value != 73 || !after.Enabled || !after.PointerCandidateEligible)
             throw new InvalidOperationException($"The red channel did not advance independently from 72 to 73: {after}.");
         await colourReadout.ExpectTextAsync("Selected colour: R 73, G 154, B 218", token);
+
+        await hex.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await hex.TypeTextAsync(" #804020 ", token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await ExpectHex(hex, "#804020", token);
+        await colourReadout.ExpectTextAsync("Selected colour: R 128, G 64, B 32", token);
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await window.PressChordAsync(GubbTestChord.ControlC, token);
+        await hex.TypeTextAsync("#010203", token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await window.PressChordAsync(GubbTestChord.ControlV, token);
+        await ExpectHex(hex, "#804020", token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await colourReadout.ExpectTextAsync("Selected colour: R 128, G 64, B 32", token);
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await hex.TypeTextAsync("#204060", token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await ExpectHex(hex, "#204060", token);
+        await colourReadout.ExpectTextAsync("Selected colour: R 32, G 64, B 96", token);
+
+        await hex.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await hex.TypeTextAsync("#12", token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        GubbTestTextState invalid = await hex.ReadTextStateAsync(token);
+        if (invalid.Text != "#12")
+            throw new InvalidOperationException($"Invalid hexadecimal text should remain available for correction: {invalid}.");
+        await window.PressAsync(GubbTestKey.Escape, token);
+        await ExpectHex(hex, "#204060", token);
+        await colourReadout.ExpectTextAsync("Selected colour: R 32, G 64, B 96", token);
+
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await hex.TypeTextAsync("#104060", token);
+        await red.ClickAsync(token);
+        GubbTestSliderState clicked = await red.ReadSliderStateAsync(token);
+        if (clicked.Value == 32 || clicked.Value == 16)
+            throw new InvalidOperationException($"The first red track click did not adjust away from the old and drafted values: {clicked}.");
+        await ExpectHex(hex, $"#{clicked.Value:X2}4060", token);
+        await colourReadout.ExpectTextAsync($"Selected colour: R {clicked.Value}, G 64, B 96", token);
+    }
+
+    private static async Task ExpectHex(GubbTestElement editor, string expected, CancellationToken token)
+    {
+        GubbTestTextState state = await editor.ReadTextStateAsync(token);
+        if (state.Kind != "TextBox" || state.Text != expected || state.TextLength != expected.Length)
+            throw new InvalidOperationException($"Expected colour hex editor '{expected}', observed {state}.");
     }
 }

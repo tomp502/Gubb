@@ -52,6 +52,7 @@ internal sealed class ColourPickerFormSample : IDisposable
             _readout.Id = "colour-picker-proof-readout";
             _picker.Id = "colour-picker-proof";
             _picker.TestingRedChannel.Id = "colour-picker-red-channel";
+            _picker.Children.OfType<TextBox>().Single().Id = "colour-picker-hex-editor";
         }
         var heading = new Label { Text = "RGB colour picker", FontSize = 24 };
         var actions = new UiElement();
