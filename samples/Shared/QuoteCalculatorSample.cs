@@ -6,6 +6,7 @@ using Gubb.Html;
 using Gubb.Layout;
 using Gubb.Notifications;
 using Gubb.Styling;
+using Gubb.Themes;
 using Gubb.Ui;
 
 namespace Gubb.Playground;
@@ -164,7 +165,6 @@ internal sealed class QuoteCalculatorSample : IDisposable
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(toolTipRegistration);
-        _root.SetThemeStyleSheets([]);
         UiPostHandle posts = window.Posts;
         return new ToolTipTestProof(this, window, posts, toolTipRegistration, testingConnection);
     }
@@ -303,7 +303,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
                     _timer.Change(1000, Timeout.Infinite);
                     return;
                 case 1:
-                    _sample.Root.SetThemeStyleSheets([ToolTipThemeTestSheet]);
+                    _sample.Root.SetThemeStyleSheets([.. _sample.Root.ThemeStyleSheets, ToolTipThemeTestSheet]);
                     Console.WriteLine("QUOTE_TOOLTIP compiled theme applied; expected foreground #FFFFFF, background #0057FF.");
                     _phase++;
                     _timer.Change(1000, Timeout.Infinite);
@@ -338,9 +338,13 @@ internal sealed class QuoteCalculatorSample : IDisposable
         private static readonly StyleSheet ToolTipThemeTestSheet = CreateToolTipTestSheet("#FFFFFF", "#0057FF");
         private static readonly StyleSheet ToolTipAuthorTestSheet = CreateToolTipTestSheet("#FF00FF", "#FFFF00");
 
-        private static void ReportAppearance(string phase, long generation, string foreground, string background,
+        private void ReportAppearance(string phase, long generation, string foreground, string background,
             string expectedForeground, string expectedBackground)
         {
+            if (!_sample.Root.ThemeStyleSheets.Any(sheet =>
+                    ReferenceEquals(sheet, SuppliedThemes.GubbLight) || ReferenceEquals(sheet, SuppliedThemes.GubbDark)))
+                throw new InvalidOperationException("The quote tooltip proof removed the supplied application theme.");
+
             Console.WriteLine($"QUOTE_TOOLTIP {phase} painted: generation={generation}, foreground={foreground}, background={background}; expected {expectedForeground} / {expectedBackground}.");
             if (!StringComparer.OrdinalIgnoreCase.Equals(foreground, expectedForeground) ||
                 !StringComparer.OrdinalIgnoreCase.Equals(background, expectedBackground))

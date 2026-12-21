@@ -1499,6 +1499,9 @@ public sealed class StatusBarTransitionClockTests
         target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
         fixture.MainTarget.AddChild(target);
+        fixture.Root.SetThemeStyleSheets([]);
+        Assert.That(fixture.Root.ThemeStyleSheets, Is.Empty,
+            "This fallback check must not inherit any owner theme sheets.");
         const string text = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
         using IDisposable registration = fixture.Window.RegisterToolTip(target, text);
 
@@ -1506,6 +1509,10 @@ public sealed class StatusBarTransitionClockTests
         AssertToolTipLayout(defaultLabel, maxWidth: 320, left: 8, right: 8, StyleOrigin.Framework,
             fixture.Window, expectedColour: null, expectedOuterWidth: 320);
         Assert.That(defaultLabel.Text, Is.EqualTo(text));
+        Assert.That(CaptureToolTipLabelDrawing(fixture.Window, defaultLabel).Foreground,
+            Is.EqualTo(new RgbColor(24, 24, 24)), "The tooltip without owner styles keeps its fallback text colour.");
+        Assert.That(CaptureToolTipBackground(fixture.Window, defaultLabel, Stopwatch.GetTimestamp()).Colour,
+            Is.EqualTo(new RgbaColor(255, 248, 220, 255)), "The tooltip without owner styles keeps its fallback background colour.");
 
         RgbColor authorColour = new(23, 51, 79);
         fixture.Root.SetStyleSheets([ToolTipAuthorSheet(120, 12, 10, authorColour)]);
