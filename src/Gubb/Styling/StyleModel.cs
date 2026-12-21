@@ -30,6 +30,17 @@ public enum TextOverflowMode
     /// <summary>Replace the clipped end with an ellipsis where supported.</summary>
     Ellipsis
 }
+
+/// <summary>Controls how a raster image is sized inside its content box.</summary>
+public enum ImageFit
+{
+    /// <summary>Show the whole image at a uniform scale.</summary>
+    Contain,
+    /// <summary>Fill the content box at a uniform scale, cropping the centred excess.</summary>
+    Cover,
+    /// <summary>Stretch the image independently to the content width and height.</summary>
+    Fill
+}
 /// <summary>The supported transition timing forms.</summary>
 public enum BorderRadiusTransitionKind
 {
@@ -518,6 +529,8 @@ public static class StyleProperties
     public static StyleProperty<WhiteSpaceMode> WhiteSpace { get; } = new("white-space", WhiteSpaceMode.Normal, true, StyleEffect.Layout, Enum.IsDefined);
     /// <summary>Sets clipping or end ellipsis for overflowing text; defaults to clipping.</summary>
     public static StyleProperty<TextOverflowMode> TextOverflow { get; } = new("text-overflow", TextOverflowMode.Clip, false, StyleEffect.Layout, Enum.IsDefined);
+    /// <summary>Sets how an image fits its content box; the CSS initial value stretches to fill.</summary>
+    public static StyleProperty<ImageFit> ObjectFit { get; } = new("object-fit", ImageFit.Fill, false, StyleEffect.Paint, Enum.IsDefined);
     /// <summary>Controls whether an element is painted; hidden elements keep their layout space.</summary>
     public static StyleProperty<VisibilityMode> Visibility { get; } = new("visibility", VisibilityMode.Visible, true, StyleEffect.Layout, Enum.IsDefined);
     /// <summary>Controls use of framework or theme appearance for controls that support authored faces.</summary>

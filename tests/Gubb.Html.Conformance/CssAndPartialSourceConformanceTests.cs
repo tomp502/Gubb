@@ -1,6 +1,7 @@
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 using static Gubb.Html.Conformance.AuthoredHtmlLoweringAssertions;
@@ -10,6 +11,33 @@ namespace Gubb.Html.Conformance;
 [TestFixture]
 public sealed class CssAndPartialSourceConformanceTests
 {
+    [Test]
+    public void Object_fit_variable_survives_codec_and_resolves_as_an_image_fit()
+    {
+        const string html = "<style>#photo { --fit: cover; object-fit: var(--fit); }</style><div id=\"photo\"></div>";
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, "image-fit.html");
+        CompiledStyleValue fit = compiled.Rules.SelectMany(rule => rule.Declarations)
+            .Single(declaration => declaration.Key == "object-fit");
+        Assert.That(fit.DeclarationKind, Is.EqualTo(CompiledStyleDeclarationKind.DeferredLonghand));
+        Assert.That(fit.Value.Kind, Is.EqualTo(CompiledValueKind.String));
+
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, compiled);
+        encoded.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(encoded);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        new StyleResolver().Update(root);
+
+        UiElement imageElement = prepared.Instance.Find<UiElement>("photo")!;
+        Assert.That(imageElement.TryGetEffectiveStyle(StyleProperties.ObjectFit,
+            out EffectiveStyle<ImageFit> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(ImageFit.Cover));
+        Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+    }
+
     [Test]
     public void Catalogue_imports_expand_in_source_order_and_later_rules_override()
     {

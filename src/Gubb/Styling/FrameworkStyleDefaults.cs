@@ -18,6 +18,8 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> RootFontSize = Read("root-font-size", StyleProperties.FontSize);
     internal static readonly StyleDeclaration<double> LabelFontSize = Read("label-font-size", StyleProperties.FontSize);
     internal static readonly StyleDeclaration<double> ControlFontSize = Read("control-font-size", StyleProperties.FontSize);
+    internal static readonly StyleDeclaration<ImageFit> ImageDefaultFit = new(StyleProperties.ObjectFit,
+        StyleValue<ImageFit>.From(ImageFit.Contain));
     internal static readonly StyleDeclaration<RgbColor> DataGridValidationForeground = Read("data-grid-validation-foreground", StyleProperties.Color);
     internal static readonly StyleDeclaration<LayoutLength> DataGridWidth = Read("data-grid-width", LayoutProperties.Width);
     internal static readonly StyleDeclaration<LayoutLength> ListViewWidth = Read("listview-width", LayoutProperties.Width);

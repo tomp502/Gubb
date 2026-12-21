@@ -17,6 +17,7 @@ internal sealed class CssResetResolutionCoverageTests
 
     private static readonly ResetCase[] Cases =
     [
+        new("object-fit", "cover", "contain", ImageFit.Cover),
         new("text-overflow", "clip", "ellipsis", TextOverflowMode.Clip),
         new("-gubb-text-editor-far-edge-color", "#123456", "#654321", ParentColour),
         new("-gubb-file-chooser-row-far-edge-color", "#123456", "#654321", ParentColour),

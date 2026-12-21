@@ -278,6 +278,7 @@ internal static class CssSelectedValueParser
         ArgumentNullException.ThrowIfNull(value);
         string lower = value.ToLowerInvariant();
         if (property == "overflow-wrap") lower = NormalizeEscapedKeyword(lower, "normal", "anywhere");
+        if (property == "object-fit") lower = NormalizeEscapedKeyword(lower, "contain", "cover", "fill");
         if (property == "text-overflow") lower = NormalizeEscapedKeyword(lower, "clip", "ellipsis");
         if (property == "position") lower = NormalizeEscapedKeyword(lower, "static", "relative", "absolute");
         if (property == "z-index") lower = NormalizeEscapedKeyword(lower, "auto");
@@ -368,6 +369,7 @@ internal static class CssSelectedValueParser
             "font-family" => CompiledValue.From(ParseFontFamily(value)),
             "text-align" when lower is "left" or "center" or "right" => CompiledValue.From(lower),
             "overflow-wrap" when lower is "normal" or "anywhere" => CompiledValue.From(lower),
+            "object-fit" when lower is "contain" or "cover" or "fill" => CompiledValue.From(lower),
             "white-space" when lower is "normal" or "nowrap" or "pre" or "pre-wrap" => CompiledValue.From(lower),
             "text-overflow" when lower is "clip" or "ellipsis" => CompiledValue.From(lower),
             "-gubb-caption-layout" when lower is "ordinary" or "grouped" => CompiledValue.From(lower),

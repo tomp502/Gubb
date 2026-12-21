@@ -245,15 +245,24 @@ internal sealed record TreeViewBranchGuidesDrawing(IReadOnlyList<LogicalBounds> 
     }
 }
 
-internal sealed record ImageDrawing(CapturedIcon? Source) : ControlDrawing
+internal sealed record ImageDrawing(CapturedIcon? Source, ImageFit Fit = ImageFit.Contain) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         if (Source is not { } source || width <= 0 || height <= 0) return;
-        double imageWidth = width, imageHeight = height;
-        double aspectRatio = source.AspectRatio;
-        if (imageWidth / imageHeight > aspectRatio) imageWidth = imageHeight * aspectRatio;
-        else imageHeight = imageWidth / aspectRatio;
+        double imageWidth = width;
+        double imageHeight = height;
+        if (Fit is ImageFit.Contain or ImageFit.Cover)
+        {
+            double boxAspectRatio = width / height;
+            bool widerThanSource = boxAspectRatio > source.AspectRatio;
+            bool adjustWidth = Fit == ImageFit.Contain ? widerThanSource : !widerThanSource;
+            if (adjustWidth)
+                imageWidth = height * source.AspectRatio;
+            else
+                imageHeight = width / source.AspectRatio;
+        }
+
         context.DrawImage(source, new LogicalBounds((width - imageWidth) / 2, (height - imageHeight) / 2,
             imageWidth, imageHeight));
     }

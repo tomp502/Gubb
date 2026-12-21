@@ -17,6 +17,87 @@ public sealed class ControlDrawingReplayTests
     private static readonly RgbColor Track = new(70, 80, 90);
 
     [Test]
+    public void ImageFitKeepsContainCoverAndFillDestinationsCentred()
+    {
+        var landscape = RasterImage.FromDecoded(new DecodedRasterImage(2, 1, [1, 2, 3, 255, 4, 5, 6, 255]));
+        var portrait = RasterImage.FromDecoded(new DecodedRasterImage(1, 2, [1, 2, 3, 255, 4, 5, 6, 255]));
+
+        AssertImageDestination(landscape, ImageFit.Contain, new LogicalBounds(0, 25, 100, 50));
+        AssertImageDestination(landscape, ImageFit.Cover, new LogicalBounds(-50, 0, 200, 100));
+        AssertImageDestination(landscape, ImageFit.Fill, new LogicalBounds(0, 0, 100, 100));
+        AssertImageDestination(portrait, ImageFit.Contain, new LogicalBounds(25, 0, 50, 100));
+        AssertImageDestination(portrait, ImageFit.Cover, new LogicalBounds(0, -50, 100, 200));
+        AssertImageDestination(portrait, ImageFit.Fill, new LogicalBounds(0, 0, 100, 100));
+
+        static void AssertImageDestination(RasterImage image, ImageFit fit, LogicalBounds expected)
+        {
+            var context = new RecordingContext { SupportsRasterImages = true };
+            new ImageDrawing(image.Capture(default), fit).Draw(context, 100, 100);
+            Assert.That(context.Images.Single().Bounds, Is.EqualTo(expected), fit.ToString());
+        }
+    }
+
+    [Test]
+    public void ImageFitUsesFrameworkContainAuthorAndLocalValuesAndCapturedFramesKeepTheirFit()
+    {
+        var root = new UiRoot();
+        var image = new Image { Id = "photo", Source = RasterImage.FromDecoded(
+            new DecodedRasterImage(2, 1, [1, 2, 3, 255, 4, 5, 6, 255])) };
+        root.AddChild(image);
+        Assert.That(image.Fit, Is.EqualTo(ImageFit.Contain), "An unresolved ordinary Image defaults to contain.");
+
+        var authorSheet = new StyleSheet([new StyleRule("#photo",
+            new StyleDeclaration<ImageFit>(StyleProperties.ObjectFit, StyleValue<ImageFit>.From(ImageFit.Cover)))]);
+        root.SetStyleSheets([authorSheet]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        Assert.That(image.Fit, Is.EqualTo(ImageFit.Cover));
+        Assert.That(image.TryGetEffectiveStyle(StyleProperties.ObjectFit, out EffectiveStyle<ImageFit> authorFit), Is.True);
+        Assert.That(authorFit.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+
+        image.Fit = ImageFit.Fill;
+        Assert.That(image.Fit, Is.EqualTo(ImageFit.Fill), "The C# local value overrides the author sheet.");
+        using ControlFrame captured = new([Captured(image.CaptureDrawing(), 100, 100)]);
+        image.Fit = ImageFit.Contain;
+        var replay = new RecordingContext { SupportsRasterImages = true };
+        captured.Draw(replay, new LogicalBounds(0, 0, 100, 100));
+        Assert.That(replay.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(0, 0, 100, 100)),
+            "A captured frame keeps Fill after the live Image.Fit changes.");
+
+        image.LocalStyle.Clear(StyleProperties.ObjectFit);
+        resolver.Update(root);
+        Assert.That(image.Fit, Is.EqualTo(ImageFit.Cover), "Clearing the local value exposes author CSS again.");
+        root.SetStyleSheets([]);
+        resolver.Update(root);
+        Assert.That(image.Fit, Is.EqualTo(ImageFit.Contain));
+        Assert.That(image.TryGetEffectiveStyle(StyleProperties.ObjectFit, out EffectiveStyle<ImageFit> frameworkFit), Is.True);
+        Assert.That(frameworkFit.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+    }
+
+    [Test]
+    public void ImageCoverKeepsItsFullDestinationAndUsesTheExistingAncestorClip()
+    {
+        var image = RasterImage.FromDecoded(new DecodedRasterImage(2, 1,
+            [1, 2, 3, 255, 4, 5, 6, 255])).Capture(default);
+        LogicalBounds bounds = new(10, 20, 100, 100);
+        LogicalBounds clip = new(55, 25, 4, 8);
+        CapturedControl captured = Captured(new ImageDrawing(image, ImageFit.Cover), 100, 100) with
+        {
+            Bounds = bounds,
+            Clip = clip
+        };
+        var context = new RecordingContext { SupportsRasterImages = true };
+
+        new ControlFrame([captured]).Draw(context, new LogicalBounds(0, 0, 120, 80),
+            offsetX: 0, offsetY: 0, clipBounds: clip);
+
+        Assert.That(context.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(-50, 0, 200, 100)),
+            "Cover draws the full centred image destination; it does not shrink the source to the clip.");
+        Assert.That(context.Scopes.Single(), Is.EqualTo((bounds, clip)),
+            "The existing drawing scope carries the partial ancestor clip separately.");
+    }
+
+    [Test]
     public void CheckBoxDrawingKeepsMarkerWithinSmallBoundsAndAddsTickWhenChecked()
     {
         var uncheckedContext = new RecordingContext();

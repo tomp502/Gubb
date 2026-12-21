@@ -1662,6 +1662,12 @@ public sealed class CompiledUiRegistry
                 "normal" => OverflowWrapMode.Normal, "anywhere" => OverflowWrapMode.Anywhere,
                 _ => throw new InvalidDataException("The overflow-wrap value is unsupported.")
             });
+        registry.RegisterStyleProperty("object-fit", StyleProperties.ObjectFit, CompiledValueKind.String,
+            static v => (string)v.Value! switch
+            {
+                "contain" => ImageFit.Contain, "cover" => ImageFit.Cover, "fill" => ImageFit.Fill,
+                _ => throw new InvalidDataException("The object-fit value is unsupported.")
+            });
         registry.RegisterStyleProperty("white-space", StyleProperties.WhiteSpace, CompiledValueKind.String,
             static v => (string)v.Value! switch
             {

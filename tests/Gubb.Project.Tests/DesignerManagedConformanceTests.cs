@@ -605,6 +605,15 @@ public sealed class DesignerManagedConformanceTests
             DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand));
 
     [Test]
+    public void Designer_writes_object_fit_as_an_authored_CSS_value()
+    {
+        string output = Program.HtmlSourceWriter.FormatDeclarations(
+            [new CompiledStyleValue("object-fit", StyleKeyword.Value, CompiledValue.From("cover"))]);
+
+        Assert.That(output, Is.EqualTo("object-fit: cover"));
+    }
+
+    [Test]
     public void Caption_edit_encodes_text_and_preserves_attributes_and_unrelated_content()
     {
         const string source = "<div><button id=\"save\" class=\"primary\" disabled>Old &amp; text</button><label id=\"other\">Other</label></div>";

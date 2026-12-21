@@ -104,7 +104,7 @@
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Fit a PNG inside an Image</h1>
-<p class="lede">Display a logo in a fixed box while keeping its aspect ratio. Gubb centres the scaled image, leaving spare space on either side or above and below.</p>
+<p class="lede">Display a logo in a fixed box with the aspect ratio and cropping behaviour your form needs.</p>
 
 <h2>Place the Image</h2>
 <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. Copy <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Assets/RasterA.png">RasterA.png</a> beside the form. The build reads the relative path and embeds the PNG in the compiled form.</p>
@@ -116,6 +116,9 @@
   &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
   &lt;img id="logo" class="logo" src="RasterA.png"&gt;
 &lt;/div&gt;</code></pre>
+<p>Image defaults to <code>contain</code>, which keeps the whole PNG and leaves spare space when its ratio differs from the box. Choose another fit in CSS with <code>object-fit</code> or in C# with <code>Image.Fit</code>:</p>
+<ul><li><code>contain</code> keeps the full source at a uniform scale.</li><li><code>cover</code> keeps its ratio and crops the centred overflow at the content and ancestor clips.</li><li><code>fill</code> stretches the source to both box dimensions and can change its ratio.</li></ul>
+<pre><code class="language-css">.logo { object-fit: cover; }</code></pre>
 
 <h2>Read the original dimensions</h2>
 <p>Replace <code>StarterForm.OnLoad</code> and remove the unused <code>_count</code> field.</p>
@@ -130,11 +133,11 @@
 <figure><img src="assets/48-starter-image.png" alt="the Gubb starter with RasterA.png fitted in the logo box and its pixel dimensions above"><figcaption>the Gubb starter with RasterA.png fitted in the logo box and its pixel dimensions above</figcaption></figure>
 
 <h2>Build it in C#</h2>
-<p>To load a file at runtime instead, add <code>using Gubb.Assets;</code> and <code>using Gubb.Layout;</code>. Pass the actual path to RasterA.png. This version reads the file when called, so it must still be available.</p>
+<p>To load a file at runtime instead, add <code>using Gubb.Assets;</code>, <code>using Gubb.Layout;</code> and <code>using Gubb.Styling;</code>. Pass the actual path to RasterA.png. This version reads the file when called, so it must still be available.</p>
 <pre><code class="language-csharp">static Image MakeLogo(string pngPath)
 {
     using var stream = System.IO.File.OpenRead(pngPath);
-    var logo = new Image { Source = RasterImage.LoadPng(stream) };
+    var logo = new Image { Source = RasterImage.LoadPng(stream), Fit = ImageFit.Cover };
     logo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
     logo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(110));
     return logo;

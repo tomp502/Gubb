@@ -1431,6 +1431,7 @@ public static class CompiledUiCodec
                 "font-family" => (CompiledValueKind.String, typeof(string)),
                 "text-align" => (CompiledValueKind.String, typeof(TextAlignment)),
                 "overflow-wrap" => (CompiledValueKind.String, typeof(OverflowWrapMode)),
+                "object-fit" => (CompiledValueKind.String, typeof(ImageFit)),
                 "white-space" => (CompiledValueKind.String, typeof(WhiteSpaceMode)),
                 "text-overflow" => (CompiledValueKind.String, typeof(TextOverflowMode)),
                 "visibility" => (CompiledValueKind.String, typeof(VisibilityMode)),
