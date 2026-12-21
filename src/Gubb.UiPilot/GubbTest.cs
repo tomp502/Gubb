@@ -1904,7 +1904,8 @@ public sealed record GubbTestWindowGeometry(string Id, long Handle, uint Process
 }
 
 internal sealed record GubbTestScreenshot(int Width, int Height, byte[] Pixels,
-    bool PremultipliedAlpha = false, bool RoundedFrameCorners = false);
+    bool PremultipliedAlpha = false, bool RoundedFrameCorners = false,
+    int ClientLeft = 0, int ClientTop = 0);
 
 internal enum GubbTestCaptionButton { Minimise = 1, Maximise = 2, Close = 3 }
 

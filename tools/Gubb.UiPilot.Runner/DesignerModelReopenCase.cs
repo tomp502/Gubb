@@ -113,12 +113,163 @@ internal static class DesignerModelReopenCase
 
             RequireNormalClose(reopened, reopenedGeometry, "The reopened Designer did not end with an ordinary close.");
             RequireBytes(htmlPath, expectedBytes, "The reopened Designer run changed the saved HTML bytes.");
+            emitReceipt(reopened);
+            return await RunProgressOmissionAsync(executable, emitReceipt, token);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static async Task<GubbTestReceipt> RunProgressOmissionAsync(string executable,
+        Action<GubbTestReceipt> emitReceipt, CancellationToken token)
+    {
+        const string initialHtml = "<div id=\"form\" style=\"display: block; width: 420px; height: 180px\"><progress id=\"busy\" max=\"100\"></progress></div>";
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-progress-omission-");
+        string root = fixture.FullName;
+        string htmlPath = Path.Combine(root, "progress.html");
+        byte[] initialBytes = new UTF8Encoding(false).GetBytes(initialHtml);
+        string? savedHtml = null;
+        GubbTestOptions options = new()
+        {
+            Arguments = [htmlPath, "--project-root", root],
+            AllowInitialCaptionClick = true
+        };
+
+        try
+        {
+            await File.WriteAllBytesAsync(htmlPath, initialBytes, token);
+            GubbTestWindowGeometry? firstGeometry = null;
+            GubbTestReceipt first = await GubbTest.RunAsync(executable, async (app, caseToken) =>
+            {
+                GubbTestWindow window = app.MainWindow;
+                firstGeometry = await window.ReadGeometryAsync(caseToken);
+                RequirePositiveGeometry(firstGeometry);
+                await RequireTextAsync(window.ById("designer-source"), initialHtml, caseToken,
+                    "Designer did not load the exact indeterminate ProgressBar source.");
+                await RequireOpenedStatusAsync(window, htmlPath, caseToken);
+                await RequireTextAsync(window.ById("designer-property-id"), "busy", caseToken,
+                    "Designer did not initially select the ProgressBar.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "ProgressBar",
+                    "selected ProgressBar type", caseToken);
+                GubbTestNumericUpDownState initialValue = await window.ById("designer-property-number")
+                    .ReadNumericUpDownStateAsync(caseToken);
+                if (initialValue.Value != 0)
+                    throw new InvalidDataException($"An omitted ProgressBar value did not show zero in the Inspector; observed {initialValue.Value}.");
+                await window.ById("designer-use-progress-percentage")
+                    .ExpectStateAsync(new(Visible: true, Enabled: true), caseToken);
+                RequireBytes(htmlPath, initialBytes, "Opening the omitted ProgressBar form changed its file bytes.");
+
+                GubbTestElement width = window.ById("designer-property-width");
+                await width.ClickAsync(caseToken);
+                await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
+                await width.TypeTextAsync("240px", caseToken);
+                await window.ById("designer-property-apply-fields").ClickAsync(caseToken);
+                await RequireTextAsync(width, "240px", caseToken,
+                    "Applying the unrelated ProgressBar Width edit did not retain 240px in the Inspector.");
+
+                string styledHtml = await ReadSourceAsync(window, caseToken);
+                RequireProgressMarkup(styledHtml, expectedWidth: true, expectedValue: false,
+                    "An unrelated Inspector width edit did not preserve omitted progress.");
+                RequireBytes(htmlPath, initialBytes, "The Inspector width edit changed progress source on disk before Save.");
+                await window.ById("designer-save").ClickAsync(caseToken);
+                await RequireSavedStatusAsync(window, caseToken,
+                    "Saving the unrelated width edit did not report a current saved preview.");
+                RequireProgressMarkup(await ReadSourceAsync(window, caseToken), expectedWidth: true, expectedValue: false,
+                    "Saving the unrelated Inspector edit added an authored ProgressBar value.");
+                byte[] savedOmittedBytes = new UTF8Encoding(false).GetBytes(styledHtml);
+                RequireBytes(htmlPath, savedOmittedBytes, "Saving the unrelated edit did not write the exact omitted-value source.");
+
+                await window.ById("designer-use-progress-percentage").ClickAsync(caseToken);
+                GubbTestNumericUpDownState explicitValue = await window.ById("designer-property-number")
+                    .ReadNumericUpDownStateAsync(caseToken);
+                if (explicitValue.Value != 0)
+                    throw new InvalidDataException($"Use percentage did not select an explicit zero; observed {explicitValue.Value}.");
+                savedHtml = await ReadSourceAsync(window, caseToken);
+                RequireProgressMarkup(savedHtml, expectedWidth: true, expectedValue: true,
+                    "Use percentage did not write explicit zero while retaining the unrelated width edit.");
+                RequireBytes(htmlPath, savedOmittedBytes, "Applying Use percentage wrote the source before Save.");
+
+                await window.ById("designer-save").ClickAsync(caseToken);
+                await RequireSavedStatusAsync(window, caseToken,
+                    "Saving explicit zero did not report a current saved preview.");
+                RequireBytes(htmlPath, new UTF8Encoding(false).GetBytes(savedHtml),
+                    "Saving explicit zero did not write the exact source shown in the editor.");
+            }, options, token);
+
+            RequireNormalClose(first, firstGeometry, "The ProgressBar Inspector edit did not end with an ordinary close.");
+            byte[] expectedBytes = new UTF8Encoding(false).GetBytes(
+                savedHtml ?? throw new InvalidDataException("The explicit ProgressBar value source was not captured."));
+            RequireBytes(htmlPath, expectedBytes, "The first Designer run did not retain the saved explicit-zero source.");
+            emitReceipt(first);
+
+            GubbTestWindowGeometry? reopenedGeometry = null;
+            GubbTestReceipt reopened = await GubbTest.RunAsync(executable, async (app, caseToken) =>
+            {
+                GubbTestWindow window = app.MainWindow;
+                reopenedGeometry = await window.ReadGeometryAsync(caseToken);
+                RequirePositiveGeometry(reopenedGeometry);
+                await RequireTextAsync(window.ById("designer-source"), savedHtml!, caseToken,
+                    "Reopening Designer did not restore the saved explicit-zero ProgressBar source.");
+                await RequireOpenedStatusAsync(window, htmlPath, caseToken);
+                await RequireTextAsync(window.ById("designer-property-id"), "busy", caseToken,
+                    "Reopening Designer did not select the saved ProgressBar.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "ProgressBar",
+                    "reopened ProgressBar type", caseToken);
+                GubbTestNumericUpDownState reopenedValue = await window.ById("designer-property-number")
+                    .ReadNumericUpDownStateAsync(caseToken);
+                if (reopenedValue.Value != 0)
+                    throw new InvalidDataException($"Reopening Designer did not restore explicit zero; observed {reopenedValue.Value}.");
+                await window.ById("designer-use-progress-percentage").ExpectStateAsync(
+                    new(Visible: false), caseToken);
+                RequireBytes(htmlPath, expectedBytes, "Reopening Designer changed the saved explicit-zero ProgressBar bytes.");
+            }, options, token);
+
+            RequireNormalClose(reopened, reopenedGeometry,
+                "The reopened explicit-zero ProgressBar form did not end with an ordinary close.");
+            RequireBytes(htmlPath, expectedBytes, "The reopened Designer run changed the saved ProgressBar bytes.");
             return reopened;
         }
         finally
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static async Task<string> ReadSourceAsync(GubbTestWindow window, CancellationToken token)
+    {
+        GubbTestTextState state = await window.ById("designer-source").ReadTextStateAsync(token);
+        if (state.Kind != "TextEditor" || state.Text is not { } source)
+            throw new InvalidDataException("The Designer source editor did not expose its current HTML text.");
+        return source;
+    }
+
+    private static void RequireProgressMarkup(string source, bool expectedWidth, bool expectedValue, string message)
+    {
+        const string start = "<progress id=\"busy\" max=\"100\"";
+        int progressIndex = source.IndexOf(start, StringComparison.Ordinal);
+        if (progressIndex < 0)
+            throw new InvalidDataException(message + " The ProgressBar declaration was not found.");
+
+        int progressEnd = source.IndexOf("</progress>", progressIndex, StringComparison.Ordinal);
+        if (progressEnd < 0) progressEnd = source.IndexOf('>', progressIndex);
+        if (progressEnd < progressIndex)
+            throw new InvalidDataException(message + " The ProgressBar declaration was incomplete.");
+
+        string markup = source[progressIndex..progressEnd];
+        bool hasWidth = markup.Contains("width: 240px", StringComparison.Ordinal);
+        bool hasValue = markup.Contains("value=\"0\"", StringComparison.Ordinal);
+        if (hasWidth != expectedWidth || hasValue != expectedValue ||
+            markup.Contains("data-gubb-indeterminate", StringComparison.Ordinal))
+            throw new InvalidDataException(message + $" Observed '{markup}'.");
+    }
+
+    private static async Task RequireSavedStatusAsync(GubbTestWindow window, CancellationToken token, string message)
+    {
+        string status = await ReadLabelAsync(window, "designer-status", token);
+        if (!status.StartsWith("Saved | preview current - Saved source to", StringComparison.Ordinal))
+            throw new InvalidDataException(message + $" Observed '{status}'.");
     }
 
     private static void RequirePositiveGeometry(GubbTestWindowGeometry? geometry)

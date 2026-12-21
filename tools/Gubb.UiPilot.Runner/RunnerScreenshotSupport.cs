@@ -19,6 +19,7 @@ internal static class RunnerScreenshotSupport
             content.ContentWidth != before.ContentWidth || content.ContentHeight != before.ContentHeight ||
             content.PixelWidth != before.PixelWidth || content.PixelHeight != before.PixelHeight)
             throw new InvalidOperationException("The authenticated screenshot content offset belongs to a different window geometry.");
+        screenshot = CropVerifiedNativeWin32Client(before, screenshot);
         if (screenshot.Width != before.PixelWidth || screenshot.Height != before.PixelHeight ||
             screenshot.Pixels.Length != checked(screenshot.Width * screenshot.Height * 4))
             throw new InvalidDataException("The authenticated screenshot did not match the current client pixel geometry.");
@@ -26,6 +27,32 @@ internal static class RunnerScreenshotSupport
             throw new InvalidDataException("The authenticated window reported an invalid logical-to-pixel scale.");
 
         return (before, screenshot);
+    }
+
+    private static GubbTestScreenshot CropVerifiedNativeWin32Client(GubbTestWindowGeometry geometry,
+        GubbTestScreenshot screenshot)
+    {
+        if (screenshot.Width == geometry.PixelWidth && screenshot.Height == geometry.PixelHeight)
+            return screenshot;
+        if (geometry.Host != "Win32" || !string.Equals(geometry.Frame, "Native", StringComparison.OrdinalIgnoreCase) ||
+            screenshot.Width < geometry.PixelWidth || screenshot.Height < geometry.PixelHeight)
+            return screenshot;
+        if (screenshot.Pixels.Length != checked(screenshot.Width * screenshot.Height * 4) ||
+            screenshot.ClientLeft < 0 || screenshot.ClientTop < 0 ||
+            screenshot.ClientLeft > screenshot.Width - geometry.PixelWidth ||
+            screenshot.ClientTop > screenshot.Height - geometry.PixelHeight)
+            throw new InvalidDataException("The verified Win32 client rectangle fell outside its captured native frame.");
+
+        int rowBytes = checked(geometry.PixelWidth * 4);
+        byte[] clientPixels = new byte[checked(rowBytes * geometry.PixelHeight)];
+        for (int y = 0; y < geometry.PixelHeight; y++)
+        {
+            int sourceOffset = checked(((screenshot.ClientTop + y) * screenshot.Width + screenshot.ClientLeft) * 4);
+            Buffer.BlockCopy(screenshot.Pixels, sourceOffset, clientPixels, checked(y * rowBytes), rowBytes);
+        }
+
+        return new GubbTestScreenshot(geometry.PixelWidth, geometry.PixelHeight, clientPixels,
+            screenshot.PremultipliedAlpha, screenshot.RoundedFrameCorners);
     }
 
     internal static async Task<(GubbTestWindowGeometry Geometry, GubbTestScreenshot Screenshot)> CaptureUntilAsync(

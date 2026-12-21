@@ -1102,6 +1102,7 @@ internal static partial class Program
             _checkedValue.Id = "designer-property-checked";
             _numericValueHost.Id = "designer-property-number-host";
             _numericValue.Id = "designer-property-number";
+            _useProgressPercentage.Id = "designer-use-progress-percentage";
             _applyInspectorFields.Id = "designer-property-apply-fields";
             _applyPropertiesButton.Id = "designer-property-apply-content";
             _toolboxTabButton.Click += (_, _) => SelectLeftToolView(LeftToolView.Toolbox);

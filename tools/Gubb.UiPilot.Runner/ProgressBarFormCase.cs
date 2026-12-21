@@ -39,14 +39,15 @@ internal static class ProgressBarFormCase
         await ClickActionAsync(window, "progress-toggle-mode", token);
         await RequireModeAndValueAsync(progress, readout, 25, indeterminate: true,
             "Mode changed; Value is retained.", token);
-        GubbTestWindowGeometry geometry = await CaptureMovingFillAsync(window, progress, token);
+        ProgressCapture capturedTrack = await CaptureMovingFillAsync(window, progress, token);
 
         await ClickActionAsync(window, "progress-toggle-enabled", token);
         await RequireModeAndValueAsync(progress, readout, 25, indeterminate: true,
             "Bar disabled; Value remains writable.", token);
-        PixelFill disabledFirst = await CaptureFillAsync(window, progress, geometry, DisabledOverride, token);
+        await RequireDisabledStateAsync(window, progress, capturedTrack, token);
+        PixelFill disabledFirst = await CaptureFillAsync(window, capturedTrack, DisabledOverride, token);
         await Task.Delay(TimeSpan.FromMilliseconds(150), token);
-        PixelFill disabledSecond = await CaptureFillAsync(window, progress, geometry, DisabledOverride, token);
+        PixelFill disabledSecond = await CaptureFillAsync(window, capturedTrack, DisabledOverride, token);
         Require(disabledFirst == disabledSecond,
             "The disabled indeterminate ProgressBar fill moved instead of remaining centred.");
         double trackCentre = disabledFirst.TrackWidth / 2d;
@@ -79,45 +80,83 @@ internal static class ProgressBarFormCase
         await readout.ExpectTextAsync($"Value: {value}.{mode} Theme: Gubb Light. CSS: app override. {message}", token);
     }
 
-    private static async Task<GubbTestWindowGeometry> CaptureMovingFillAsync(
+    private static async Task<ProgressCapture> CaptureMovingFillAsync(
         GubbTestWindow window, GubbTestElement progress, CancellationToken token)
     {
         GubbTestWindowGeometry initial = await window.ReadGeometryAsync(token);
-        PixelFill first = await CaptureFillAsync(window, progress, initial, EnabledOverride, token);
+        GubbTestControlState state = await progress.ReadStateAsync(token);
+        ProgressCapture capture = RequireEnabledCapture(state, initial);
+        PixelFill first = await CaptureFillAsync(window, capture, EnabledOverride, token);
 
         for (int observation = 0; observation < 10; observation++)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(120), token);
-            PixelFill next = await CaptureFillAsync(window, progress, initial, EnabledOverride, token);
-            if (next.FillLeft != first.FillLeft) return initial;
+            PixelFill next = await CaptureFillAsync(window, capture, EnabledOverride, token);
+            if (next.FillLeft != first.FillLeft) return capture;
         }
 
         throw new InvalidOperationException("The enabled indeterminate ProgressBar fill did not move within ten screenshot observations.");
     }
 
-    private static async Task<PixelFill> CaptureFillAsync(GubbTestWindow window, GubbTestElement progress,
-        GubbTestWindowGeometry expectedGeometry, RunnerScreenshotSupport.Rgb fillColour, CancellationToken token)
+    private static async Task<PixelFill> CaptureFillAsync(GubbTestWindow window, ProgressCapture capture,
+        RunnerScreenshotSupport.Rgb fillColour, CancellationToken token)
     {
-        GubbTestElementObservation observation = await progress.ObserveForCaseAsync(token);
-        if (observation.Kind != "ProgressBar" || !observation.Visible || observation.Left is not double left ||
-            observation.Top is not double top || observation.Width is not double width ||
-            observation.Height is not double height || width <= 0 || height <= 0)
-            throw new InvalidDataException("The ProgressBar did not have visible committed bounds for screenshot inspection.");
-
         var (geometry, screenshot) = await RunnerScreenshotSupport.CaptureStableAsync(window, token);
-        if (!RunnerScreenshotSupport.SameClientGeometry(expectedGeometry, geometry))
+        if (!RunnerScreenshotSupport.SameClientGeometry(capture.Geometry, geometry))
             throw new InvalidOperationException("The ProgressBar form geometry changed during the movement observations.");
 
         GubbTestWindowInfo content = window.WindowInfo
             ?? throw new InvalidDataException("The authenticated ProgressBar screenshot content offset was not available.");
         RunnerScreenshotSupport.PixelPatch patch = RunnerScreenshotSupport.CapturePatch(
-            screenshot, geometry, content, left, top, width, height);
+            screenshot, geometry, content, capture.Bounds.Left, capture.Bounds.Top,
+            capture.Bounds.Width, capture.Bounds.Height);
         if (!patch.TryFindColourBounds(fillColour, out int fillLeft, out int fillRight))
             throw new InvalidOperationException($"The ProgressBar fill colour RGB({fillColour.Red},{fillColour.Green},{fillColour.Blue}) was absent from its authenticated screenshot bounds.");
 
         return new PixelFill(patch.Width, fillLeft, fillRight - fillLeft + 1);
     }
 
+    private static ProgressCapture RequireEnabledCapture(GubbTestControlState state,
+        GubbTestWindowGeometry geometry)
+    {
+        if (state is not
+            {
+                Status: GubbTestControlStateStatus.Present,
+                Kind: "ProgressBar",
+                Enabled: true,
+                Visible: true,
+                Identity: not null,
+                WindowId: { } windowId,
+                Bounds: { Width: > 0, Height: > 0 } bounds,
+                ClipBounds: { Width: > 0, Height: > 0 }
+            } || !string.Equals(windowId, geometry.Id, StringComparison.Ordinal))
+            throw new InvalidDataException("The enabled ProgressBar did not have positive clipped bounds in the expected window.");
+
+        return new ProgressCapture(geometry, state.Identity.Value, bounds);
+    }
+
+    private static async Task RequireDisabledStateAsync(GubbTestWindow window, GubbTestElement progress,
+        ProgressCapture capture, CancellationToken token)
+    {
+        GubbTestControlState state = await progress.ReadStateAsync(token);
+        if (state is not
+            {
+                Status: GubbTestControlStateStatus.Present,
+                Kind: "ProgressBar",
+                Enabled: false,
+                Visible: true,
+                Identity: not null,
+                WindowId: { } windowId
+            } || state.Identity != capture.Identity ||
+            !string.Equals(windowId, capture.Geometry.Id, StringComparison.Ordinal))
+            throw new InvalidDataException("Disabling the ProgressBar did not preserve the same visible control in the authenticated window.");
+
+        GubbTestWindowGeometry current = await window.ReadGeometryAsync(token);
+        if (!RunnerScreenshotSupport.SameClientGeometry(capture.Geometry, current))
+            throw new InvalidOperationException("The authenticated window changed before checking the disabled ProgressBar fill.");
+    }
+
+    private sealed record ProgressCapture(GubbTestWindowGeometry Geometry, long Identity, GubbTestBounds Bounds);
     private readonly record struct PixelFill(int TrackWidth, int FillLeft, int FillWidth);
 
     private static async Task ClickActionAsync(GubbTestWindow window, string id, CancellationToken token)

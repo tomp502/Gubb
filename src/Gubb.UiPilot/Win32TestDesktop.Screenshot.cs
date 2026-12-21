@@ -27,6 +27,8 @@ internal static partial class Win32TestDesktop
         ValidatePixelDimensions(frameWidth, frameHeight);
         int width = checked((int)frameWidth);
         int height = checked((int)frameHeight);
+        int clientLeft = checked(allocationState.ClientOrigin.X - allocationState.Frame.Left);
+        int clientTop = checked(allocationState.ClientOrigin.Y - allocationState.Frame.Top);
 
         nint desktop = GetDC(0);
         if (desktop == 0) throw LastError("Cannot acquire the composed desktop surface for screenshot capture");
@@ -129,7 +131,7 @@ internal static partial class Win32TestDesktop
         ThrowCaptureOrCleanupErrors(captureError, cleanupErrors);
         if (pixels is null)
             throw new InvalidOperationException("Screenshot capture produced no stable pixel buffer.");
-        return new GubbTestScreenshot(width, height, pixels);
+        return new GubbTestScreenshot(width, height, pixels, ClientLeft: clientLeft, ClientTop: clientTop);
     }
 
     private static CaptureTargetState ReadCaptureTargetState(nint window, uint processId,
