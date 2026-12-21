@@ -21,6 +21,7 @@ public sealed partial class UiWindow
     /// <param name="target">The control whose visible placement triggers the tooltip.</param>
     /// <param name="text">The tooltip text.</param>
     /// <returns>A token that removes the tooltip when disposed.</returns>
+    /// <remarks>The tooltip opens after an eligible pointer hover remains over the control for 500 milliseconds. This overload keeps the supplied text unchanged.</remarks>
     public IDisposable RegisterToolTip(Control target, string text)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -36,6 +37,7 @@ public sealed partial class UiWindow
     /// <param name="target">The control whose visible placement triggers the tooltip.</param>
     /// <param name="getText">Returns the current tooltip text, or <see langword="null"/> to suppress or dismiss it.</param>
     /// <returns>A token that removes the tooltip when disposed.</returns>
+    /// <remarks>The supplier runs only when an eligible 500 millisecond hover is admitted or when its visible tooltip is explicitly refreshed. Paints and theme changes reuse the displayed text. Returning <see langword="null"/> suppresses or dismisses the tooltip until a new hover begins.</remarks>
     public IDisposable RegisterToolTip(Control target, Func<string?> getText)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -49,6 +51,7 @@ public sealed partial class UiWindow
     /// <summary>Refreshes the current visible tooltip by reading its registered text again.</summary>
     /// <param name="target">The control whose visible tooltip should be refreshed.</param>
     /// <returns><see langword="true"/> when the current tooltip was refreshed or dismissed; otherwise, <see langword="false"/>.</returns>
+    /// <remarks>A successful refresh keeps the tooltip's original five-second expiry; it does not restart the timer.</remarks>
     public bool RefreshToolTip(Control target)
     {
         ArgumentNullException.ThrowIfNull(target);
