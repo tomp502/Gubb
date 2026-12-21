@@ -47,7 +47,6 @@ internal static class Program
         PreparedUi? prepared = null;
         UiInstance? unattachedCSharpInstance = null;
         UiContext? context = null;
-        var keyRegistrations = new List<IDisposable>();
         int exitCode = 1;
         bool cleanupFailed = false;
         bool contextDisposed = true;
@@ -115,9 +114,9 @@ internal static class Program
                     MinimumContentHeight = 432
                 });
             Console.WriteLine($"Calculator starting theme: {ThemeName(ReadAppearanceIndex(root, instrumentStyleSheet))}");
-            RegisterKeyboard(root, window, keyRegistrations, Perform, state, calculatorStyleSheet, instrumentStyleSheet);
+            RegisterKeyboard(root, window, Perform, state, calculatorStyleSheet, instrumentStyleSheet);
             if (explicitFrame)
-                keyRegistrations.Add(Hotkeys.Register(window, new KeyChord(Hotkey.F12), window.RequestClose));
+                Hotkeys.Register(window, new KeyChord(Hotkey.F12), window.RequestClose);
             using var testing = GubbTestHost.ConnectIfRequested(window);
             context.Run();
             exitCode = 0;
@@ -129,9 +128,6 @@ internal static class Program
         }
         finally
         {
-            foreach (IDisposable registration in keyRegistrations)
-                try { registration.Dispose(); }
-                catch (Exception error) { Console.Error.WriteLine(error); cleanupFailed = true; }
             if (context is not null)
             {
                 contextDisposed = false;
@@ -332,29 +328,29 @@ internal static class Program
         _ => throw new ArgumentOutOfRangeException(nameof(appearanceIndex))
     };
 
-    private static void RegisterKeyboard(UiRoot root, UiWindow window, List<IDisposable> registrations,
+    private static void RegisterKeyboard(UiRoot root, UiWindow window,
         Action<Action> perform, CalculatorState state, StyleSheet calculatorStyleSheet, StyleSheet instrumentStyleSheet)
     {
-        registrations.Add(Hotkeys.RegisterCharacter(window, '0', () => perform(() => state.EnterDigit(0))));
+        Hotkeys.RegisterCharacter(window, '0', () => perform(() => state.EnterDigit(0)));
         for (char digit = '1'; digit <= '9'; digit++)
         {
             int value = digit - '0';
-            registrations.Add(Hotkeys.RegisterCharacter(window, digit, () => perform(() => state.EnterDigit(value))));
+            Hotkeys.RegisterCharacter(window, digit, () => perform(() => state.EnterDigit(value)));
         }
-        registrations.Add(Hotkeys.RegisterCharacter(window, '.', () => perform(state.EnterDecimalPoint)));
-        registrations.Add(Hotkeys.RegisterCharacter(window, '+', () => perform(() => state.ApplyOperator(CalculatorOperator.Add))));
-        registrations.Add(Hotkeys.RegisterCharacter(window, '-', () => perform(() => state.ApplyOperator(CalculatorOperator.Subtract))));
-        registrations.Add(Hotkeys.RegisterCharacter(window, '*', () => perform(() => state.ApplyOperator(CalculatorOperator.Multiply))));
-        registrations.Add(Hotkeys.RegisterCharacter(window, '/', () => perform(() => state.ApplyOperator(CalculatorOperator.Divide))));
-        registrations.Add(Hotkeys.RegisterCharacter(window, '=', () => perform(state.Evaluate)));
-        registrations.Add(Hotkeys.Register(window, new KeyChord(Hotkey.Enter), () => perform(state.Evaluate)));
-        registrations.Add(Hotkeys.Register(window, new KeyChord(Hotkey.Escape), () => perform(state.Clear)));
-        registrations.Add(Hotkeys.Register(window, new KeyChord(Hotkey.Backspace), () => perform(state.Backspace)));
-        registrations.Add(Hotkeys.Register(window, new KeyChord(Hotkey.F6), () =>
+        Hotkeys.RegisterCharacter(window, '.', () => perform(state.EnterDecimalPoint));
+        Hotkeys.RegisterCharacter(window, '+', () => perform(() => state.ApplyOperator(CalculatorOperator.Add)));
+        Hotkeys.RegisterCharacter(window, '-', () => perform(() => state.ApplyOperator(CalculatorOperator.Subtract)));
+        Hotkeys.RegisterCharacter(window, '*', () => perform(() => state.ApplyOperator(CalculatorOperator.Multiply)));
+        Hotkeys.RegisterCharacter(window, '/', () => perform(() => state.ApplyOperator(CalculatorOperator.Divide)));
+        Hotkeys.RegisterCharacter(window, '=', () => perform(state.Evaluate));
+        Hotkeys.Register(window, new KeyChord(Hotkey.Enter), () => perform(state.Evaluate));
+        Hotkeys.Register(window, new KeyChord(Hotkey.Escape), () => perform(state.Clear));
+        Hotkeys.Register(window, new KeyChord(Hotkey.Backspace), () => perform(state.Backspace));
+        Hotkeys.Register(window, new KeyChord(Hotkey.F6), () =>
         {
             int nextIndex = (ReadAppearanceIndex(root, instrumentStyleSheet) + 1) % 5;
             ApplyAppearance(root, calculatorStyleSheet, instrumentStyleSheet, nextIndex);
-        }));
-        registrations.Add(Hotkeys.Register(window, new KeyChord(Hotkey.F9), () => perform(state.ToggleSign)));
+        });
+        Hotkeys.Register(window, new KeyChord(Hotkey.F9), () => perform(state.ToggleSign));
     }
 }

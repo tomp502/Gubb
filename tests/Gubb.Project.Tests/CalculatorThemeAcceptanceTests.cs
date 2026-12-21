@@ -486,7 +486,6 @@ public sealed class CalculatorThemeAcceptanceTests
         private readonly UiContext _context;
         private readonly UiRoot _root;
         private readonly PreparedUi? _prepared;
-        private readonly List<IDisposable> _keyRegistrations = [];
         private readonly CaptureState _captures = new();
         internal UiRoot Root => _root;
         internal Label Display { get; }
@@ -539,7 +538,7 @@ public sealed class CalculatorThemeAcceptanceTests
             var rendering = new UiRendering(new HeadlessRenderFactory(_captures));
             _context = new UiContext(new HeadlessNativeContext(appearance, width, height), rendering, new UiContextOptions(UiExitMode.Explicit));
             Window = _context.OpenWindow(UiContent.Automatic(_root), new UiWindowOptions("Calculator acceptance", width, height));
-            InvokeVoid("RegisterKeyboard", _root, Window, _keyRegistrations, perform, State, CalculatorStyleSheet, InstrumentStyleSheet);
+            InvokeVoid("RegisterKeyboard", _root, Window, perform, State, CalculatorStyleSheet, InstrumentStyleSheet);
         }
 
         internal UiWindow Window { get; }
@@ -569,7 +568,6 @@ public sealed class CalculatorThemeAcceptanceTests
         }
         public void Dispose()
         {
-            foreach (IDisposable registration in _keyRegistrations) registration.Dispose();
             Window.Dispose(); _context.Dispose(); _prepared?.Dispose(); _root.Dispose();
         }
     }

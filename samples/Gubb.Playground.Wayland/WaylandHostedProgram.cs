@@ -156,6 +156,7 @@ internal static class WaylandHostedProgram
             UiWindow ownerWindow = owner;
             owner.Closed += (_, _) => ownerReturned = true;
             testing = GubbTestHost.ConnectIfRequested(owner);
+            if (testing is not null) sample.SetSplitButtonUiPilotIds();
             sample.AttachMessageDialogMenu(owner);
             menu = owner.RegisterContextMenu(sample.Menu.Target, () => sample.Menu.Actions);
             splitButtonMenu = sample.RegisterSplitButtonMenu(owner);

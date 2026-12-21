@@ -34,12 +34,10 @@ internal sealed class ShippingBillingForm : UiForm
             if (_replacementBindings!.TryReplacePartial_BillingAddress(replacement))
                 _order!.ReplaceBillingAddress(replacement);
         };
-        Own(() => updateBilling.Click -= updateBillingHandler);
         updateBilling.Click += updateBillingHandler;
 
         Button close = GetControl<Button>("close");
         EventHandler closeHandler = (_, _) => window.RequestClose();
-        Own(() => close.Click -= closeHandler);
         close.Click += closeHandler;
         Own(window.RegisterDefaultButton(updateBilling));
         Own(window.RegisterCancelButton(close));
@@ -64,7 +62,6 @@ internal sealed class ShippingBillingForm : UiForm
             _order = replacement;
             previous.Dispose();
         };
-        Own(() => replaceOrder.Click -= replaceOrderHandler);
         replaceOrder.Click += replaceOrderHandler;
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);

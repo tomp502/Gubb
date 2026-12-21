@@ -150,10 +150,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private ReadOnlyProjectFolderSnapshot? _folderSnapshot;
     private UiWindow? _window;
     private UiPostHandle? _posts;
-    private IDisposable? _saveShortcut;
-    private IDisposable? _findShortcut;
-    private IDisposable? _findNextShortcut;
-    private IDisposable? _findPreviousShortcut;
     private FolderLoadRequest? _folderLoad;
     private bool _restoringSelection;
     private bool _updatingDocument;
@@ -287,13 +283,13 @@ internal sealed class ProjectWorkbenchView : IDisposable
         ArgumentNullException.ThrowIfNull(window);
         _window = window;
         _posts = window.Posts;
-        _saveShortcut = Hotkeys.Register(window, new KeyChord(Hotkey.S, KeyModifiers.Control), () =>
+        Hotkeys.Register(window, new KeyChord(Hotkey.S, KeyModifiers.Control), () =>
         {
             if (_save.IsEnabled) Save();
         });
-        _findShortcut = Hotkeys.Register(window, new KeyChord(Hotkey.F, KeyModifiers.Control), OpenFind);
-        _findNextShortcut = Hotkeys.Register(window, new KeyChord(Hotkey.F3, KeyModifiers.None), FindNextShortcut);
-        _findPreviousShortcut = Hotkeys.Register(window, new KeyChord(Hotkey.F3, KeyModifiers.Shift), FindPreviousShortcut);
+        Hotkeys.Register(window, new KeyChord(Hotkey.F, KeyModifiers.Control), OpenFind);
+        Hotkeys.Register(window, new KeyChord(Hotkey.F3, KeyModifiers.None), FindNextShortcut);
+        Hotkeys.Register(window, new KeyChord(Hotkey.F3, KeyModifiers.Shift), FindPreviousShortcut);
         window.Closed += (_, _) => CancelFolderLoad();
     }
 
@@ -1198,10 +1194,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     public void Dispose()
     {
-        _findPreviousShortcut?.Dispose();
-        _findNextShortcut?.Dispose();
-        _findShortcut?.Dispose();
-        _saveShortcut?.Dispose();
         CancelFolderLoad();
         try { _root.Dispose(); }
         finally { _prepared.Dispose(); }

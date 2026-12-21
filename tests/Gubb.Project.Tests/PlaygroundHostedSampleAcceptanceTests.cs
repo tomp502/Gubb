@@ -1902,6 +1902,10 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 SelectPage("split-button");
                 SplitButton split = UiNode.EnumerateAllElements(root).OfType<SplitButton>()
                     .Single(control => control.Id == "gallery-split-save");
+                Assert.That(split.PrimaryButton.Id, Is.Null,
+                    $"{backend} an ordinary Gallery launch must not name the private SplitButton primary part for UiPilot.");
+                Assert.That(split.ArrowButton.Id, Is.Null,
+                    $"{backend} an ordinary Gallery launch must not name the private SplitButton arrow part for UiPilot.");
                 Label splitReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
                     .Single(label => label.Id == "gallery-split-status");
                 int splitClicks = 0;
@@ -1980,6 +1984,12 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} managed Enter delivery must retire its menu release debt.");
                 Assert.That((splitClicks, splitReadout.Text), Is.EqualTo((1, "Save As")));
                 Assert.That(Coordinator().IsFocusedControlForOwner(split.PrimaryButton), Is.True);
+
+                sample.GetType().GetMethod("SetSplitButtonUiPilotIds", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(sample, null);
+                Assert.That((split.PrimaryButton.Id, split.ArrowButton.Id),
+                    Is.EqualTo(("gallery-split-primary", "gallery-split-arrow")),
+                    $"{backend} the opted-in Gallery UiPilot setup names both real SplitButton actions.");
             }
 
             // Clicking the padded Label selects its associated radio; arrows move within that group.

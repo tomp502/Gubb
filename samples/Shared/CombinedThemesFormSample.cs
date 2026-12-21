@@ -435,8 +435,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
         _splitButtonStatus = instance.Find<Label>("gallery-split-status") ?? throw new InvalidDataException("The gallery SplitButton status label is missing.");
         _splitButtonCommandReadout = instance.Find<Label>("gallery-split-command-count")
             ?? throw new InvalidDataException("The gallery SplitButton command-count Label is missing.");
-        _splitButton.PrimaryButton.Id = "gallery-split-primary";
-        _splitButton.ArrowButton.Id = "gallery-split-arrow";
         _splitButtonCommandReadout.Text = "Commands: 0";
         RadioButton day = instance.Find<RadioButton>("gallery-segment-day")
             ?? throw new InvalidDataException("The segmented choice Day radio is missing.");
@@ -492,6 +490,13 @@ internal sealed class CombinedThemesFormSample : IDisposable
         var fileBrowser = new UiFileBrowser(AppContext.BaseDirectory) { Id = "gallery-file-browser" };
         fileBrowser.AddClass("combined-gallery-browser-frame");
         fileBrowserFrame.AddChild(fileBrowser);
+    }
+
+    internal void SetSplitButtonUiPilotIds()
+    {
+        SplitButton button = _splitButton ?? throw new InvalidOperationException("The Gallery SplitButton is not prepared.");
+        button.PrimaryButton.Id = "gallery-split-primary";
+        button.ArrowButton.Id = "gallery-split-arrow";
     }
 
     private sealed class GalleryBindingModel : INotifyPropertyChanged

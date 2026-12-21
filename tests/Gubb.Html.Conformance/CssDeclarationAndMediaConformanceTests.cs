@@ -416,8 +416,9 @@ public sealed class CssDeclarationAndMediaConformanceTests
         public void Dispose() { Root.Dispose(); Prepared.Dispose(); }
     }
 
-    [TestCase("width: -1px", "Expected a non-negative px number.")]
-    [TestCase("width: nonsense", "Expected a non-negative px number.")]
+    [TestCase("width: -1px", "Invalid value '-1px' for 'width'. Try a non-negative CSS length such as 140px.")]
+    [TestCase("width: nonsense", "Invalid value 'nonsense' for 'width'. Try a non-negative CSS length such as 140px.")]
+    [TestCase("width: 1e307in", "The px conversion is outside the supported numeric range.")]
     [TestCase("unknown-property: 1px", "Unsupported or invalid CSS value '1px' for 'unknown-property'.")]
     [TestCase("width: calc(1px +)", "Expected a supported finite CSS math expression.")]
     public void Unsupported_single_declarations_report_the_declaration_location(string declaration, string message)

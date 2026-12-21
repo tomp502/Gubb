@@ -58,7 +58,6 @@ public abstract class UiNode : IDisposable
     internal long ParentLinkRevision => _parentLinkRevision;
     internal long ChildStructureRevision => _childStructureRevision;
     internal bool IsDetaching => _detaching;
-    internal virtual bool HasStoredStyleOutput => false;
     internal virtual void ClearStoredStyleOutput() { }
     internal bool IsInDisposeDrain
     {
@@ -785,7 +784,7 @@ public abstract class UiNode : IDisposable
         }
     }
 
-    private static UiRoot? FindOwnerRoot(UiElement element)
+    internal static UiRoot? FindOwnerRoot(UiElement element)
     {
         if (element is UiRoot root) return root;
         for (UiElement? current = element; current is not null; current = current.Parent)
@@ -810,20 +809,12 @@ public abstract class UiNode : IDisposable
     internal void ClearStoredStylesBelow()
     {
         VerifyOwnerThread();
-        foreach (UiNode child in _children) child.ClearStoredStyleBranch();
-    }
-
-    private void ClearStoredStyleBranch()
-    {
-        if (!HasStoredStyleOutput) return;
-        ClearStoredStyleOutput();
-        foreach (UiNode child in _children) child.ClearStoredStyleBranch();
+        foreach (UiNode child in _children) child.ClearStoredStyleSubtree();
     }
 
     private void ClearStoredStyleSubtree()
     {
-        if (this is UiElement element) element.ClearStoredStyleOutput();
-        else if (this is UiText text) text.ClearStoredStyleOutput();
+        ClearStoredStyleOutput();
         foreach (UiNode child in _children) child.ClearStoredStyleSubtree();
     }
 
@@ -920,7 +911,7 @@ public sealed class UiText : UiNode
             style = new EffectiveStyle<T>((T)value.ValueUntyped!, value.Source);
             return true;
         }
-        if (Parent is { } parent && UiElement.FindOwnerRootForStyle(parent) is { } root &&
+        if (Parent is { } parent && FindOwnerRoot(parent) is { } root &&
             root.TryResolveHiddenStyle(this, property, out IEffectiveStyle hidden))
         {
             style = hidden is EffectiveStyle<T> typedHidden ? typedHidden :
@@ -956,6 +947,5 @@ public sealed class UiText : UiNode
         value = default!; return false;
     }
     internal override void ClearStoredStyleOutput() => _effective.Clear();
-    internal override bool HasStoredStyleOutput => _effective.Count != 0;
     internal void SetEffectiveStyleUntyped(IStyleProperty property, IEffectiveStyle value) => _effective[property] = value;
 }

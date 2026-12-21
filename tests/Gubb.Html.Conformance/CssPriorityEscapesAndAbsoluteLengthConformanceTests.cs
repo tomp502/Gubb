@@ -101,10 +101,10 @@ public sealed class CssPriorityEscapesAndAbsoluteLengthConformanceTests
         Assert.That(actual.Value.Value, Is.EqualTo(LayoutLength.Pixels(pixels)));
     }
 
-    [TestCase("width: 2vw", "Expected a non-negative px number.")]
-    [TestCase("width: 2vh", "Expected a non-negative px number.")]
-    [TestCase("width: 2fr", "Expected a non-negative px number.")]
-    [TestCase("width: 2px !important trailing", "Expected a non-negative px number.")]
+    [TestCase("width: 2vw", "Invalid value '2vw' for 'width'. Try a non-negative CSS length such as 140px.")]
+    [TestCase("width: 2vh", "Invalid value '2vh' for 'width'. Try a non-negative CSS length such as 140px.")]
+    [TestCase("width: 2fr", "Invalid value '2fr' for 'width'. Try a non-negative CSS length such as 140px.")]
+    [TestCase("width: 2px !important trailing", "Invalid value '2px !important trailing' for 'width'. Try a non-negative CSS length such as 140px.")]
     public void Unsupported_units_and_malformed_priority_fail_at_the_declaration(string declaration, string expected)
     {
         string source = $"<style>#target {{ {declaration}; }}</style><div><div id=\"target\"></div></div>";

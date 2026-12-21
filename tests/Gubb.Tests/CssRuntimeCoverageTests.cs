@@ -597,6 +597,112 @@ public sealed class StyleReuseParityCoverageTests
     }
 
     [Test]
+    public void First_hidden_update_clears_a_reused_label_through_an_unstyled_wrapper()
+    {
+        using var root = new UiRoot();
+        root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var oldParent = new UiElement();
+        oldParent.AddClass("old-parent");
+        oldParent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        oldParent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        oldParent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var label = new Label { Text = "Reused label" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var viewport = new LogicalBounds(0, 0, 160, 100);
+        var sheet = new StyleSheet([
+            new StyleRule(".old-parent", Deferred("color", "#203040", CompiledStyleDeclarationKind.DeferredLonghand)),
+            new StyleRule(".hidden-page",
+                Deferred("display", "none", CompiledStyleDeclarationKind.DeferredLonghand),
+                Deferred("color", "#506070", CompiledStyleDeclarationKind.DeferredLonghand))
+        ]);
+        root.SetStyleSheets([sheet]);
+        oldParent.AddChild(label);
+        root.AddChild(oldParent);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: static (_, _, fontSize, width, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
+            prepareInline: static (_, _, fontSize, width, _, _, _) => new PreparedInlineTextLayout(
+                new PreparedTextLayout(fontSize, width, fontSize, []), new Dictionary<int, IReadOnlyList<LogicalBounds>>()),
+            styleViewport: viewport);
+        coordinator.Update(viewport);
+
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> oldStyle), Is.True);
+        Assert.That(oldStyle.Value, Is.EqualTo(new RgbColor(32, 48, 64)));
+        Assert.That(oldStyle.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: oldParent)));
+        Assert.That(root.TryGetLayoutBounds(label, out LayoutBox oldBounds), Is.True);
+        Assert.That(oldBounds.BorderBox.Width, Is.EqualTo(100));
+        Assert.That(oldBounds.BorderBox.Height, Is.EqualTo(24));
+
+        Assert.That(oldParent.RemoveChild(label), Is.True);
+        var hiddenPage = new UiElement();
+        hiddenPage.AddClass("hidden-page");
+        hiddenPage.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        hiddenPage.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var freshWrapper = new UiElement();
+        freshWrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        freshWrapper.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        freshWrapper.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        freshWrapper.AddChild(label);
+        hiddenPage.AddChild(freshWrapper);
+        root.AddChild(hiddenPage);
+
+        Assert.That(freshWrapper.EffectivePropertyKeys, Is.Empty,
+            "The wrapper has no resolved output before the hidden page's first update.");
+        Assert.That(label.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out IEffectiveStyle attachedOldStyle), Is.True);
+        Assert.That(attachedOldStyle.ValueUntyped, Is.EqualTo(new RgbColor(32, 48, 64)),
+            "The reused label still has its red stored colour before the first hidden update.");
+        Assert.That(attachedOldStyle.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: oldParent)));
+
+        coordinator.Update(viewport);
+
+        Assert.That(freshWrapper.EffectivePropertyKeys, Is.Empty,
+            "The new wrapper has no stored style output and must not stop clearing below the hidden page.");
+        Assert.That(label.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False,
+            "The first hidden update clears the reused label's old stored colour.");
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> hidden), Is.True);
+        Assert.That(hidden.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(hidden.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: freshWrapper)));
+        Assert.That(hiddenPage.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> pageStyle), Is.True);
+        Assert.That(pageStyle.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(pageStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(pageStyle.Source.Selector, Is.EqualTo(".hidden-page"));
+        Assert.That(root.TryGetLayoutBounds(label, out _), Is.False,
+            "Reading hidden style does not publish layout for the omitted page.");
+        Assert.That(label.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False,
+            "The hidden read returns the current cascade without storing its result.");
+
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".old-parent", Deferred("color", "#203040", CompiledStyleDeclarationKind.DeferredLonghand)),
+            new StyleRule(".hidden-page",
+                Deferred("display", "none", CompiledStyleDeclarationKind.DeferredLonghand),
+                Deferred("color", "#708090", CompiledStyleDeclarationKind.DeferredLonghand))
+        ])]);
+        coordinator.Update(viewport);
+
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> changedWhileHidden), Is.True);
+        Assert.That(changedWhileHidden.Value, Is.EqualTo(new RgbColor(112, 128, 144)));
+        Assert.That(changedWhileHidden.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: freshWrapper)));
+        Assert.That(hiddenPage.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> changedPageStyle), Is.True);
+        Assert.That(changedPageStyle.Value, Is.EqualTo(new RgbColor(112, 128, 144)));
+        Assert.That(changedPageStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(changedPageStyle.Source.Selector, Is.EqualTo(".hidden-page"));
+        Assert.That(root.TryGetLayoutBounds(label, out _), Is.False);
+        Assert.That(label.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False);
+
+        hiddenPage.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(viewport);
+
+        Assert.That(root.TryGetLayoutBounds(label, out LayoutBox revealedBounds), Is.True);
+        Assert.That(revealedBounds.BorderBox.Width, Is.EqualTo(100));
+        Assert.That(revealedBounds.BorderBox.Height, Is.EqualTo(24));
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> revealed), Is.True);
+        Assert.That(revealed.Value, Is.EqualTo(new RgbColor(112, 128, 144)));
+        Assert.That(revealed.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: freshWrapper)));
+    }
+
+    [Test]
     public void Hosted_hidden_typed_reads_return_initial_nullable_and_inherited_text_without_layout()
     {
         using var root = new UiRoot();

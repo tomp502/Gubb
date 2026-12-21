@@ -906,10 +906,23 @@ internal static class CssSelectedValueParser
                 _ => throw new FormatException("Expected a supported dimensional CSS length.")
             };
         }
-        if (lower.EndsWith('%')) return LayoutLength.Percentage(Number(lower, "%"));
-        if (lower.EndsWith("rem", StringComparison.Ordinal)) return LayoutLength.Rem(Number(lower, "rem"));
-        if (lower.EndsWith("em", StringComparison.Ordinal)) return LayoutLength.Em(Number(lower, "em"));
-        return LayoutLength.Pixels(Number(value, "px"));
+        if (lower.EndsWith('%')) return LayoutLength.Percentage(ReadLiteralNumber(lower, "%"));
+        if (lower.EndsWith("rem", StringComparison.Ordinal)) return LayoutLength.Rem(ReadLiteralNumber(lower, "rem"));
+        if (lower.EndsWith("em", StringComparison.Ordinal)) return LayoutLength.Em(ReadLiteralNumber(lower, "em"));
+        return LayoutLength.Pixels(ReadLiteralNumber(value, "px"));
+
+        double ReadLiteralNumber(string authoredValue, string unit)
+        {
+            try
+            {
+                return Number(authoredValue, unit);
+            }
+            catch (FormatException error) when (error.Message == $"Expected a non-negative {unit} number.")
+            {
+                throw new FormatException(
+                    $"Invalid value '{value}' for '{property}'. Try a non-negative CSS length such as 140px.");
+            }
+        }
     }
 
     internal static string ParseGridTrackList(string value, bool allowRepeat = false)

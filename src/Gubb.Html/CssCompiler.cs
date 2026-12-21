@@ -771,7 +771,8 @@ internal sealed class CssCompiler
                 return;
             }
             if (documentIdentity is null || catalogue is null)
-                Fail(style.HrefOffset, "Linked stylesheets require an explicit CSS catalogue.");
+                Fail(style.HrefOffset,
+                    $"String compilation cannot load linked stylesheet '{style.Identity}'. Put CSS in an embedded <style> block, or compile a GubbForm project or use Gubb.Build compile-html to load linked files.");
             if (++linkedStyleOccurrences > 64) Fail(style.HrefOffset, "Linked stylesheets exceed 64 occurrences.");
             string resolved = ResolveImport(documentIdentity!, style.Identity, style.HrefOffset, "CSS link");
             if (!catalogue!.ContainsKey(resolved)) Fail(style.HrefOffset, $"CSS link '{resolved}' is not in the supplied catalogue.");

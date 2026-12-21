@@ -592,8 +592,8 @@ public sealed class HeadlessToolCliTests
             "--expectation", expectation, "--project-root", temporary.Path);
 
         Assert.That(result.ExitCode, Is.EqualTo(1));
-        Assert.That(result.StandardError, Does.Contain("bad.css"));
-        Assert.That(result.StandardError, Does.Contain("(1,"));
+        AssertGubb1001(result.StandardError, css, 1, 6,
+            "Invalid value 'nope' for 'width'. Try a non-negative CSS length such as 140px.");
         Assert.That(File.ReadAllBytes(output), Is.EqualTo(oldOutput));
         Assert.That(File.ReadAllBytes(expectation), Is.EqualTo(oldExpectation));
     }

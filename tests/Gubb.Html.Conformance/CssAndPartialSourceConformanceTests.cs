@@ -64,6 +64,21 @@ public sealed class CssAndPartialSourceConformanceTests
     }
 
     [Test]
+    public void Public_string_compilation_points_linked_css_authors_to_supported_inputs_at_the_href()
+    {
+        const string source = "<link rel=\"stylesheet\" href=\"styles/site.css\"><div></div>";
+        var error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(source, "form.html"));
+
+        Assert.That(error!.File, Is.EqualTo("form.html"));
+        Assert.That(error.Line, Is.EqualTo(1));
+        Assert.That(error.Column, Is.EqualTo(source.IndexOf("styles/site.css", StringComparison.Ordinal) + 1));
+        Assert.That(error.Message, Does.Contain("String compilation cannot load linked stylesheet 'styles/site.css'"));
+        Assert.That(error.Message, Does.Contain("embedded <style> block"));
+        Assert.That(error.Message, Does.Contain("GubbForm project"));
+        Assert.That(error.Message, Does.Contain("Gubb.Build compile-html"));
+    }
+
+    [Test]
     public void Catalogue_import_cycle_reports_the_identity_chain()
     {
         var error = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.CompileWithCssCatalogue(

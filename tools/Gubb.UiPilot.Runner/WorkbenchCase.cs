@@ -5,7 +5,7 @@ internal static class WorkbenchCase
 {
     private const string InitialText = "Welcome to your sample project.\n\nEdit this file to get started.\n";
     private const string InitialOverviewText = "# Sample project\n\nThis project is stored locally on this device.\n";
-    private const string SavedText = "Saved by Workbench fixture.";
+    private const string SavedText = "Workbench one. Workbench two. Workbench three.";
     private const string DraftText = "D";
     private const string FileCancelDraftText = "Keep this draft after cancelling the file switch.";
     private const string OverviewSavedText = "Saved overview by Workbench fixture.";
@@ -27,6 +27,7 @@ internal static class WorkbenchCase
             File.WriteAllText(Path.Combine(browseFolder, "read-only.txt"), "Read-only fixture content.", new UTF8Encoding(false));
             string notesPath = Path.Combine(fixtureRoot, "SampleProject", "notes.txt");
             string overviewPath = Path.Combine(fixtureRoot, "SampleProject", "docs", "overview.txt");
+            byte[] initialBytes = new UTF8Encoding(false, true).GetBytes(InitialText);
             byte[] savedBytes = new UTF8Encoding(false, true).GetBytes(SavedText);
             byte[] initialOverviewBytes = new UTF8Encoding(false, true).GetBytes(InitialOverviewText);
             byte[] overviewSavedBytes = new UTF8Encoding(false, true).GetBytes(OverviewSavedText);
@@ -57,7 +58,11 @@ internal static class WorkbenchCase
                 _ = await window.ReadTreeViewLeafLocatorAsync("tree", ["read-only.txt"], token);
                 await window.ById("open-sample").ClickAsync(token);
                 await window.ById("status").ExpectTextAsync("Opened notes.txt.", token);
+                await window.ById("save").ExpectStateAsync(new GubbTestControlStateExpectation(Enabled: false), token);
                 await RequireEditorTextAsync(editor, InitialText, token);
+                await window.PressChordAsync(GubbTestChord.ControlS, token);
+                await window.ById("status").ExpectTextAsync("Opened notes.txt.", token);
+                RequireBytes(notesPath, initialBytes, "Ctrl+S with no draft");
 
                 await window.ById("open-folder").ClickAsync(token);
                 GubbTestDialog cancelledFolder = await window.WaitForDialogAsync(
@@ -67,7 +72,7 @@ internal static class WorkbenchCase
                 await window.ById("status").ExpectTextAsync("Folder selection cancelled.", token);
                 await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
                 await RequireEditorTextAsync(editor, InitialText, token);
-                RequireBytes(notesPath, new UTF8Encoding(false, true).GetBytes(InitialText), "cancelled folder selection");
+                RequireBytes(notesPath, initialBytes, "cancelled folder selection");
 
                 await window.ById("open-folder").ClickAsync(token);
                 GubbTestDialog retriedFolder = await window.WaitForDialogAsync(
@@ -83,7 +88,7 @@ internal static class WorkbenchCase
                 _ = await window.ReadTreeViewLeafLocatorAsync("tree", ["read-only.txt"], token);
                 await window.ById("active").ExpectTextAsync("Active: (none)", token);
                 await RequireEditorTextAsync(editor, string.Empty, token);
-                RequireBytes(notesPath, new UTF8Encoding(false, true).GetBytes(InitialText), "successful folder retry");
+                RequireBytes(notesPath, initialBytes, "successful folder retry");
                 RequireBytes(Path.Combine(browseFolder, "read-only.txt"),
                     new UTF8Encoding(false, true).GetBytes("Read-only fixture content."), "successful folder retry");
                 await window.ById("open-sample").ClickAsync(token);
@@ -99,14 +104,21 @@ internal static class WorkbenchCase
                 await window.PressChordAsync(GubbTestChord.ControlF, token);
                 await window.ById("find-query").TypeTextAsync("Workbench", token);
                 GubbTestTextState selection = await editor.ReadTextStateAsync(token);
-                if (selection.Text != SavedText || selection.SelectionStart != 9 || selection.SelectionLength != 9)
+                if (selection.Text != SavedText || selection.SelectionStart != 0 || selection.SelectionLength != 9)
                     throw new InvalidOperationException("Workbench Find did not select the exact 'Workbench' match in the typed draft.");
                 await window.ById("status").ExpectTextAsync("Match found.", token);
+                await window.PressAsync(GubbTestKey.F3, token);
+                selection = await editor.ReadTextStateAsync(token);
+                if (selection.Text != SavedText || selection.SelectionStart != 15 || selection.SelectionLength != 9)
+                    throw new InvalidOperationException("F3 did not select the second exact 'Workbench' match.");
+                await window.PressChordAsync(GubbTestChord.ShiftF3, token);
+                selection = await editor.ReadTextStateAsync(token);
+                if (selection.Text != SavedText || selection.SelectionStart != 0 || selection.SelectionLength != 9)
+                    throw new InvalidOperationException("Shift+F3 did not return to the first exact 'Workbench' match.");
 
                 await window.ById("find-close").ClickAsync(token);
                 await editor.ClickAsync(token);
                 await editor.ExpectFocusedAsync(token);
-                byte[] initialBytes = new UTF8Encoding(false, true).GetBytes(InitialText);
                 if (OperatingSystem.IsWindows())
                 {
                     using (new FileStream(notesPath, FileMode.Open, FileAccess.Read, FileShare.Read))

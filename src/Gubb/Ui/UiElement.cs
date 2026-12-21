@@ -954,8 +954,13 @@ public class UiElement : UiNode
     /// <exception cref="ArgumentException"><paramref name="className"/> is empty, whitespace, or contains whitespace.</exception>
     public bool AddClass(string className)
     {
-        VerifyOwnerThread(); ValidateClassToken(className);
-        if (!_classes.Add(className)) return false; NotifyChanged(UiChangeKind.Style); return true;
+        VerifyOwnerThread();
+        ValidateClassToken(className);
+
+        if (!_classes.Add(className)) return false;
+
+        NotifyChanged(UiChangeKind.Style);
+        return true;
     }
     /// <summary>Removes a selector class from the element.</summary>
     /// <param name="className">A single non-empty token containing no whitespace.</param>
@@ -963,8 +968,13 @@ public class UiElement : UiNode
     /// <exception cref="ArgumentException"><paramref name="className"/> is empty, whitespace, or contains whitespace.</exception>
     public bool RemoveClass(string className)
     {
-        VerifyOwnerThread(); ValidateClassToken(className);
-        if (!_classes.Remove(className)) return false; NotifyChanged(UiChangeKind.Style); return true;
+        VerifyOwnerThread();
+        ValidateClassToken(className);
+
+        if (!_classes.Remove(className)) return false;
+
+        NotifyChanged(UiChangeKind.Style);
+        return true;
     }
     /// <summary>Replaces the element's selector classes with the supplied set.</summary>
     /// <param name="classNames">Class tokens to copy. Each token must be non-empty and contain no whitespace.</param>
@@ -972,10 +982,16 @@ public class UiElement : UiNode
     /// <exception cref="ArgumentException">A class token is invalid.</exception>
     public void SetClasses(IEnumerable<string> classNames)
     {
-        VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(classNames);
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(classNames);
+
         var next = new HashSet<string>(classNames, StringComparer.Ordinal);
         foreach (var className in next) ValidateClassToken(className);
-        if (_classes.SetEquals(next)) return; _classes.Clear(); _classes.UnionWith(next); NotifyChanged(UiChangeKind.Style);
+        if (_classes.SetEquals(next)) return;
+
+        _classes.Clear();
+        _classes.UnionWith(next);
+        NotifyChanged(UiChangeKind.Style);
     }
 
     internal void SetInteractionState(bool? hovered = null, bool? active = null, bool? focused = null)
@@ -1016,7 +1032,7 @@ public class UiElement : UiNode
             style = new EffectiveStyle<T>((T)value.ValueUntyped!, value.Source);
             return true;
         }
-        if (FindOwnerRootForStyle(this) is { } root && root.TryResolveHiddenStyle(this, property, out IEffectiveStyle hidden))
+        if (UiNode.FindOwnerRoot(this) is { } root && root.TryResolveHiddenStyle(this, property, out IEffectiveStyle hidden))
         {
             style = hidden is EffectiveStyle<T> typedHidden ? typedHidden :
                 new EffectiveStyle<T>((T)hidden.ValueUntyped!, hidden.Source);
@@ -1079,23 +1095,9 @@ public class UiElement : UiNode
         _effective[property] = value;
     }
 
-    internal bool TryGetEffectiveStyleUntyped(object property, out IEffectiveStyle result)
-    {
-        return TryGetEffectiveStyleBoxed(property, out result);
-    }
-
     internal override void ClearStoredStyleOutput()
     {
         _effective.Clear();
-    }
-
-    internal override bool HasStoredStyleOutput => _effective.Count != 0;
-
-    internal static UiRoot? FindOwnerRootForStyle(UiElement element)
-    {
-        for (UiElement? current = element; current is not null; current = current.Parent)
-            if (current is UiRoot root) return root;
-        return null;
     }
 
     internal bool TryGetBorderRadiusTarget(out EffectiveStyle<double> value)
@@ -1386,7 +1388,7 @@ public class UiElement : UiNode
     {
         if (ReferenceEquals(property, StyleProperties.BorderRadius) && _hasCommittedRadiusTarget ||
             ReferenceEquals(property, StyleProperties.BackgroundColor) && _hasCommittedBackgroundTarget)
-            FindOwnerRootForStyle(this)?.ProtectDeferredPresentationSampleBeforeChange();
+            UiNode.FindOwnerRoot(this)?.ProtectDeferredPresentationSampleBeforeChange();
         OnOwnedLocalStyleValueChanged(property, hadOldValue, oldValue, hasNewValue, newValue);
 
         if (hasNewValue && ReferenceEquals(property, StyleProperties.BorderRadius) &&
@@ -1620,7 +1622,7 @@ public class UiElement : UiNode
     {
         Exception? failure = null;
         if (_hasCommittedRadiusTarget || _hasCommittedBackgroundTarget)
-            FindOwnerRootForStyle(this)?.ProtectDeferredPresentationSampleBeforeChange();
+            UiNode.FindOwnerRoot(this)?.ProtectDeferredPresentationSampleBeforeChange();
         ClearStyleTransitionState();
         try { SetInteractionState(hovered: false, active: false, focused: false); }
         catch (Exception error) { failure = error; }
@@ -2068,7 +2070,7 @@ public sealed class UiRoot : UiElement
             node.OwnerThreadId != OwnerThreadId)
             return false;
 
-        UiElement? parent = node is UiElement element ? element.Parent : node.Parent;
+        UiElement? parent = node.Parent;
         bool beneathStoredNone = false;
         bool belongsToThisRoot = false;
         for (UiElement? current = parent; current is not null; current = current.Parent)
@@ -2079,9 +2081,7 @@ public sealed class UiRoot : UiElement
         }
         if (!belongsToThisRoot || !beneathStoredNone ||
             _styleViewport is null && StyleResolver.HasViewportConditions(StyleSheets, ThemeStyleSheets)) return false;
-        IEffectiveStyle? resolved = _styleResolver.ResolveHiddenStyle(this, node, property, _styleViewport);
-        if (resolved is null) return false;
-        value = resolved;
+        value = _styleResolver.ResolveHiddenStyle(this, node, property, _styleViewport);
         return true;
     }
 

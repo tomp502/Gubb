@@ -568,7 +568,7 @@ public enum StyleOrigin
 /// <summary>Identifies the declaration that supplied an effective style value.</summary>
 /// <param name="Origin">The kind of source.</param>
 /// <param name="Selector">The selector text for a rule-based source, when available.</param>
-/// <param name="RuleOrder">The order of the rule in its sheet, or -1 when not rule-based.</param>
+/// <param name="RuleOrder">The zero-based order across sheets for this origin, including inactive rules; inline declarations use <c>int.MaxValue</c>, and initial or local sources normally use -1.</param>
 /// <param name="DeclarationOrder">The declaration's order in its rule, or -1 when not rule-based.</param>
 /// <param name="InheritedFrom">The ancestor whose effective value was inherited, when applicable.</param>
 public readonly record struct StyleSource(StyleOrigin Origin, string? Selector = null, int RuleOrder = -1, int DeclarationOrder = -1, Gubb.Ui.UiElement? InheritedFrom = null);

@@ -5472,7 +5472,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
-    public void Closing_form_detaches_bindings_and_button_handler_before_retirement()
+    public void Closing_form_disposes_bindings_and_button_handlers_with_the_controls()
     {
         RunForm((form, window) =>
         {

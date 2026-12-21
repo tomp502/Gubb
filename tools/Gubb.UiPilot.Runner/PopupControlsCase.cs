@@ -37,12 +37,22 @@ internal static class PopupControlsCase
         await window.ById("popup-controls-open").ExpectFocusedAsync(token);
 
         GubbTestElement ordinarySlider = window.ById("popup-controls-slider");
-        int beforeFreshInput = (await ordinarySlider.ReadSliderStateAsync(token)).Value;
         await ordinarySlider.ClickAsync(token);
-        await window.PressAsync(GubbTestKey.Right, token);
-        int afterFreshInput = (await ordinarySlider.ReadSliderStateAsync(token)).Value;
-        if (beforeFreshInput == afterFreshInput)
-            throw new InvalidOperationException("A normal Slider did not accept fresh input after popup Escape retirement.");
+        GubbTestSliderState afterClick = await ordinarySlider.ReadSliderStateAsync(token);
+        if (!afterClick.Focused)
+            throw new InvalidOperationException("The ordinary Slider did not receive focus after popup Escape retirement.");
+
+        GubbTestKey direction = afterClick.Value == afterClick.Maximum ? GubbTestKey.Left : GubbTestKey.Right;
+        int expectedValue = direction == GubbTestKey.Left
+            ? Math.Max(afterClick.Minimum, afterClick.Value - 2)
+            : Math.Min(afterClick.Maximum, afterClick.Value + 2);
+        if (expectedValue == afterClick.Value)
+            throw new InvalidOperationException($"The ordinary Slider has no available key step after click: {afterClick}.");
+
+        await window.PressAsync(direction, token);
+        GubbTestSliderState afterKey = await ordinarySlider.ReadSliderStateAsync(token);
+        if (afterKey.Value != expectedValue || !afterKey.Focused)
+            throw new InvalidOperationException($"The ordinary Slider {direction} key from {afterClick.Value} should produce {expectedValue} and retain focus; observed {afterKey.Value}, focused={afterKey.Focused}.");
     }
 
     internal static async Task RunGridTabAsync(GubbTestApp app, CancellationToken token)
