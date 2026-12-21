@@ -2415,8 +2415,9 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             case NativeMethods.WmNcPaint:
                 result = 0;
                 return true;
-            case NativeMethods.WmNcActivate:
-                result = NativeMethods.DefWindowProcW(hwnd, message, wParam, unchecked((nint)(-1)));
+            case NativeMethods.WmNcActivate when !NativeMethods.IsIconic(hwnd):
+                // Windows can still paint its caption during activation even when DefWindowProc receives -1.
+                result = 1;
                 return true;
             case NativeMethods.WmGetMinMaxInfo:
                 SetMaximumBounds(hwnd, lParam);
