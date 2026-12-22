@@ -91,22 +91,25 @@ internal static class SampleActionsCase
             "The component grid was not below the complete heading and description.");
 
         GubbTestComboBox team = window.ById("team").AsComboBox();
-        await RequireTeamAsync(team, "Design", -1, token);
+        GubbTestComboBoxSelection initialTeam = await team.ReadSelectionAsync(token);
+        Require(initialTeam is { SelectedIndex: -1, SelectedItem: null },
+            "The populated component ComboBox did not start without a committed selection.");
         await SelectTeamOptionAsync(team, "Research", 2, token);
 
         GubbTestElement indicator = window.ById("indicator");
-        GubbTestBounds indicatorBoundsBefore = await ReadBoundsAsync(window, "indicator", token);
         GubbTestControlState indicatorBefore = await indicator.ReadStateAsync(token);
+        GubbTestBounds indicatorBounds = indicatorBefore.Bounds
+            ?? throw new InvalidDataException("The component indicator did not expose committed bounds.");
         Require(indicatorBefore.Status == GubbTestControlStateStatus.Present &&
-            indicatorBefore.Bounds == indicatorBoundsBefore,
+            indicatorBounds.Width > 0 && indicatorBounds.Height > 0 &&
+            indicatorBefore.ClipBounds is { Width: > 0, Height: > 0 },
             "The component indicator did not expose its visible committed placement.");
         // The custom control exposes its placement and identity, but not its IsOn value, to this host.
         await indicator.ClickAsync(token);
-        GubbTestBounds indicatorBoundsAfter = await ReadBoundsAsync(window, "indicator", token);
         GubbTestControlState indicatorAfter = await indicator.ReadStateAsync(token);
         Require(indicatorAfter.Status == GubbTestControlStateStatus.Present &&
-            indicatorAfter.Identity == indicatorBefore.Identity && indicatorAfter.Bounds == indicatorBoundsAfter &&
-            indicatorBoundsAfter == indicatorBoundsBefore,
+            indicatorAfter.Identity == indicatorBefore.Identity && indicatorAfter.Bounds == indicatorBounds &&
+            indicatorAfter.ClipBounds is { Width: > 0, Height: > 0 },
             "The component indicator click changed its live control identity or committed placement.");
 
         GubbTestWindowGeometry narrowGeometry = await window.ResizeRightEdgeAsync(600, token);
@@ -130,9 +133,11 @@ internal static class SampleActionsCase
         GubbTestElement tagEntry = window.ById("tag-entry");
         await tagEntry.ClickAsync(token);
         await tagEntry.TypeTextAsync("Casey", token);
-        await tagEntry.ExpectTextAsync("Casey", token);
+        Require((await tagEntry.ReadTextStateAsync(token)).Text == "Casey",
+            "The component tag entry did not retain Casey before Add.");
         await window.ById("add-tag").ClickAsync(token);
-        await tagEntry.ExpectTextAsync(string.Empty, token);
+        Require((await tagEntry.ReadTextStateAsync(token)).Text == string.Empty,
+            "The component tag entry did not clear after Add.");
         await window.ById("tag-caption-4").ExpectTextAsync("Casey", token);
 
         GubbTestBounds newTag = await ReadBoundsAsync(window, "tag-4", token);

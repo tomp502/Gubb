@@ -350,7 +350,18 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That((bool)isOn.GetValue(indicator)!, Is.True);
             modelIsOn.SetValue(model, false);
             Assert.That((bool)isOn.GetValue(indicator)!, Is.False);
-            isOn.SetValue(indicator, true);
+
+            Assert.That(root.TryGetLayoutBounds(indicator, out LayoutBox indicatorBounds), Is.True);
+            double indicatorX = indicatorBounds.BorderBox.X + indicatorBounds.BorderBox.Width / 2;
+            double indicatorY = indicatorBounds.BorderBox.Y + indicatorBounds.BorderBox.Height / 2;
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            window.HandleInput(coordinator => coordinator.PointerMoved(indicatorX, indicatorY));
+            bool pointerPressAdmitted = false;
+            window.HandleInput(coordinator => pointerPressAdmitted = coordinator.PointerPressed(indicatorX, indicatorY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(indicatorX, indicatorY));
+            Assert.That(pointerPressAdmitted, Is.True, "The hosted IndicatorButton did not admit the real pointer press.");
+            Assert.That((bool)isOn.GetValue(indicator)!, Is.True,
+                "The hosted IndicatorButton did not toggle on after its pointer release.");
             Assert.That((bool)modelIsOn.GetValue(model)!, Is.True);
 
             TextBox entry = UiNode.EnumerateAllElements(tagEditor).OfType<TextBox>().Single();
