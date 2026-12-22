@@ -13,6 +13,73 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class ControlDrawingReplayTests
 {
+    [Test]
+    public void ToolbarInheritsNoWrapAcrossWidthsAndKeepsNormalLabelAndTextBoxValue()
+    {
+        using var root = new UiRoot();
+        var toolbar = new UiElement();
+        toolbar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        toolbar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        toolbar.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.NoWrap);
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(110));
+        toolbar.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.NoWrap);
+        var button = new Button("Save changes");
+        var toggle = new ToggleButton("Keep open");
+        var dropDown = new DropDownList([new DropDownOption("All items", "all")], selectedIndex: 0);
+        var link = new LinkLabel("Open details");
+        var textBox = new TextBox { Text = "a value with spaces" };
+        var label = new Label { Text = "A label that can wrap" };
+        label.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.Normal);
+        Control[] controls = [button, toggle, dropDown, link, textBox, label];
+        foreach (Control control in controls)
+        {
+            control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(70));
+            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            control.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+            control.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+            control.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Auto);
+            toolbar.AddChild(control);
+        }
+        root.AddChild(toolbar);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 600, 200);
+
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(toolbar, out LayoutBox narrowToolbar), Is.True);
+        Assert.That(root.TryGetLayoutBounds(button, out LayoutBox narrowButton), Is.True);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> buttonWhiteSpace), Is.True);
+        Assert.That(buttonWhiteSpace.Value, Is.EqualTo(WhiteSpaceMode.NoWrap));
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> labelWhiteSpace), Is.True);
+        Assert.That(labelWhiteSpace.Value, Is.EqualTo(WhiteSpaceMode.Normal));
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, button) &&
+                entry.Drawing is ButtonDrawing { Caption: "Save changes" }), Is.True);
+            Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, dropDown)), Is.True);
+            Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, link)), Is.True);
+            Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, label) &&
+                entry.Drawing is LabelDrawing { Text: "A label that can wrap" }), Is.True);
+        }
+
+        Assert.That(textBox.Text, Is.EqualTo("a value with spaces"));
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(toolbar, out LayoutBox wideToolbar), Is.True);
+        Assert.That(root.TryGetLayoutBounds(button, out LayoutBox wideButton), Is.True);
+        Assert.That(wideToolbar.BorderBox.Width, Is.GreaterThan(narrowToolbar.BorderBox.Width));
+        Assert.That(wideButton.BorderBox.Width, Is.EqualTo(narrowButton.BorderBox.Width));
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, button) &&
+                entry.Drawing is ButtonDrawing { Caption: "Save changes" }), Is.True);
+        }
+        Assert.That(textBox.Text, Is.EqualTo("a value with spaces"));
+
+        toolbar.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.Pre);
+        Assert.That(() => coordinator.Update(viewport), Throws.TypeOf<FlexRowLayoutException>());
+    }
+
     private static readonly RgbColor Ink = new(12, 34, 56);
     private static readonly RgbColor Track = new(70, 80, 90);
 

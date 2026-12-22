@@ -1040,7 +1040,7 @@ public class Button : Control
     internal override bool SupportsWhiteSpace(WhiteSpaceMode mode)
     {
         VerifyOwnerThread();
-        return mode == WhiteSpaceMode.Normal;
+        return mode is WhiteSpaceMode.Normal or WhiteSpaceMode.NoWrap;
     }
 
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
