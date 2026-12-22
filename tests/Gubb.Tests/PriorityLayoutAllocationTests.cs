@@ -113,7 +113,13 @@ public sealed class PriorityLayoutAllocationTests
         Assert.That(Box(twoColumns, second).BorderBox, Is.EqualTo(new LogicalBounds(50, 0, 50, 40)));
         Assert.That(Box(twoColumns, following).BorderBox.Y, Is.EqualTo(40));
 
+        first.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Span(2));
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
+        FlexRowLayoutException spanError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 200))!;
+        Assert.That(spanError.Message, Does.Contain("property 'grid-column-end'"));
+        Assert.That(spanError.Message, Does.Contain("Grid spans cannot exceed the explicit column count."));
+        Assert.That(first.LocalStyle.Clear(LayoutProperties.GridColumnEnd), Is.True);
+
         var oneColumn = Layout(root, 100, 200);
         Assert.That(Box(oneColumn, grid).BorderBox.Height, Is.EqualTo(65));
         Assert.That(Box(oneColumn, second).BorderBox.Y, Is.EqualTo(25));
