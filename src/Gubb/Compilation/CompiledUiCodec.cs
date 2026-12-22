@@ -1459,6 +1459,7 @@ public static class CompiledUiCodec
                 "white-space" => (CompiledValueKind.String, typeof(WhiteSpaceMode)),
                 "text-overflow" => (CompiledValueKind.String, typeof(TextOverflowMode)),
                 "visibility" => (CompiledValueKind.String, typeof(VisibilityMode)),
+                "aspect-ratio" => (CompiledValueKind.String, typeof(double?)),
                 "appearance" => (CompiledValueKind.String, typeof(ControlAppearance)),
                 "box-shadow" => (CompiledValueKind.String, typeof(InsetBoxShadow?)),
                 "outline" => (CompiledValueKind.String, typeof(OutlineStyle?)),
@@ -1569,6 +1570,8 @@ public static class CompiledUiCodec
             case CompiledValueKind.NullableRgbaColor when value.Value is null or RgbaColor: break;
             case CompiledValueKind.LayoutLength when value.Value is LayoutLength length && Enum.IsDefined(length.Kind) &&
                 (length.Kind is LayoutLengthKind.Auto or LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent or LayoutLengthKind.None ||
+                 length.Kind == LayoutLengthKind.Calculated && length.IsValidCalculated &&
+                    (!allowNegativeLayoutLength || !length.HasPercentageTerm) ||
                  double.IsFinite(length.Value) && (allowNegativeLayoutLength || length.Value >= 0)): break;
             default: throw new InvalidDataException("A compiled value payload does not match its declared type.");
         }
@@ -1632,26 +1635,52 @@ public static class CompiledUiCodec
             case CompiledValueKind.NullableRgbaColor:
                 stream.WriteByte(value.Value is null ? (byte)0 : (byte)1); if (value.Value is RgbaColor rgba) WriteColor(stream, rgba); break;
             case CompiledValueKind.LayoutLength:
-                var length = (LayoutLength)value.Value!;
-                switch (length.Kind)
-                {
-                    case LayoutLengthKind.Auto: stream.WriteByte(0); break;
-                    case LayoutLengthKind.Pixels: stream.WriteByte(1); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
-                    case LayoutLengthKind.Percentage: stream.WriteByte(2); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
-                    case LayoutLengthKind.MinContent: stream.WriteByte(3); break;
-                    case LayoutLengthKind.MaxContent: stream.WriteByte(4); break;
-                    case LayoutLengthKind.None: stream.WriteByte(5); break;
-                    case LayoutLengthKind.Em: stream.WriteByte(6); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
-                    case LayoutLengthKind.Rem: stream.WriteByte(7); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
-                    default: throw new InvalidDataException("Unknown layout length kind.");
-                }
+                WriteLayoutLength(stream, (LayoutLength)value.Value!, 0);
                 break;
             default: throw new InvalidDataException("Unknown compiled value kind.");
         }
     }
 
+    private static void WriteLayoutLength(Stream stream, LayoutLength length, int depth)
+    {
+        if (depth > LengthCalculation.MaximumDepth || !length.IsValidCalculated)
+            throw new InvalidDataException("A calculated layout length exceeds its limits.");
+
+        switch (length.Kind)
+        {
+            case LayoutLengthKind.Auto: stream.WriteByte(0); break;
+            case LayoutLengthKind.Pixels: stream.WriteByte(1); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
+            case LayoutLengthKind.Percentage: stream.WriteByte(2); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
+            case LayoutLengthKind.MinContent: stream.WriteByte(3); break;
+            case LayoutLengthKind.MaxContent: stream.WriteByte(4); break;
+            case LayoutLengthKind.None: stream.WriteByte(5); break;
+            case LayoutLengthKind.Em: stream.WriteByte(6); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
+            case LayoutLengthKind.Rem: stream.WriteByte(7); WriteInt64(stream, BitConverter.DoubleToInt64Bits(length.Value)); break;
+            case LayoutLengthKind.Calculated:
+                var calculation = length.Calculation!;
+                stream.WriteByte(8);
+                stream.WriteByte((byte)calculation.Operation);
+                if (calculation.Operation == LayoutLengthOperation.Linear)
+                {
+                    WriteInt64(stream, BitConverter.DoubleToInt64Bits(calculation.Pixels));
+                    WriteInt64(stream, BitConverter.DoubleToInt64Bits(calculation.Percentage));
+                    WriteInt64(stream, BitConverter.DoubleToInt64Bits(calculation.Em));
+                    WriteInt64(stream, BitConverter.DoubleToInt64Bits(calculation.Rem));
+                    break;
+                }
+
+                if (calculation.Operation == LayoutLengthOperation.Scale)
+                    WriteInt64(stream, BitConverter.DoubleToInt64Bits(calculation.Scale));
+                WriteCount(stream, calculation.Values.Count, LengthCalculation.MaximumNodes);
+                foreach (LayoutLength operand in calculation.Values)
+                    WriteLayoutLength(stream, operand, depth + 1);
+                break;
+            default: throw new InvalidDataException("Unknown layout length kind.");
+        }
+    }
+
     private static CompiledValue ReadValue(Stream stream, string[] strings, CompiledValueKind kind,
-        bool allowNegativeLayoutLength = false) => kind switch
+        bool allowNegativeLayoutLength = false, int calculatedDepth = 0) => kind switch
     {
         CompiledValueKind.String => CompiledValue.From(GetString(strings, ReadIndex(stream))),
         CompiledValueKind.Boolean => ReadByte(stream) switch { 0 => CompiledValue.From(false), 1 => CompiledValue.From(true), _ => throw new InvalidDataException("Invalid Boolean value.") },
@@ -1670,10 +1699,56 @@ public static class CompiledUiCodec
             5 => CompiledValue.From(LayoutLength.None),
             6 => ReadNumericLength(stream, percentage: false, em: true, allowNegative: allowNegativeLayoutLength),
             7 => ReadNumericLength(stream, percentage: false, rem: true, allowNegative: allowNegativeLayoutLength),
+            8 => ReadCalculatedLength(stream, calculatedDepth),
             _ => throw new InvalidDataException("Invalid layout length marker.")
         },
         _ => throw new InvalidDataException("Unknown compiled value kind.")
     };
+
+    private static CompiledValue ReadCalculatedLength(Stream stream, int depth)
+    {
+        if (depth > LengthCalculation.MaximumDepth)
+            throw new InvalidDataException("A calculated layout length exceeds its expression depth limit.");
+
+        var operation = (LayoutLengthOperation)ReadByte(stream);
+        if (!Enum.IsDefined(operation)) throw new InvalidDataException("Invalid calculated layout length operation.");
+        if (operation == LayoutLengthOperation.Linear)
+        {
+            double pixels = ReadFinite(stream);
+            double percentage = ReadFinite(stream);
+            double em = ReadFinite(stream);
+            double rem = ReadFinite(stream);
+            int units = (pixels != 0 ? 1 : 0) + (percentage != 0 ? 1 : 0) + (em != 0 ? 1 : 0) + (rem != 0 ? 1 : 0);
+            bool signedIntermediate = depth > 0 && units == 1 && (pixels < 0 || percentage < 0 || em < 0 || rem < 0);
+            if (units < 2 && !signedIntermediate)
+                throw new InvalidDataException("A calculated layout length must contain a mixed-unit value or a signed intermediate term.");
+            return CompiledValue.From(LayoutLength.CalculatedLinear(pixels, percentage, em, rem));
+        }
+
+        double scale = operation == LayoutLengthOperation.Scale ? ReadFinite(stream) : 0;
+        int count = ReadCount(stream, LengthCalculation.MaximumNodes);
+        int expected = operation == LayoutLengthOperation.Clamp ? 3 : operation == LayoutLengthOperation.Scale ? 1 : -1;
+        if (expected >= 0 && count != expected || operation is LayoutLengthOperation.Min or LayoutLengthOperation.Max && count < 2 ||
+            operation is LayoutLengthOperation.Add or LayoutLengthOperation.Subtract && count != 2)
+            throw new InvalidDataException("A calculated layout length has the wrong operand count.");
+
+        var values = new LayoutLength[count];
+        for (int index = 0; index < count; index++)
+        {
+            CompiledValue operand = ReadValue(stream, [], CompiledValueKind.LayoutLength, calculatedDepth: depth + 1);
+            values[index] = (LayoutLength)operand.Value!;
+        }
+
+        try { return CompiledValue.From(LayoutLength.CalculatedValue(operation, values, scale)); }
+        catch (ArgumentException error) { throw new InvalidDataException("A calculated layout length is invalid.", error); }
+    }
+
+    private static double ReadFinite(Stream stream)
+    {
+        double value = BitConverter.Int64BitsToDouble(ReadInt64(stream));
+        if (!double.IsFinite(value)) throw new InvalidDataException("A calculated layout length must be finite.");
+        return value;
+    }
 
     private static CompiledValue ReadDecimal(Stream stream)
     {
@@ -1691,12 +1766,14 @@ public static class CompiledUiCodec
         bool allowNegative = false)
     {
         var value = BitConverter.Int64BitsToDouble(ReadInt64(stream));
-        if (!double.IsFinite(value) || !allowNegative && value < 0) throw new InvalidDataException("A layout length must be finite and in range.");
         if (allowNegative)
         {
+            if (!double.IsFinite(value)) throw new InvalidDataException("A spacing length must be finite.");
             if (percentage) throw new InvalidDataException("A spacing length cannot be a percentage.");
             return CompiledValue.From(LayoutLength.Spacing(em ? LayoutLengthKind.Em : rem ? LayoutLengthKind.Rem : LayoutLengthKind.Pixels, value));
         }
+        if (!double.IsFinite(value) || value < 0)
+            throw new InvalidDataException("A layout length must be finite and non-negative.");
         return CompiledValue.From(percentage ? LayoutLength.Percentage(value) : em ? LayoutLength.Em(value) : rem ? LayoutLength.Rem(value) : LayoutLength.Pixels(value));
     }
 

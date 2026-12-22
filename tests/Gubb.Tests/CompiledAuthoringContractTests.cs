@@ -1,5 +1,7 @@
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -32,6 +34,21 @@ public sealed class CompiledAuthoringContractTests
             new CompiledNodeDefinition("radiobutton", id: "choice", tag: "input", properties: Radio("pick", true))));
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CompiledUiLoader.Prepare(decoded))!;
         Assert.That(error.Message, Is.EqualTo("Compiled RadioButtons require PrepareForRoot so their selection groups have an owner."));
+    }
+
+    [Test]
+    public void Calculated_lengths_and_aspect_ratio_keep_their_values_in_the_compiled_form()
+    {
+        LayoutLength width = LayoutLength.Clamp(LayoutLength.Pixels(240), LayoutLength.Percentage(30), LayoutLength.Pixels(480));
+        var child = new CompiledNodeDefinition("label", inlineStyle:
+        [
+            new("width", StyleKeyword.Value, CompiledValue.From(width)),
+            new("aspect-ratio", StyleKeyword.Value, CompiledValue.From("1.7777777777777777"))
+        ]);
+
+        CompiledUiDescription decoded = RoundTrip(WithChildren(child));
+        Assert.That(decoded.Nodes[1].InlineStyle[0].Value.Value, Is.EqualTo(width));
+        Assert.That(decoded.Nodes[1].InlineStyle[1].Value.Value, Is.EqualTo("1.7777777777777777"));
     }
 
     [Test]

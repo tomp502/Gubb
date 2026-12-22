@@ -43,6 +43,7 @@
     <ProjectReference Include="..\..\samples\ProjectWorkbench\Gubb.ProjectWorkbench.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ProjectReference Include="..\..\samples\Gubb.CustomControls\Gubb.CustomControls.csproj" SetTargetFramework="TargetFramework=$(TargetFramework)" />
     <Compile Remove="**\*.cs" />
     <Compile Include="WaylandAppIdValidationTests.cs" />
     <Compile Include="WaylandGameWindowClientContractTests.cs" />
@@ -53,6 +54,7 @@
     <Compile Include="SettingsStoreTests.cs" />
     <Compile Include="SettingsSampleTests.cs" />
     <Compile Include="QtUiCompilerTests.cs" />
+    <Compile Include="SpacingValueResolutionTests.cs" />
     <Compile Include="GeneratedHtmlBindingSetupTests.cs" />
   </ItemGroup>
   <ItemGroup>

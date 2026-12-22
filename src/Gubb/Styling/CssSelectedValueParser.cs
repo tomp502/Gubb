@@ -287,7 +287,9 @@ internal static class CssSelectedValueParser
         if (property == "table-layout") lower = NormalizeEscapedKeyword(lower, "auto", "fixed");
         if (property == "border-collapse") lower = NormalizeEscapedKeyword(lower, "separate", "collapse");
         if (property == "vertical-align") lower = NormalizeEscapedKeyword(lower, "baseline", "top", "middle", "bottom");
-        if (property is "justify-content" or "align-content") lower = NormalizeEscapedKeyword(lower, "space-evenly");
+        if (property == "justify-content")
+            lower = NormalizeEscapedKeyword(lower, "normal", "flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly");
+        if (property == "align-content") lower = NormalizeEscapedKeyword(lower, "space-evenly");
         return property switch
         {
             "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
@@ -391,6 +393,7 @@ internal static class CssSelectedValueParser
             "overflow-y" when lower is "visible" or "auto" or "clip" or "hidden" => CompiledValue.From(lower),
             "overflow-x" when lower is "visible" or "auto" or "clip" or "hidden" => CompiledValue.From(lower),
             "box-sizing" when lower is "content-box" or "border-box" => CompiledValue.From(lower),
+            "aspect-ratio" => CompiledValue.From(ParseAspectRatio(value)),
             "order" => CompiledValue.From(ParseOrder(value)),
             "position" when lower is "static" or "relative" or "absolute" => CompiledValue.From(lower),
             "visibility" when lower is "visible" or "hidden" => CompiledValue.From(lower),
@@ -401,7 +404,7 @@ internal static class CssSelectedValueParser
             "align-self" when lower is "auto" or "stretch" or "center" or "flex-start" or "flex-end" or "baseline" => CompiledValue.From(lower),
             "flex-direction" when lower is "row" or "column" or "row-reverse" or "column-reverse" => CompiledValue.From(lower),
             "flex-wrap" when lower is "nowrap" or "wrap" => CompiledValue.From(lower),
-            "justify-content" when lower is "flex-start" or "flex-end" or "center" or "space-between" or "space-around" or "space-evenly" => CompiledValue.From(lower),
+            "justify-content" when lower is "normal" or "flex-start" or "flex-end" or "center" or "space-between" or "space-around" or "space-evenly" => CompiledValue.From(lower),
             "align-content" when lower is "stretch" or "flex-start" or "flex-end" or "center" or "space-between" or "space-around" or "space-evenly" => CompiledValue.From(lower),
             "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" =>
                 CompiledValue.From(LayoutLength.Pixels(Number(value, "px"))),
@@ -414,6 +417,24 @@ internal static class CssSelectedValueParser
         };
     }
 
+    private static string ParseAspectRatio(string value)
+    {
+        string text = value.Trim();
+        if (text.Equals("auto", StringComparison.OrdinalIgnoreCase)) return "auto";
+        string[] parts = text.Split('/');
+        if (parts.Length is < 1 or > 2 || parts.Any(part =>
+                !double.TryParse(part.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double number) ||
+                !double.IsFinite(number) || number <= 0))
+            throw new FormatException("aspect-ratio accepts auto or positive finite numbers separated by one slash.");
+
+        double numerator = double.Parse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
+        double denominator = parts.Length == 1 ? 1 : double.Parse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
+        double ratio = numerator / denominator;
+        if (!double.IsFinite(ratio) || ratio <= 0)
+            throw new FormatException("aspect-ratio must resolve to a positive finite value.");
+        return ratio.ToString("R", CultureInfo.InvariantCulture);
+    }
+
     private static CompiledValue ParseSpacing(string property, string value)
     {
         bool margin = property is "margin-left" or "margin-right" or "margin-top" or "margin-bottom";
@@ -424,6 +445,20 @@ internal static class CssSelectedValueParser
             if (!margin) throw new FormatException($"The '{property}' property does not accept auto.");
             return CompiledValue.From(LayoutLength.Auto);
         }
+        if (CssMathExpressionParser.StartsWithFunction(trimmed))
+        {
+            CssMathValue expression = new CssMathExpressionParser(trimmed).Parse();
+            LayoutLength length = expression.Length ?? expression.Kind switch
+            {
+                CssMathKind.Pixels => LayoutLength.Spacing(LayoutLengthKind.Pixels, expression.Value),
+                CssMathKind.Em => LayoutLength.Spacing(LayoutLengthKind.Em, expression.Value),
+                CssMathKind.Rem => LayoutLength.Spacing(LayoutLengthKind.Rem, expression.Value),
+                _ => throw new FormatException("Spacing math accepts only pixel, em and rem lengths.")
+            };
+            if (length.HasPercentageTerm || !LayoutProperties.IsValidSpacingValue(SpacingProperty(property), length))
+                throw new FormatException($"The '{property}' value is outside its supported spacing range.");
+            return CompiledValue.From(length);
+        }
         if (lower.EndsWith("rem", StringComparison.Ordinal))
             return CompiledValue.From(LayoutLength.Spacing(LayoutLengthKind.Rem, Number(trimmed, "rem", signed: margin)));
         if (lower.EndsWith("em", StringComparison.Ordinal))
@@ -431,6 +466,22 @@ internal static class CssSelectedValueParser
         if (margin && trimmed.StartsWith("-", StringComparison.Ordinal))
             return CompiledValue.From(LayoutLength.Spacing(LayoutLengthKind.Pixels, Number(trimmed, "px", signed: true)));
         return CompiledValue.From(Number(trimmed, "px", signed: margin));
+
+        static StyleProperty<double> SpacingProperty(string name) => name switch
+        {
+            "gap" => LayoutProperties.Gap,
+            "row-gap" => LayoutProperties.RowGap,
+            "column-gap" => LayoutProperties.ColumnGap,
+            "padding-left" => LayoutProperties.PaddingLeft,
+            "padding-right" => LayoutProperties.PaddingRight,
+            "padding-top" => LayoutProperties.PaddingTop,
+            "padding-bottom" => LayoutProperties.PaddingBottom,
+            "margin-left" => LayoutProperties.MarginLeft,
+            "margin-right" => LayoutProperties.MarginRight,
+            "margin-top" => LayoutProperties.MarginTop,
+            "margin-bottom" => LayoutProperties.MarginBottom,
+            _ => throw new FormatException("Unknown spacing property.")
+        };
     }
 
     private static string ParseBackgroundImage(string value)
@@ -916,6 +967,8 @@ internal static class CssSelectedValueParser
         if (CssMathExpressionParser.StartsWithFunction(value))
         {
             CssMathValue expression = new CssMathExpressionParser(value).Parse();
+            if (expression.Kind == CssMathKind.Calculated && expression.Length is { } calculated)
+                return calculated;
             if (expression.Value < 0d) throw new FormatException("Expected a non-negative CSS length.");
             return expression.Kind switch
             {
@@ -947,29 +1000,45 @@ internal static class CssSelectedValueParser
 
     internal static string ParseGridTrackList(string value, bool allowRepeat = false)
     {
+        return FormatGridTrackList(ParseGridTrackListValue(value, allowRepeat));
+    }
+
+    internal static GridTrackList ParseGridTrackListValue(string value, bool allowRepeat = false)
+    {
         string normalized = NormalizeEscapedKeyword(value, "none");
-        if (normalized.Equals("none", StringComparison.OrdinalIgnoreCase)) return "none";
+        if (normalized.Equals("none", StringComparison.OrdinalIgnoreCase)) return GridTrackList.None;
         var tokens = CssAuthoredTokens.Create(value).Tokens;
-        var groups = new List<(string Text, int Repetitions)>();
+        int firstTrack = CssAuthoredTokens.SkipWhitespace(tokens, 0, tokens.Count);
+        if (firstTrack < tokens.Count && tokens[firstTrack].Kind == CssAuthoredTokenKind.Function &&
+            IsTokenName(tokens[firstTrack], "repeat") && IsDynamicRepeat(tokens, firstTrack))
+            return ReadDynamicRepeat(firstTrack);
+
+        var groups = new List<(GridTrack[] Tracks, int Repetitions)>();
         bool hasRepeat = false;
         long expandedTracks = 0, expandedTokens = 0, expandedCharacters = 0;
         int index = CssAuthoredTokens.SkipWhitespace(tokens, 0, tokens.Count);
         while (index < tokens.Count)
         {
-            string text;
+            GridTrack[] tracks;
             int repetitions = 1, trackCount = 1, tokenCount;
             if (allowRepeat && tokens[index].Kind == CssAuthoredTokenKind.Function && IsTokenName(tokens[index], "repeat"))
             {
                 hasRepeat = true;
-                (text, repetitions, trackCount, tokenCount) = ReadRepeat();
+                (tracks, repetitions, trackCount, tokenCount) = ReadRepeat();
             }
-            else (text, tokenCount) = ReadGridTrack(tokens, ref index);
+            else
+            {
+                var (track, parsedTokenCount) = ReadGridTrack(tokens, ref index);
+                tracks = [track];
+                tokenCount = parsedTokenCount;
+            }
 
-            groups.Add((text, repetitions));
+            groups.Add((tracks, repetitions));
             expandedTracks += (long)trackCount * repetitions;
             // Count one separator after each copy and remove the final separator below.
             expandedTokens += (long)(tokenCount + 1) * repetitions;
-            expandedCharacters += (long)(text.Length + 1) * repetitions;
+            int groupCharacterCount = tracks.Sum(track => FormatGridTrack(track).Length) + tracks.Length - 1;
+            expandedCharacters += (long)(groupCharacterCount + 1) * repetitions;
             SkipTrackSeparator(tokens.Count);
         }
         if (groups.Count == 0) throw new FormatException("grid-template-columns requires at least one track or none.");
@@ -983,18 +1052,50 @@ internal static class CssSelectedValueParser
                 throw new FormatException($"Grid repeat() expands beyond {CssAuthoredTokens.DefaultMaximumCharacters:N0} UTF-16 characters.");
         }
 
-        var output = new System.Text.StringBuilder((int)(expandedCharacters - 1));
-        foreach (var (text, repetitions) in groups)
+        var output = new List<GridTrack>((int)expandedTracks);
+        foreach (var (tracks, repetitions) in groups)
         {
             for (int i = 0; i < repetitions; i++)
-            {
-                if (output.Length != 0) output.Append(' ');
-                output.Append(text);
-            }
+                output.AddRange(tracks);
         }
-        return output.ToString();
+        return new GridTrackList(output.ToArray());
 
-        (string Text, int Repetitions, int TrackCount, int TokenCount) ReadRepeat()
+        bool IsDynamicRepeat(IReadOnlyList<CssAuthoredToken> authoredTokens, int repeatIndex)
+        {
+            int close = CssAuthoredTokens.FindClose(authoredTokens, repeatIndex);
+            int argument = CssAuthoredTokens.SkipWhitespace(authoredTokens, repeatIndex + 1, close);
+            return argument < close && authoredTokens[argument].Kind == CssAuthoredTokenKind.Identifier &&
+                (IsTokenName(authoredTokens[argument], "auto-fill") || IsTokenName(authoredTokens[argument], "auto-fit"));
+        }
+
+        GridTrackList ReadDynamicRepeat(int repeatIndex)
+        {
+            int close = CssAuthoredTokens.FindClose(tokens, repeatIndex);
+            int cursor = CssAuthoredTokens.SkipWhitespace(tokens, repeatIndex + 1, close);
+            GridRepeatKind repeatKind = IsTokenName(tokens[cursor], "auto-fill")
+                ? GridRepeatKind.AutoFill
+                : GridRepeatKind.AutoFit;
+            cursor = CssAuthoredTokens.SkipWhitespace(tokens, cursor + 1, close);
+            if (cursor >= close || tokens[cursor].Text != ",")
+                throw new FormatException("Dynamic grid repeat() requires a comma after auto-fill or auto-fit.");
+            cursor = CssAuthoredTokens.SkipWhitespace(tokens, cursor + 1, close);
+            if (cursor >= close)
+                throw new FormatException("Dynamic grid repeat() requires one minmax() track.");
+            var (track, _) = ReadGridTrack(tokens, ref cursor);
+            if (track.Kind != GridTrackKind.MinMaxFraction || track.MinimumPixels <= 0)
+                throw new FormatException("Dynamic grid repeat() requires one minmax() track with a positive pixel minimum.");
+            cursor = CssAuthoredTokens.SkipWhitespace(tokens, cursor, close);
+            if (cursor != close)
+                throw new FormatException("Dynamic grid repeat() accepts exactly one minmax() track.");
+            int afterRepeat = CssAuthoredTokens.SkipWhitespace(tokens, close + 1, tokens.Count);
+            if (afterRepeat != tokens.Count)
+                throw new FormatException("Dynamic grid repeat() must be the only grid track definition.");
+            return repeatKind == GridRepeatKind.AutoFill
+                ? GridTrackList.AutoFill(track.MinimumPixels, track.Value)
+                : GridTrackList.AutoFit(track.MinimumPixels, track.Value);
+        }
+
+        (GridTrack[] Tracks, int Repetitions, int TrackCount, int TokenCount) ReadRepeat()
         {
             int close = CssAuthoredTokens.FindClose(tokens, index);
             index = CssAuthoredTokens.SkipWhitespace(tokens, index + 1, close);
@@ -1007,17 +1108,17 @@ internal static class CssSelectedValueParser
             index = CssAuthoredTokens.SkipWhitespace(tokens, index + 1, close);
             if (index == close) throw new FormatException("Grid repeat() requires at least one track after the comma.");
 
-            var tracks = new List<string>();
+            var tracks = new List<GridTrack>();
             int canonicalTokens = 0;
             while (index < close)
             {
-                var (text, tokenCount) = ReadGridTrack(tokens, ref index);
-                tracks.Add(text);
+                var (track, tokenCount) = ReadGridTrack(tokens, ref index);
+                tracks.Add(track);
                 canonicalTokens += tokenCount;
                 SkipTrackSeparator(close);
             }
             index = close + 1;
-            return (string.Join(" ", tracks), count, tracks.Count, canonicalTokens + tracks.Count - 1);
+            return (tracks.ToArray(), count, tracks.Count, canonicalTokens + tracks.Count - 1);
         }
 
         void SkipTrackSeparator(int end)
@@ -1029,30 +1130,73 @@ internal static class CssSelectedValueParser
         }
     }
 
-    private static (string Text, int TokenCount) ReadGridTrack(IReadOnlyList<CssAuthoredToken> tokens, ref int index)
+    internal static string FormatGridTrackList(GridTrackList tracks)
+    {
+        if (tracks.Count == 0) return "none";
+        if (tracks.RepeatKind == GridRepeatKind.AutoFill)
+            return "repeat(auto-fill," + FormatGridTrack(tracks[0]) + ")";
+        if (tracks.RepeatKind == GridRepeatKind.AutoFit)
+            return "repeat(auto-fit," + FormatGridTrack(tracks[0]) + ")";
+        return string.Join(" ", tracks.Select(FormatGridTrack));
+    }
+
+    private static string FormatGridTrack(GridTrack track) => track.Kind switch
+    {
+        GridTrackKind.Pixels => FormatGridNumber(track.Value) + "px",
+        GridTrackKind.ZeroMinFraction => "minmax(0," + FormatGridNumber(track.Value) + "fr)",
+        GridTrackKind.Fraction => FormatGridNumber(track.Value) + "fr",
+        GridTrackKind.MinMaxFraction => "minmax(" + FormatGridNumber(track.MinimumPixels) + "px," + FormatGridNumber(track.Value) + "fr)",
+        GridTrackKind.MaxContent => "max-content",
+        GridTrackKind.MinContent => "min-content",
+        GridTrackKind.Auto => "auto",
+        _ => throw new ArgumentOutOfRangeException(nameof(track))
+    };
+
+    private static (GridTrack Track, int TokenCount) ReadGridTrack(IReadOnlyList<CssAuthoredToken> tokens, ref int index)
     {
         var token = tokens[index++];
         if (token.Kind == CssAuthoredTokenKind.Dimension && TryGridDimension(token.Text, "px", out double pixels))
-            return (FormatGridNumber(pixels) + "px", 1);
+            return (GridTrack.Pixels(pixels), 1);
+        if (token.Kind == CssAuthoredTokenKind.Dimension && TryGridDimension(token.Text, "fr", out double fraction))
+            return (GridTrack.Fraction(fraction), 1);
         if (token.Kind == CssAuthoredTokenKind.Number && TryParseCssNumber(token.Text, out double zero) && zero == 0)
-            return ("0px", 1);
+            return (GridTrack.Pixels(0), 1);
+        if (token.Kind == CssAuthoredTokenKind.Identifier)
+        {
+            if (IsTokenName(token, "max-content")) return (GridTrack.MaxContent, 1);
+            if (IsTokenName(token, "min-content")) return (GridTrack.MinContent, 1);
+            if (IsTokenName(token, "auto")) return (GridTrack.Auto, 1);
+        }
         if (token.Kind != CssAuthoredTokenKind.Function || !IsTokenName(token, "minmax"))
-            throw new FormatException("Grid columns require whitespace-separated px or minmax(0,Nfr) tracks.");
+            throw new FormatException("Grid columns require whitespace-separated px, fr, content-sized, or minmax(Npx,Nfr) tracks.");
 
         int close = CssAuthoredTokens.FindClose(tokens, index - 1);
         int cursor = CssAuthoredTokens.SkipWhitespace(tokens, index, close);
-        if (cursor >= close || tokens[cursor].Kind != CssAuthoredTokenKind.Number || tokens[cursor].Text != "0")
-            throw new FormatException("Grid minmax tracks must use a zero minimum.");
+        double minimumPixels;
+        if (cursor < close && tokens[cursor].Kind == CssAuthoredTokenKind.Number &&
+            TryParseCssNumber(tokens[cursor].Text, out double minimumNumber) && minimumNumber == 0)
+        {
+            minimumPixels = 0;
+        }
+        else if (cursor < close && tokens[cursor].Kind == CssAuthoredTokenKind.Dimension &&
+            TryGridDimension(tokens[cursor].Text, "px", out double minimum))
+        {
+            minimumPixels = minimum;
+        }
+        else
+        {
+            throw new FormatException("Grid minmax tracks require a non-negative pixel minimum.");
+        }
         cursor = CssAuthoredTokens.SkipWhitespace(tokens, cursor + 1, close);
-        if (cursor >= close || tokens[cursor].Text != ",") throw new FormatException("Grid minmax tracks require a comma after zero.");
+        if (cursor >= close || tokens[cursor].Text != ",") throw new FormatException("Grid minmax tracks require a comma after the minimum.");
         cursor = CssAuthoredTokens.SkipWhitespace(tokens, cursor + 1, close);
         if (cursor >= close || tokens[cursor].Kind != CssAuthoredTokenKind.Dimension ||
             !TryGridDimension(tokens[cursor].Text, "fr", out double factor))
             throw new FormatException("Grid minmax tracks accept only a non-negative fr maximum.");
         cursor = CssAuthoredTokens.SkipWhitespace(tokens, cursor + 1, close);
-        if (cursor != close) throw new FormatException("Grid minmax tracks accept exactly minmax(0,Nfr).");
+        if (cursor != close) throw new FormatException("Grid minmax tracks accept exactly minmax(Npx,Nfr).");
         index = close + 1;
-        return ("minmax(0," + FormatGridNumber(factor) + "fr)", 5);
+        return (GridTrack.MinMaxFraction(minimumPixels, factor), 5);
     }
 
     internal static string ParseGridPlacement(string value, bool allowSpan)
@@ -1077,17 +1221,14 @@ internal static class CssSelectedValueParser
 
     private static bool TryGridDimension(string value, string unit, out double number)
     {
-        string normalized = NormalizeGridDimensionUnit(value, unit);
-        number = Number(normalized, unit, positive: false);
-        return number >= 0;
-    }
-
-    private static string NormalizeGridDimensionUnit(string value, string expectedUnit)
-    {
+        number = 0;
         if (!TryReadCssNumberPrefix(value, 0, out int numberEnd, out _) || numberEnd == value.Length ||
             !TryReadCssValueIdentifier(value, numberEnd, out int unitEnd, out string decoded) || unitEnd != value.Length ||
-            !decoded.Equals(expectedUnit, StringComparison.OrdinalIgnoreCase)) return value;
-        return value[..numberEnd] + expectedUnit;
+            !decoded.Equals(unit, StringComparison.OrdinalIgnoreCase)) return false;
+
+        string normalized = value[..numberEnd] + unit;
+        number = Number(normalized, unit, positive: false);
+        return number >= 0;
     }
 
     private static string FormatGridNumber(double value) => value.ToString("R", CultureInfo.InvariantCulture);
@@ -1127,9 +1268,9 @@ internal static class CssSelectedValueParser
 
     internal static CssMathValue ParseMathExpression(string value, CssMathMode mode = CssMathMode.Length) => new CssMathExpressionParser(value, mode).Parse();
 
-    internal enum CssMathKind { Scalar, Pixels, Em, Rem, Percentage, Angle }
+    internal enum CssMathKind { Scalar, Pixels, Em, Rem, Percentage, Angle, Calculated }
     internal enum CssMathMode { Length, ColourComponent, Hue }
-    internal readonly record struct CssMathValue(CssMathKind Kind, double Value);
+    internal readonly record struct CssMathValue(CssMathKind Kind, double Value, LayoutLength? Length = null);
 
     private sealed class CssMathExpressionParser(string text, CssMathMode mode = CssMathMode.Length)
     {
@@ -1302,8 +1443,26 @@ internal static class CssSelectedValueParser
 
             if (name == "clamp" && arguments.Count != 3) throw InvalidExpression();
             CssMathValue first = arguments[0];
-            foreach (CssMathValue argument in arguments)
-                if (argument.Kind != first.Kind) throw InvalidExpression();
+            bool sameKind = arguments.All(argument => argument.Kind == first.Kind);
+            if (!sameKind)
+            {
+                if (mode != CssMathMode.Length || arguments.Any(argument => argument.Kind is CssMathKind.Scalar or CssMathKind.Angle))
+                    throw InvalidExpression();
+                LayoutLength[] lengths = arguments.Select(ToLength).ToArray();
+                LayoutLength mixed = name == "clamp"
+                    ? LayoutLength.CalculatedValue(LayoutLengthOperation.Clamp, lengths)
+                    : name == "min" ? LayoutLength.Minimum(lengths) : LayoutLength.Maximum(lengths);
+                return FromLength(mixed);
+            }
+            if (first.Kind == CssMathKind.Calculated)
+            {
+                if (mode != CssMathMode.Length) throw InvalidExpression();
+                LayoutLength[] lengths = arguments.Select(ToLength).ToArray();
+                LayoutLength mixed = name == "clamp"
+                    ? LayoutLength.CalculatedValue(LayoutLengthOperation.Clamp, lengths)
+                    : name == "min" ? LayoutLength.Minimum(lengths) : LayoutLength.Maximum(lengths);
+                return FromLength(mixed);
+            }
             if (name == "clamp")
                 return FiniteResult(first.Kind, Math.Max(arguments[0].Value, Math.Min(arguments[1].Value, arguments[2].Value)));
 
@@ -1313,26 +1472,70 @@ internal static class CssSelectedValueParser
             return FiniteResult(first.Kind, selected);
         }
 
-        private static CssMathValue Add(CssMathValue left, CssMathValue right, bool subtract)
+        private CssMathValue Add(CssMathValue left, CssMathValue right, bool subtract)
         {
+            if (mode == CssMathMode.Length && left.Kind is not (CssMathKind.Scalar or CssMathKind.Angle) &&
+                right.Kind is not (CssMathKind.Scalar or CssMathKind.Angle) &&
+                (left.Kind == CssMathKind.Calculated || right.Kind == CssMathKind.Calculated || left.Kind != right.Kind))
+                return FromLength(LayoutLength.Add(ToLength(left), ToLength(right), subtract));
             if (left.Kind != right.Kind) throw InvalidExpression();
             double value = subtract ? left.Value - right.Value : left.Value + right.Value;
             return FiniteResult(left.Kind, value);
         }
 
-        private static CssMathValue Multiply(CssMathValue left, CssMathValue right)
+        private CssMathValue Multiply(CssMathValue left, CssMathValue right)
         {
             if (left.Kind != CssMathKind.Scalar && right.Kind != CssMathKind.Scalar) throw InvalidExpression();
+            if (mode == CssMathMode.Length && (left.Kind == CssMathKind.Calculated || right.Kind == CssMathKind.Calculated))
+            {
+                CssMathValue calculated = left.Kind == CssMathKind.Calculated ? left : right;
+                CssMathValue scalar = left.Kind == CssMathKind.Scalar ? left : right;
+                return FromLength(LayoutLength.Scale(ToLength(calculated), scalar.Value));
+            }
             double value = left.Value * right.Value;
             CssMathKind resultKind = left.Kind == CssMathKind.Scalar ? right.Kind : left.Kind;
             return FiniteResult(resultKind, value);
         }
 
-        private static CssMathValue Divide(CssMathValue left, CssMathValue right)
+        private CssMathValue Divide(CssMathValue left, CssMathValue right)
         {
             if (right.Kind != CssMathKind.Scalar || right.Value == 0d) throw InvalidExpression();
+            if (mode == CssMathMode.Length && left.Kind == CssMathKind.Calculated)
+                return FromLength(LayoutLength.Scale(ToLength(left), 1d / right.Value));
             return FiniteResult(left.Kind, left.Value / right.Value);
         }
+
+        private static LayoutLength ToLength(CssMathValue value) => value.Length ?? value.Kind switch
+        {
+            CssMathKind.Pixels => NumericLength(LayoutLengthKind.Pixels, value.Value),
+            CssMathKind.Percentage => NumericLength(LayoutLengthKind.Percentage, value.Value),
+            CssMathKind.Em => NumericLength(LayoutLengthKind.Em, value.Value),
+            CssMathKind.Rem => NumericLength(LayoutLengthKind.Rem, value.Value),
+            _ => throw InvalidExpression()
+        };
+
+        private static LayoutLength NumericLength(LayoutLengthKind kind, double value)
+        {
+            if (value < 0) return LayoutLength.SignedTerm(kind, value);
+            return kind switch
+            {
+                LayoutLengthKind.Pixels => LayoutLength.Pixels(value),
+                LayoutLengthKind.Percentage => LayoutLength.Percentage(value),
+                LayoutLengthKind.Em => LayoutLength.Em(value),
+                LayoutLengthKind.Rem => LayoutLength.Rem(value),
+                _ => throw InvalidExpression()
+            };
+        }
+
+        private static CssMathValue FromLength(LayoutLength value) => value.Kind switch
+        {
+            LayoutLengthKind.Pixels => new(CssMathKind.Pixels, value.Value),
+            LayoutLengthKind.Percentage => new(CssMathKind.Percentage, value.Value),
+            LayoutLengthKind.Em => new(CssMathKind.Em, value.Value),
+            LayoutLengthKind.Rem => new(CssMathKind.Rem, value.Value),
+            LayoutLengthKind.Calculated => new(CssMathKind.Calculated, 0, value),
+            _ => throw InvalidExpression()
+        };
 
         private static CssMathValue FiniteResult(CssMathKind kind, double value) =>
             double.IsFinite(value) ? new(kind, value) : throw InvalidExpression();

@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -47,6 +48,338 @@ public sealed class PriorityLayoutAllocationTests
         Assert.That(Box(result, b).BorderBox.Width, Is.EqualTo(65).Within(0.0001));
         Assert.That(Box(result, c).BorderBox.X, Is.EqualTo(135));
         Assert.That(Box(result, c).BorderBox.Width, Is.EqualTo(65).Within(0.0001));
+    }
+
+    [Test]
+    public void GridMaxContentUsesSingleColumnLabelsAndIgnoresSpanningHeadingAcrossFraction()
+    {
+        var root = new UiRoot();
+        var grid = Block(200);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.MaxContent, GridTrack.ZeroMinFraction(1)));
+        grid.LocalStyle.Set(LayoutProperties.ColumnGap, 10d);
+        grid.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        root.AddChild(grid);
+
+        var heading = new Label { Text = "A very long heading must not widen the label track" };
+        heading.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Span(2));
+        heading.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        var label = new Label { Text = "Name" };
+        label.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+        label.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        var editor = new TextBox { Text = "Value" };
+        editor.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(2));
+        editor.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        var longest = new Label { Text = "Longest" };
+        longest.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+        longest.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        grid.AddChild(heading);
+        grid.AddChild(label);
+        grid.AddChild(editor);
+        grid.AddChild(longest);
+
+        TextContentMetrics Measure(string text, string? _, double size, bool __,
+            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false)
+        {
+            string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return new TextContentMetrics(words.Length == 0 ? 0 : words.Max(word => word.Length * size),
+                text.Length * size, size);
+        }
+
+        BlockLayoutResult LayoutMeasured()
+        {
+            new StyleResolver().Update(root);
+            return BlockLayout.Calculate(root, new LogicalBounds(0, 0, 200, 100), null, null, Measure);
+        }
+
+        var initial = LayoutMeasured();
+        Assert.That(Box(initial, editor).BorderBox.X, Is.EqualTo(80).Within(0.001));
+        Assert.That(Box(initial, heading).BorderBox.Width, Is.EqualTo(200).Within(0.001));
+
+        longest.Text = "I";
+        var shorterLabel = LayoutMeasured();
+        Assert.That(Box(shorterLabel, editor).BorderBox.X, Is.EqualTo(50).Within(0.001));
+
+        longest.Text = "Longest";
+        longest.LocalStyle.Set(StyleProperties.FontSize, 16d);
+        var largerFont = LayoutMeasured();
+        Assert.That(Box(largerFont, editor).BorderBox.X, Is.EqualTo(122).Within(0.001));
+
+        longest.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var hiddenLongest = LayoutMeasured();
+        Assert.That(Box(hiddenLongest, editor).BorderBox.X, Is.EqualTo(50).Within(0.001));
+    }
+
+    [Test]
+    public void GridMinContentMaxContentAndAutoTracksUseMinimaAndAvailableSpace()
+    {
+        var root = new UiRoot();
+        var grid = Block(100);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.MinContent, GridTrack.MaxContent, GridTrack.Auto));
+        grid.LocalStyle.Set(LayoutProperties.ColumnGap, 5d);
+        grid.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.FlexStart);
+        grid.LocalStyle.Set(StyleProperties.FontSize, 10d);
+
+        var minimum = new Label { Text = "a bbbb" };
+        var maximum = new Label { Text = "a bbbb" };
+        var automatic = new Label { Text = "a bbbb" };
+        minimum.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        maximum.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        automatic.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        grid.AddChild(minimum);
+        grid.AddChild(maximum);
+        grid.AddChild(automatic);
+
+        TextContentMetrics Measure(string text, string? _, double size, bool __,
+            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false)
+        {
+            string[] words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return new TextContentMetrics(words.Length == 0 ? 0 : words.Max(word => word.Length * size),
+                text.Length * size, size);
+        }
+
+        BlockLayoutResult LayoutMeasured(double width)
+        {
+            grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+            new StyleResolver().Update(root);
+            return BlockLayout.Calculate(root, new LogicalBounds(0, 0, width, 100), null, null, Measure);
+        }
+
+        var narrow = LayoutMeasured(100);
+        Assert.That(Box(narrow, minimum).BorderBox.Width, Is.EqualTo(40).Within(0.001));
+        Assert.That(Box(narrow, maximum).BorderBox.X, Is.EqualTo(45).Within(0.001));
+        Assert.That(Box(narrow, maximum).BorderBox.Width, Is.EqualTo(60).Within(0.001));
+        Assert.That(Box(narrow, automatic).BorderBox.Width, Is.EqualTo(40).Within(0.001));
+
+        var wide = LayoutMeasured(200);
+        Assert.That(Box(wide, minimum).BorderBox.Width, Is.EqualTo(40).Within(0.001));
+        Assert.That(Box(wide, maximum).BorderBox.Width, Is.EqualTo(60).Within(0.001));
+        Assert.That(Box(wide, automatic).BorderBox.Width, Is.EqualTo(60).Within(0.001));
+    }
+
+    [Test]
+    public void GridNormalStretchesAutoTracksWhileExplicitFlexStartKeepsTheirContentWidth()
+    {
+        var root = new UiRoot();
+        var grid = Block(100);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Auto));
+        grid.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        var label = new Label { Text = "abc" };
+        label.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        grid.AddChild(label);
+
+        TextContentMetrics Measure(string text, string? _, double size, bool __,
+            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+            new(text.Length * size, text.Length * size, size);
+
+        BlockLayoutResult LayoutMeasured()
+        {
+            new StyleResolver().Update(root);
+            return BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 100), null, null, Measure);
+        }
+
+        Assert.That(Box(LayoutMeasured(), label).BorderBox.Width, Is.EqualTo(100).Within(0.001));
+
+        grid.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.FlexStart);
+        Assert.That(Box(LayoutMeasured(), label).BorderBox.Width, Is.EqualTo(30).Within(0.001));
+    }
+
+    [TestCase(300, 150, 150)]
+    [TestCase(600, 200, 400)]
+    public void GridFractionalTracksKeepExplicitMinimumsBeforeDistributingSpace(
+        double width, double expectedFirst, double expectedSecond)
+    {
+        var root = new UiRoot();
+        var grid = Block(width);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.MinMaxFraction(150, 1), GridTrack.MinMaxFraction(0, 2)));
+        var first = Block();
+        var second = Block();
+        grid.AddChild(first);
+        grid.AddChild(second);
+
+        var result = Layout(root, width, 100);
+
+        Assert.That(Box(result, first).BorderBox.Width, Is.EqualTo(expectedFirst).Within(0.001));
+        Assert.That(Box(result, second).BorderBox.X, Is.EqualTo(expectedFirst).Within(0.001));
+        Assert.That(Box(result, second).BorderBox.Width, Is.EqualTo(expectedSecond).Within(0.001));
+    }
+
+    [Test]
+    public void GridFractionalMinimumFloorsRemainWhenTheyExceedAvailableWidthAndShrinkAfterResize()
+    {
+        var root = new UiRoot();
+        var grid = Block(250);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.MinMaxFraction(150, 1), GridTrack.MinMaxFraction(150, 1)));
+        var first = Block();
+        var second = Block();
+        grid.AddChild(first);
+        grid.AddChild(second);
+
+        var overfull = Layout(root, 250, 100);
+        Assert.That(Box(overfull, first).BorderBox.Width, Is.EqualTo(150).Within(0.001));
+        Assert.That(Box(overfull, second).BorderBox.X, Is.EqualTo(150).Within(0.001));
+        Assert.That(Box(overfull, second).BorderBox.Width, Is.EqualTo(150).Within(0.001));
+
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(400));
+        var resized = Layout(root, 400, 100);
+        Assert.That(Box(resized, first).BorderBox.Width, Is.EqualTo(200).Within(0.001));
+        Assert.That(Box(resized, second).BorderBox.Width, Is.EqualTo(200).Within(0.001));
+    }
+
+    [Test]
+    public void GridBareFractionUsesAutomaticMinimumButZeroMinimumAndExplicitZeroDoNot()
+    {
+        (double firstWidth, double secondX) LayoutWidths(bool zeroMinimum, bool explicitZeroMinimum)
+        {
+            var root = new UiRoot();
+            var grid = Block(100);
+            root.AddChild(grid);
+            grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+            grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+                new GridTrackList(zeroMinimum ? GridTrack.ZeroMinFraction(1) : GridTrack.Fraction(1),
+                    GridTrack.ZeroMinFraction(1)));
+            grid.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.FlexStart);
+            var label = new Label { Text = "LongLabel" };
+            label.LocalStyle.Set(StyleProperties.FontSize, 10d);
+            label.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+            if (explicitZeroMinimum) label.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            var second = Block();
+            second.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(2));
+            grid.AddChild(label);
+            grid.AddChild(second);
+            TextContentMetrics Measure(string text, string? _, double size, bool __,
+                FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+                new(text.Length * size, text.Length * size, size);
+
+            new StyleResolver().Update(root);
+            var result = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 100), null, null, Measure);
+            return (Box(result, label).BorderBox.Width, Box(result, second).BorderBox.X);
+        }
+
+        var automatic = LayoutWidths(zeroMinimum: false, explicitZeroMinimum: false);
+        var zeroMinimum = LayoutWidths(zeroMinimum: true, explicitZeroMinimum: false);
+        var explicitZero = LayoutWidths(zeroMinimum: false, explicitZeroMinimum: true);
+
+        Assert.That(automatic.firstWidth, Is.EqualTo(90).Within(0.001));
+        Assert.That(automatic.secondX, Is.EqualTo(90).Within(0.001));
+        Assert.That(zeroMinimum.firstWidth, Is.EqualTo(50).Within(0.001));
+        Assert.That(explicitZero.firstWidth, Is.EqualTo(50).Within(0.001));
+    }
+
+    [Test]
+    public void Grid_spanning_calculated_minimum_matches_fixed_minimum_for_following_columns()
+    {
+        double SecondBlockX(LayoutLength minimum)
+        {
+            var root = new UiRoot();
+            var grid = Block(120);
+            root.AddChild(grid);
+            grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+            grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+                new GridTrackList(GridTrack.Fraction(1), GridTrack.Fraction(1)));
+
+            var heading = Block();
+            heading.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+            heading.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Span(2));
+            heading.LocalStyle.Set(LayoutProperties.MinWidth, minimum);
+            heading.LocalStyle.Set(StyleProperties.FontSize, 10d);
+            var first = Block();
+            first.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+            var second = Block();
+            second.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(2));
+            grid.AddChild(heading);
+            grid.AddChild(first);
+            grid.AddChild(second);
+
+            BlockLayoutResult result = Layout(root, 120, 100);
+            return Box(result, second).BorderBox.X;
+        }
+
+        double fixedMinimum = SecondBlockX(LayoutLength.Pixels(140));
+        double calculatedMinimum = SecondBlockX(LayoutLength.Calc(pixels: 100, em: 4));
+
+        Assert.That(fixedMinimum, Is.EqualTo(70).Within(0.001));
+        Assert.That(calculatedMinimum, Is.EqualTo(fixedMinimum).Within(0.001));
+    }
+
+    [Test]
+    public void GridAutoTrackHonoursExplicitZeroMinimumWhenAvailableWidthIsBelowPreferredSize()
+    {
+        var root = new UiRoot();
+        var grid = Block(80);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Auto));
+        grid.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.FlexStart);
+        var label = new Label { Text = "LongLabel" };
+        label.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        label.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+        grid.AddChild(label);
+
+        TextContentMetrics Measure(string text, string? _, double size, bool __,
+            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+            new(text.Length * size, text.Length * size, size);
+
+        new StyleResolver().Update(root);
+        var result = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 80, 100), null, null, Measure);
+
+        Assert.That(Box(result, label).BorderBox.Width, Is.EqualTo(80).Within(0.001));
+    }
+
+    [Test]
+    public void GridEqualLengthContentSpansUseTheSameStartingWidthsRegardlessOfOrder()
+    {
+        var root = new UiRoot();
+        var grid = Block(300);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.MaxContent, GridTrack.MaxContent, GridTrack.MaxContent));
+        grid.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.FlexStart);
+        var shorter = new Label { Text = "1234567890" };
+        shorter.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        shorter.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+        shorter.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Span(2));
+        var longer = new Label { Text = "12345678901234567890" };
+        longer.LocalStyle.Set(StyleProperties.FontSize, 10d);
+        longer.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(2));
+        longer.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Span(2));
+        grid.AddChild(shorter);
+        grid.AddChild(longer);
+
+        TextContentMetrics Measure(string text, string? _, double size, bool __,
+            FontWeight ___ = FontWeight.Normal, object? ____ = null, bool _____ = false) =>
+            new(text.Length * size, text.Length * size, size);
+        BlockLayoutResult LayoutMeasured()
+        {
+            new StyleResolver().Update(root);
+            return BlockLayout.Calculate(root, new LogicalBounds(0, 0, 300, 100), null, null, Measure);
+        }
+
+        var firstOrder = LayoutMeasured();
+        double shorterSpanWidth = Box(firstOrder, shorter).BorderBox.Width;
+        double longerSpanWidth = Box(firstOrder, longer).BorderBox.Width;
+
+        shorter.LocalStyle.Set(LayoutProperties.Order, 1);
+        longer.LocalStyle.Set(LayoutProperties.Order, 0);
+        var reversed = LayoutMeasured();
+
+        Assert.That(shorterSpanWidth, Is.EqualTo(150).Within(0.001));
+        Assert.That(longerSpanWidth, Is.EqualTo(200).Within(0.001));
+        Assert.That(Box(reversed, shorter).BorderBox.Width, Is.EqualTo(shorterSpanWidth).Within(0.001));
+        Assert.That(Box(reversed, longer).BorderBox.Width, Is.EqualTo(longerSpanWidth).Within(0.001));
     }
 
     [Test]
@@ -569,6 +902,108 @@ public sealed class PriorityLayoutAllocationTests
         Assert.That(state.OffsetY, Is.Zero);
         resized.CommitScrollState();
         Assert.That(viewport.ScrollOffsetY, Is.Zero);
+    }
+
+    [Test]
+    public void GridAutoFillChangesColumnCountAtTheMinimumWidthThreshold()
+    {
+        var root = new UiRoot();
+        var grid = Block(323);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, GridTrackList.AutoFill(100, 1));
+        grid.LocalStyle.Set(LayoutProperties.ColumnGap, 12d);
+        var cards = new[] { Block(height: 10), Block(height: 10), Block(height: 10) };
+        foreach (var card in cards) grid.AddChild(card);
+
+        var twoColumns = Layout(root, 500, 100);
+        Assert.That(Box(twoColumns, cards[0]).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 155.5, 10)));
+        Assert.That(Box(twoColumns, cards[1]).BorderBox, Is.EqualTo(new LogicalBounds(167.5, 0, 155.5, 10)));
+        Assert.That(Box(twoColumns, cards[2]).BorderBox.Y, Is.EqualTo(10));
+
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(324));
+        var threeColumns = Layout(root, 500, 100);
+        Assert.That(Box(threeColumns, cards[0]).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(threeColumns, cards[1]).BorderBox.X, Is.EqualTo(112));
+        Assert.That(Box(threeColumns, cards[2]).BorderBox.X, Is.EqualTo(224));
+
+        grid.RemoveChild(cards[2]);
+        var retainedEmptyColumn = Layout(root, 500, 100);
+        Assert.That(Box(retainedEmptyColumn, cards[0]).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(retainedEmptyColumn, cards[1]).BorderBox.Width, Is.EqualTo(100));
+    }
+
+    [Test]
+    public void GridAutoFitCollapsesEmptyColumnsAndKeepsOccupiedColumnsAtTheirTrackWidth()
+    {
+        var root = new UiRoot();
+        var grid = Block(324);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, GridTrackList.AutoFit(100, 1));
+        grid.LocalStyle.Set(LayoutProperties.ColumnGap, 12d);
+        var cards = new[] { Block(height: 10), Block(height: 10) };
+        foreach (var card in cards) grid.AddChild(card);
+
+        var twoCards = Layout(root, 500, 100);
+        Assert.That(Box(twoCards, cards[0]).BorderBox.Width, Is.EqualTo(156));
+        Assert.That(Box(twoCards, cards[1]).BorderBox, Is.EqualTo(new LogicalBounds(168, 0, 156, 10)));
+
+        var third = Block(height: 10);
+        var fourth = Block(height: 10);
+        grid.AddChild(third);
+        grid.AddChild(fourth);
+        var fourCards = Layout(root, 500, 100);
+        Assert.That(Box(fourCards, cards[0]).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(fourCards, cards[1]).BorderBox.X, Is.EqualTo(112));
+        Assert.That(Box(fourCards, third).BorderBox.X, Is.EqualTo(224));
+        Assert.That(Box(fourCards, fourth).BorderBox, Is.EqualTo(new LogicalBounds(0, 10, 100, 10)));
+
+        var oneCardRoot = new UiRoot();
+        var oneCardGrid = Block(324);
+        oneCardGrid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        oneCardGrid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, GridTrackList.AutoFit(100, 1));
+        oneCardGrid.LocalStyle.Set(LayoutProperties.ColumnGap, 12d);
+        var oneCard = Block(height: 10);
+        oneCardGrid.AddChild(oneCard);
+        oneCardRoot.AddChild(oneCardGrid);
+        Assert.That(Box(Layout(oneCardRoot, 500, 100), oneCard).BorderBox.Width, Is.EqualTo(324));
+
+        var explicitRoot = new UiRoot();
+        var explicitGrid = Block(324);
+        explicitGrid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        explicitGrid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, GridTrackList.AutoFit(100, 1));
+        explicitGrid.LocalStyle.Set(LayoutProperties.ColumnGap, 12d);
+        var firstLine = Block(height: 10);
+        var thirdLine = Block(height: 10);
+        firstLine.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+        firstLine.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Span(2));
+        thirdLine.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(3));
+        explicitGrid.AddChild(firstLine);
+        explicitGrid.AddChild(thirdLine);
+        explicitRoot.AddChild(explicitGrid);
+        var explicitLines = Layout(explicitRoot, 500, 100);
+        Assert.That(Box(explicitLines, firstLine).BorderBox.Width, Is.EqualTo(212));
+        Assert.That(Box(explicitLines, thirdLine).BorderBox, Is.EqualTo(new LogicalBounds(224, 0, 100, 10)));
+
+        firstLine.LocalStyle.Set(LayoutProperties.GridColumnEnd, GridPlacement.Auto);
+        var collapsedInterior = Layout(explicitRoot, 500, 100);
+        Assert.That(Box(collapsedInterior, firstLine).BorderBox.Width, Is.EqualTo(156));
+        Assert.That(Box(collapsedInterior, thirdLine).BorderBox, Is.EqualTo(new LogicalBounds(168, 0, 156, 10)));
+    }
+
+    [Test]
+    public void GridAutoFillOverColumnLimitIsRefusedBeforeTrackAllocation()
+    {
+        var root = new UiRoot();
+        var grid = Block(500);
+        root.AddChild(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, GridTrackList.AutoFill(0.001, 1));
+
+        var error = Assert.Throws<InvalidOperationException>(() => Layout(root, 500, 100));
+
+        Assert.That(error!.Message, Does.Contain("layout resource limits"));
     }
 
     private static LayoutBox Box(BlockLayoutResult result, UiElement element)

@@ -16,7 +16,7 @@ public sealed class StyleResolver
         [":hover", ":active", ":focus", ":focus-within", ":enabled", ":disabled", ":checked", ":indeterminate",
          ":read-only", ":read-write", ":placeholder-shown"];
     private static readonly HashSet<IStyleProperty> LocalGeometryProperties = new(
-        [LayoutProperties.Left, LayoutProperties.Top, LayoutProperties.Width, LayoutProperties.Height,
+        [LayoutProperties.Left, LayoutProperties.Top, LayoutProperties.Width, LayoutProperties.Height, LayoutProperties.AspectRatio,
          LayoutProperties.MinHeight, LayoutProperties.FlexBasis, LayoutProperties.MinWidth],
         ReferenceEqualityComparer.Instance);
     private readonly record struct ActiveRule(StyleRule Rule, int Order);
@@ -79,6 +79,7 @@ public sealed class StyleResolver
             properties.Add(LayoutProperties.MinHeight);
             properties.Add(LayoutProperties.MaxWidth);
             properties.Add(LayoutProperties.MaxHeight);
+            properties.Add(LayoutProperties.AspectRatio);
             properties.Add(LayoutProperties.PaddingLeft);
             properties.Add(LayoutProperties.PaddingRight);
             properties.Add(LayoutProperties.PaddingTop);
@@ -1695,11 +1696,14 @@ public sealed class StyleResolver
         bool isAuto = length.Kind == LayoutLengthKind.Auto;
         if (updateAutoMargin && LayoutProperties.IsMarginProperty(property))
             element.SetMarginAuto(spacing, isAuto);
+        double fontSize = elementFontSize ?? GetElementFontSize(element);
+        double resolvedRootFontSize = rootFontSize ?? GetRootFontSize(element);
         double pixels = length.Kind switch
         {
             LayoutLengthKind.Pixels => length.Value,
-            LayoutLengthKind.Em => length.Value * (elementFontSize ?? GetElementFontSize(element)),
-            LayoutLengthKind.Rem => length.Value * (rootFontSize ?? GetRootFontSize(element)),
+            LayoutLengthKind.Em => length.Value * fontSize,
+            LayoutLengthKind.Rem => length.Value * resolvedRootFontSize,
+            LayoutLengthKind.Calculated => length.ResolveCalculated(null, fontSize, resolvedRootFontSize) ?? double.NaN,
             LayoutLengthKind.Auto => 0,
             _ => throw new InvalidOperationException($"Unsupported spacing length {length.Kind}.")
         };

@@ -1,6 +1,7 @@
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -11,6 +12,52 @@ namespace Gubb.Html.Conformance;
 [TestFixture]
 public sealed class CssAndPartialSourceConformanceTests
 {
+    [Test]
+    public void Dynamic_grid_repeat_survives_html_compilation_codec_and_style_resolution()
+    {
+        const string html = "<style>#cards { display: grid; width: 323px; font-size: 16px; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.75em; }</style>" +
+            "<div id=\"cards\"><div id=\"first\" style=\"height: 20px\"></div><div id=\"second\" style=\"height: 20px\"></div><div id=\"third\" style=\"height: 20px\"></div></div>";
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, "grid.html");
+
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, compiled);
+        encoded.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(encoded);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        new StyleResolver().Update(root);
+
+        UiElement grid = prepared.Instance.Find<UiElement>("cards")!;
+        Assert.That(grid.TryGetEffectiveStyle(LayoutProperties.GridTemplateColumns,
+            out EffectiveStyle<GridTrackList> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(GridTrackList.AutoFill(100, 1)));
+        Assert.That(grid.TryGetEffectiveStyle(LayoutProperties.ColumnGap,
+            out EffectiveStyle<double> columnGap), Is.True);
+        Assert.That(columnGap.Value, Is.EqualTo(12));
+
+        UiElement first = prepared.Instance.Find<UiElement>("first")!;
+        UiElement second = prepared.Instance.Find<UiElement>("second")!;
+        UiElement third = prepared.Instance.Find<UiElement>("third")!;
+        var twoColumns = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 500, 200));
+        Assert.That(twoColumns.TryGetBounds(first, out var firstBounds), Is.True);
+        Assert.That(twoColumns.TryGetBounds(second, out var secondBounds), Is.True);
+        Assert.That(twoColumns.TryGetBounds(third, out var thirdBounds), Is.True);
+        Assert.That(firstBounds.BorderBox.Width, Is.EqualTo(155.5));
+        Assert.That(secondBounds.BorderBox.Width, Is.EqualTo(155.5));
+        Assert.That(thirdBounds.BorderBox.Y, Is.EqualTo(32));
+
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(324));
+        new StyleResolver().Update(root);
+        Assert.That(grid.TryGetEffectiveStyle(LayoutProperties.ColumnGap,
+            out EffectiveStyle<double> resizedGap), Is.True);
+        Assert.That(resizedGap.Value, Is.EqualTo(12));
+        var threeColumns = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 500, 200));
+        Assert.That(threeColumns.TryGetBounds(third, out var resizedThirdBounds), Is.True);
+        Assert.That(resizedThirdBounds.BorderBox, Is.EqualTo(new LogicalBounds(224, 0, 100, 20)));
+    }
+
     [Test]
     public void Object_fit_variable_survives_codec_and_resolves_as_an_image_fit()
     {

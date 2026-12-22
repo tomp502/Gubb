@@ -17,11 +17,23 @@ public sealed class CoreCssValueParserTests
         Assert.That(result.Value, Is.EqualTo(expected));
     }
 
-    [TestCase("calc(1px + 1em)")]
     [TestCase("calc(1px / 0)")]
-    [TestCase("clamp(4px, 9em, 20px)")]
+    [TestCase("calc(1px + 1)")]
     public void Math_rejects_incompatible_or_undefined_operands(string expression) =>
         Assert.Throws<FormatException>(() => CssSelectedValueParser.ParseMathExpression(expression));
+
+    [Test]
+    public void Mixed_font_lengths_remain_calculated_until_their_font_size_is_known()
+    {
+        var sum = CssSelectedValueParser.ParseMathExpression("calc(1px + 1em)");
+        Assert.That(sum.Kind, Is.EqualTo(CssSelectedValueParser.CssMathKind.Calculated));
+        Assert.That(sum.Length!.Value.ResolveCalculated(null, 16, 16), Is.EqualTo(17));
+
+        var clamped = CssSelectedValueParser.ParseMathExpression("clamp(4px, 9em, 20px)");
+        Assert.That(clamped.Kind, Is.EqualTo(CssSelectedValueParser.CssMathKind.Calculated));
+        Assert.That(clamped.Length!.Value.ResolveCalculated(null, 16, 16), Is.EqualTo(20));
+        Assert.That(clamped.Length.Value.ResolveCalculated(null, 2, 2), Is.EqualTo(18));
+    }
 
     [Test]
     public void Length_math_accepts_non_negative_clamp_and_rejects_negative_result()
@@ -29,6 +41,41 @@ public sealed class CoreCssValueParserTests
         var width = (LayoutLength)CssSelectedValueParser.Parse("width", "clamp(20px, 25px, 30px)").Value!;
         Assert.That(width, Is.EqualTo(LayoutLength.Pixels(25)));
         Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("width", "calc(2px - 5px)"));
+    }
+
+    [Test]
+    public void Mixed_length_math_keeps_units_until_layout_has_their_bases()
+    {
+        LayoutLength width = (LayoutLength)CssSelectedValueParser.Parse("width", "calc(100% - 48px)").Value!;
+        Assert.That(width.Kind, Is.EqualTo(LayoutLengthKind.Calculated));
+        Assert.That(width.ResolveCalculated(null, 16, 16), Is.Null);
+        Assert.That(width.ResolveCalculated(500, 16, 16), Is.EqualTo(452));
+        LayoutLength negativeFirst = (LayoutLength)CssSelectedValueParser.Parse("width", "calc(-48px + 100%)").Value!;
+        Assert.That(negativeFirst, Is.EqualTo(width));
+
+        LayoutLength constrained = (LayoutLength)CssSelectedValueParser.Parse("width", "clamp(240px, 30%, 480px)").Value!;
+        Assert.That(constrained.ResolveCalculated(500, 16, 16), Is.EqualTo(240));
+        Assert.That(constrained.ResolveCalculated(1200, 16, 16), Is.EqualTo(360));
+        Assert.That(constrained.ResolveCalculated(2000, 16, 16), Is.EqualTo(480));
+    }
+
+    [Test]
+    public void Aspect_ratio_accepts_auto_or_positive_finite_ratio()
+    {
+        Assert.That(CssSelectedValueParser.Parse("aspect-ratio", "auto").Value, Is.EqualTo("auto"));
+        Assert.That(CssSelectedValueParser.Parse("aspect-ratio", "16 / 9").Value, Is.EqualTo((16d / 9d).ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("aspect-ratio", "0"));
+        Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("aspect-ratio", "16 / 0"));
+    }
+
+    [Test]
+    public void Spacing_math_uses_em_and_rem_but_keeps_percentage_gaps_unsupported()
+    {
+        LayoutLength padding = (LayoutLength)CssSelectedValueParser.Parse("padding-left", "calc(1em - 2px)").Value!;
+        Assert.That(padding.Kind, Is.EqualTo(LayoutLengthKind.Calculated));
+        Assert.That(LayoutProperties.IsValidSpacingValue(LayoutProperties.PaddingLeft, padding), Is.True);
+        Assert.That(padding.ResolveCalculated(null, 16, 16), Is.EqualTo(14));
+        Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("gap", "calc(1% + 2px)"));
     }
 
     [Test]
@@ -47,11 +94,70 @@ public sealed class CoreCssValueParserTests
         Assert.That(CssSelectedValueParser.ParseGridTrackList("12px repeat(2, minmax(0, 1fr) 8px)", allowRepeat: true),
             Is.EqualTo("12px minmax(0,1fr) 8px minmax(0,1fr) 8px"));
         Assert.That(CssSelectedValueParser.ParseGridTrackList("0 2.5PX", allowRepeat: true), Is.EqualTo("0px 2.5px"));
+        Assert.That(CssSelectedValueParser.ParseGridTrackList("1fr minmax(24px, 2fr) minmax(0px, 3fr)"),
+            Is.EqualTo("1fr minmax(24px,2fr) minmax(0,3fr)"));
+    }
+
+    [Test]
+    public void Grid_content_tracks_keep_their_kind_in_typed_and_canonical_values()
+    {
+        var expected = new GridTrackList(
+            GridTrack.MaxContent,
+            GridTrack.MinContent,
+            GridTrack.Auto,
+            GridTrack.Pixels(12),
+            GridTrack.ZeroMinFraction(2),
+            GridTrack.Fraction(3),
+            GridTrack.MinMaxFraction(24, 4));
+
+        var parsed = CssSelectedValueParser.ParseGridTrackListValue("MAX-CONTENT min-content auto 12px minmax(0, 2fr) 3FR minmax(24PX, 4Fr)");
+
+        Assert.That(parsed, Is.EqualTo(expected));
+        Assert.That(CssSelectedValueParser.FormatGridTrackList(parsed),
+            Is.EqualTo("max-content min-content auto 12px minmax(0,2fr) 3fr minmax(24px,4fr)"));
+        Assert.That(CssSelectedValueParser.ParseGridTrackList(
+            CssSelectedValueParser.FormatGridTrackList(parsed)),
+            Is.EqualTo(CssSelectedValueParser.FormatGridTrackList(parsed)));
+    }
+
+    [Test]
+    public void Justify_content_accepts_normal_and_keeps_normal_as_its_initial_value()
+    {
+        Assert.That(LayoutProperties.JustifyContent.InitialValue, Is.EqualTo(FlexJustifyContent.Normal));
+        Assert.That(CssSelectedValueParser.Parse("justify-content", "normal").Value, Is.EqualTo("normal"));
+        Assert.That(CssSelectedValueParser.Parse("justify-content", "n\\6f rmal").Value, Is.EqualTo("normal"));
+        Assert.That(CssSelectedValueParser.Parse("justify-content", "flex-start").Value, Is.EqualTo("flex-start"));
+    }
+
+    [Test]
+    public void Grid_dynamic_repeat_preserves_mode_and_track_definition()
+    {
+        var fill = CssSelectedValueParser.ParseGridTrackListValue("repeat(auto-fill, minmax(100px, 1fr))");
+        var fit = GridTrackList.AutoFit(100, 1);
+
+        Assert.That(fill.RepeatKind, Is.EqualTo(GridRepeatKind.AutoFill));
+        Assert.That(fill.Count, Is.EqualTo(1));
+        Assert.That(fill[0], Is.EqualTo(GridTrack.MinMaxFraction(100, 1)));
+        Assert.That(fill, Is.EqualTo(GridTrackList.AutoFill(100, 1)));
+        Assert.That(fill, Is.Not.EqualTo(fit));
+        Assert.That(fill.GetHashCode(), Is.EqualTo(GridTrackList.AutoFill(100, 1).GetHashCode()));
+        Assert.That(CssSelectedValueParser.FormatGridTrackList(fit), Is.EqualTo("repeat(auto-fit,minmax(100px,1fr))"));
+        Assert.That(CssSelectedValueParser.FormatGridTrackList(fill), Is.EqualTo("repeat(auto-fill,minmax(100px,1fr))"));
+        Assert.That(CssSelectedValueParser.ParseGridTrackList(
+            CssSelectedValueParser.FormatGridTrackList(fill)), Is.EqualTo(CssSelectedValueParser.FormatGridTrackList(fill)));
     }
 
     [TestCase("repeat(0, 5px)")]
-    [TestCase("repeat(2, 1fr)")]
     [TestCase("10px20px")]
+    [TestCase("minmax(-1px, 1fr)")]
+    [TestCase("minmax(1em, 1fr)")]
+    [TestCase("repeat(auto-fill, minmax(0, 1fr))")]
+    [TestCase("repeat(auto-fill, minmax(100px, 1fr) 20px)")]
+    [TestCase("repeat(auto-fit, minmax(100px, 1fr) 20px)")]
+    [TestCase("repeat(auto-fit, repeat(2, minmax(100px, 1fr)))")]
+    [TestCase("repeat(auto-fill, minmax(100px, 1fr)) 20px")]
+    [TestCase("repeat(auto-fit, minmax(100px, 2px))")]
+    [TestCase("repeat(auto-fit, minmax(100px, 1em))")]
     public void Grid_track_list_rejects_unsupported_repeat_or_track_syntax(string input) =>
         Assert.Throws<FormatException>(() => CssSelectedValueParser.ParseGridTrackList(input, allowRepeat: true));
 

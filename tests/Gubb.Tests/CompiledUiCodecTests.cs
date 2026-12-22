@@ -215,7 +215,7 @@ public sealed class CompiledUiCodecTests
 
     [TestCase(100, 2)] // Boolean marker
     [TestCase(124, 2)] // nullable-colour marker
-    [TestCase(132, 8)] // layout-length marker; 6 and 7 encode Em and Rem
+    [TestCase(132, 255)] // unknown layout-length marker
     public void Independent_typed_payload_fixture_rejects_invalid_markers(int offset, byte value)
     {
         var bytes = (byte[])TypedPayload.Clone(); bytes[offset] = value;

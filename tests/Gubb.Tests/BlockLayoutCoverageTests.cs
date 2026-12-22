@@ -1,3 +1,4 @@
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -10,6 +11,165 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class BlockLayoutCoverageTests
 {
+    [Test]
+    public void Calculated_width_uses_the_current_parent_width_without_relayouting_the_viewport()
+    {
+        var root = new UiRoot();
+        UiElement parent = Block(600, 100);
+        UiElement calculated = Block();
+        calculated.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: -48, percentage: 100));
+        calculated.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        calculated.LocalStyle.Set(LayoutProperties.PaddingLeft, 10d);
+        calculated.LocalStyle.Set(LayoutProperties.PaddingRight, 10d);
+        parent.AddChild(calculated);
+        root.AddChild(parent);
+
+        BlockLayoutResult first = Layout(root, 2200, 200);
+        Assert.That(Box(first, calculated).BorderBox.Width, Is.EqualTo(552));
+
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(1000));
+        BlockLayoutResult second = Layout(root, 2200, 200);
+        Assert.That(Box(second, calculated).BorderBox.Width, Is.EqualTo(952));
+
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(2000));
+        BlockLayoutResult third = Layout(root, 2200, 200);
+        Assert.That(Box(third, calculated).BorderBox.Width, Is.EqualTo(1952));
+    }
+
+    [Test]
+    public void Calculated_clamp_uses_its_parent_width_below_inside_and_above_the_limits()
+    {
+        var root = new UiRoot();
+        UiElement parent = Block(600, 100);
+        UiElement sidebar = Block();
+        sidebar.LocalStyle.Set(LayoutProperties.Width,
+            LayoutLength.Clamp(LayoutLength.Pixels(240), LayoutLength.Percentage(30), LayoutLength.Pixels(480)));
+        parent.AddChild(sidebar);
+        root.AddChild(parent);
+
+        Assert.That(Box(Layout(root, 2200, 200), sidebar).BorderBox.Width, Is.EqualTo(240));
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(1000));
+        Assert.That(Box(Layout(root, 2200, 200), sidebar).BorderBox.Width, Is.EqualTo(300));
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(2000));
+        Assert.That(Box(Layout(root, 2200, 200), sidebar).BorderBox.Width, Is.EqualTo(480));
+    }
+
+    [Test]
+    public void Percentage_calculations_need_a_width_for_intrinsic_rows_but_use_allocated_rows()
+    {
+        var allocatedRoot = new UiRoot();
+        UiElement allocatedRow = Flex(100, 40);
+        allocatedRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        UiElement allocatedChild = Block(height: 20);
+        allocatedChild.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 20, percentage: 50));
+        allocatedRow.AddChild(allocatedChild);
+        allocatedRoot.AddChild(allocatedRow);
+
+        BlockLayoutResult allocated = Layout(allocatedRoot, 100);
+        Assert.That(Box(allocated, allocatedChild).BorderBox.Width, Is.EqualTo(70));
+
+        var intrinsicRoot = new UiRoot();
+        UiElement outerColumn = Flex(240);
+        outerColumn.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        outerColumn.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+        UiElement fitContentColumn = Flex(240);
+        fitContentColumn.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        fitContentColumn.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.FlexStart);
+        fitContentColumn.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        UiElement intrinsicRow = Flex(240);
+        intrinsicRow.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        intrinsicRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        UiElement unresolvedChild = Block(height: 20);
+        unresolvedChild.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Calc(pixels: 20, percentage: 50));
+        intrinsicRow.AddChild(unresolvedChild);
+        fitContentColumn.AddChild(intrinsicRow);
+        outerColumn.AddChild(fitContentColumn);
+        intrinsicRoot.AddChild(outerColumn);
+
+        Assert.Throws<FlexRowLayoutException>(() => Layout(intrinsicRoot, 240));
+    }
+
+    [Test]
+    public void Aspect_ratio_sizes_the_auto_dimension_before_following_content()
+    {
+        var root = new UiRoot();
+        UiElement parent = Block(500);
+        UiElement derivedWidth = Block(height: 180);
+        derivedWidth.LocalStyle.Set(LayoutProperties.AspectRatio, 16d / 9d);
+        var media = new Image { Fit = ImageFit.Cover };
+        media.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
+        media.LocalStyle.Set(LayoutProperties.AspectRatio, 16d / 9d);
+        UiElement following = Block(100, 20);
+        parent.AddChild(derivedWidth);
+        parent.AddChild(media);
+        parent.AddChild(following);
+        root.AddChild(parent);
+
+        BlockLayoutResult first = Layout(root, 500);
+        Assert.That(Box(first, derivedWidth).BorderBox.Width, Is.EqualTo(320));
+        Assert.That(Box(first, derivedWidth).BorderBox.Height, Is.EqualTo(180));
+        Assert.That(Box(first, media).BorderBox.Height, Is.EqualTo(180));
+        Assert.That(Box(first, following).BorderBox.Y, Is.EqualTo(360));
+        Assert.That(media.Fit, Is.EqualTo(ImageFit.Cover));
+
+        media.Source = RasterImage.FromDecoded(new DecodedRasterImage(2, 1,
+            [255, 0, 0, 255, 0, 0, 255, 255]));
+        BlockLayoutResult withSource = Layout(root, 500);
+        Assert.That(Box(withSource, media).BorderBox.Height, Is.EqualTo(180));
+        Assert.That(Box(withSource, following).BorderBox.Y, Is.EqualTo(360));
+        Assert.That(media.Fit, Is.EqualTo(ImageFit.Cover));
+
+        media.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        BlockLayoutResult resized = Layout(root, 500);
+        Assert.That(Box(resized, media).BorderBox.Height, Is.EqualTo(90));
+        Assert.That(Box(resized, following).BorderBox.Y, Is.EqualTo(270));
+    }
+
+    [Test]
+    public void Aspect_ratio_preserves_explicit_height_and_applies_border_box_ratio_before_constraints()
+    {
+        var root = new UiRoot();
+        UiElement parent = Block(500);
+        UiElement explicitlySized = Block(320, 100);
+        explicitlySized.LocalStyle.Set(LayoutProperties.AspectRatio, 16d / 9d);
+        UiElement bordered = Block(320);
+        bordered.LocalStyle.Set(LayoutProperties.AspectRatio, 16d / 9d);
+        bordered.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        bordered.LocalStyle.Set(LayoutProperties.PaddingTop, 10d);
+        bordered.LocalStyle.Set(LayoutProperties.PaddingBottom, 10d);
+        UiElement constrainedHeight = Block(height: 180);
+        constrainedHeight.LocalStyle.Set(LayoutProperties.AspectRatio, 16d / 9d);
+        constrainedHeight.LocalStyle.Set(LayoutProperties.MaxHeight, LayoutLength.Pixels(90));
+        parent.AddChild(explicitlySized);
+        parent.AddChild(bordered);
+        parent.AddChild(constrainedHeight);
+        root.AddChild(parent);
+
+        BlockLayoutResult result = Layout(root, 500);
+
+        Assert.That(Box(result, explicitlySized).BorderBox.Height, Is.EqualTo(100));
+        Assert.That(Box(result, bordered).BorderBox.Height, Is.EqualTo(180));
+        Assert.That(Box(result, bordered).ContentBox.Height, Is.EqualTo(160));
+        Assert.That(Box(result, constrainedHeight).BorderBox, Is.EqualTo(new LogicalBounds(0, 280, 160, 90)));
+    }
+
+    [Test]
+    public void Aspect_ratio_contributes_to_natural_height_before_flex_allocation()
+    {
+        var root = new UiRoot();
+        UiElement column = Flex(320);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        UiElement preview = Block(320);
+        preview.LocalStyle.Set(LayoutProperties.AspectRatio, 16d / 9d);
+        column.AddChild(preview);
+        root.AddChild(column);
+
+        BlockLayoutResult result = Layout(root, 320);
+
+        Assert.That(Box(result, preview).BorderBox.Height, Is.EqualTo(180));
+        Assert.That(Box(result, column).BorderBox.Height, Is.EqualTo(180));
+    }
+
     [Test]
     public void Block_auto_margins_center_after_max_width_clamping()
     {
@@ -742,6 +902,33 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(wrappedResult, labels[3]).ContentBox.Y + sizes[3] * 0.7,
             Is.EqualTo(secondLineBaseline).Within(0.001));
         Assert.That(secondLineBaseline, Is.GreaterThan(firstLineBaseline));
+
+        LayoutBox firstSmallBefore = Box(wrappedResult, labels[0]);
+        LayoutBox firstLargeBefore = Box(wrappedResult, labels[1]);
+        sizes[2] = 20;
+        labels[2].LocalStyle.Set(StyleProperties.FontSize, sizes[2]);
+
+        BlockLayoutResult tallerSecondLine = Layout(wrappedRoot, 110, MeasureWithBaselines);
+        Assert.That(Box(tallerSecondLine, labels[0]).BorderBox, Is.EqualTo(firstSmallBefore.BorderBox));
+        Assert.That(Box(tallerSecondLine, labels[1]).BorderBox, Is.EqualTo(firstLargeBefore.BorderBox));
+
+        double tallerSecondLineBaseline = Box(tallerSecondLine, labels[2]).ContentBox.Y + sizes[2] * 0.7;
+        Assert.That(tallerSecondLineBaseline, Is.GreaterThan(secondLineBaseline));
+        Assert.That(Box(tallerSecondLine, labels[3]).ContentBox.Y + sizes[3] * 0.7,
+            Is.EqualTo(tallerSecondLineBaseline).Within(0.001));
+
+        double firstLineBottom = Math.Max(firstSmallBefore.BorderBox.Bottom, firstLargeBefore.BorderBox.Bottom);
+        double secondLineTop = Math.Min(Box(tallerSecondLine, labels[2]).BorderBox.Y,
+            Box(tallerSecondLine, labels[3]).BorderBox.Y);
+        Assert.That(secondLineTop, Is.GreaterThanOrEqualTo(firstLineBottom));
+
+        LogicalBounds lineContent = Box(tallerSecondLine, wrapped).ContentBox;
+        foreach (Label label in new[] { labels[2], labels[3] })
+        {
+            LogicalBounds content = Box(tallerSecondLine, label).ContentBox;
+            Assert.That(content.Y, Is.GreaterThanOrEqualTo(lineContent.Y));
+            Assert.That(content.Bottom, Is.LessThanOrEqualTo(lineContent.Bottom));
+        }
     }
 
     [Test]
@@ -854,10 +1041,25 @@ public sealed class BlockLayoutCoverageTests
         var percentage = Block();
         percentage.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(50));
         fields.AddChild(percentage);
+        var calculatedPercentage = Block();
+        calculatedPercentage.LocalStyle.Set(LayoutProperties.Height,
+            LayoutLength.Calc(pixels: -48, percentage: 50));
+        fields.AddChild(calculatedPercentage);
+        var calculatedBasis = Block();
+        calculatedBasis.LocalStyle.Set(LayoutProperties.FlexBasis,
+            LayoutLength.Calc(pixels: -10, percentage: 50));
+        fields.AddChild(calculatedBasis);
 
         var unresolved = Layout(root, 100);
         Assert.That(Box(unresolved, fields).BorderBox.Height, Is.EqualTo(20));
         Assert.That(Box(unresolved, percentage).BorderBox.Height, Is.Zero);
+        Assert.That(Box(unresolved, calculatedPercentage).BorderBox.Height, Is.Zero);
+        Assert.That(Box(unresolved, calculatedBasis).BorderBox.Height, Is.Zero);
+
+        calculatedBasis.LocalStyle.Set(LayoutProperties.MinHeight,
+            LayoutLength.Calc(pixels: -10, percentage: 50));
+        Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100));
+        calculatedBasis.LocalStyle.Clear(LayoutProperties.MinHeight);
 
         percentage.LocalStyle.Clear(LayoutProperties.Height);
         var recovered = Layout(root, 100);

@@ -21,7 +21,9 @@ public enum LayoutLengthKind
     /// <summary>A multiple of the element's computed font size.</summary>
     Em,
     /// <summary>A multiple of the root font size.</summary>
-    Rem
+    Rem,
+    /// <summary>A bounded expression containing more than one unresolved length unit.</summary>
+    Calculated
 }
 
 /// <summary>How an element is positioned in normal flow or relative to its containing block.</summary>
@@ -98,7 +100,9 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
 /// <summary>A layout length or intrinsic sizing keyword. Registered properties decide which units and values they accept.</summary>
     public readonly struct LayoutLength : IEquatable<LayoutLength>
 {
-    private LayoutLength(LayoutLengthKind kind, double value = 0) => (Kind, Value) = (kind, value);
+    private readonly LengthCalculation? _calculation;
+    private LayoutLength(LayoutLengthKind kind, double value = 0) => (Kind, Value, _calculation) = (kind, value, null);
+    private LayoutLength(LengthCalculation calculation) => (Kind, Value, _calculation) = (LayoutLengthKind.Calculated, 0, calculation);
     /// <summary>Gets the automatic size value.</summary>
     public static LayoutLength Auto { get; } = new(LayoutLengthKind.Auto);
     /// <summary>Gets the minimum-content intrinsic size.</summary>
@@ -123,6 +127,33 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
     /// <param name="value">A finite, non-negative multiplier.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is negative or non-finite.</exception>
     public static LayoutLength Rem(double value) => Numeric(LayoutLengthKind.Rem, value);
+
+    /// <summary>Creates a length expression from logical pixels, percentage points, em and rem coefficients.</summary>
+    /// <param name="pixels">The logical-pixel term; it may be negative when other units are present.</param>
+    /// <param name="percentage">The percentage term, where 100 represents the full containing size.</param>
+    /// <param name="em">The multiple of the element's computed font size.</param>
+    /// <param name="rem">The multiple of the root font size.</param>
+    /// <returns>A simple typed length when one unit remains, or a calculated length when units are mixed.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A coefficient is non-finite or the calculation exceeds its limits.</exception>
+    public static LayoutLength Calc(double pixels = 0, double percentage = 0, double em = 0, double rem = 0) =>
+        Linear(pixels, percentage, em, rem);
+
+    /// <summary>Uses the smaller of two numeric lengths after their units are resolved.</summary>
+    /// <exception cref="ArgumentException">Either value is not numeric.</exception>
+    public static LayoutLength Min(LayoutLength first, LayoutLength second) =>
+        Combine(LayoutLengthOperation.Min, [RequireCalculatedInput(first), RequireCalculatedInput(second)]);
+
+    /// <summary>Uses the larger of two numeric lengths after their units are resolved.</summary>
+    /// <exception cref="ArgumentException">Either value is not numeric.</exception>
+    public static LayoutLength Max(LayoutLength first, LayoutLength second) =>
+        Combine(LayoutLengthOperation.Max, [RequireCalculatedInput(first), RequireCalculatedInput(second)]);
+
+    /// <summary>Clamps a preferred numeric length between lower and upper lengths after resolving their units.</summary>
+    /// <exception cref="ArgumentException">A value is not numeric.</exception>
+    public static LayoutLength Clamp(LayoutLength minimum, LayoutLength preferred, LayoutLength maximum) =>
+        Combine(LayoutLengthOperation.Clamp,
+            [RequireCalculatedInput(minimum), RequireCalculatedInput(preferred), RequireCalculatedInput(maximum)]);
+
     private static LayoutLength Numeric(LayoutLengthKind kind, double value)
     {
         if (!double.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value), "A layout length must be finite and non-negative.");
@@ -134,6 +165,133 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
             throw new ArgumentOutOfRangeException(nameof(value), "A spacing length must use pixels, em or rem and be finite.");
         return new(kind, value);
     }
+
+    internal static LayoutLength Add(LayoutLength left, LayoutLength right, bool subtract)
+    {
+        left = RequireCalculatedInput(left);
+        right = RequireCalculatedInput(right);
+        if (TryGetLinear(left, out double lp, out double lpercent, out double lem, out double lrem) &&
+            TryGetLinear(right, out double rp, out double rpercent, out double rem, out double rr))
+        {
+            double sign = subtract ? -1 : 1;
+            return Linear(lp + sign * rp, lpercent + sign * rpercent, lem + sign * rem, lrem + sign * rr);
+        }
+        return Combine(subtract ? LayoutLengthOperation.Subtract : LayoutLengthOperation.Add, [left, right]);
+    }
+
+    internal static LayoutLength Scale(LayoutLength length, double factor)
+    {
+        length = RequireCalculatedInput(length);
+        if (!double.IsFinite(factor)) throw new ArgumentOutOfRangeException(nameof(factor));
+        if (TryGetLinear(length, out double pixels, out double percentage, out double em, out double rem))
+            return Linear(pixels * factor, percentage * factor, em * factor, rem * factor);
+        return Combine(LayoutLengthOperation.Scale, [length], factor);
+    }
+
+    internal static LayoutLength Minimum(IReadOnlyList<LayoutLength> values) =>
+        Combine(LayoutLengthOperation.Min, values.Select(RequireCalculatedInput).ToArray());
+
+    internal static LayoutLength Maximum(IReadOnlyList<LayoutLength> values) =>
+        Combine(LayoutLengthOperation.Max, values.Select(RequireCalculatedInput).ToArray());
+
+    internal static LayoutLength CalculatedValue(LayoutLengthOperation operation, IReadOnlyList<LayoutLength> values,
+        double scale = 0) => Combine(operation, values.Select(RequireCalculatedInput).ToArray(), scale);
+
+    internal static LayoutLength SignedTerm(LayoutLengthKind kind, double value)
+    {
+        if (!double.IsFinite(value) || kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+            throw new ArgumentOutOfRangeException(nameof(value), "A calculated length term must be a finite numeric length.");
+        return CalculatedLinear(kind == LayoutLengthKind.Pixels ? value : 0,
+            kind == LayoutLengthKind.Percentage ? value : 0,
+            kind == LayoutLengthKind.Em ? value : 0,
+            kind == LayoutLengthKind.Rem ? value : 0);
+    }
+
+    internal static LayoutLength CalculatedLinear(double pixels, double percentage, double em, double rem)
+    {
+        if (!double.IsFinite(pixels) || !double.IsFinite(percentage) || !double.IsFinite(em) || !double.IsFinite(rem))
+            throw new ArgumentOutOfRangeException(nameof(pixels), "Calculated length coefficients must be finite.");
+        return new LayoutLength(new LengthCalculation(LayoutLengthOperation.Linear, pixels, percentage, em, rem));
+    }
+
+    private static LayoutLength Linear(double pixels, double percentage, double em, double rem)
+    {
+        if (!double.IsFinite(pixels) || !double.IsFinite(percentage) || !double.IsFinite(em) || !double.IsFinite(rem))
+            throw new ArgumentOutOfRangeException(nameof(pixels), "Calculated length coefficients must be finite.");
+
+        int units = (pixels != 0 ? 1 : 0) + (percentage != 0 ? 1 : 0) + (em != 0 ? 1 : 0) + (rem != 0 ? 1 : 0);
+        if (units <= 1)
+        {
+            if (pixels != 0 || units == 0) return Pixels(pixels);
+            if (percentage != 0) return Percentage(percentage);
+            if (em != 0) return Em(em);
+            return Rem(rem);
+        }
+
+        return new LayoutLength(new LengthCalculation(LayoutLengthOperation.Linear,
+            pixels, percentage, em, rem));
+    }
+
+    private static LayoutLength Combine(LayoutLengthOperation operation, IReadOnlyList<LayoutLength> values,
+        double scale = 0)
+    {
+        int expected = operation == LayoutLengthOperation.Clamp ? 3 : operation == LayoutLengthOperation.Scale ? 1 : -1;
+        if (expected >= 0 && values.Count != expected || operation is LayoutLengthOperation.Min or LayoutLengthOperation.Max && values.Count < 2)
+            throw new ArgumentException("A calculated length operation has the wrong number of values.", nameof(values));
+
+        var calculation = new LengthCalculation(operation, scale: scale, values: values);
+        if (calculation.NodeCount > LengthCalculation.MaximumNodes || calculation.Depth > LengthCalculation.MaximumDepth)
+            throw new ArgumentOutOfRangeException(nameof(values), "A calculated length exceeds its expression limits.");
+        return new LayoutLength(calculation);
+    }
+
+    private static LayoutLength RequireCalculatedInput(LayoutLength value)
+    {
+        if (value.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or
+            LayoutLengthKind.Rem or LayoutLengthKind.Calculated))
+            throw new ArgumentException("Calculated lengths accept only numeric lengths.", nameof(value));
+        return value;
+    }
+
+    private static bool TryGetLinear(LayoutLength value, out double pixels, out double percentage, out double em, out double rem)
+    {
+        pixels = percentage = em = rem = 0;
+        if (value.Kind == LayoutLengthKind.Calculated && value._calculation is { Operation: LayoutLengthOperation.Linear } calculation)
+        {
+            pixels = calculation.Pixels;
+            percentage = calculation.Percentage;
+            em = calculation.Em;
+            rem = calculation.Rem;
+            return true;
+        }
+        switch (value.Kind)
+        {
+            case LayoutLengthKind.Pixels: pixels = value.Value; return true;
+            case LayoutLengthKind.Percentage: percentage = value.Value; return true;
+            case LayoutLengthKind.Em: em = value.Value; return true;
+            case LayoutLengthKind.Rem: rem = value.Value; return true;
+            default: return false;
+        }
+    }
+
+    internal LengthCalculation? Calculation => _calculation;
+    internal bool IsValidCalculated => Kind != LayoutLengthKind.Calculated ||
+        _calculation is { NodeCount: <= LengthCalculation.MaximumNodes, Depth: <= LengthCalculation.MaximumDepth };
+    internal bool HasPercentageTerm => Kind == LayoutLengthKind.Percentage || _calculation?.HasPercentageTerm == true;
+
+    internal double? ResolveCalculated(double? percentageBasis, double fontSize, double rootFontSize)
+    {
+        if (Kind != LayoutLengthKind.Calculated || _calculation is null)
+            return Kind switch
+            {
+                LayoutLengthKind.Pixels => Value,
+                LayoutLengthKind.Percentage => percentageBasis * Value / 100,
+                LayoutLengthKind.Em => fontSize * Value,
+                LayoutLengthKind.Rem => rootFontSize * Value,
+                _ => throw new InvalidOperationException("The value is not a numeric layout length.")
+            };
+        return _calculation.Resolve(percentageBasis, fontSize, rootFontSize);
+    }
     /// <summary>Gets the unit or intrinsic sizing keyword.</summary>
     public LayoutLengthKind Kind { get; }
     /// <summary>Gets whether this length uses <see cref="LayoutLengthKind.Auto"/>.</summary>
@@ -141,15 +299,99 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
     /// <summary>Gets the numeric value; it is zero for keyword values and may be negative for a margin spacing declaration.</summary>
     public double Value { get; }
     /// <summary>Compares both the kind and numeric value.</summary>
-    public bool Equals(LayoutLength other) => Kind == other.Kind && Value.Equals(other.Value);
+    public bool Equals(LayoutLength other) => Kind == other.Kind &&
+        (Kind == LayoutLengthKind.Calculated ? Equals(_calculation, other._calculation) : Value.Equals(other.Value));
     /// <summary>Compares this length with another object.</summary>
     public override bool Equals(object? obj) => obj is LayoutLength other && Equals(other);
     /// <summary>Returns a hash code based on the kind and value.</summary>
-    public override int GetHashCode() => HashCode.Combine(Kind, Value);
+    public override int GetHashCode() => Kind == LayoutLengthKind.Calculated
+        ? HashCode.Combine(Kind, _calculation) : HashCode.Combine(Kind, Value);
     /// <summary>Tests two lengths for equality.</summary>
     public static bool operator ==(LayoutLength left, LayoutLength right) => left.Equals(right);
     /// <summary>Tests two lengths for inequality.</summary>
     public static bool operator !=(LayoutLength left, LayoutLength right) => !left.Equals(right);
+}
+
+internal enum LayoutLengthOperation : byte { Linear, Add, Subtract, Scale, Min, Max, Clamp }
+
+internal sealed class LengthCalculation : IEquatable<LengthCalculation>
+{
+    internal const int MaximumNodes = 256;
+    internal const int MaximumDepth = 32;
+    private readonly LayoutLength[] _values;
+
+    internal LayoutLengthOperation Operation { get; }
+    internal double Pixels { get; }
+    internal double Percentage { get; }
+    internal double Em { get; }
+    internal double Rem { get; }
+    internal double Scale { get; }
+    internal IReadOnlyList<LayoutLength> Values => _values;
+    internal bool HasPercentageTerm => Operation == LayoutLengthOperation.Linear
+        ? Percentage != 0
+        : _values.Any(value => value.HasPercentageTerm);
+    internal int NodeCount => 1 + _values.Sum(value => value.Calculation?.NodeCount ?? 1);
+    internal int Depth => 1 + _values.Select(value => value.Calculation?.Depth ?? 0).DefaultIfEmpty().Max();
+
+    internal LengthCalculation(LayoutLengthOperation operation, double pixels = 0, double percentage = 0,
+        double em = 0, double rem = 0, double scale = 0, IReadOnlyList<LayoutLength>? values = null)
+    {
+        Operation = operation;
+        Pixels = pixels;
+        Percentage = percentage;
+        Em = em;
+        Rem = rem;
+        Scale = scale;
+        _values = values?.ToArray() ?? [];
+        if (_values.Length > MaximumNodes || !double.IsFinite(pixels) || !double.IsFinite(percentage) ||
+            !double.IsFinite(em) || !double.IsFinite(rem) || !double.IsFinite(scale))
+            throw new ArgumentOutOfRangeException(nameof(values), "Calculated length data must be finite and bounded.");
+    }
+
+    internal double? Resolve(double? percentageBasis, double fontSize, double rootFontSize)
+    {
+        double? Resolve(LayoutLength length) => length.ResolveCalculated(percentageBasis, fontSize, rootFontSize);
+        return Operation switch
+        {
+            LayoutLengthOperation.Linear => Pixels + (Percentage == 0 ? 0 : percentageBasis * Percentage / 100) + fontSize * Em + rootFontSize * Rem,
+            LayoutLengthOperation.Add => Resolve(_values[0]) + Resolve(_values[1]),
+            LayoutLengthOperation.Subtract => Resolve(_values[0]) - Resolve(_values[1]),
+            LayoutLengthOperation.Scale => Resolve(_values[0]) * Scale,
+            LayoutLengthOperation.Min => ResolveExtremum(Resolve, minimum: true),
+            LayoutLengthOperation.Max => ResolveExtremum(Resolve, minimum: false),
+            LayoutLengthOperation.Clamp => ResolveClamp(Resolve),
+            _ => throw new InvalidOperationException("Unknown calculated length operation.")
+        };
+
+        double? ResolveExtremum(Func<LayoutLength, double?> resolve, bool minimum)
+        {
+            double?[] values = _values.Select(resolve).ToArray();
+            if (values.Any(value => !value.HasValue)) return null;
+            return minimum ? values.Min(value => value!.Value) : values.Max(value => value!.Value);
+        }
+
+        double? ResolveClamp(Func<LayoutLength, double?> resolve)
+        {
+            double? minimum = resolve(_values[0]);
+            double? preferred = resolve(_values[1]);
+            double? maximum = resolve(_values[2]);
+            if (minimum is null || preferred is null || maximum is null) return null;
+            return Math.Max(minimum.Value, Math.Min(preferred.Value, maximum.Value));
+        }
+    }
+
+
+    public bool Equals(LengthCalculation? other) => other is not null && Operation == other.Operation &&
+        Pixels.Equals(other.Pixels) && Percentage.Equals(other.Percentage) && Em.Equals(other.Em) && Rem.Equals(other.Rem) &&
+        Scale.Equals(other.Scale) && _values.SequenceEqual(other._values);
+    public override bool Equals(object? obj) => obj is LengthCalculation other && Equals(other);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Operation); hash.Add(Pixels); hash.Add(Percentage); hash.Add(Em); hash.Add(Rem); hash.Add(Scale);
+        foreach (LayoutLength value in _values) hash.Add(value);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>The display mode used to place an element and lay out its children.</summary>
@@ -269,7 +511,9 @@ public enum FlexJustifyContent
     /// <summary>Put equal space around each item.</summary>
     SpaceAround,
     /// <summary>Put equal space between items and at both ends.</summary>
-    SpaceEvenly
+    SpaceEvenly,
+    /// <summary>Use the layout mode's ordinary distribution.</summary>
+    Normal
 }
 
 /// <summary>Distribution of flex lines along the cross axis.</summary>
@@ -407,17 +651,30 @@ public enum GridTrackKind
     /// <summary>A fixed width in logical pixels.</summary>
     Pixels,
     /// <summary>A flexible fraction with a zero minimum.</summary>
-    ZeroMinFraction
+    ZeroMinFraction,
+    /// <summary>Size the track to the largest contribution from its contents.</summary>
+    MaxContent,
+    /// <summary>Size the track to the smallest contribution from its contents.</summary>
+    MinContent,
+    /// <summary>Size the track from its contents, subject to available space.</summary>
+    Auto,
+    /// <summary>A fractional track with its automatic content minimum.</summary>
+    Fraction,
+    /// <summary>A fractional track with an explicit pixel minimum.</summary>
+    MinMaxFraction
 }
 
-/// <summary>One grid column track, expressed as a fixed logical-pixel width or a fractional weight.</summary>
+/// <summary>One grid column track, expressed as a fixed width, fraction, explicit minimum with a fraction, or content sizing keyword.</summary>
 public readonly struct GridTrack : IEquatable<GridTrack>
 {
-    private GridTrack(GridTrackKind kind, double value) => (Kind, Value) = (kind, value);
+    private GridTrack(GridTrackKind kind, double value, double minimumPixels = 0) =>
+        (Kind, Value, MinimumPixels) = (kind, value, minimumPixels);
     /// <summary>Gets the grid track unit.</summary>
     public GridTrackKind Kind { get; }
     /// <summary>Gets the pixel amount or fractional weight.</summary>
     public double Value { get; }
+    /// <summary>Gets the explicit pixel minimum for a <see cref="GridTrackKind.MinMaxFraction"/> track.</summary>
+    public double MinimumPixels { get; }
     /// <summary>Creates a fixed track width in logical pixels.</summary>
     /// <param name="value">A finite, non-negative width.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is negative or non-finite.</exception>
@@ -426,29 +683,62 @@ public readonly struct GridTrack : IEquatable<GridTrack>
     /// <param name="value">A finite, non-negative weight. Zero receives no fractional share.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is negative or non-finite.</exception>
     public static GridTrack ZeroMinFraction(double value) => Create(GridTrackKind.ZeroMinFraction, value);
+    /// <summary>Creates a fractional track with its automatic content minimum.</summary>
+    public static GridTrack Fraction(double weight) => Create(GridTrackKind.Fraction, weight);
+    /// <summary>Creates a fractional track with an explicit pixel minimum.</summary>
+    public static GridTrack MinMaxFraction(double minimumPixels, double weight)
+    {
+        Validate(minimumPixels, nameof(minimumPixels));
+        Validate(weight, nameof(weight));
+        return minimumPixels == 0
+            ? ZeroMinFraction(weight)
+            : new(GridTrackKind.MinMaxFraction, weight, minimumPixels);
+    }
+    /// <summary>Creates a track sized to the largest contribution from its contents.</summary>
+    public static GridTrack MaxContent { get; } = new(GridTrackKind.MaxContent, 0);
+    /// <summary>Creates a track sized to the smallest contribution from its contents.</summary>
+    public static GridTrack MinContent { get; } = new(GridTrackKind.MinContent, 0);
+    /// <summary>Creates a track sized from its contents, subject to available space.</summary>
+    public static GridTrack Auto { get; } = new(GridTrackKind.Auto, 0);
     private static GridTrack Create(GridTrackKind kind, double value)
     {
-        if (!double.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value), "A grid track value must be finite and non-negative.");
+        Validate(value, nameof(value));
         return new(kind, value);
     }
+    private static void Validate(double value, string parameterName)
+    {
+        if (!double.IsFinite(value) || value < 0)
+            throw new ArgumentOutOfRangeException(parameterName, "A grid track value must be finite and non-negative.");
+    }
     /// <summary>Compares track kind and value.</summary>
-    public bool Equals(GridTrack other) => Kind == other.Kind && Value.Equals(other.Value);
+    public bool Equals(GridTrack other) => Kind == other.Kind && Value.Equals(other.Value) && MinimumPixels.Equals(other.MinimumPixels);
     /// <summary>Compares this track with another object.</summary>
     public override bool Equals(object? obj) => obj is GridTrack other && Equals(other);
     /// <summary>Returns a hash code based on the kind and value.</summary>
-    public override int GetHashCode() => HashCode.Combine(Kind, Value);
+    public override int GetHashCode() => HashCode.Combine(Kind, Value, MinimumPixels);
     /// <summary>Tests two tracks for equality.</summary>
     public static bool operator ==(GridTrack left, GridTrack right) => left.Equals(right);
     /// <summary>Tests two tracks for inequality.</summary>
     public static bool operator !=(GridTrack left, GridTrack right) => !left.Equals(right);
 }
 
-/// <summary>An immutable ordered list of grid column tracks.</summary>
-    public sealed class GridTrackList : IReadOnlyList<GridTrack>, IEquatable<GridTrackList>
+/// <summary>The repeat mode applied to a grid track list.</summary>
+public enum GridRepeatKind
+{
+    /// <summary>The list contains fixed track definitions.</summary>
+    None,
+    /// <summary>Repeat a track as many times as fit, retaining empty tracks.</summary>
+    AutoFill,
+    /// <summary>Repeat a track as many times as fit, collapsing empty tracks.</summary>
+    AutoFit
+}
+
+/// <summary>An immutable ordered list of grid column track definitions, optionally repeated with auto-fill or auto-fit.</summary>
+public sealed class GridTrackList : IReadOnlyList<GridTrack>, IEquatable<GridTrackList>
 {
     private readonly GridTrack[] _tracks;
     /// <summary>Gets an empty track list.</summary>
-    public static GridTrackList None { get; } = new(Array.Empty<GridTrack>(), copy: false);
+    public static GridTrackList None { get; } = new(Array.Empty<GridTrack>(), GridRepeatKind.None);
 
     /// <summary>Copies the supplied grid tracks.</summary>
     /// <param name="tracks">Tracks in column order.</param>
@@ -457,9 +747,26 @@ public readonly struct GridTrack : IEquatable<GridTrack>
     {
         ArgumentNullException.ThrowIfNull(tracks);
         _tracks = (GridTrack[])tracks.Clone();
+        RepeatKind = GridRepeatKind.None;
     }
-    private GridTrackList(GridTrack[] tracks, bool copy) => _tracks = copy ? (GridTrack[])tracks.Clone() : tracks;
-    /// <summary>Gets the number of tracks.</summary>
+    private GridTrackList(GridTrack[] tracks, GridRepeatKind repeatKind)
+    {
+        _tracks = tracks;
+        RepeatKind = repeatKind;
+    }
+    /// <summary>Gets the repeat mode for this list.</summary>
+    public GridRepeatKind RepeatKind { get; }
+    /// <summary>Creates a dynamically repeated track with its positive pixel minimum.</summary>
+    public static GridTrackList AutoFill(double minimumPixels, double weight) => CreateRepeat(GridRepeatKind.AutoFill, minimumPixels, weight);
+    /// <summary>Creates dynamically repeated tracks whose empty columns collapse.</summary>
+    public static GridTrackList AutoFit(double minimumPixels, double weight) => CreateRepeat(GridRepeatKind.AutoFit, minimumPixels, weight);
+    private static GridTrackList CreateRepeat(GridRepeatKind repeatKind, double minimumPixels, double weight)
+    {
+        if (!double.IsFinite(minimumPixels) || minimumPixels <= 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumPixels), "A repeated grid track minimum must be finite and positive.");
+        return new([GridTrack.MinMaxFraction(minimumPixels, weight)], repeatKind);
+    }
+    /// <summary>Gets the number of authored track definitions.</summary>
     public int Count => _tracks.Length;
     /// <summary>Gets the track at the zero-based column index.</summary>
     /// <param name="index">The zero-based track index.</param>
@@ -467,14 +774,15 @@ public readonly struct GridTrack : IEquatable<GridTrack>
     /// <summary>Enumerates tracks in column order.</summary>
     public IEnumerator<GridTrack> GetEnumerator() => ((IEnumerable<GridTrack>)_tracks).GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-    /// <summary>Compares track sequences in order.</summary>
-    public bool Equals(GridTrackList? other) => other is not null && this.SequenceEqual(other);
+    /// <summary>Compares repeat mode and track definitions in order.</summary>
+    public bool Equals(GridTrackList? other) => other is not null && RepeatKind == other.RepeatKind && this.SequenceEqual(other);
     /// <summary>Compares this list with another object.</summary>
     public override bool Equals(object? obj) => obj is GridTrackList other && Equals(other);
-    /// <summary>Returns a hash code derived from the ordered track sequence.</summary>
+    /// <summary>Returns a hash code derived from repeat mode and the ordered track sequence.</summary>
     public override int GetHashCode()
     {
         var hash = new HashCode();
+        hash.Add(RepeatKind);
         foreach (var track in this) hash.Add(track);
         return hash.ToHashCode();
     }
@@ -589,7 +897,7 @@ public static class LayoutProperties
     /// <summary>Overrides cross-axis alignment for one flex item.</summary>
     public static StyleProperty<FlexAlignSelf> AlignSelf { get; } = Choice("align-self", FlexAlignSelf.Auto);
     /// <summary>Distributes flex items along the main axis.</summary>
-    public static StyleProperty<FlexJustifyContent> JustifyContent { get; } = Choice("justify-content", FlexJustifyContent.FlexStart);
+    public static StyleProperty<FlexJustifyContent> JustifyContent { get; } = Choice("justify-content", FlexJustifyContent.Normal);
     /// <summary>Distributes flex lines along the cross axis when wrapping is enabled.</summary>
     public static StyleProperty<FlexAlignContent> AlignContent { get; } = Choice("align-content", FlexAlignContent.Stretch);
     /// <summary>The legacy scalar gap declaration, which contributes to both axes.</summary>
@@ -622,6 +930,9 @@ public static class LayoutProperties
     public static StyleProperty<LayoutLength> MaxWidth { get; } = Length("max-width", LayoutLength.None, true, false, true);
     /// <summary>Sets the maximum height using a logical length, percentage or <see cref="LayoutLength.None"/>.</summary>
     public static StyleProperty<LayoutLength> MaxHeight { get; } = Length("max-height", LayoutLength.None, false, false, true);
+    /// <summary>Sets a preferred width-to-height ratio for an automatically sized dimension; null means auto.</summary>
+    public static StyleProperty<double?> AspectRatio { get; } = new("aspect-ratio", null, false, StyleEffect.Layout,
+        value => value is null || double.IsFinite(value.Value) && value.Value > 0);
     /// <summary>Sets left padding in non-negative logical pixels, increasing the space between content and border.</summary>
     /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
     public static StyleProperty<double> PaddingLeft { get; } = Number("padding-left");
@@ -688,6 +999,8 @@ public static class LayoutProperties
     {
         if (!IsSpacingProperty(property)) return false;
         if (value.Kind == LayoutLengthKind.Auto) return IsMarginProperty(property);
+        if (value.Kind == LayoutLengthKind.Calculated)
+            return value.IsValidCalculated && !value.HasPercentageTerm;
         if (value.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) || !double.IsFinite(value.Value))
             return false;
         return IsMarginProperty(property) || value.Value >= 0;
@@ -700,6 +1013,7 @@ public static class LayoutProperties
         value => value.Kind == LayoutLengthKind.Auto || value.Kind == LayoutLengthKind.Pixels &&
             double.IsFinite(value.Value) && value.Value >= 0);
     private static bool IsNonNegativeNumericLength(LayoutLength value) =>
+        value.Kind == LayoutLengthKind.Calculated && value.IsValidCalculated ||
         value.Kind is (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem) &&
         double.IsFinite(value.Value) && value.Value >= 0;
     private static StyleProperty<LayoutInset> Inset(string name) => new(name, LayoutInset.Auto, false, StyleEffect.Layout, value => Enum.IsDefined(value.Kind) && double.IsFinite(value.Value));

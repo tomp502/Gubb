@@ -3,7 +3,7 @@
   #app { --notification-order: 0; padding: 18px; background-color: #111a26; color: #dce6f4; font-family: "Noto Sans"; font-size: 14px; }
   #heading { height: 30px; margin-bottom: 6px; color: #ffbf40; font-size: 22px; }
   #instructions { margin-bottom: 14px; color: #9fb2cc; font-size: 13px; }
-  #cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  #cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
   .card { order: 0; min-width: 0px; min-height: 156px; padding: 14px; background-color: #202d3d; }
   #notifications { order: var(--notification-order); }
   .card-title { height: 24px; margin-bottom: 7px; color: #70d6ff; font-size: 17px; }

@@ -615,6 +615,85 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Designer_writer_preserves_typed_spacing_units_and_auto_margin()
+    {
+        const string source = "<div id=\"target\" style=\"margin-left: auto; margin-top: -1.5em; padding: 1rem\"></div>";
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(source, "spacing.html");
+        string saved = Program.HtmlSourceWriter.Write(initial);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(saved, "spacing.html");
+        CompiledStyleValue[] declarations = reopened.Nodes.Single(node => node.Id == "target").InlineStyle.ToArray();
+
+        CompiledStyleValue autoMargin = declarations.Single(value => value.Key == "margin-left");
+        Assert.That(autoMargin.DeclarationKind, Is.EqualTo(CompiledStyleDeclarationKind.TypedSpacing));
+        Assert.That(autoMargin.Value.Value, Is.EqualTo(LayoutLength.Auto));
+
+        CompiledStyleValue negativeEm = declarations.Single(value => value.Key == "margin-top");
+        Assert.That(negativeEm.DeclarationKind, Is.EqualTo(CompiledStyleDeclarationKind.TypedSpacing));
+        Assert.That(negativeEm.Value.Value, Is.EqualTo(LayoutLength.Spacing(LayoutLengthKind.Em, -1.5)));
+
+        foreach (string side in new[] { "top", "right", "bottom", "left" })
+        {
+            CompiledStyleValue padding = declarations.Single(value => value.Key == $"padding-{side}");
+            Assert.That(padding.DeclarationKind, Is.EqualTo(CompiledStyleDeclarationKind.TypedSpacing));
+            Assert.That(padding.Value.Value, Is.EqualTo(LayoutLength.Rem(1)));
+        }
+    }
+
+    [Test]
+    public void Designer_writer_preserves_calculated_width_and_aspect_ratio_in_loaded_layout()
+    {
+        const string source = """
+            <div id="form">
+              <div id="target" style="width: clamp(-8px, 100% - 48px, 480px); aspect-ratio: 16 / 9"></div>
+              <div id="following" style="height: 12px"></div>
+            </div>
+            """;
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(source, "calculated-ratio.html");
+        CompiledStyleValue originalWidthDeclaration = initial.Nodes.Single(node => node.Id == "target")
+            .InlineStyle.Single(value => value.Key == "width");
+        LayoutLength originalWidth = (LayoutLength)originalWidthDeclaration.Value.Value!;
+        Assert.That(originalWidth.Kind, Is.EqualTo(LayoutLengthKind.Calculated));
+
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, initial);
+        encoded.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(encoded);
+
+        CompiledStyleValue decodedWidth = decoded.Nodes.Single(node => node.Id == "target")
+            .InlineStyle.Single(value => value.Key == "width");
+        Assert.That(decodedWidth.Value.Value, Is.EqualTo(originalWidth));
+
+        string saved = Program.HtmlSourceWriter.Write(decoded);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(saved, "calculated-ratio.html");
+        CompiledStyleValue reopenedWidth = reopened.Nodes.Single(node => node.Id == "target")
+            .InlineStyle.Single(value => value.Key == "width");
+        Assert.That(reopenedWidth.Value.Value, Is.EqualTo(originalWidth));
+        Assert.That(reopened.Nodes.Single(node => node.Id == "target").InlineStyle
+            .Single(value => value.Key == "aspect-ratio").Value.Value, Is.Not.Null);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+        using var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+
+        AssertLayout(500, 452, 254.25);
+        AssertLayout(600, 480, 270);
+
+        void AssertLayout(double viewportWidth, double expectedWidth, double expectedHeight)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, viewportWidth, 400));
+            UiElement target = prepared.Instance.Find<UiElement>("target")!;
+            UiElement following = prepared.Instance.Find<UiElement>("following")!;
+            Assert.That(root.TryGetLayoutBounds(target, out LayoutBox targetBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(following, out LayoutBox followingBox), Is.True);
+            Assert.That(targetBox.BorderBox.Width, Is.EqualTo(expectedWidth).Within(0.001));
+            Assert.That(targetBox.BorderBox.Height, Is.EqualTo(expectedHeight).Within(0.001));
+            Assert.That(followingBox.BorderBox.Y, Is.EqualTo(targetBox.BorderBox.Bottom).Within(0.001));
+        }
+    }
+
+    [Test]
     public void Designer_image_fit_save_and_clear_keep_the_relative_png_bytes()
     {
         using var directory = new TemporaryDirectory();

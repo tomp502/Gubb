@@ -1782,7 +1782,7 @@ public sealed class CompiledUiRegistry
         registry.RegisterStyleProperty("vertical-align", LayoutProperties.VerticalAlign, CompiledValueKind.String,
             static v => (string)v.Value! switch { "baseline" => TableVerticalAlign.Baseline, "top" => TableVerticalAlign.Top, "middle" => TableVerticalAlign.Middle, "bottom" => TableVerticalAlign.Bottom, _ => throw new InvalidDataException("The vertical-align value is unsupported.") });
         registry.RegisterStyleProperty("grid-template-columns", LayoutProperties.GridTemplateColumns, CompiledValueKind.String,
-            static v => new GridTrackList(ParseGridTrackList((string)v.Value!)));
+            static v => CssSelectedValueParser.ParseGridTrackListValue((string)v.Value!));
         registry.RegisterStyleProperty("grid-column-start", LayoutProperties.GridColumnStart, CompiledValueKind.String,
             static v => ParseGridPlacement((string)v.Value!, allowSpan: false));
         registry.RegisterStyleProperty("grid-column-end", LayoutProperties.GridColumnEnd, CompiledValueKind.String,
@@ -1879,6 +1879,8 @@ public sealed class CompiledUiRegistry
             static v => (LayoutLength)v.Value!);
         registry.RegisterStyleProperty("max-height", LayoutProperties.MaxHeight, CompiledValueKind.LayoutLength,
             static v => (LayoutLength)v.Value!);
+        registry.RegisterStyleProperty("aspect-ratio", LayoutProperties.AspectRatio, CompiledValueKind.String,
+            static v => ParseAspectRatio((string)v.Value!));
         registry.RegisterStyleProperty("flex-direction", LayoutProperties.Direction, CompiledValueKind.String,
             static v => (string)v.Value! switch
             {
@@ -1898,6 +1900,7 @@ public sealed class CompiledUiRegistry
         registry.RegisterStyleProperty("justify-content", LayoutProperties.JustifyContent, CompiledValueKind.String,
             static v => (string)v.Value! switch
             {
+                "normal" => FlexJustifyContent.Normal,
                 "flex-start" => FlexJustifyContent.FlexStart,
                 "flex-end" => FlexJustifyContent.FlexEnd,
                 "center" => FlexJustifyContent.Center,
@@ -1963,21 +1966,22 @@ public sealed class CompiledUiRegistry
         catch (FormatException error) { throw new InvalidDataException("The inset value is unsupported.", error); }
     }
 
+    private static double? ParseAspectRatio(string value)
+    {
+        try
+        {
+            string parsed = (string)CssSelectedValueParser.Parse("aspect-ratio", value).Value!;
+            return parsed == "auto" ? null : double.Parse(parsed, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (FormatException error) { throw new InvalidDataException("The aspect ratio is unsupported.", error); }
+    }
+
     private static int? ParseZIndexValue(string value)
     {
         string canonical;
         try { canonical = CssSelectedValueParser.ParseZIndex(value); }
         catch (FormatException error) { throw new InvalidDataException("The z-index value is unsupported.", error); }
         return canonical == "auto" ? null : int.Parse(canonical, System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    private static GridTrack[] ParseGridTrackList(string value)
-    {
-        string normalized = CssSelectedValueParser.ParseGridTrackList(value);
-        if (normalized == "none") return Array.Empty<GridTrack>();
-        return normalized.Split(' ').Select(track => track.StartsWith("minmax(0,", StringComparison.Ordinal)
-            ? GridTrack.ZeroMinFraction(CssSelectedValueParser.Number(track[9..^3] + "fr", "fr"))
-            : GridTrack.Pixels(CssSelectedValueParser.Number(track, "px"))).ToArray();
     }
 
     private static GridPlacement ParseGridPlacement(string value, bool allowSpan)

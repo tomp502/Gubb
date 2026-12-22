@@ -1,4 +1,6 @@
 using Gubb.Compilation;
+using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Html;
 using Gubb.Layout;
 using Gubb.Styling;
@@ -96,6 +98,146 @@ internal sealed class SpacingValueResolutionTests
     }
 
     [Test]
+    public void Compiled_em_and_rem_spacing_moves_wrapped_action_hits_and_recovers()
+    {
+        const string source = """
+            <style>
+              :root { font-size: 20px; }
+              #actions {
+                display: flex;
+                flex-wrap: wrap;
+                width: 130px;
+                box-sizing: content-box;
+                padding: 1em;
+                column-gap: 1em;
+                row-gap: 1rem;
+                font-size: 10px;
+              }
+              #leading, #trailing {
+                width: 60px;
+                height: 24px;
+                flex-shrink: 0;
+                display: block;
+              }
+              #trailing { margin-left: auto; }
+            </style>
+            <div id="actions"><button id="leading">Back</button><button id="trailing">Next</button></div>
+            """;
+
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "spacing-actions.html");
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+
+        UiElement actions = prepared.Instance.Find<UiElement>("actions")!;
+        var leading = prepared.Instance.Find<Button>("leading")!;
+        var trailing = prepared.Instance.Find<Button>("trailing")!;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
+        var viewport = new LogicalBounds(0, 0, 220, 140);
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(leading, out LogicalBounds initialLeading, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(trailing, out LogicalBounds initialTrailing, out _), Is.True);
+        Assert.That((initialLeading.X, initialLeading.Y, initialTrailing.X, initialTrailing.Y),
+            Is.EqualTo((10d, 10d, 80d, 10d)));
+        AssertHitIs(coordinator, trailing, initialTrailing.X + 30, initialTrailing.Y + 12);
+
+        actions.LocalStyle.Set(StyleProperties.FontSize, 11d);
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(leading, out LogicalBounds wrappedLeading, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(trailing, out LogicalBounds wrappedTrailing, out _), Is.True);
+        Assert.That((wrappedLeading.X, wrappedLeading.Y, wrappedTrailing.X, wrappedTrailing.Y),
+            Is.EqualTo((11d, 11d, 81d, 55d)));
+        _ = coordinator.TryGetActualElementHitPlacement(initialTrailing.X + 30, initialTrailing.Y + 12,
+            out UiElement? oldHit, out _, out _, out _, completedLayoutOnly: true);
+        Assert.That(oldHit, Is.Not.SameAs(trailing));
+        AssertHitIs(coordinator, trailing, wrappedTrailing.X + 30, wrappedTrailing.Y + 12);
+
+        root.LocalStyle.Set(StyleProperties.FontSize, 30d);
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(leading, out LogicalBounds rootChangedLeading, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(trailing, out LogicalBounds rootChangedTrailing, out _), Is.True);
+        Assert.That((rootChangedLeading.X, rootChangedLeading.Y), Is.EqualTo((wrappedLeading.X, wrappedLeading.Y)));
+        Assert.That((rootChangedTrailing.X, rootChangedTrailing.Y), Is.EqualTo((wrappedTrailing.X, 65d)));
+        _ = coordinator.TryGetActualElementHitPlacement(wrappedTrailing.X + 30, wrappedTrailing.Y + 4,
+            out UiElement? movedOldHit, out _, out _, out _, completedLayoutOnly: true);
+        Assert.That(movedOldHit, Is.Not.SameAs(trailing));
+        AssertHitIs(coordinator, trailing, rootChangedTrailing.X + 30, rootChangedTrailing.Y + 12);
+
+        root.LocalStyle.Clear(StyleProperties.FontSize);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(trailing, out LogicalBounds rootRecoveredTrailing, out _), Is.True);
+        Assert.That(rootRecoveredTrailing, Is.EqualTo(wrappedTrailing));
+
+        actions.LocalStyle.Clear(StyleProperties.FontSize);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(leading, out LogicalBounds recoveredLeading, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(trailing, out LogicalBounds recoveredTrailing, out _), Is.True);
+        Assert.That((recoveredLeading.X, recoveredLeading.Y, recoveredTrailing.X, recoveredTrailing.Y),
+            Is.EqualTo((initialLeading.X, initialLeading.Y, initialTrailing.X, initialTrailing.Y)));
+        AssertHitIs(coordinator, trailing, recoveredTrailing.X + 30, recoveredTrailing.Y + 12);
+    }
+
+    [Test]
+    public void Grid_resize_recalculates_variable_width_and_ratio_button_hits()
+    {
+        const string source = """
+            <style>
+              #grid {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                width: 220px;
+                height: 80px;
+              }
+              #action {
+                display: block;
+                width: calc(100% - var(--inset));
+                height: auto;
+                --inset: 20px;
+                aspect-ratio: 4 / 1;
+                justify-self: start;
+                align-self: flex-start;
+              }
+            </style>
+            <div id="grid"><button id="action">Open</button></div>
+            """;
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "grid-ratio-hit.html");
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+
+        UiElement grid = prepared.Instance.Find<UiElement>("grid")!;
+        Button action = prepared.Instance.Find<Button>("action")!;
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            measureText: static (_, _, size, _, _, _, _) => new(32, 32, size * 1.2));
+        var viewport = new LogicalBounds(0, 0, 300, 120);
+        coordinator.Update(viewport);
+
+        using ControlFrame initialFrame = coordinator.Capture();
+        CapturedControl initialDrawing = initialFrame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, action));
+        Assert.That((initialDrawing.Bounds.X, initialDrawing.Bounds.Y,
+            initialDrawing.Bounds.Width, initialDrawing.Bounds.Height), Is.EqualTo((0d, 0d, 200d, 50d)));
+        AssertHitIs(coordinator, action, 100, 40);
+
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        coordinator.Update(viewport);
+
+        using ControlFrame resizedFrame = coordinator.Capture();
+        CapturedControl resizedDrawing = resizedFrame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, action));
+        Assert.That((resizedDrawing.Bounds.X, resizedDrawing.Bounds.Y,
+            resizedDrawing.Bounds.Width, resizedDrawing.Bounds.Height), Is.EqualTo((0d, 0d, 120d, 30d)));
+        _ = coordinator.TryGetActualElementHitPlacement(100, 40, out UiElement? staleHit,
+            out _, out _, out _, completedLayoutOnly: true);
+        Assert.That(staleHit, Is.Not.SameAs(action));
+        AssertHitIs(coordinator, action, 100, 15);
+    }
+
+    [Test]
     public void Inline_and_local_spacing_keep_the_registered_property_and_validate_units()
     {
         var inline = new InlineStyle();
@@ -132,5 +274,12 @@ internal sealed class SpacingValueResolutionTests
         Assert.That(actual[0].Value.Value, Is.EqualTo(LayoutLength.Spacing(LayoutLengthKind.Em, -1.5)));
         Assert.That(actual[1].DeclarationKind, Is.EqualTo(CompiledStyleDeclarationKind.Typed));
         Assert.That(actual[1].Value, Is.EqualTo(CompiledValue.From(7d)));
+    }
+
+    private static void AssertHitIs(ControlCoordinator coordinator, Button expected, double x, double y)
+    {
+        Assert.That(coordinator.TryGetActualElementHitPlacement(x, y, out UiElement? hit,
+            out _, out _, out _, completedLayoutOnly: true), Is.True);
+        Assert.That(hit, Is.SameAs(expected));
     }
 }

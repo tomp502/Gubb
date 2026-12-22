@@ -293,8 +293,42 @@ public static class BlockLayout
                 : throw Error(element, propertyName, "A percentage needs a definite, non-cyclic containing size."),
             LayoutLengthKind.Em => Finite(value.Value * Get(element, StyleProperties.FontSize)),
             LayoutLengthKind.Rem => Finite(value.Value * Get(root, StyleProperties.FontSize)),
+            LayoutLengthKind.Calculated => ResolveCalculatedLength(root, element, value, propertyName, percentageBasis),
             _ => null
         };
+    }
+    private static double? ResolveCalculatedLength(UiRoot root, UiElement element, LayoutLength value,
+        string propertyName, double? percentageBasis)
+    {
+        double? resolved = value.ResolveCalculated(percentageBasis,
+            Get(element, StyleProperties.FontSize), Get(root, StyleProperties.FontSize));
+        if (resolved.HasValue) return Finite(resolved.Value);
+        if (value.HasPercentageTerm)
+            throw Error(element, propertyName, "A percentage needs a definite, non-cyclic containing size.");
+        return null;
+    }
+    private static bool IsAutoIndefiniteHeight(UiElement element, bool tableCell, double? containingHeight)
+    {
+        if (tableCell || containingHeight.HasValue || Get(element, LayoutProperties.Position) == PositionMode.Absolute)
+            return false;
+
+        LayoutLength height = Get(element, LayoutProperties.Height);
+        return height.Kind == LayoutLengthKind.Percentage ||
+            height.Kind == LayoutLengthKind.Calculated && height.HasPercentageTerm;
+    }
+    private static bool UsesBorderBox(UiElement element) =>
+        Get(element, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox;
+    private static double WidthFromAspectRatio(double contentHeight, double ratio, UiElement element, Edges edges)
+    {
+        bool borderBox = UsesBorderBox(element);
+        double boxWidth = (contentHeight + (borderBox ? edges.Vertical : 0)) * ratio;
+        return Finite(Math.Max(0, boxWidth - (borderBox ? edges.Horizontal : 0)));
+    }
+    private static double HeightFromAspectRatio(double contentWidth, double ratio, UiElement element, Edges edges)
+    {
+        bool borderBox = UsesBorderBox(element);
+        double boxHeight = (contentWidth + (borderBox ? edges.Horizontal : 0)) / ratio;
+        return Finite(Math.Max(0, boxHeight - (borderBox ? edges.Vertical : 0)));
     }
     internal static double? ResolveDefiniteContentLength(UiRoot root, UiElement element,
         StyleProperty<LayoutLength> property, double? percentageBasis, double edges, bool floor = true)
@@ -309,7 +343,7 @@ public static class BlockLayout
         double edges, bool floor = true)
     {
         if (element.TryGetEffectiveStyle(LayoutProperties.BoxSizing, out EffectiveStyle<LayoutBoxSizing> sizing) &&
-            sizing.Value == LayoutBoxSizing.BorderBox && length.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem)
+            sizing.Value == LayoutBoxSizing.BorderBox && length.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated)
             resolved -= edges;
         return floor ? Math.Max(0, resolved) : resolved;
     }
@@ -1235,7 +1269,8 @@ public static class BlockLayout
                         Get(child, LayoutProperties.MaxWidth)
                     ];
                     if (rowWidths.Any(static value => value.Kind == LayoutLengthKind.Percentage) ||
-                        !TryMeasureBoundedNoWrapFlexRow(child, column, 0, out intrinsic))
+                        !TryMeasureBoundedNoWrapFlexRow(child, column, 0, out intrinsic,
+                            percentageBasisIsDefinite: false))
                         throw Error(child, "width", "This row needs a definite width before its column can be measured.");
                 }
                 else
@@ -1521,17 +1556,32 @@ public static class BlockLayout
             double? requestedWidth = tableCell && assignedWidth.HasValue
                 ? null
                 : ContentLength(element, LayoutProperties.Width, availableWidth, edges.Horizontal);
-            node.Width = Clamp(element, true, assignedWidth ?? requestedWidth ?? Math.Max(0, availableWidth - edges.Horizontal - node.Margin.Horizontal), availableWidth, edges.Horizontal);
-            if (!boundary)
-                node.Margin = ResolveBlockAutoMargins(element, node.Margin, edges, availableWidth, node.Width);
-            bool autoIndefiniteHeight = !tableCell && Get(element, LayoutProperties.Position) != PositionMode.Absolute &&
-                containingHeight is null && Get(element, LayoutProperties.Height).Kind == LayoutLengthKind.Percentage;
-            double? requestedHeight = naturalHeightOnly || autoIndefiniteHeight
+            double? requestedHeight = naturalHeightOnly || IsAutoIndefiniteHeight(element, tableCell, containingHeight)
                 ? null
                 : ContentLength(element, LayoutProperties.Height, containingHeight, edges.Vertical);
+            double? aspectRatio = Get(element, LayoutProperties.AspectRatio);
             double? fixedHeight = assignedHeight ?? requestedHeight;
-            if (fixedHeight.HasValue) fixedHeight = Clamp(element, false, fixedHeight.Value, containingHeight, edges.Vertical,
-                hasOwnedHeightAssignment: hasOwnedHeightAssignment);
+            if (fixedHeight.HasValue)
+                fixedHeight = Clamp(element, false, fixedHeight.Value, containingHeight, edges.Vertical,
+                    hasOwnedHeightAssignment: hasOwnedHeightAssignment);
+            double? ratioWidth = null;
+            if (!assignedWidth.HasValue && !requestedWidth.HasValue && fixedHeight.HasValue && aspectRatio.HasValue)
+                ratioWidth = WidthFromAspectRatio(fixedHeight.Value, aspectRatio.Value, element, edges);
+            double automaticWidth = Math.Max(0, availableWidth - edges.Horizontal - node.Margin.Horizontal);
+            node.Width = Clamp(element, true,
+                assignedWidth ?? requestedWidth ?? ratioWidth ?? automaticWidth,
+                availableWidth, edges.Horizontal);
+            if (!boundary)
+                node.Margin = ResolveBlockAutoMargins(element, node.Margin, edges, availableWidth, node.Width);
+            double? ratioHeight = null;
+            if (!fixedHeight.HasValue && aspectRatio.HasValue)
+            {
+                ratioHeight = HeightFromAspectRatio(node.Width, aspectRatio.Value, element, edges);
+                fixedHeight = naturalHeightOnly
+                    ? ratioHeight
+                    : Clamp(element, false, ratioHeight.Value, containingHeight, edges.Vertical,
+                        hasOwnedHeightAssignment: hasOwnedHeightAssignment);
+            }
             double? childHeightBasis = assignedHeight.HasValue && !assignedHeightIsDefinite
                 ? null
                 : fixedHeight;
@@ -1677,7 +1727,7 @@ public static class BlockLayout
                     () => new CustomContentMeasurement(node.Width, node.Width, naturalHeight));
                 naturalHeight = element.MeasureExtensionContent(input).Height;
             }
-            node.Height = naturalHeightOnly ? naturalHeight : Clamp(element, false, fixedHeight ?? naturalHeight,
+            node.Height = naturalHeightOnly ? ratioHeight ?? naturalHeight : Clamp(element, false, fixedHeight ?? naturalHeight,
                 containingHeight, edges.Vertical, hasOwnedHeightAssignment: hasOwnedHeightAssignment);
             if (node.MeasuredBaseline is { } measuredBaseline)
                 node.FirstBaseline = edges.Top + measuredBaseline.Resolve(node.Width, node.Height);
@@ -1803,7 +1853,7 @@ public static class BlockLayout
                     throw Error(element, property.Name, "Intrinsic absolute sizing constraints are unsupported.");
             }
             LayoutLength height = Get(element, LayoutProperties.Height);
-            if (!height.IsAuto && height.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+            if (!height.IsAuto && height.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated))
                 throw Error(element, "height", "An absolute block requires auto or a numeric height.");
             LayoutInset left = Get(element, LayoutProperties.Left), right = Get(element, LayoutProperties.Right);
             LayoutInset top = Get(element, LayoutProperties.Top), bottom = Get(element, LayoutProperties.Bottom);
@@ -1818,7 +1868,7 @@ public static class BlockLayout
             {
                 if (left.IsAuto == right.IsAuto)
                     throw Error(element, "left", "An absolute block requires exactly one non-auto horizontal inset.");
-                if (width.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+                if (width.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated))
                     throw Error(element, "width", "An absolute block requires an explicit numeric width.");
             }
             if (verticalPair)
@@ -3014,38 +3064,53 @@ public static class BlockLayout
 
             GridTrackList columns = Get(element, LayoutProperties.GridTemplateColumns);
             if (columns.Count == 0) throw Error(element, "grid-template-columns", "Grid requires explicit nonempty columns.");
-            if (columns.Count > MaximumGridColumns) throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
             double columnGap = Get(element, LayoutProperties.ColumnGap);
             double rowGap = Get(element, LayoutProperties.RowGap);
-            double fixedTotal = 0, factorTotal = 0;
-            foreach (GridTrack track in columns)
+            GridRepeatKind repeatKind = columns.RepeatKind;
+            int columnCount = columns.Count;
+            if (repeatKind is GridRepeatKind.AutoFill or GridRepeatKind.AutoFit)
             {
-                ChargeLayoutWork();
-                if (!double.IsFinite(track.Value) || track.Value < 0) throw Error(element, "grid-template-columns", "Grid track values must be finite and nonnegative.");
-                if (track.Kind == GridTrackKind.Pixels) fixedTotal = Finite(fixedTotal + track.Value);
-                else if (track.Kind == GridTrackKind.ZeroMinFraction) factorTotal = Finite(factorTotal + track.Value);
-                else throw Error(element, "grid-template-columns", "Grid supports only pixel and zero-minimum fractional tracks.");
+                GridTrack repeatedTrack = columns[0];
+                double numerator = container.Width + columnGap;
+                double denominator = repeatedTrack.MinimumPixels + columnGap;
+                if (!double.IsFinite(numerator) || !double.IsFinite(denominator) || denominator <= 0)
+                    throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                double repeatedCount = Math.Max(1, Math.Floor(numerator / denominator));
+                if (!double.IsFinite(repeatedCount) || repeatedCount > MaximumGridColumns)
+                    throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                columnCount = (int)repeatedCount;
             }
-            double columnGaps = Finite(columnGap * Math.Max(0, columns.Count - 1));
-            double remaining = Math.Max(0, Finite(container.Width - fixedTotal - columnGaps));
-            double divisor = Math.Max(1, factorTotal);
-            double[] trackStarts = new double[columns.Count + 1];
-            for (int index = 0; index < columns.Count; index++)
-                trackStarts[index + 1] = columns[index].Kind == GridTrackKind.Pixels
-                    ? columns[index].Value : Finite(remaining * (columns[index].Value / divisor));
-            for (int index = 0; index < columns.Count; index++)
-                trackStarts[index + 1] = Finite(trackStarts[index] + trackStarts[index + 1]);
-            double freeWidth = Finite(container.Width - trackStarts[^1] - columnGaps);
-            var columnDistribution = Justify(freeWidth, columnGap, columns.Count, Get(element, LayoutProperties.JustifyContent));
-            double leadingOffset = Finite(columnDistribution.Offset), distributedGap = Finite(columnDistribution.Between);
-            if (Get(element, LayoutProperties.JustifyContent) == FlexJustifyContent.SpaceAround && freeWidth < 0)
+            else if (columnCount > MaximumGridColumns)
             {
-                // Negative free space uses the safe start fallback for Grid tracks.
-                leadingOffset = 0;
-                distributedGap = columnGap;
+                throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
             }
 
-            var placed = new List<(Node Node, int Row, double AreaX, double AreaWidth)>();
+            GridTrack TrackAt(int column) => repeatKind == GridRepeatKind.None ? columns[column] : columns[0];
+            bool[]? activeColumns = repeatKind == GridRepeatKind.AutoFit ? new bool[columnCount] : null;
+            bool IsActiveColumn(int column) => activeColumns is null || activeColumns[column];
+            double factorTotal = 0;
+            var trackWidths = new double[columnCount];
+            bool hasContentTrack = columns.Any(static track => track.Kind is
+                GridTrackKind.MaxContent or GridTrackKind.MinContent or GridTrackKind.Auto);
+            bool hasAutomaticFractionTrack = columns.Any(static track => track.Kind == GridTrackKind.Fraction);
+            bool needsTrackContributions = hasContentTrack || hasAutomaticFractionTrack;
+            double[] trackPreferredCaps = hasContentTrack ? new double[columnCount] : [];
+            for (int index = 0; index < columnCount; index++)
+            {
+                GridTrack track = TrackAt(index);
+                ChargeLayoutWork();
+                if (!double.IsFinite(track.Value) || track.Value < 0) throw Error(element, "grid-template-columns", "Grid track values must be finite and nonnegative.");
+                if (track.Kind == GridTrackKind.Pixels) trackWidths[index] = track.Value;
+                else if (IsFractional(track))
+                {
+                    if (activeColumns is null) factorTotal = Finite(factorTotal + track.Value);
+                    if (track.Kind == GridTrackKind.MinMaxFraction) trackWidths[index] = track.MinimumPixels;
+                }
+                else if (track.Kind is not (GridTrackKind.MaxContent or GridTrackKind.MinContent or GridTrackKind.Auto))
+                    throw Error(element, "grid-template-columns", "The Grid track kind is unsupported.");
+            }
+            double[] trackStarts = new double[columnCount + 1];
+            var placements = new List<(UiElement Child, int Row, int Column, int Span)>();
             var eligible = new List<UiElement>();
             foreach (UiNode childNode in element.InternalChildren)
             {
@@ -3071,10 +3136,10 @@ public static class BlockLayout
                     end.Kind is not (GridPlacementKind.Auto or GridPlacementKind.Span))
                     throw Error(child, start.Kind == GridPlacementKind.Span ? "grid-column-start" : "grid-column-end", "Grid column start accepts auto or a line; column end accepts auto or a span.");
                 int span = end.Kind == GridPlacementKind.Span ? end.Value : 1;
-                if (span > columns.Count)
+                if (span > columnCount)
                     throw Error(child, "grid-column-end", "Grid spans cannot exceed the explicit column count.");
                 int column = start.Kind == GridPlacementKind.Line ? start.Value - 1 : 0;
-                if (start.Kind == GridPlacementKind.Line && (column < 0 || column >= columns.Count || span <= 0 || span > columns.Count - column))
+                if (start.Kind == GridPlacementKind.Line && (column < 0 || column >= columnCount || span <= 0 || span > columnCount - column))
                     throw Error(child, "grid-column-start", "Grid placement must fit within the explicit columns.");
                 if (start.Kind == GridPlacementKind.Auto && span <= 0)
                     throw Error(child, "grid-column-end", "Grid placement must fit within the explicit columns.");
@@ -3088,9 +3153,9 @@ public static class BlockLayout
                 GridPlacement start = Get(child, LayoutProperties.GridColumnStart);
                 GridPlacement end = Get(child, LayoutProperties.GridColumnEnd);
                 int span = end.Kind == GridPlacementKind.Span ? end.Value : 1;
-                int column = start.Kind == GridPlacementKind.Line ? start.Value - 1 : (int)(cursor % columns.Count);
-                int row = checked((int)Math.Max(0L, cursor / columns.Count));
-                if (start.Kind == GridPlacementKind.Auto && span > columns.Count - column)
+                int column = start.Kind == GridPlacementKind.Line ? start.Value - 1 : (int)(cursor % columnCount);
+                int row = checked((int)Math.Max(0L, cursor / columnCount));
+                if (start.Kind == GridPlacementKind.Auto && span > columnCount - column)
                 {
                     row++;
                     column = 0;
@@ -3099,29 +3164,434 @@ public static class BlockLayout
                 {
                     ChargeLayoutWork();
                     // Every earlier span ends at or before the cursor. An explicit line behind it wraps to the next row.
-                    if ((long)row * columns.Count + column >= cursor) break;
+                    if ((long)row * columnCount + column >= cursor) break;
                     row++;
                 }
-                for (int col = column; col < column + span; col++)
-                    ChargeLayoutWork();
-                double areaWidth = Finite(trackStarts[column + span] - trackStarts[column] + distributedGap * (span - 1));
-                double areaX = Finite(leadingOffset + trackStarts[column] + distributedGap * column);
-                Edges margin = Margin(child), edges = Padding(child) + Border(child);
-                GridJustifyItems justify = GridJustification(child, element);
-                double? itemWidth = Get(child, LayoutProperties.Width).IsAuto
-                    ? justify is GridJustifyItems.Normal or GridJustifyItems.Stretch
-                        ? Math.Max(0, areaWidth - edges.Horizontal - margin.Horizontal)
-                        : FitContentColumnWidth(child, areaWidth, edges, margin)
-                    : null;
-                Node item = Build(child, areaWidth, null, itemWidth, null, true);
-                placed.Add((item, row, areaX, areaWidth));
+                placements.Add((child, row, column, span));
                 for (int col = column; col < column + span; col++)
                 {
-                    ChargeLayoutWork();
+                    ChargeLayoutWork(2);
                     if (++occupiedCount > MaximumElements) throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                    if (activeColumns is not null) activeColumns[col] = true;
                 }
-                cursor = (long)row * columns.Count + column + span;
+                cursor = (long)row * columnCount + column + span;
             }
+
+            int activeColumnCount = columnCount;
+            if (activeColumns is not null)
+            {
+                activeColumnCount = 0;
+                factorTotal = 0;
+                for (int column = 0; column < columnCount; column++)
+                {
+                    ChargeLayoutWork();
+                    if (!activeColumns[column])
+                    {
+                        trackWidths[column] = 0;
+                        continue;
+                    }
+
+                    activeColumnCount++;
+                    GridTrack track = TrackAt(column);
+                    if (IsFractional(track)) factorTotal = Finite(factorTotal + track.Value);
+                }
+            }
+
+            double columnGaps = Finite(columnGap * Math.Max(0, activeColumnCount - 1));
+            (double MinContent, double AutomaticMinimum, double Preferred)[] singleSpanContributions = needsTrackContributions
+                ? new (double MinContent, double AutomaticMinimum, double Preferred)[columnCount]
+                : [];
+            bool oldChargeIntrinsicWork = _chargeIntrinsicWork;
+            _chargeIntrinsicWork = true;
+            try
+            {
+                if (needsTrackContributions)
+                {
+                    foreach (var placement in placements)
+                    {
+                        if (placement.Span != 1) continue;
+                        GridTrackKind kind = TrackAt(placement.Column).Kind;
+                        bool needsMinimumContent = kind == GridTrackKind.MinContent;
+                        bool needsAutomaticMinimum = kind is GridTrackKind.MaxContent or GridTrackKind.MinContent or
+                            GridTrackKind.Auto or GridTrackKind.Fraction;
+                        bool needsPreferred = kind is GridTrackKind.MaxContent or GridTrackKind.Auto;
+                        if (!needsMinimumContent && !needsAutomaticMinimum && !needsPreferred) continue;
+
+                        ChargeLayoutWork();
+                        var contribution = MeasureGridContribution(placement.Child,
+                            needsMinimumContent, needsAutomaticMinimum, needsPreferred);
+                        var current = singleSpanContributions[placement.Column];
+                        singleSpanContributions[placement.Column] =
+                            (Math.Max(current.MinContent, contribution.MinContent),
+                             Math.Max(current.AutomaticMinimum, contribution.AutomaticMinimum),
+                             Math.Max(current.Preferred, contribution.Preferred));
+                    }
+                }
+
+                for (int column = 0; column < columnCount; column++)
+                {
+                    GridTrackKind kind = TrackAt(column).Kind;
+                    if (kind is not (GridTrackKind.MaxContent or GridTrackKind.MinContent or GridTrackKind.Auto or GridTrackKind.Fraction))
+                        continue;
+                    ChargeLayoutWork();
+                    var contribution = singleSpanContributions[column];
+                    if (kind == GridTrackKind.MaxContent)
+                        trackWidths[column] = trackPreferredCaps[column] = contribution.Preferred;
+                    else if (kind == GridTrackKind.MinContent)
+                        trackWidths[column] = trackPreferredCaps[column] = contribution.MinContent;
+                    else if (kind == GridTrackKind.Auto)
+                    {
+                        trackWidths[column] = contribution.AutomaticMinimum;
+                        trackPreferredCaps[column] = Math.Max(contribution.AutomaticMinimum, contribution.Preferred);
+                    }
+                    else trackWidths[column] = contribution.AutomaticMinimum;
+                }
+
+                if (hasContentTrack)
+                {
+                    var contentSpans = placements.Where(static placement => placement.Span > 1)
+                        .GroupBy(static placement => placement.Span)
+                        .OrderBy(static group => group.Key);
+                    foreach (var spanGroup in contentSpans)
+                    {
+                        ApplyContentSpanGrowth(spanGroup, preferred: false);
+                        ApplyContentSpanGrowth(spanGroup, preferred: true);
+                    }
+                }
+
+                if (hasAutomaticFractionTrack)
+                    ApplyExplicitFractionSpanFloors();
+            }
+            finally
+            {
+                _chargeIntrinsicWork = oldChargeIntrinsicWork;
+            }
+
+            double availableForTracks = Math.Max(0, Finite(container.Width - columnGaps));
+            double autoGrowth = Math.Max(0, Finite(availableForTracks - trackWidths.Sum()));
+            if (hasContentTrack && autoGrowth > 0)
+            {
+                var autoTracks = Enumerable.Range(0, columnCount)
+                    .Where(column => IsActiveColumn(column) && TrackAt(column).Kind == GridTrackKind.Auto && trackWidths[column] < trackPreferredCaps[column])
+                    .OrderBy(column => trackPreferredCaps[column] - trackWidths[column])
+                    .ToArray();
+                foreach (int column in autoTracks) ChargeLayoutWork();
+                int activeAutoTracks = autoTracks.Length;
+                foreach (int column in autoTracks)
+                {
+                    if (autoGrowth <= 0 || activeAutoTracks == 0) break;
+                    double share = autoGrowth / activeAutoTracks;
+                    double cap = trackPreferredCaps[column] - trackWidths[column];
+                    double growth = Math.Min(share, cap);
+                    trackWidths[column] = Finite(trackWidths[column] + growth);
+                    autoGrowth = Math.Max(0, Finite(autoGrowth - growth));
+                    activeAutoTracks--;
+                }
+            }
+
+            double usedNonFractionWidth = 0;
+            for (int column = 0; column < columnCount; column++)
+            {
+                if (!IsActiveColumn(column) || IsFractional(TrackAt(column))) continue;
+                usedNonFractionWidth = Finite(usedNonFractionWidth + trackWidths[column]);
+            }
+
+            double flexibleSpace = Math.Max(0, Finite(availableForTracks - usedNonFractionWidth));
+            double remainingFactor = factorTotal;
+            bool hasPositiveFractionFloor = false;
+            for (int column = 0; column < columnCount; column++)
+            {
+                if (IsActiveColumn(column) && IsFractional(TrackAt(column)) && trackWidths[column] > 0)
+                    hasPositiveFractionFloor = true;
+            }
+
+            if (!hasPositiveFractionFloor)
+            {
+                double divisor = Math.Max(1, factorTotal);
+                for (int column = 0; column < columnCount; column++)
+                {
+                    if (!IsActiveColumn(column)) continue;
+                    GridTrack track = TrackAt(column);
+                    if (!IsFractional(track)) continue;
+                    double width = Math.Max(0, Finite(availableForTracks - usedNonFractionWidth)) *
+                        (track.Value / divisor);
+                    trackWidths[column] = Math.Max(trackWidths[column], Finite(width));
+                }
+            }
+            else
+            {
+                bool[] frozenFractions = new bool[columnCount];
+                var floorThresholds = new List<(double Threshold, int Column)>();
+                for (int column = 0; column < columnCount; column++)
+                {
+                    if (!IsActiveColumn(column)) continue;
+                    GridTrack track = TrackAt(column);
+                    if (!IsFractional(track)) continue;
+                    double floor = trackWidths[column];
+                    double factor = track.Value;
+                    if (floor <= 0) continue;
+                    if (factor == 0)
+                    {
+                        frozenFractions[column] = true;
+                        flexibleSpace = Finite(flexibleSpace - floor);
+                        continue;
+                    }
+                    floorThresholds.Add((floor / factor, column));
+                }
+
+                ChargeLayoutWork(floorThresholds.Count);
+                floorThresholds.Sort(static (left, right) => right.Threshold.CompareTo(left.Threshold));
+                foreach (var (threshold, column) in floorThresholds)
+                {
+                    double unitShare = Math.Max(0, flexibleSpace) / Math.Max(1, remainingFactor);
+                    if (threshold <= unitShare) break;
+                    frozenFractions[column] = true;
+                    flexibleSpace = Finite(flexibleSpace - trackWidths[column]);
+                    remainingFactor = Math.Max(0, Finite(remainingFactor - TrackAt(column).Value));
+                }
+
+                double remainingSpace = Math.Max(0, flexibleSpace);
+                double fractionDivisor = Math.Max(1, remainingFactor);
+                for (int column = 0; column < columnCount; column++)
+                {
+                    if (!IsActiveColumn(column) || frozenFractions[column]) continue;
+                    GridTrack track = TrackAt(column);
+                    if (!IsFractional(track)) continue;
+                    double fractionWidth = Finite(remainingSpace * (track.Value / fractionDivisor));
+                    trackWidths[column] = Math.Max(trackWidths[column], fractionWidth);
+                }
+            }
+
+            FlexJustifyContent justifyContent = Get(element, LayoutProperties.JustifyContent);
+            double freeWidth = Finite(container.Width - trackWidths.Sum() - columnGaps);
+            if (hasContentTrack && justifyContent == FlexJustifyContent.Normal && freeWidth > 0)
+            {
+                int autoTrackCount = 0;
+                for (int column = 0; column < columnCount; column++)
+                {
+                    ChargeLayoutWork();
+                    if (IsActiveColumn(column) && TrackAt(column).Kind == GridTrackKind.Auto) autoTrackCount++;
+                }
+
+                if (autoTrackCount > 0)
+                {
+                    double share = freeWidth / autoTrackCount;
+                    for (int column = 0; column < columnCount; column++)
+                    {
+                        ChargeLayoutWork();
+                        if (IsActiveColumn(column) && TrackAt(column).Kind == GridTrackKind.Auto)
+                            trackWidths[column] = Finite(trackWidths[column] + share);
+                    }
+                }
+            }
+
+            int[]? activeColumnsBefore = activeColumns is null ? null : new int[columnCount + 1];
+            for (int column = 0; column < columnCount; column++)
+            {
+                trackStarts[column + 1] = Finite(trackStarts[column] + trackWidths[column]);
+                if (activeColumnsBefore is not null)
+                {
+                    ChargeLayoutWork();
+                    activeColumnsBefore[column + 1] = activeColumnsBefore[column] + (IsActiveColumn(column) ? 1 : 0);
+                }
+            }
+
+            freeWidth = Finite(container.Width - trackStarts[^1] - columnGaps);
+            var columnDistribution = Justify(freeWidth, columnGap, activeColumnCount, justifyContent);
+            double leadingOffset = Finite(columnDistribution.Offset), distributedGap = Finite(columnDistribution.Between);
+            if (justifyContent == FlexJustifyContent.SpaceAround && freeWidth < 0)
+            {
+                // Negative free space uses the safe start fallback for Grid tracks.
+                leadingOffset = 0;
+                distributedGap = columnGap;
+            }
+
+            var placed = new List<(Node Node, int Row, double AreaX, double AreaWidth)>();
+            foreach (var placement in placements)
+            {
+                double areaWidth = Finite(trackStarts[placement.Column + placement.Span] - trackStarts[placement.Column] +
+                    distributedGap * (placement.Span - 1));
+                int activeBefore = activeColumnsBefore is null ? placement.Column : activeColumnsBefore[placement.Column];
+                double areaX = Finite(leadingOffset + trackStarts[placement.Column] +
+                    distributedGap * activeBefore);
+                Edges margin = Margin(placement.Child), edges = Padding(placement.Child) + Border(placement.Child);
+                GridJustifyItems justify = GridJustification(placement.Child, element);
+                double? itemWidth = Get(placement.Child, LayoutProperties.Width).IsAuto
+                    ? justify is GridJustifyItems.Normal or GridJustifyItems.Stretch
+                        ? Math.Max(0, areaWidth - edges.Horizontal - margin.Horizontal)
+                        : FitContentColumnWidth(placement.Child, areaWidth, edges, margin)
+                    : null;
+                Node item = Build(placement.Child, areaWidth, null, itemWidth, null, true);
+                placed.Add((item, placement.Row, areaX, areaWidth));
+            }
+
+            (double MinContent, double AutomaticMinimum, double Preferred) MeasureGridContribution(
+                UiElement child, bool needMinContent, bool needAutomaticMinimum, bool needPreferred)
+            {
+                Edges edges = Padding(child) + Border(child);
+                Edges margin = Margin(child);
+                LayoutLength width = Get(child, LayoutProperties.Width);
+                bool definiteWidth = IsDefiniteNumericLength(width);
+                double? specified = definiteWidth
+                    ? ContentLength(child, LayoutProperties.Width, null, edges.Horizontal)
+                    : null;
+
+                LayoutLength minimumWidth = Get(child, LayoutProperties.MinWidth);
+                bool minimumNeedsGridBasis = minimumWidth.Kind == LayoutLengthKind.Percentage ||
+                    (minimumWidth.Kind == LayoutLengthKind.Calculated && minimumWidth.HasPercentageTerm);
+                double? explicitMinimum = minimumNeedsGridBasis
+                    ? 0
+                    : ContentLength(child, LayoutProperties.MinWidth, null, edges.Horizontal);
+                LayoutLength maximumWidth = Get(child, LayoutProperties.MaxWidth);
+                bool maximumNeedsGridBasis = maximumWidth.Kind == LayoutLengthKind.Percentage ||
+                    (maximumWidth.Kind == LayoutLengthKind.Calculated && maximumWidth.HasPercentageTerm);
+                double? maximum = maximumNeedsGridBasis
+                    ? null
+                    : ContentLength(child, LayoutProperties.MaxWidth, null, edges.Horizontal);
+                bool automaticMinimumNeedsIntrinsic = !definiteWidth && minimumWidth.IsAuto &&
+                    Get(child, LayoutProperties.OverflowX) is not (OverflowMode.Auto or OverflowMode.Hidden);
+                bool needIntrinsic = !definiteWidth &&
+                    (needMinContent || needPreferred || needAutomaticMinimum && automaticMinimumNeedsIntrinsic);
+                (double Min, double Max) intrinsic = needIntrinsic ? Intrinsic(child) : (0, 0);
+
+                double minContent = needMinContent
+                    ? BlockLayout.ClampContentSize(specified ?? intrinsic.Min, explicitMinimum ?? 0, maximum ?? double.PositiveInfinity)
+                    : 0;
+                double automaticMinimum = 0;
+                if (needAutomaticMinimum)
+                {
+                    automaticMinimum = specified ?? (explicitMinimum ??
+                        (minimumWidth.IsAuto && automaticMinimumNeedsIntrinsic ? intrinsic.Min : 0));
+                    automaticMinimum = BlockLayout.ClampContentSize(automaticMinimum,
+                        explicitMinimum ?? 0, maximum ?? double.PositiveInfinity);
+                }
+
+                double preferred = 0;
+                if (needPreferred)
+                {
+                    double preferredMinimum = Math.Max(explicitMinimum ?? 0, automaticMinimum);
+                    preferred = BlockLayout.ClampContentSize(specified ?? intrinsic.Max,
+                        preferredMinimum, maximum ?? double.PositiveInfinity);
+                }
+
+                return (Finite(minContent + edges.Horizontal + margin.Horizontal),
+                    Finite(automaticMinimum + edges.Horizontal + margin.Horizontal),
+                    Finite(preferred + edges.Horizontal + margin.Horizontal));
+            }
+
+            void ApplyContentSpanGrowth(IEnumerable<(UiElement Child, int Row, int Column, int Span)> spanGroup,
+                bool preferred)
+            {
+                var proposedWidths = new Dictionary<int, double>();
+                foreach (var placement in spanGroup)
+                {
+                    ChargeLayoutWork(placement.Span);
+                    var growable = new List<int>();
+                    double current = 0;
+                    bool crossesFraction = false;
+                    for (int column = placement.Column; column < placement.Column + placement.Span; column++)
+                    {
+                        GridTrackKind kind = TrackAt(column).Kind;
+                        if (IsFractional(TrackAt(column)))
+                        {
+                            crossesFraction = true;
+                            break;
+                        }
+
+                        current = Finite(current + (preferred && kind == GridTrackKind.Auto
+                            ? Math.Max(trackWidths[column], trackPreferredCaps[column])
+                            : trackWidths[column]));
+                        bool canGrow = preferred
+                            ? kind is GridTrackKind.MaxContent or GridTrackKind.Auto
+                            : kind is GridTrackKind.MaxContent or GridTrackKind.MinContent or GridTrackKind.Auto;
+                        if (canGrow) growable.Add(column);
+                    }
+                    if (crossesFraction || growable.Count == 0) continue;
+
+                    current = Finite(current + columnGap * (placement.Span - 1));
+                    var contribution = MeasureGridContribution(placement.Child,
+                        needMinContent: true, needAutomaticMinimum: true, needPreferred: preferred);
+                    bool containsMinContent = growable.Any(column => TrackAt(column).Kind == GridTrackKind.MinContent);
+                    double target = preferred
+                        ? contribution.Preferred
+                        : containsMinContent ? contribution.MinContent : contribution.AutomaticMinimum;
+                    double deficit = Math.Max(0, Finite(target - current));
+                    if (deficit == 0) continue;
+
+                    ChargeLayoutWork(growable.Count);
+                    double share = deficit / growable.Count;
+                    foreach (int column in growable)
+                    {
+                        double proposed = preferred && TrackAt(column).Kind == GridTrackKind.Auto
+                            ? Finite(trackPreferredCaps[column] + share)
+                            : Finite(trackWidths[column] + share);
+                        if (!proposedWidths.TryGetValue(column, out double previous) || proposed > previous)
+                            proposedWidths[column] = proposed;
+                    }
+                }
+
+                foreach (var (column, proposed) in proposedWidths)
+                {
+                    ChargeLayoutWork();
+                    if (preferred && TrackAt(column).Kind == GridTrackKind.Auto)
+                    {
+                        trackPreferredCaps[column] = Math.Max(trackPreferredCaps[column], proposed);
+                        continue;
+                    }
+                    trackWidths[column] = Math.Max(trackWidths[column], proposed);
+                    trackPreferredCaps[column] = Math.Max(trackPreferredCaps[column], trackWidths[column]);
+                }
+            }
+
+            void ApplyExplicitFractionSpanFloors()
+            {
+                var proposedFloors = new Dictionary<int, double>();
+                foreach (var placement in placements)
+                {
+                    if (placement.Span <= 1) continue;
+                    bool hasFraction = false;
+                    var bareFractions = new List<int>();
+                    double weightTotal = 0;
+                    double current = columnGap * (placement.Span - 1);
+                    for (int column = placement.Column; column < placement.Column + placement.Span; column++)
+                    {
+                        ChargeLayoutWork();
+                        current = Finite(current + trackWidths[column]);
+                        if (!IsFractional(TrackAt(column))) continue;
+                        hasFraction = true;
+                        if (TrackAt(column).Kind != GridTrackKind.Fraction) continue;
+                        bareFractions.Add(column);
+                        weightTotal = Finite(weightTotal + TrackAt(column).Value);
+                    }
+                    if (!hasFraction || bareFractions.Count == 0 || weightTotal <= 0)
+                        continue;
+
+                    bool hasDefiniteMinimum = IsDefiniteNumericLength(Get(placement.Child, LayoutProperties.Width)) ||
+                        IsDefiniteNumericLength(Get(placement.Child, LayoutProperties.MinWidth));
+                    if (!hasDefiniteMinimum)
+                        continue;
+
+                    var contribution = MeasureGridContribution(placement.Child,
+                        needMinContent: false, needAutomaticMinimum: true, needPreferred: false);
+                    double deficit = Math.Max(0, Finite(contribution.AutomaticMinimum - current));
+                    if (deficit == 0) continue;
+                    foreach (int column in bareFractions)
+                    {
+                        double proposed = Finite(trackWidths[column] + deficit * (TrackAt(column).Value / weightTotal));
+                        if (!proposedFloors.TryGetValue(column, out double previous) || proposed > previous)
+                            proposedFloors[column] = proposed;
+                    }
+                }
+
+                foreach (var (column, floor) in proposedFloors)
+                {
+                    ChargeLayoutWork();
+                    trackWidths[column] = Math.Max(trackWidths[column], floor);
+                }
+            }
+
+            static bool IsFractional(GridTrack track) =>
+                track.Kind is GridTrackKind.ZeroMinFraction or GridTrackKind.Fraction or GridTrackKind.MinMaxFraction;
 
             int rowCount = placed.Count == 0 ? 0 : placed[^1].Row + 1;
             double[] rowHeights = new double[rowCount], rowY = new double[rowCount];
@@ -3201,7 +3671,8 @@ public static class BlockLayout
             {
                 bool Numeric(LayoutLength value, bool percentage = false) =>
                     value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
-                    percentage && value.Kind == LayoutLengthKind.Percentage;
+                    percentage && value.Kind == LayoutLengthKind.Percentage ||
+                    value.Kind == LayoutLengthKind.Calculated && (percentage || !value.HasPercentageTerm);
                 LayoutLength width = Get(child, LayoutProperties.Width), height = Get(child, LayoutProperties.Height);
                 LayoutLength minWidth = Get(child, LayoutProperties.MinWidth), maxWidth = Get(child, LayoutProperties.MaxWidth);
                 LayoutLength minHeight = Get(child, LayoutProperties.MinHeight), maxHeight = Get(child, LayoutProperties.MaxHeight);
@@ -3269,11 +3740,11 @@ public static class BlockLayout
                 if (wrap && !row)
                 {
                     var widthValue = Get(child, LayoutProperties.Width);
-                    if (!widthValue.IsAuto && widthValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent))
+                    if (!widthValue.IsAuto && widthValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated or LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent))
                         throw Error(child, "width", "A wrapped column item requires auto, min-content, max-content or an explicit numeric width.");
-                    if (!basisValue.IsAuto && basisValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+                    if (!basisValue.IsAuto && basisValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated))
                         throw Error(child, "flex-basis", "A wrapped column item requires flex-basis:auto or a definite numeric flex-basis.");
-                    if (basisValue.IsAuto && !mainValue.IsAuto && mainValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+                    if (basisValue.IsAuto && !mainValue.IsAuto && mainValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated))
                         throw Error(child, "height", "A wrapped column item with flex-basis:auto requires auto height or a definite numeric height.");
                     wrappedColumnWidth = widthValue.IsAuto
                         ? FitContentColumnWidth(child, container.Width, edges, margin)
@@ -3357,12 +3828,12 @@ public static class BlockLayout
                 double? mainBasis = row ? main : childHeightBasis;
                 double sizingEdge = edge;
                 double? specified = !row && mainBasis is null && mainProperty == LayoutProperties.Height &&
-                    mainValue.Kind == LayoutLengthKind.Percentage
+                    mainValue.HasPercentageTerm
                     ? null
                     : ContentLength(child, mainProperty, mainBasis, sizingEdge, floor: false);
                 double? basis = basisValue.IsAuto
                     ? specified
-                    : !row && mainBasis is null && basisValue.Kind == LayoutLengthKind.Percentage
+                    : !row && mainBasis is null && basisValue.HasPercentageTerm
                         ? null
                         : ContentLength(child, LayoutProperties.FlexBasis, mainBasis, sizingEdge, floor: false);
                 if (allocatedVerticalOverflowPane && !basis.HasValue)
@@ -3732,9 +4203,9 @@ public static class BlockLayout
             bool hasKnownWidth = HasKnownColumnWidthShape(child, parent);
             if (!hasKnownWidth)
                 return ("width", "An auto-height column item needs a stretch or definite numeric width.");
-            if (!minimum.IsAuto && !IsNumericMainSize(minimum))
+            if (!minimum.IsAuto && !IsDefiniteNumericLength(minimum))
                 return ("min-height", "A natural-height column item needs an automatic or definite numeric min-height.");
-            if (maximum.Kind != LayoutLengthKind.None && !IsNumericMainSize(maximum))
+            if (maximum.Kind != LayoutLengthKind.None && !IsDefiniteNumericLength(maximum))
                 return ("max-height", "A natural-height column item needs no max-height or a definite numeric max-height.");
 
             return null;
@@ -3751,7 +4222,7 @@ public static class BlockLayout
             if (width.IsAuto) return Alignment(child, parent) == FlexAlignItems.Stretch;
 
             return width.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or
-                LayoutLengthKind.Em or LayoutLengthKind.Rem;
+                LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated;
         }
 
         private bool IsFitContentColumn(UiElement child, UiElement parent) =>
@@ -3763,13 +4234,15 @@ public static class BlockLayout
             Get(child, LayoutProperties.OverflowX) != OverflowMode.Auto &&
             Get(child, LayoutProperties.OverflowY) != OverflowMode.Auto;
 
-        private static bool IsNumericMainSize(LayoutLength value) =>
-            value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+        private static bool IsDefiniteNumericLength(LayoutLength value) =>
+            value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
+            value.Kind == LayoutLengthKind.Calculated && !value.HasPercentageTerm;
 
         private static bool IsNumericFlexWidth(LayoutLength value) =>
-            value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+            value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated;
 
-        private bool TryMeasureBoundedNoWrapFlexRow(UiElement row, UiElement parent, double availableWidth, out (double Min, double Max) intrinsic)
+        private bool TryMeasureBoundedNoWrapFlexRow(UiElement row, UiElement parent, double availableWidth,
+            out (double Min, double Max) intrinsic, bool percentageBasisIsDefinite = true)
         {
             intrinsic = default;
             if (!double.IsFinite(availableWidth) || availableWidth < 0 || parent is Control ||
@@ -3783,15 +4256,15 @@ public static class BlockLayout
             if (!parentDirectionIsSupported) return false;
 
             if (!parentIsRow && Get(parent, LayoutProperties.Wrap) != FlexWrap.NoWrap) return false;
-            if (!MeasureRow(row, availableWidth, out intrinsic)) return false;
+            if (!MeasureRow(row, availableWidth, percentageBasisIsDefinite, out intrinsic)) return false;
 
             return true;
 
-            bool MeasureRow(UiElement candidate, double width, out (double Min, double Max) result)
+            bool MeasureRow(UiElement candidate, double width, bool widthIsDefinite, out (double Min, double Max) result)
             {
                 result = default;
                 ChargeLayoutWork();
-                if (_intrinsic.TryGetValue(candidate, out result)) return true;
+                if (widthIsDefinite && _intrinsic.TryGetValue(candidate, out result)) return true;
                 if (!IsBoundedFlexRowContainer(candidate, allowRoundedVisibleOverflow: true)) return false;
 
                 double gap = Get(candidate, LayoutProperties.ColumnGap);
@@ -3809,8 +4282,8 @@ public static class BlockLayout
                     if (node is not UiElement child) return false;
                     if (child.StoredDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
 
-                    if (!TryGetBoundedFlexRowChildShape(child, ChargeLayoutWork, out bool nestedRow,
-                            allowRoundedVisibleOverflow: true)) return false;
+                    if (!TryGetBoundedFlexRowChildShape(child, ChargeLayoutWork, widthIsDefinite,
+                            out bool nestedRow, allowRoundedVisibleOverflow: true)) return false;
                     LayoutLength childWidth = Get(child, LayoutProperties.Width);
                     LayoutLength basisValue = Get(child, LayoutProperties.FlexBasis);
                     LayoutLength minimumValue = Get(child, LayoutProperties.MinWidth);
@@ -3831,7 +4304,7 @@ public static class BlockLayout
                     {
                         if (nestedRow)
                         {
-                            if (!MeasureRow(child, width, out childIntrinsic)) return false;
+                            if (!MeasureRow(child, width, widthIsDefinite, out childIntrinsic)) return false;
                         }
                         else childIntrinsic = Intrinsic(child);
                     }
@@ -3864,7 +4337,7 @@ public static class BlockLayout
                 result = candidate.HasCustomContentMeasurement
                     ? ApplyCustomIntrinsicWidth(candidate, () => stockIntrinsic)
                     : stockIntrinsic;
-                _intrinsic[candidate] = result;
+                if (widthIsDefinite) _intrinsic[candidate] = result;
                 return true;
             }
         }
@@ -4314,7 +4787,7 @@ public static class BlockLayout
     private static bool IsBoundedFlexRowContainer(UiElement row, bool allowRoundedVisibleOverflow = false)
     {
         static bool DefiniteOrAuto(LayoutLength value) => value.IsAuto || value.Kind is
-            LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+            LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated;
 
         return row is not Control && row.StoredDisplay == LayoutDisplay.Flex &&
             Get(row, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
@@ -4327,11 +4800,14 @@ public static class BlockLayout
                 Get(row, LayoutProperties.OverflowX) == OverflowMode.Visible &&
                 Get(row, LayoutProperties.OverflowY) == OverflowMode.Visible);
     }
-    private static bool TryGetBoundedFlexRowChildShape(UiElement child, Action<int> chargeWork, out bool nestedRow,
+    private static bool TryGetBoundedFlexRowChildShape(UiElement child, Action<int> chargeWork,
+        bool percentageBasisIsDefinite, out bool nestedRow,
         bool allowRoundedVisibleOverflow = false)
     {
-        static bool NaturalOrNumeric(LayoutLength value) => value.IsAuto || value.Kind is
-            LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+        bool ResolvableWidth(LayoutLength value) => value.IsAuto || value.Kind is
+            LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
+            value.Kind == LayoutLengthKind.Calculated &&
+                (percentageBasisIsDefinite || !value.HasPercentageTerm);
 
         nestedRow = child.StoredDisplay == LayoutDisplay.Flex;
         if (nestedRow)
@@ -4362,14 +4838,17 @@ public static class BlockLayout
         LayoutLength maximum = Get(child, LayoutProperties.MaxWidth);
         double grow = Get(child, LayoutProperties.FlexGrow);
         double shrink = Get(child, LayoutProperties.FlexShrink);
-        return NaturalOrNumeric(width) && NaturalOrNumeric(basis) && NaturalOrNumeric(minimum) &&
-            (maximum.Kind == LayoutLengthKind.None || NaturalOrNumeric(maximum)) &&
+        return ResolvableWidth(width) && ResolvableWidth(basis) && ResolvableWidth(minimum) &&
+            (maximum.Kind == LayoutLengthKind.None || ResolvableWidth(maximum)) &&
             double.IsFinite(grow) && grow >= 0 && double.IsFinite(shrink) && shrink >= 0;
     }
     private static bool IsBoundedNoWrapFlexRowTree(UiElement row, Action<int> chargeWork)
     {
         static bool NaturalOrNumeric(LayoutLength value) => value.IsAuto || value.Kind is
-            LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+            LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
+            value.Kind == LayoutLengthKind.Calculated && !value.HasPercentageTerm;
+        static bool NumericWidth(LayoutLength value) => value.IsAuto || value.Kind is
+            LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated;
 
         chargeWork(1);
         if (!IsBoundedFlexRowContainer(row) ||
@@ -4379,10 +4858,10 @@ public static class BlockLayout
             !NaturalOrNumeric(Get(row, LayoutProperties.Height)) ||
             !NaturalOrNumeric(Get(row, LayoutProperties.MinHeight)) ||
             !(Get(row, LayoutProperties.MaxHeight).Kind == LayoutLengthKind.None || NaturalOrNumeric(Get(row, LayoutProperties.MaxHeight))) ||
-            !NaturalOrNumeric(Get(row, LayoutProperties.Width)) ||
-            !NaturalOrNumeric(Get(row, LayoutProperties.FlexBasis)) ||
-            !NaturalOrNumeric(Get(row, LayoutProperties.MinWidth)) ||
-            !(Get(row, LayoutProperties.MaxWidth).Kind == LayoutLengthKind.None || NaturalOrNumeric(Get(row, LayoutProperties.MaxWidth))))
+            !NumericWidth(Get(row, LayoutProperties.Width)) ||
+            !NumericWidth(Get(row, LayoutProperties.FlexBasis)) ||
+            !NumericWidth(Get(row, LayoutProperties.MinWidth)) ||
+            !(Get(row, LayoutProperties.MaxWidth).Kind == LayoutLengthKind.None || NumericWidth(Get(row, LayoutProperties.MaxWidth))))
             return false;
 
         double gap = Get(row, LayoutProperties.ColumnGap);
@@ -4398,7 +4877,7 @@ public static class BlockLayout
             }
             if (node is not UiElement child) return false;
             if (child.StoredDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
-            if (!TryGetBoundedFlexRowChildShape(child, chargeWork, out bool nestedRow) ||
+            if (!TryGetBoundedFlexRowChildShape(child, chargeWork, percentageBasisIsDefinite: true, out bool nestedRow) ||
                 nestedRow && !IsBoundedNoWrapFlexRowTree(child, chargeWork)) return false;
         }
         return true;

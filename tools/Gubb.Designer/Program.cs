@@ -9631,6 +9631,8 @@ internal static partial class Program
         }
         private static string Value(CompiledStyleValue declaration)
         {
+            if (declaration.DeclarationKind == CompiledStyleDeclarationKind.TypedSpacing)
+                return Length((LayoutLength)declaration.Value.Value!);
             if (declaration.DeclarationKind != CompiledStyleDeclarationKind.Typed)
                 return declaration.Value.Value as string ?? "";
             return declaration.Key switch
@@ -9656,6 +9658,7 @@ internal static partial class Program
             "margin-left" or "margin-right" or "margin-top" or "margin-bottom" => Number((double)declaration.Value.Value!) + "px",
             "font-weight" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "object-fit" or "visibility" or "appearance" or "display" or "container-type" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "z-index" or "align-items" or "align-self" or "flex-direction" or "flex-wrap" or "justify-content" or "align-content" or
             "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" => (string)declaration.Value.Value!,
+            "aspect-ratio" => FormatAspectRatio((string)declaration.Value.Value!),
             "gap" or "row-gap" or "column-gap" => Number((double)declaration.Value.Value!) + "px",
             "flex-grow" or "flex-shrink" => Number((double)declaration.Value.Value!),
             "width" or "height" or "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" => Length((LayoutLength)declaration.Value.Value!),
@@ -9671,6 +9674,8 @@ internal static partial class Program
                 ?? throw new InvalidDataException("A compiled background-image value cannot be written as an absent typed declaration."));
         private static string FormatProgressFillImage(string? value) => value is null or "none"
             ? "none" : FormatGradientValue(value);
+        private static string FormatAspectRatio(string value) => value == "auto" ? "auto"
+            : Number(double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture));
         private static string Length(LayoutLength value) => value.Kind switch
         {
             LayoutLengthKind.Pixels => Number(value.Value) + "px",
@@ -9681,8 +9686,42 @@ internal static partial class Program
             LayoutLengthKind.None => "none",
             LayoutLengthKind.Em => Number(value.Value) + "em",
             LayoutLengthKind.Rem => Number(value.Value) + "rem",
+            LayoutLengthKind.Calculated => CalculatedLength(value.Calculation!),
             _ => throw new InvalidDataException("Unknown layout length kind.")
         };
+        private static string CalculatedLength(LengthCalculation calculation)
+        {
+            if (calculation.Operation == LayoutLengthOperation.Linear)
+            {
+                var terms = new List<string>();
+                AddTerm(calculation.Pixels, "px");
+                AddTerm(calculation.Percentage, "%");
+                AddTerm(calculation.Em, "em");
+                AddTerm(calculation.Rem, "rem");
+                if (terms.Count == 0) return "0px";
+                return "calc(" + terms[0] + string.Concat(terms.Skip(1).Select(term => term[0] == '-'
+                    ? " - " + term[1..] : " + " + term)) + ")";
+
+                void AddTerm(double amount, string unit)
+                {
+                    if (amount == 0) return;
+                    string magnitude = Number(Math.Abs(amount)) + unit;
+                    terms.Add(amount < 0 ? "-" + magnitude : magnitude);
+                }
+            }
+
+            string[] operands = calculation.Values.Select(Length).ToArray();
+            return calculation.Operation switch
+            {
+                LayoutLengthOperation.Add => $"calc({operands[0]} + {operands[1]})",
+                LayoutLengthOperation.Subtract => $"calc({operands[0]} - {operands[1]})",
+                LayoutLengthOperation.Scale => $"calc({operands[0]} * {Number(calculation.Scale)})",
+                LayoutLengthOperation.Min => $"min({string.Join(", ", operands)})",
+                LayoutLengthOperation.Max => $"max({string.Join(", ", operands)})",
+                LayoutLengthOperation.Clamp => $"clamp({string.Join(", ", operands)})",
+                _ => throw new InvalidDataException("Unknown calculated length operation.")
+            };
+        }
         private static string Number(double value)
         {
             string raw = value.ToString("R", CultureInfo.InvariantCulture);
