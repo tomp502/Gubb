@@ -544,6 +544,8 @@ public static class LayoutProperties
     public static StyleProperty<LayoutInset> Left { get; } = Inset("left");
     /// <summary>Selects inline, block, flex, grid, table, list-item or hidden layout; defaults to inline.</summary>
     public static StyleProperty<LayoutDisplay> Display { get; } = Choice("display", LayoutDisplay.Inline);
+    /// <summary>Controls whether descendants may query this element's content width.</summary>
+    public static StyleProperty<LayoutContainerType> ContainerType { get; } = Choice("container-type", LayoutContainerType.Normal);
     /// <summary>Defines ordered grid column tracks using logical-pixel widths or zero-minimum fractional weights.</summary>
     public static StyleProperty<GridTrackList> GridTemplateColumns { get; } = new("grid-template-columns", GridTrackList.None, false, StyleEffect.Layout,
         value => value is not null);

@@ -394,6 +394,8 @@ public sealed class CompiledStyleRule
     public double? MinWidth { get; }
     /// <summary>Gets the optional viewport ranges that gate this rule.</summary>
     public IReadOnlyList<ViewportRange>? ViewportRanges { get; }
+    /// <summary>Gets the optional nearest-container width condition in logical pixels.</summary>
+    public ContainerWidthCondition? ContainerWidth { get; }
     /// <summary>Creates a rule with an optional minimum logical viewport width.</summary>
     /// <param name="selector">The parsed selector.</param>
     /// <param name="declarations">The ordered declarations, copied on construction.</param>
@@ -418,6 +420,15 @@ public sealed class CompiledStyleRule
         ViewportRanges = ViewportRange.CopyAlternatives(ranges);
     }
 
+    private CompiledStyleRule(Selector selector, IReadOnlyList<CompiledStyleValue> declarations,
+        string? diagnosticSelectorText, ContainerWidthCondition containerWidth)
+    {
+        Selector = selector ?? throw new ArgumentNullException(nameof(selector));
+        Declarations = Array.AsReadOnly((declarations ?? throw new ArgumentNullException(nameof(declarations))).ToArray());
+        DiagnosticSelectorText = diagnosticSelectorText;
+        ContainerWidth = containerWidth;
+    }
+
     /// <summary>Creates a style rule that applies only when the viewport matches one of its ranges.</summary>
     /// <param name="selector">The parsed selector.</param>
     /// <param name="declarations">The declarations to apply.</param>
@@ -426,6 +437,11 @@ public sealed class CompiledStyleRule
     public static CompiledStyleRule ForViewport(Selector selector, IReadOnlyList<CompiledStyleValue> declarations,
         IReadOnlyList<ViewportRange> ranges, string? diagnosticSelectorText = null) =>
         new(selector, declarations, diagnosticSelectorText, ranges);
+
+    /// <summary>Creates a style rule gated by its nearest eligible container's content width.</summary>
+    public static CompiledStyleRule ForContainerWidth(Selector selector, IReadOnlyList<CompiledStyleValue> declarations,
+        ContainerWidthCondition condition, string? diagnosticSelectorText = null) =>
+        new(selector, declarations, diagnosticSelectorText, condition);
 }
 
 /// <summary>The source construct identified by a compiled source-map location.</summary>
@@ -1744,6 +1760,13 @@ public sealed class CompiledUiRegistry
                 "table-column-group" => LayoutDisplay.TableColumnGroup,
                 "table-column" => LayoutDisplay.TableColumn,
                 _ => throw new InvalidDataException("The display value is unsupported.")
+            });
+        registry.RegisterStyleProperty("container-type", LayoutProperties.ContainerType, CompiledValueKind.String,
+            static value => (string)value.Value! switch
+            {
+                "normal" => LayoutContainerType.Normal,
+                "inline-size" => LayoutContainerType.InlineSize,
+                _ => throw new InvalidDataException("The container-type value is unsupported.")
             });
         registry.RegisterStyleProperty("table-layout", LayoutProperties.TableLayout, CompiledValueKind.String,
             static v => (string)v.Value! switch { "auto" => TableLayoutMode.Auto, "fixed" => TableLayoutMode.Fixed, _ => throw new InvalidDataException("The table-layout value is unsupported.") });

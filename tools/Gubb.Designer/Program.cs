@@ -7480,11 +7480,13 @@ internal static partial class Program
                 foreach (var rule in description.Rules)
                 {
                     IReadOnlyList<ViewportRange>? ranges = rule.ViewportRanges;
-                    if (ranges is null && rule.MinWidth is double minWidth)
+                    if (rule.ContainerWidth is { } containerWidth)
+                        output.Append("  @container ").Append(FormatContainerWidth(containerWidth)).AppendLine(" {");
+                    else if (ranges is null && rule.MinWidth is double minWidth)
                         output.Append("  @media (min-width: ").Append(minWidth.ToString("R", CultureInfo.InvariantCulture)).AppendLine("px) {");
                     else if (ranges is not null)
                         output.Append("  @media ").Append(string.Join(", ", ranges.Select(FormatViewportRange))).AppendLine(" {");
-                    bool guarded = ranges is not null || rule.MinWidth.HasValue;
+                    bool guarded = ranges is not null || rule.MinWidth.HasValue || rule.ContainerWidth is not null;
                     output.Append(guarded ? "    " : "  ").Append(rule.DiagnosticSelectorText ?? rule.Selector.SourceText).Append(" { ");
                     output.Append(string.Join("; ", rule.Declarations.Select(Declaration))).AppendLine(" }");
                     if (guarded) output.AppendLine("  }");
@@ -7504,6 +7506,16 @@ internal static partial class Program
                 {
                     if (value is double bound) terms.Add($"({name}: {bound.ToString("R", CultureInfo.InvariantCulture)}px)");
                 }
+            }
+
+            static string FormatContainerWidth(ContainerWidthCondition condition)
+            {
+                var terms = new List<string>(2);
+                if (condition.MinWidth is double minimum)
+                    terms.Add($"(min-width: {minimum.ToString("R", CultureInfo.InvariantCulture)}px)");
+                if (condition.MaxWidth is double maximum)
+                    terms.Add($"(max-width: {maximum.ToString("R", CultureInfo.InvariantCulture)}px)");
+                return string.Join(" and ", terms);
             }
 
             void WriteNode(int index, int depth, bool inlineContext, string? pageTitle = null)

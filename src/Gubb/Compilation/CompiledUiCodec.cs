@@ -157,7 +157,7 @@ public static class CompiledUiCodec
         foreach (var rule in description.Rules)
         {
             WriteOptionalIndex(output, strings, rule.DiagnosticSelectorText);
-            output.WriteByte(rule.ViewportRanges is not null ? (byte)2 : rule.MinWidth.HasValue ? (byte)1 : (byte)0);
+            output.WriteByte(rule.ContainerWidth is not null ? (byte)3 : rule.ViewportRanges is not null ? (byte)2 : rule.MinWidth.HasValue ? (byte)1 : (byte)0);
             if (rule.MinWidth is double minimumWidth && rule.ViewportRanges is null) WriteInt64(output, BitConverter.DoubleToInt64Bits(minimumWidth));
             if (rule.ViewportRanges is { } ranges)
             {
@@ -167,6 +167,11 @@ public static class CompiledUiCodec
                     WriteOptionalBound(output, range.MinWidth); WriteOptionalBound(output, range.MaxWidth);
                     WriteOptionalBound(output, range.MinHeight); WriteOptionalBound(output, range.MaxHeight);
                 }
+            }
+            if (rule.ContainerWidth is { } containerWidth)
+            {
+                WriteOptionalBound(output, containerWidth.MinWidth);
+                WriteOptionalBound(output, containerWidth.MaxWidth);
             }
             var branches = rule.Selector.ExportCompiledParts();
             WriteCount(output, branches.Count);
@@ -274,9 +279,12 @@ public static class CompiledUiCodec
             var diagnostic = GetOptionalString(strings, ReadInt32(input));
             byte conditionTag = ReadByte(input);
             double? minimumWidth = conditionTag == 1 ? ReadMinimumWidth(input) : null;
+            ContainerWidthCondition? containerWidth = conditionTag == 3
+                ? ReadContainerWidthCondition(input)
+                : null;
             IReadOnlyList<ViewportRange>? ranges = conditionTag switch
             {
-                0 or 1 => null,
+                0 or 1 or 3 => null,
                 2 => ReadViewportRanges(input),
                 _ => throw new InvalidDataException("Unknown compiled style condition tag.")
             };
@@ -298,7 +306,11 @@ public static class CompiledUiCodec
             catch (InvalidDataException) { throw; }
             var declarations = new CompiledStyleValue[ReadCount(input)];
             for (var j = 0; j < declarations.Length; j++) declarations[j] = ReadStyleValue(input, strings, registry);
-            rules[i] = ranges is null ? new(selector, declarations, diagnostic, minimumWidth) : CompiledStyleRule.ForViewport(selector, declarations, ranges, diagnostic);
+            rules[i] = containerWidth is { } condition
+                ? CompiledStyleRule.ForContainerWidth(selector, declarations, condition, diagnostic)
+                : ranges is null
+                    ? new(selector, declarations, diagnostic, minimumWidth)
+                    : CompiledStyleRule.ForViewport(selector, declarations, ranges, diagnostic);
         }
         var sourceLocations = new CompiledSourceLocation[ReadCount(input)];
         for (var i = 0; i < sourceLocations.Length; i++) sourceLocations[i] = new((CompiledSourceRecordKind)ReadByte(input), ReadInt32(input), ReadInt32(input), GetString(strings, ReadIndex(input)), ReadInt32(input), ReadInt32(input));
@@ -558,8 +570,11 @@ public static class CompiledUiCodec
         var templateTargetIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var rule in description.Rules)
             if (rule is null || rule.MinWidth is double width && (!double.IsFinite(width) || width < 0) ||
-                rule.ViewportRanges is { Count: > 16 })
-                throw new InvalidDataException("A compiled style rule has an invalid viewport condition.");
+                rule.ViewportRanges is { Count: > 16 } || rule.ContainerWidth is { } condition &&
+                    (condition.MinWidth is double minimum && (!double.IsFinite(minimum) || minimum < 0) ||
+                     condition.MaxWidth is double maximum && (!double.IsFinite(maximum) || maximum < 0) ||
+                     condition.MinWidth is double lower && condition.MaxWidth is double upper && lower > upper))
+                throw new InvalidDataException("A compiled style rule has an invalid viewport or container condition.");
         var componentExportNames = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < description.Nodes.Count; i++)
         {
@@ -1454,6 +1469,7 @@ public static class CompiledUiCodec
                 "z-index" => (CompiledValueKind.String, typeof(int?)),
                 "top" or "right" or "bottom" or "left" => (CompiledValueKind.String, typeof(LayoutInset)),
                 "display" => (CompiledValueKind.String, typeof(LayoutDisplay)),
+                "container-type" => (CompiledValueKind.String, typeof(LayoutContainerType)),
                 "table-layout" => (CompiledValueKind.String, typeof(TableLayoutMode)),
                 "border-collapse" => (CompiledValueKind.String, typeof(TableBorderCollapse)),
                 "border-spacing" => (CompiledValueKind.String, typeof(TableBorderSpacing)),
@@ -1702,6 +1718,12 @@ public static class CompiledUiCodec
             try { ranges[i] = new(ReadOptionalBound(stream), ReadOptionalBound(stream), ReadOptionalBound(stream), ReadOptionalBound(stream)); }
             catch (ArgumentException error) { throw new InvalidDataException("A compiled viewport range is invalid.", error); }
         return Array.AsReadOnly(ranges);
+    }
+
+    private static ContainerWidthCondition ReadContainerWidthCondition(Stream stream)
+    {
+        try { return new ContainerWidthCondition(ReadOptionalBound(stream), ReadOptionalBound(stream)); }
+        catch (ArgumentException error) { throw new InvalidDataException("A compiled container width condition is invalid.", error); }
     }
 
     private static double? ReadOptionalBound(Stream stream) => ReadByte(stream) switch

@@ -1248,9 +1248,11 @@ internal static partial class Program
                 Value = originalRule.Declarations[declarationIndex].Value
             };
             var rules = candidate.Rules.ToArray();
-            rules[ruleIndex] = candidateRule.ViewportRanges is { } ranges
-                ? CompiledStyleRule.ForViewport(candidateRule.Selector, declarations, ranges, candidateRule.DiagnosticSelectorText)
-                : new CompiledStyleRule(candidateRule.Selector, declarations, candidateRule.DiagnosticSelectorText, candidateRule.MinWidth);
+            rules[ruleIndex] = candidateRule.ContainerWidth is { } containerWidth
+                ? CompiledStyleRule.ForContainerWidth(candidateRule.Selector, declarations, containerWidth, candidateRule.DiagnosticSelectorText)
+                : candidateRule.ViewportRanges is { } ranges
+                    ? CompiledStyleRule.ForViewport(candidateRule.Selector, declarations, ranges, candidateRule.DiagnosticSelectorText)
+                    : new CompiledStyleRule(candidateRule.Selector, declarations, candidateRule.DiagnosticSelectorText, candidateRule.MinWidth);
             var normalised = new CompiledUiDescription(candidate.Nodes, rules, candidate.RootNodeIndex, original.SourceMap);
             return SameDescription(original, normalised);
         }

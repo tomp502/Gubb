@@ -1898,9 +1898,11 @@ public static class CompiledUiLoader
                 styleSources?.GetValueOrDefault(new(CompiledSourceRecordKind.RuleDeclaration, i, declarationIndex)),
                 $"rule:{i}:{declarationIndex}")).ToArray();
             string selectorText = rule.DiagnosticSelectorText ?? rule.Selector.SourceText;
-            rules[i] = rule.ViewportRanges is { } ranges
-                ? StyleRule.ForViewport(selectorText, rule.Selector, declarations, ranges)
-                : new StyleRule(selectorText, rule.Selector, declarations, rule.MinWidth);
+            rules[i] = rule.ContainerWidth is { } containerWidth
+                ? StyleRule.ForContainerWidth(selectorText, rule.Selector, declarations, containerWidth)
+                : rule.ViewportRanges is { } ranges
+                    ? StyleRule.ForViewport(selectorText, rule.Selector, declarations, ranges)
+                    : new StyleRule(selectorText, rule.Selector, declarations, rule.MinWidth);
         }
         return new StyleSheet(rules);
     }

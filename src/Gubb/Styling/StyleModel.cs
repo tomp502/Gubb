@@ -733,7 +733,7 @@ public sealed class SpacingDeclaration : IStyleDeclaration
     }
 }
 
-/// <summary>An immutable selector, optional viewport condition and ordered style declarations.</summary>
+/// <summary>An immutable selector, optional viewport or container-width condition and ordered style declarations.</summary>
 public sealed class StyleRule
 {
     private readonly ReadOnlyCollection<object> _declarations;
@@ -747,6 +747,8 @@ public sealed class StyleRule
     public double? MinWidth { get; }
     /// <summary>Gets optional inclusive viewport ranges; a rule matches if any range matches.</summary>
     public IReadOnlyList<ViewportRange>? ViewportRanges { get; }
+    /// <summary>Gets the optional nearest-container width condition in logical pixels.</summary>
+    public ContainerWidthCondition? ContainerWidth { get; }
 
     /// <summary>Creates a rule without a viewport condition.</summary>
     /// <param name="selector">A supported CSS selector.</param>
@@ -790,6 +792,14 @@ public sealed class StyleRule
         ViewportRanges = ViewportRange.CopyAlternatives(ranges);
     }
 
+    private StyleRule(string selectorText, Selector selector, IEnumerable<object> declarations, ContainerWidthCondition containerWidth)
+    {
+        SelectorText = selectorText ?? throw new ArgumentNullException(nameof(selectorText));
+        Selector = selector ?? throw new ArgumentNullException(nameof(selector));
+        _declarations = CreateDeclarations(declarations?.ToArray() ?? throw new ArgumentNullException(nameof(declarations)));
+        ContainerWidth = containerWidth;
+    }
+
     /// <summary>Creates a rule that matches when at least one supplied viewport range matches.</summary>
     /// <param name="selector">A supported CSS selector.</param>
     /// <param name="ranges">One to sixteen inclusive ranges; at least one dimension must be bounded in each range.</param>
@@ -806,12 +816,48 @@ public sealed class StyleRule
     internal static StyleRule ForViewport(string selectorText, Selector selector, IEnumerable<object> declarations, IReadOnlyList<ViewportRange> ranges) =>
         new(selectorText, selector, declarations, ranges);
 
+    internal static StyleRule ForContainerWidth(string selectorText, Selector selector, IEnumerable<object> declarations,
+        ContainerWidthCondition condition) => new(selectorText, selector, declarations, condition);
+
     private static ReadOnlyCollection<object> CreateDeclarations(object[] declarations)
     {
         if (declarations is null || declarations.Any(x => x is not IStyleDeclaration and not AuthoredCssDeclaration))
             throw new ArgumentException("Rules accept supported typed or compiled authored style declarations.", nameof(declarations));
         return Array.AsReadOnly(declarations.ToArray());
     }
+}
+
+/// <summary>An inclusive nearest-container width range in logical pixels.</summary>
+public readonly record struct ContainerWidthCondition
+{
+    /// <summary>Gets the inclusive minimum width, or null when unbounded below.</summary>
+    public double? MinWidth { get; }
+    /// <summary>Gets the inclusive maximum width, or null when unbounded above.</summary>
+    public double? MaxWidth { get; }
+
+    /// <summary>Creates a bounded or one-sided container width condition.</summary>
+    public ContainerWidthCondition(double? minWidth = null, double? maxWidth = null)
+    {
+        if (minWidth is null && maxWidth is null) throw new ArgumentException("A container width condition needs a bound.");
+        if (minWidth is double min && (!double.IsFinite(min) || min < 0)) throw new ArgumentOutOfRangeException(nameof(minWidth));
+        if (maxWidth is double max && (!double.IsFinite(max) || max < 0)) throw new ArgumentOutOfRangeException(nameof(maxWidth));
+        if (minWidth > maxWidth) throw new ArgumentException("A container minimum cannot exceed its maximum.");
+        MinWidth = minWidth;
+        MaxWidth = maxWidth;
+    }
+
+    internal bool Matches(double width) =>
+        (MinWidth is not double minimum || width >= minimum) &&
+        (MaxWidth is not double maximum || width <= maximum);
+}
+
+/// <summary>Selects whether an element provides a width for descendant container queries.</summary>
+public enum LayoutContainerType : byte
+{
+    /// <summary>The element is not a query container.</summary>
+    Normal,
+    /// <summary>The element's content width is available to descendant queries.</summary>
+    InlineSize
 }
 
 /// <summary>An inclusive viewport width and height range; null bounds are unbounded.</summary>

@@ -14,6 +14,39 @@ public sealed class CssDeclarationAndMediaConformanceTests
     private const string Gradient = "linear-gradient(to bottom, #000000 0%, #ffffff 100%)";
 
     [Test]
+    public void Unnamed_container_width_rules_and_container_type_survive_compile_and_codec()
+    {
+        const string html = """
+            <style>
+            .pane { container-type: inline-size; }
+            @container (min-width: 320px) and (max-width: 640px) {
+              .find-row { display: flex; }
+            }
+            </style>
+            <div class="pane"><div class="find-row"></div></div>
+            """;
+
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html, "container-width.html"));
+        CompiledStyleRule query = compiled.Rules.Single(rule => rule.ContainerWidth is not null);
+        Assert.That(query.ContainerWidth, Is.EqualTo(new ContainerWidthCondition(320, 640)));
+
+        StyleSheet loaded = CompiledUiLoader.LoadStyleSheet(compiled);
+        StyleRule containerRule = loaded.Rules.Single(rule => rule.SelectorText == ".pane");
+        IStyleDeclaration containerType = containerRule.Declarations.OfType<IStyleDeclaration>().Single();
+        Assert.That(containerType.PropertyUntyped, Is.SameAs(LayoutProperties.ContainerType));
+        Assert.That(containerType.ValueUntyped, Is.EqualTo(LayoutContainerType.InlineSize));
+    }
+
+    [TestCase("@container .named (min-width: 320px) { .target { display: block; } }")]
+    [TestCase("@container (min-height: 320px) { .target { display: block; } }")]
+    [TestCase("@container (min-width: 320em) { .target { display: block; } }")]
+    public void Container_queries_reject_names_height_and_font_relative_widths(string query)
+    {
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            $"<style>{query}</style><div class=\"target\"></div>", "unsupported-container-query.html"));
+    }
+
+    [Test]
     public void Background_shorthand_resets_image_and_obeys_order_and_importance_after_codec_round_trip()
     {
         CompiledUiDescription ordered = RoundTrip(HtmlUiCompiler.Compile(

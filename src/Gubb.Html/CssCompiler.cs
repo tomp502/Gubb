@@ -296,6 +296,7 @@ internal sealed class CssCompiler
                 "white-space" => ["normal", "nowrap", "pre", "pre-wrap"],
                 "appearance" => ["auto", "none"],
                 "display" => ["inline", "block", "flex", "list-item", "none", "grid", "table", "table-header-group", "table-row-group", "table-footer-group", "table-row", "table-cell", "table-column-group", "table-column"],
+                "container-type" => ["normal", "inline-size"],
                 "table-layout" => ["auto", "fixed"],
                 "border-collapse" => ["separate", "collapse"],
                 "vertical-align" => ["baseline", "top", "middle", "bottom"],
@@ -779,7 +780,8 @@ internal sealed class CssCompiler
             ParseCataloguedStyleSheet(resolved, style.HrefOffset);
         }
 
-        void ParseStyleRange(string text, int start, int end, int baseOffset, IReadOnlyList<ViewportRange>? ranges, bool insideMedia)
+        void ParseStyleRange(string text, int start, int end, int baseOffset, IReadOnlyList<ViewportRange>? ranges,
+            bool insideMedia, ContainerWidthCondition? containerWidth = null)
         {
             int q = start;
             bool sawRule = false;
@@ -797,20 +799,28 @@ internal sealed class CssCompiler
                 {
                     if (IsKeyframesAtRule(text, q, end, out int keyframesNameEnd))
                     {
-                        if (insideMedia) Fail(baseOffset + q, "CSS keyframes are supported only at the top level.");
+                        if (insideMedia || containerWidth is not null) Fail(baseOffset + q, "CSS keyframes are supported only at the top level.");
                         q = ParseKeyframesRule(text, q, keyframesNameEnd, end, baseOffset);
                         sawRule = true;
                         continue;
                     }
                     if (IsMediaAtRule(text, q, end, out int mediaNameEnd))
                     {
-                        if (insideMedia) Fail(baseOffset + q, "Nested CSS media groups are unsupported.");
+                        if (insideMedia || containerWidth is not null) Fail(baseOffset + q, "Nested CSS conditions are unsupported.");
                         int mediaEnd = ParseMediaGroup(text, q, mediaNameEnd, end, baseOffset);
                         sawRule = true;
                         q = mediaEnd;
                         continue;
                     }
-                    if (insideMedia) Fail(baseOffset + q, "At-rules inside CSS media groups are unsupported.");
+                    if (IsContainerAtRule(text, q, end, out int containerNameEnd))
+                    {
+                        if (insideMedia || containerWidth is not null) Fail(baseOffset + q, "Nested CSS conditions are unsupported.");
+                        int containerEnd = ParseContainerGroup(text, q, containerNameEnd, end, baseOffset);
+                        sawRule = true;
+                        q = containerEnd;
+                        continue;
+                    }
+                    if (insideMedia || containerWidth is not null) Fail(baseOffset + q, "At-rules inside CSS conditions are unsupported.");
                     if (!TryReadCssValueIdentifier(text, q + 1, out int atRuleNameEnd, out string atRuleName))
                         Fail(baseOffset + q, "Unsupported CSS at-rule.");
                     if (!atRuleName.Equals("import", StringComparison.OrdinalIgnoreCase))
@@ -827,7 +837,7 @@ internal sealed class CssCompiler
                 string rawSelector = text[q..brace];
                 ValidateCssComments(rawSelector, baseOffset + q);
                 int bodyEnd = insideMedia ? ScanCss(text, brace + 1, end, "}", baseOffset) : FindCssBoundary(text, brace + 1, "}", baseOffset); if (bodyEnd < 0) Fail(baseOffset + brace, "Unclosed CSS rule.");
-                ParseQualifiedRule(text, q, brace, bodyEnd, baseOffset, 0, null, false, ranges);
+                ParseQualifiedRule(text, q, brace, bodyEnd, baseOffset, 0, null, false, ranges, containerWidth);
                 q = bodyEnd + 1;
                 sawRule = true;
             }
@@ -916,7 +926,9 @@ internal sealed class CssCompiler
                 CompiledStyleRule rule = rules[i];
                 if (!rule.Declarations.Any(declaration => animationUses.ContainsKey(declaration))) continue;
                 CompiledStyleValue[] declarations = ResolveAnimationDeclarations(rule.Declarations)!;
-                rules[i] = rule.ViewportRanges is { } ranges
+                rules[i] = rule.ContainerWidth is { } containerWidth
+                    ? CompiledStyleRule.ForContainerWidth(rule.Selector, declarations, containerWidth, rule.DiagnosticSelectorText)
+                    : rule.ViewportRanges is { } ranges
                     ? CompiledStyleRule.ForViewport(rule.Selector, declarations, ranges, rule.DiagnosticSelectorText)
                     : new CompiledStyleRule(rule.Selector, declarations, rule.DiagnosticSelectorText, rule.MinWidth);
             }
@@ -985,6 +997,68 @@ internal sealed class CssCompiler
             nameEnd = at + 1;
             return TryReadCssValueIdentifier(text, at + 1, out nameEnd, out string name) &&
                 name.Equals("media", StringComparison.OrdinalIgnoreCase) && nameEnd <= end;
+        }
+
+        static bool IsContainerAtRule(string text, int at, int end, out int nameEnd)
+        {
+            nameEnd = at + 1;
+            return TryReadCssValueIdentifier(text, at + 1, out nameEnd, out string name) &&
+                name.Equals("container", StringComparison.OrdinalIgnoreCase) && nameEnd <= end;
+        }
+
+        int ParseContainerGroup(string text, int at, int nameEnd, int end, int baseOffset)
+        {
+            int queryStart = SkipImportTrivia(text, nameEnd, end, baseOffset);
+            if (queryStart >= end || text[queryStart] != '(')
+                Fail(baseOffset + at, "@container requires an unnamed min-width or max-width pixel condition.");
+            int headerEnd = ScanCss(text, queryStart, end, "{}", baseOffset);
+            if (headerEnd < 0 || text[headerEnd] != '{') Fail(baseOffset + queryStart, "Expected '{' after the container condition.");
+            string query = text[queryStart..headerEnd];
+            double? minimum = null, maximum = null;
+            int cursor = 0;
+            int terms = 0;
+            while (cursor < query.Length)
+            {
+                cursor = SkipImportTrivia(query, cursor, query.Length, baseOffset + queryStart);
+                if (cursor >= query.Length || query[cursor++] != '(') Fail(baseOffset + queryStart + cursor, "Each container range must be parenthesised.");
+                int termStart = cursor;
+                int termEnd = ScanCss(query, termStart, query.Length, ")", baseOffset + queryStart);
+                if (termEnd < 0) Fail(baseOffset + queryStart + termStart - 1, "Unclosed container range.");
+                int featureCursor = SkipImportTrivia(query, termStart, termEnd, baseOffset + queryStart);
+                if (!TryReadCssValueIdentifier(query, featureCursor, out int featureEnd, out string feature))
+                    Fail(baseOffset + queryStart + featureCursor, "Expected min-width or max-width.");
+                feature = feature.ToLowerInvariant();
+                if (feature is not ("min-width" or "max-width"))
+                    Fail(baseOffset + queryStart + featureCursor, "Container queries support only min-width and max-width.");
+                featureEnd = SkipImportTrivia(query, featureEnd, termEnd, baseOffset + queryStart);
+                if (featureEnd >= termEnd || query[featureEnd++] != ':')
+                    Fail(baseOffset + queryStart + featureEnd, "Expected ':' after the container width feature.");
+                featureEnd = SkipImportTrivia(query, featureEnd, termEnd, baseOffset + queryStart);
+                double width = 0;
+                if (!TryReadCssNumberPrefix(query, featureEnd, out int numberEnd, out bool nonZero) ||
+                    !CssSelectedValueParser.TryParseCssNumber(query[featureEnd..numberEnd], out width) || width < 0)
+                    Fail(baseOffset + queryStart + featureEnd, "A container width must be finite and non-negative.");
+                bool hasUnit = TryReadCssValueIdentifier(query, numberEnd, out int unitEnd, out string unit) &&
+                    unit.Equals("px", StringComparison.OrdinalIgnoreCase);
+                if (nonZero && !hasUnit) Fail(baseOffset + queryStart + numberEnd, "A container width must use px unless its value is unitless zero.");
+                int afterValue = SkipImportTrivia(query, hasUnit ? unitEnd : numberEnd, termEnd, baseOffset + queryStart);
+                if (afterValue != termEnd) Fail(baseOffset + queryStart + afterValue, "Unexpected content in container width range.");
+                if (feature == "min-width") minimum = minimum is double oldMin ? Math.Max(oldMin, width) : width;
+                else maximum = maximum is double oldMax ? Math.Min(oldMax, width) : width;
+                if (++terms > 2) Fail(baseOffset + queryStart + termStart, "A container query supports one minimum and one maximum width.");
+                cursor = SkipImportTrivia(query, termEnd + 1, query.Length, baseOffset + queryStart);
+                if (cursor == query.Length) break;
+                if (!TryReadCssValueIdentifier(query, cursor, out int andEnd, out string conjunction) || !conjunction.Equals("and", StringComparison.OrdinalIgnoreCase))
+                    Fail(baseOffset + queryStart + cursor, "Only 'and' may join container width bounds.");
+                cursor = SkipImportTrivia(query, andEnd, query.Length, baseOffset + queryStart);
+            }
+            ContainerWidthCondition condition;
+            try { condition = new(minimum, maximum); }
+            catch (ArgumentException error) { Fail(baseOffset + queryStart, error.Message); throw; }
+            int bodyEnd = ScanCss(text, headerEnd + 1, end, "}", baseOffset);
+            if (bodyEnd < 0) Fail(baseOffset + headerEnd, "Unclosed container query block.");
+            ParseStyleRange(text, headerEnd + 1, bodyEnd, baseOffset, null, false, condition);
+            return bodyEnd + 1;
         }
 
         int ParseMediaGroup(string text, int at, int nameEnd, int end, int baseOffset)
@@ -1069,7 +1143,8 @@ internal sealed class CssCompiler
             static double? Min(double? a, double? b) => a is null ? b : b is null ? a : Math.Min(a.Value, b.Value);
         }
 
-        void ParseQualifiedRule(string text, int selectorStart, int brace, int bodyEnd, int baseOffset, int depth, Selector? parent, bool nested, IReadOnlyList<ViewportRange>? ranges)
+        void ParseQualifiedRule(string text, int selectorStart, int brace, int bodyEnd, int baseOffset, int depth, Selector? parent, bool nested,
+            IReadOnlyList<ViewportRange>? ranges, ContainerWidthCondition? containerWidth)
         {
             int ruleOffset = baseOffset + selectorStart;
             if (nested && depth > 8) Fail(ruleOffset, "CSS nesting exceeds 8 qualified-rule levels.");
@@ -1123,7 +1198,7 @@ internal sealed class CssCompiler
             if (children.Count == 0)
             {
                 var decl = ParseDeclarations(text[(brace + 1)..bodyEnd], baseOffset + brace + 1, out var offsets);
-                AddCompiledRule(parsed, selectorText, decl, ruleOffset, offsets, ranges);
+                AddCompiledRule(parsed, selectorText, decl, ruleOffset, offsets, ranges, containerWidth);
                 return;
             }
 
@@ -1132,7 +1207,7 @@ internal sealed class CssCompiler
             {
                 EmitRun(runStart, child.Start);
                 ParseQualifiedRule(text, child.Start, child.Brace, child.End, baseOffset, depth + 1,
-                    parsed, true, ranges);
+                    parsed, true, ranges, containerWidth);
                 runStart = child.End + 1;
             }
             EmitRun(runStart, bodyEnd);
@@ -1146,12 +1221,15 @@ internal sealed class CssCompiler
                 // its existing balanced-value framing and semantic recovery policy.
                 if (rules.Count >= MaxRules) Fail(ruleOffset, "The document exceeds 256 style rules.");
                 var decl = ParseDeclarations(text[start..end], baseOffset + start, out var offsets);
-                AddCompiledRule(parsed, selectorText, decl, ruleOffset, offsets, ranges);
+                AddCompiledRule(parsed, selectorText, decl, ruleOffset, offsets, ranges, containerWidth);
             }
 
-            void AddCompiledRule(Selector effective, string effectiveText, List<CompiledStyleValue> decl, int ownerOffset, List<int>? offsets, IReadOnlyList<ViewportRange>? guard)
+            void AddCompiledRule(Selector effective, string effectiveText, List<CompiledStyleValue> decl, int ownerOffset,
+                List<int>? offsets, IReadOnlyList<ViewportRange>? guard, ContainerWidthCondition? containerGuard)
             {
-                CompiledStyleRule compiled = guard is null
+                CompiledStyleRule compiled = containerGuard is { } widthCondition
+                    ? CompiledStyleRule.ForContainerWidth(effective, decl, widthCondition, effectiveText)
+                    : guard is null
                     ? new CompiledStyleRule(effective, decl, effectiveText)
                     : guard.Count == 1 && guard[0] is { MinWidth: double minWidth, MaxWidth: null, MinHeight: null, MaxHeight: null }
                         ? new CompiledStyleRule(effective, decl, effectiveText, minWidth)
@@ -1873,7 +1951,7 @@ internal sealed class CssCompiler
                 "-gubb-link-label-idle-underline-thickness" or "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or "-gubb-progress-fill-color" or
                 "-gubb-splitter-grip-ink" or "-gubb-splitter-grip-visible" or "-gubb-splitter-grip-mark-length" or "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
                 "-gubb-bar-chart-axis-ink" or "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" or "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or "-gubb-bar-chart-label-band-px" or "-gubb-bar-chart-band-gap-px" or "-gubb-bar-chart-bar-inset-px" or
-                "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-caption-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "border-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "object-fit" or "appearance" or "display" or "visibility" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
+                "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-caption-artwork-image" or "-gubb-rating-filled-image" or "-gubb-rating-empty-image" or "-gubb-rating-star-size" or "-gubb-rating-star-gap" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "border-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "object-fit" or "appearance" or "display" or "visibility" or "container-type" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
                 "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or "row-gap" or "column-gap" or
                 "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
                 "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or
