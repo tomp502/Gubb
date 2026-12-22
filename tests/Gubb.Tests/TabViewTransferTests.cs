@@ -275,7 +275,7 @@ public sealed class TabViewTransferTests
     }
 
     private static TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null) =>
+        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false) =>
         new(text.Length * fontSize * 0.5, text.Length * fontSize * 0.5, fontSize * 1.25);
 
     private static PreparedInlineTextLayout PrepareInlineText(IReadOnlyList<InlineTextRun> runs, string? fontFamily,

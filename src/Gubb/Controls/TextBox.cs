@@ -21,6 +21,7 @@ internal readonly record struct NativeTextBoxSubmitIntent(
 public class TextBox : Control
 {
     internal override string TestingControlKind => "TextBox";
+    internal override bool SupportsFirstTextBaseline => true;
     internal override bool CanDrawFocusOutline => true;
     internal sealed class EditOwnerParticipant(TextBox editor, Func<string, EditTransition?> reserve,
         Action<Action> replayHistory, Func<bool> isCurrent)
@@ -1276,7 +1277,10 @@ public class TextBox : Control
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         TextContentMeasurer measure = context.MeasureText
             ?? throw new NotSupportedException("TextBox intrinsic sizing requires a text measurement provider.");
-        TextContentMetrics metrics = measure("0", EffectiveFontFamily, fontSize, wrap: false, EffectiveFontWeight);
+        bool hasCurrentGeometry = context.NeedsFirstBaseline && !NeedsGeometryFor(fontSize,
+            EffectiveFontFamily, _isPassword, EffectiveFontWeight) && Geometry.Lines.Count > 0;
+        TextContentMetrics metrics = measure("0", EffectiveFontFamily, fontSize, wrap: false, EffectiveFontWeight,
+            includeBaseline: context.NeedsFirstBaseline && !hasCurrentGeometry);
         bool drawFrame = DrawFrame;
         double inset = drawFrame ? Math.Max(0, TryGetEffectiveStyle(StyleProperties.TextBoxTextInset, out EffectiveStyle<double> effectiveInset)
             ? effectiveInset.Value : FrameworkStyleDefaults.TextBoxTextInsetValue) : 0;
@@ -1285,7 +1289,17 @@ public class TextBox : Control
         double height = metrics.LineHeight + frameWidth * 2;
         if (!double.IsFinite(width) || !double.IsFinite(height))
             throw new NotSupportedException("TextBox intrinsic dimensions exceed the supported logical range.");
-        return new ContentMeasurement(width, width, height);
+        TextBaselineMetrics? baselineMetrics = context.NeedsFirstBaseline ? metrics.Baseline : null;
+        if (hasCurrentGeometry)
+        {
+            TextEditorLineGeometry line = Geometry.Lines[0];
+            baselineMetrics = new TextBaselineMetrics(line.Baseline, line.Baseline, Geometry.LineHeight);
+        }
+        ContentBaseline? firstBaseline = baselineMetrics is { } textBaseline
+            ? new ContentBaseline(textBaseline.Centered, textBaseline.LineHeight, ContentBaselineAlignment.TextBox,
+                drawFrame ? FrameWidth : 0)
+            : null;
+        return new ContentMeasurement(width, width, height, FirstBaseline: firstBaseline);
     }
 
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
@@ -1586,11 +1600,7 @@ internal sealed record TextBoxDrawing(string Text, string Placeholder, bool HasF
     }
 
     internal static double GetSingleLineContentTop(double height, double edge, double lineHeight)
-    {
-        double availableHeight = Math.Max(0, height - 2 * edge);
-        double visibleLineHeight = Math.Min(availableHeight, lineHeight);
-        return edge + (availableHeight - visibleLineHeight) / 2;
-    }
+        => ContentBaseline.TextBoxTop(height, edge, lineHeight);
 
     internal double GetTextOriginOffset(double contentWidth) =>
         GetTextOriginOffset(Geometry?.ContentWidth ?? 0, contentWidth, Alignment, CaretWidth);

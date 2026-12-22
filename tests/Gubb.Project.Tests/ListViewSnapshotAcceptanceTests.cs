@@ -388,7 +388,7 @@ public sealed class ListViewSnapshotAcceptanceTests
     }
 
     private static TextContentMetrics MeasureText(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null) =>
+        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
 
     private sealed class RecordingContext : IControlDrawingContext

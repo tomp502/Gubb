@@ -50,7 +50,30 @@ public partial class PropertyGrid : UiElement
             new PropertyGridItem(item.Key, item.Name, item.Value, item.IsReadOnly))) { }
 
     internal override bool AllowsDescendantTextPointerAutoScroll(Control part) => part is not TextBox;
+    private bool _hasExplicitViewportHeight;
     private readonly ScrollPanel _panel;
+
+    internal override UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) =>
+        !_hasExplicitViewportHeight && definiteContentHeight is double height &&
+        double.IsFinite(height) && height >= 0 && HasIntactPanel()
+            ? this
+            : null;
+
+    internal override double? GetAllocatedChildParentContentHeight(UiElement parent, UiElement child,
+        double availableParentContentHeight)
+    {
+        VerifyOwnerThread();
+        if (_hasExplicitViewportHeight || !HasIntactPanel()) return null;
+
+        if (ReferenceEquals(parent, this) && ReferenceEquals(child, _panel)) return availableParentContentHeight;
+        if (_panel.OwnsVerticalChildPair(parent, child)) return availableParentContentHeight;
+        return null;
+    }
+
+    private bool HasIntactPanel() => !IsDisposed && !_panel.IsDisposed &&
+        InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _panel) &&
+        ReferenceEquals(_panel.Parent, this) && _panel.HasExactVerticalComposition();
+
     private List<PropertyGridRow> _rows = [];
     private Dictionary<PropertyGridItem, PropertyGridRow> _rowsByItem = new(ReferenceEqualityComparer.Instance);
     private ReadOnlyCollection<PropertyGridItem> _items = Array.AsReadOnly(Array.Empty<PropertyGridItem>());
@@ -274,7 +297,7 @@ public partial class PropertyGrid : UiElement
         finally { _replacingItems = false; }
     }
 
-    /// <summary>Sets the available content-slot height in logical pixels.</summary>
+    /// <summary>Selects a fixed viewport height in logical pixels.</summary>
     /// <remarks>A useful minimum is one 32-pixel row. The available width must fit the 120-pixel name column, its 4-pixel gap, the 14-pixel scrollbar and the editor.</remarks>
     /// <param name="height">The positive finite height assigned to the scroll viewport.</param>
     /// <exception cref="ArgumentOutOfRangeException">The height is not finite or is not positive.</exception>
@@ -284,7 +307,11 @@ public partial class PropertyGrid : UiElement
         VerifyPublicAccess();
         if (!double.IsFinite(height) || height <= 0)
             throw new ArgumentOutOfRangeException(nameof(height), "The allocated height must be finite and positive.");
+        bool wasAutomatic = !_hasExplicitViewportHeight;
+        bool heightIsUnchanged = _panel.ViewportHeight == height;
+        _hasExplicitViewportHeight = true;
         _panel.ViewportHeight = height;
+        if (wasAutomatic && heightIsUnchanged) NotifyChanged(UiChangeKind.Layout);
     }
 
     /// <summary>Raised after an item's committed value changes through its editor or through the item API.</summary>

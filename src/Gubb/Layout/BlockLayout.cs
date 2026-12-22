@@ -485,7 +485,9 @@ public static class BlockLayout
                         string? invalidContentProperty = null;
                         if (!allowedWidth) invalidContentProperty = "width";
                         else if (!Get(content, LayoutProperties.Height).IsAuto) invalidContentProperty = "height";
-                        else if (content.StoredDisplay != LayoutDisplay.Block) invalidContentProperty = "display";
+                        else if (content.StoredDisplay != LayoutDisplay.Block &&
+                            !(autoHeightColumnViewport && content.StoredDisplay == LayoutDisplay.Grid))
+                            invalidContentProperty = "display";
                         else if (!Get(content, LayoutProperties.MinWidth).IsAuto) invalidContentProperty = "min-width";
                         else if (!Get(content, LayoutProperties.MinHeight).IsAuto) invalidContentProperty = "min-height";
                         else if (Get(content, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None) invalidContentProperty = "max-width";
@@ -493,7 +495,7 @@ public static class BlockLayout
                         if (invalidContentProperty is not null)
                         {
                             if (autoHeightColumnViewport)
-                                throw Error(scroll, "children", "Allocated vertical overflow content must be an auto-height block with no min/max size.");
+                                throw Error(scroll, "children", "Allocated vertical overflow content must be an auto-height block or Grid with no min/max size.");
                             throw Error(content, invalidContentProperty,
                                 "Overflow content must be an auto-height block with no min/max size; horizontal overflow also allows positive pixel or max-content width.");
                         }
@@ -586,6 +588,8 @@ public static class BlockLayout
         public UiElement Element = element;
         public Edges Margin = margin, Padding = padding, Border = border;
         public double Width, Height, X, Y, TopMargin = margin.Top, BottomMargin = margin.Bottom;
+        public double? FirstBaseline;
+        public ContentBaseline? MeasuredBaseline;
         public double RelativeX, RelativeY;
         public bool Through;
         public List<Node> Children = [];
@@ -685,6 +689,7 @@ public static class BlockLayout
         public Edges Margin = margin, Edge = edge;
         public double Basis, Minimum, Maximum, Hypothetical, Target, Grow, Shrink;
         public bool Frozen;
+        public bool AssignedHeightIsDefinite;
         public int ViolationSign;
         public Node? Node;
     }
@@ -1046,10 +1051,15 @@ public static class BlockLayout
             }
             Visit(root);
         }
-        private ContentMeasurement Measure(Control control, double width, bool intrinsicWidthRequest = false)
+        private ContentMeasurement Measure(Control control, double width, bool intrinsicWidthRequest = false,
+            bool needsFirstBaseline = false)
         {
             control.EnsureSupportedWhiteSpace();
-            ContentMeasurementContext context = intrinsicWidthRequest ? measurement with { IsIntrinsicWidthRequest = true } : measurement;
+            ContentMeasurementContext context = measurement with
+            {
+                IsIntrinsicWidthRequest = intrinsicWidthRequest,
+                NeedsFirstBaseline = needsFirstBaseline
+            };
 
             ContentMeasurement MeasureStock()
             {
@@ -1099,12 +1109,19 @@ public static class BlockLayout
         {
             if (_intrinsic.TryGetValue(element, out var known)) return known;
             ChargeIntrinsicWork();
+            bool nonWrappingColumn = element.StoredDisplay == LayoutDisplay.Flex &&
+                Get(element, LayoutProperties.Direction) is (FlexDirection.Column or FlexDirection.ColumnReverse) &&
+                Get(element, LayoutProperties.Wrap) == FlexWrap.NoWrap;
             (double Min, double Max) MeasureStockIntrinsic()
             {
-                if (HasUnsupportedIntrinsicWidthFlex(element))
+                if (!nonWrappingColumn && HasUnsupportedIntrinsicWidthFlex(element))
                     throw Error(element, "width", "Intrinsic measurement of a subtree containing a flex, grid or table container is unsupported; supply definite sizing and an explicit minimum.");
                 (double Min, double Max) stock;
-                if (element.TryGetIntrinsicContentWidths(GetIntrinsicOuterWidths, out var ownedWidths))
+                if (nonWrappingColumn)
+                {
+                    stock = MeasureNonWrappingColumnIntrinsic(element);
+                }
+                else if (element.TryGetIntrinsicContentWidths(GetIntrinsicOuterWidths, out var ownedWidths))
                 {
                     stock = ownedWidths;
                 }
@@ -1193,6 +1210,59 @@ public static class BlockLayout
             _intrinsic[element] = result; return result;
         }
 
+        private (double Min, double Max) MeasureNonWrappingColumnIntrinsic(UiElement column)
+        {
+            double minimum = 0, preferred = 0;
+            foreach (UiElement child in BlockChildren(column))
+            {
+                ChargeIntrinsicWork();
+                if (child.StoredDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute)
+                    continue;
+
+                (double Min, double Max) intrinsic;
+                LayoutLength childWidth = Get(child, LayoutProperties.Width);
+                if (IsIntrinsicWidthDefinite(childWidth.Kind))
+                {
+                    intrinsic = (0, 0);
+                }
+                else if (child.StoredDisplay == LayoutDisplay.Flex &&
+                    Get(child, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
+                    Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap)
+                {
+                    LayoutLength[] rowWidths =
+                    [
+                        Get(child, LayoutProperties.MinWidth),
+                        Get(child, LayoutProperties.MaxWidth)
+                    ];
+                    if (rowWidths.Any(static value => value.Kind == LayoutLengthKind.Percentage) ||
+                        !TryMeasureBoundedNoWrapFlexRow(child, column, 0, out intrinsic))
+                        throw Error(child, "width", "This row needs a definite width before its column can be measured.");
+                }
+                else
+                {
+                    intrinsic = Intrinsic(child);
+                }
+
+                LayoutLengthKind widthKind = childWidth.Kind;
+                Edges edges = Padding(child) + Border(child);
+                Edges margins = Margin(child);
+                double Contribution(double natural)
+                {
+                    double? specified = Resolve(child, LayoutProperties.Width, null, natural, intrinsic);
+                    double content = specified ?? natural;
+                    if (specified.HasValue && widthKind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or
+                        LayoutLengthKind.Rem && Get(child, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox)
+                        content = Math.Max(0, content - edges.Horizontal);
+                    return Finite(Clamp(child, true, content, null, edges.Horizontal) + edges.Horizontal + margins.Horizontal);
+                }
+
+                minimum = Math.Max(minimum, Contribution(intrinsic.Min));
+                preferred = Math.Max(preferred, Contribution(intrinsic.Max));
+            }
+
+            return (minimum, preferred);
+        }
+
         internal (double Min, double Max) GetIntrinsicOuterWidths(UiElement element)
         {
             (double Min, double Max) content = Intrinsic(element);
@@ -1261,7 +1331,7 @@ public static class BlockLayout
         }
 
         private double BuildMixedFlow(Node node, IReadOnlyList<MixedFlowPart> parts, double? fixedHeight,
-            double? containingHeight, bool boundary, bool preserveEmptyMargins, UiElement? heightOwner,
+            double? containingHeight, double? childHeightBasis, bool boundary, bool preserveEmptyMargins, UiElement? heightOwner,
             bool deferEmptyCollapse, out bool collapseEmptyFlowAfterIntrinsic)
         {
             collapseEmptyFlowAfterIntrinsic = false;
@@ -1298,7 +1368,7 @@ public static class BlockLayout
                 LayoutDisplay display = item.StoredDisplay;
                 if (display == LayoutDisplay.Inline && item is Control)
                     throw Error(item, "display", "This control is forced to inline display in block flow. Remove that override or place the control in a flex layout.");
-                var next = BuildOwnedHeightChild(owner, item, node.Width, fixedHeight, fixedHeight, heightOwner); next.X = next.Margin.Left;
+                var next = BuildOwnedHeightChild(owner, item, node.Width, childHeightBasis, fixedHeight, heightOwner); next.X = next.Margin.Left;
                 double group = Math.Max(pending, next.TopMargin);
                 if (atStart && collapseTop)
                 {
@@ -1396,32 +1466,40 @@ public static class BlockLayout
         private Node BuildOwnedHeightChild(UiElement parent, UiElement child, double availableWidth,
             double? containingHeight, double? parentContentHeight, UiElement? heightOwner,
             double? assignedWidth = null, double? assignedHeight = null, bool boundary = false,
-            bool naturalHeightOnly = false, bool tableCell = false, bool definiteColumnAllocation = false)
+            bool naturalHeightOnly = false, bool tableCell = false, bool definiteColumnAllocation = false,
+            bool assignedHeightIsDefinite = true, bool needsFirstBaseline = false)
         {
             bool hasOwnedHeight = false;
             double ownedHeight = 0;
             if (heightOwner is not null && parentContentHeight is double availableContentHeight &&
-                heightOwner.OwnsAllocatedChildContentHeight(parent, child))
+                double.IsFinite(availableContentHeight) && availableContentHeight >= 0)
             {
-                Edges edges = Padding(child) + Border(child);
-                Edges margin = Margin(child);
-                double childVerticalEdges = edges.Vertical;
-                double childVerticalMargins = margin.Vertical;
-                if (double.IsFinite(availableContentHeight) && availableContentHeight >= 0 &&
-                    double.IsFinite(childVerticalEdges) && childVerticalEdges >= 0 &&
-                    double.IsFinite(childVerticalMargins))
+                double? availableChildParentContentHeight = heightOwner.GetAllocatedChildParentContentHeight(
+                    parent, child, availableContentHeight);
+                if (availableChildParentContentHeight is double allocatedParentContentHeight &&
+                    double.IsFinite(allocatedParentContentHeight) && allocatedParentContentHeight >= 0)
                 {
-                    ownedHeight = Math.Max(0, availableContentHeight - childVerticalEdges - childVerticalMargins);
-                    hasOwnedHeight = true;
+                    Edges edges = Padding(child) + Border(child);
+                    Edges margin = Margin(child);
+                    double childVerticalEdges = edges.Vertical;
+                    double childVerticalMargins = margin.Vertical;
+                    if (double.IsFinite(childVerticalEdges) && childVerticalEdges >= 0 &&
+                        double.IsFinite(childVerticalMargins))
+                    {
+                        ownedHeight = Math.Max(0, allocatedParentContentHeight - childVerticalEdges - childVerticalMargins);
+                        hasOwnedHeight = true;
+                    }
                 }
             }
             return Build(child, availableWidth, containingHeight, assignedWidth,
                 hasOwnedHeight ? ownedHeight : assignedHeight, boundary, naturalHeightOnly, tableCell,
-                definiteColumnAllocation, hasOwnedHeight ? heightOwner : null, hasOwnedHeight);
+                definiteColumnAllocation, hasOwnedHeight ? heightOwner : null, hasOwnedHeight,
+                hasOwnedHeight || assignedHeightIsDefinite, needsFirstBaseline);
         }
         private Node Build(UiElement element, double availableWidth, double? containingHeight, double? assignedWidth = null,
             double? assignedHeight = null, bool boundary = false, bool naturalHeightOnly = false, bool tableCell = false,
-            bool definiteColumnAllocation = false, UiElement? inheritedHeightOwner = null, bool hasOwnedHeightAssignment = false)
+            bool definiteColumnAllocation = false, UiElement? inheritedHeightOwner = null, bool hasOwnedHeightAssignment = false,
+            bool assignedHeightIsDefinite = true, bool needsFirstBaseline = false)
         {
             ChargeLayoutWork();
             var display = element.StoredDisplay;
@@ -1444,10 +1522,19 @@ public static class BlockLayout
                 ? null
                 : ContentLength(element, LayoutProperties.Width, availableWidth, edges.Horizontal);
             node.Width = Clamp(element, true, assignedWidth ?? requestedWidth ?? Math.Max(0, availableWidth - edges.Horizontal - node.Margin.Horizontal), availableWidth, edges.Horizontal);
-            double? requestedHeight = naturalHeightOnly ? null : ContentLength(element, LayoutProperties.Height, containingHeight, edges.Vertical);
+            if (!boundary)
+                node.Margin = ResolveBlockAutoMargins(element, node.Margin, edges, availableWidth, node.Width);
+            bool autoIndefiniteHeight = !tableCell && Get(element, LayoutProperties.Position) != PositionMode.Absolute &&
+                containingHeight is null && Get(element, LayoutProperties.Height).Kind == LayoutLengthKind.Percentage;
+            double? requestedHeight = naturalHeightOnly || autoIndefiniteHeight
+                ? null
+                : ContentLength(element, LayoutProperties.Height, containingHeight, edges.Vertical);
             double? fixedHeight = assignedHeight ?? requestedHeight;
             if (fixedHeight.HasValue) fixedHeight = Clamp(element, false, fixedHeight.Value, containingHeight, edges.Vertical,
                 hasOwnedHeightAssignment: hasOwnedHeightAssignment);
+            double? childHeightBasis = assignedHeight.HasValue && !assignedHeightIsDefinite
+                ? null
+                : fixedHeight;
             UiElement? activeHeightOwner = inheritedHeightOwner ?? element.GetLayoutChildHeightOwner(fixedHeight);
             double naturalHeight;
             bool collapseEmptyBlockAfterIntrinsic = false;
@@ -1464,8 +1551,19 @@ public static class BlockLayout
                 control.EnsureSupportedWhiteSpace();
                 control.ValidateLayoutContent();
                 // Controls own measurement; explicitly sized unsupported controls need no intrinsic path.
+                ContentMeasurement? baselineMeasurement = needsFirstBaseline && control.SupportsFirstTextBaseline
+                    ? Measure(control, node.Width, needsFirstBaseline: true)
+                    : null;
                 if (fixedHeight.HasValue) naturalHeight = fixedHeight.Value;
-                else { var measured = Measure(control, node.Width); naturalHeight = measured.Height; node.Text = measured.PreparedText; }
+                else
+                {
+                    ContentMeasurement measured = baselineMeasurement ?? Measure(control, node.Width);
+                    naturalHeight = measured.Height;
+                    node.Text = measured.PreparedText;
+                }
+                node.Text ??= baselineMeasurement?.PreparedText;
+                if (baselineMeasurement is { FirstBaseline: { } baseline })
+                    node.MeasuredBaseline = baseline;
                 node.Text ??= control.PrepareLayoutContent(measurement, node.Width);
             }
             else if (Get(element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(element, LayoutProperties.OverflowX) == OverflowMode.Auto)
@@ -1481,7 +1579,8 @@ public static class BlockLayout
                 {
                     if (Get(element, LayoutProperties.OverflowX) != OverflowMode.Auto || Get(element, LayoutProperties.OverflowY) != OverflowMode.Auto)
                         throw Error(element, "overflow-y", "A scrolling flex row requires both horizontal and vertical overflow auto.");
-                    naturalHeight = Flex(node, fixedHeight, containingHeight, activeHeightOwner, naturalHeightOnly);
+                    naturalHeight = Flex(node, fixedHeight, containingHeight, activeHeightOwner, naturalHeightOnly,
+                        childHeightBasis);
                     double extentX = node.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxRightPositioned(child)));
                     double extentY = node.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxBottomPositioned(child)));
                     double scrollHeight = fixedHeight ?? Clamp(element, false, naturalHeight, containingHeight, edges.Vertical);
@@ -1507,13 +1606,14 @@ public static class BlockLayout
                 naturalHeight = fixedHeight.Value;
                 }
             }
-            else if (display == LayoutDisplay.Flex) naturalHeight = Flex(node, fixedHeight, containingHeight, activeHeightOwner, naturalHeightOnly);
+            else if (display == LayoutDisplay.Flex) naturalHeight = Flex(node, fixedHeight, containingHeight, activeHeightOwner,
+                naturalHeightOnly, childHeightBasis);
             else if (display == LayoutDisplay.Grid) naturalHeight = Grid(node, fixedHeight, containingHeight, naturalHeightOnly);
             else if (display == LayoutDisplay.Table) naturalHeight = FormatTable(node, fixedHeight, containingHeight);
             else if (display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow)
                 throw Error(element, "display", "Table row and group displays are supported only in their matching table structure.");
             else if (GetMixedFlowParts(element) is { } parts)
-                naturalHeight = BuildMixedFlow(node, parts, fixedHeight, containingHeight, boundary, activeListItem,
+                naturalHeight = BuildMixedFlow(node, parts, fixedHeight, containingHeight, childHeightBasis, boundary, activeListItem,
                     activeHeightOwner, element.HasCustomContentMeasurement, out collapseEmptyBlockAfterIntrinsic);
             else if (IsParagraph(element))
             {
@@ -1525,7 +1625,7 @@ public static class BlockLayout
                 node.Inline = new(prepared, source.Owners); naturalHeight = prepared.Text.Height;
             }
             else
-                naturalHeight = BuildBlockChildren(node, containingHeight, fixedHeight, boundary, activeListItem,
+                naturalHeight = BuildBlockChildren(node, containingHeight, childHeightBasis, fixedHeight, boundary, activeListItem,
                     activeHeightOwner, out collapseEmptyBlockAfterIntrinsic);
             if (activeListItem && _listOrdinals.TryGetValue(element, out int ordinal))
             {
@@ -1579,6 +1679,13 @@ public static class BlockLayout
             }
             node.Height = naturalHeightOnly ? naturalHeight : Clamp(element, false, fixedHeight ?? naturalHeight,
                 containingHeight, edges.Vertical, hasOwnedHeightAssignment: hasOwnedHeightAssignment);
+            if (node.MeasuredBaseline is { } measuredBaseline)
+                node.FirstBaseline = edges.Top + measuredBaseline.Resolve(node.Width, node.Height);
+            else if (needsFirstBaseline && element is not Control)
+            {
+                BaselineSearch firstLine = FindFirstBaseline(node);
+                node.FirstBaseline = firstLine.Found ? edges.Top + firstLine.Value : node.BorderHeight;
+            }
             if (collapseEmptyBlockAfterIntrinsic)
             {
                 node.Through = node.Height == 0;
@@ -1604,7 +1711,8 @@ public static class BlockLayout
             Finite(node.BorderWidth); Finite(node.BorderHeight); return node;
         }
 
-        private double BuildBlockChildren(Node node, double? containingHeight, double? fixedHeight,
+        private double BuildBlockChildren(Node node, double? containingHeight, double? childHeightBasis,
+            double? fixedHeight,
             bool boundary, bool activeListItem, UiElement? activeHeightOwner,
             out bool collapseEmptyBlockAfterIntrinsic)
         {
@@ -1618,7 +1726,7 @@ public static class BlockLayout
             var empty = new List<Node>();
             foreach (UiElement child in BlockChildren(element))
             {
-                Node next = BuildOwnedHeightChild(element, child, node.Width, fixedHeight, fixedHeight,
+                Node next = BuildOwnedHeightChild(element, child, node.Width, childHeightBasis, fixedHeight,
                     activeHeightOwner);
                 next.X = next.Margin.Left;
                 double group = Math.Max(pending, next.TopMargin);
@@ -1665,8 +1773,8 @@ public static class BlockLayout
             {
                 bool rowsChanged = completeDataGridLayout(grid, node.Height);
                 _completedDataGridLayoutChanged |= rowsChanged;
-                _ = BuildBlockChildren(node, node.Height, node.Height, boundary: true,
-                    activeListItem: false, activeHeightOwner: null, out _);
+                _ = BuildBlockChildren(node, node.Height, node.Height, node.Height,
+                    true, false, null, out _);
             }
 
             Node candidate = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? containingBlock : node;
@@ -1801,6 +1909,33 @@ public static class BlockLayout
             }
             if (node.Through) return BaselineSearch.Skip;
             return node.BorderHeight > 0 || node.Height > 0 ? BaselineSearch.Boundary : BaselineSearch.Skip;
+        }
+
+        private static double Baseline(Node node)
+        {
+            if (node.FirstBaseline.HasValue) return node.FirstBaseline.Value;
+            BaselineSearch firstLine = FindFirstBaseline(node);
+            return firstLine.Found
+                ? node.Padding.Top + node.Border.Top + firstLine.Value
+                : node.BorderHeight;
+        }
+
+        private static (double Above, double Below, bool HasItems) BaselineLine(List<FlexItem> items, UiElement parent)
+        {
+            double above = 0, below = 0;
+            bool hasItems = false;
+            foreach (FlexItem item in items)
+            {
+                if (Alignment(item.Element, parent) != FlexAlignItems.Baseline ||
+                    HasAutoMargin(item.Element, horizontal: false))
+                    continue;
+
+                double baseline = Baseline(item.Node!);
+                above = Math.Max(above, item.Margin.Top + baseline);
+                below = Math.Max(below, item.Margin.Bottom + item.Node!.BorderHeight - baseline);
+                hasItems = true;
+            }
+            return (above, below, hasItems);
         }
 
         private double[] CalculateAutoTableColumnWidths(UiElement table, IReadOnlyList<TableRowLayout> directRows,
@@ -3080,13 +3215,13 @@ public static class BlockLayout
 
         }
 
-        private double Flex(Node container, double? fixedHeight, double? containingHeight, UiElement? heightOwner, bool naturalHeightOnly)
+        private double Flex(Node container, double? fixedHeight, double? containingHeight, UiElement? heightOwner,
+            bool naturalHeightOnly, double? childHeightBasis)
         {
             UiElement element = container.Element; var direction = Get(element, LayoutProperties.Direction);
             bool row = direction is FlexDirection.Row or FlexDirection.RowReverse;
             bool reverse = direction is FlexDirection.RowReverse or FlexDirection.ColumnReverse;
             bool wrap = Get(element, LayoutProperties.Wrap) == FlexWrap.Wrap;
-            bool definiteHeightColumn = !row && fixedHeight.HasValue && !wrap;
             bool definiteColumnAllocation = direction == FlexDirection.Column && fixedHeight.HasValue && !wrap;
             var wrappedRowMinimum = Get(element, LayoutProperties.MinHeight);
             if (wrap && (!fixedHeight.HasValue && !row || row && !fixedHeight.HasValue &&
@@ -3123,13 +3258,13 @@ public static class BlockLayout
                 { Grow = Get(child, LayoutProperties.FlexGrow), Shrink = Get(child, LayoutProperties.FlexShrink) };
                 if (contentHeightColumn && IsAutoHeightVerticalOverflow(child))
                     throw Error(child, "height", "An auto-height vertical overflow pane requires a final allocation from a definite nowrap flex column.");
-                if (contentHeightColumn && item.Grow != 0) throw Error(child, "flex-grow", "An auto-height column requires every visible item to have flex-grow: 0.");
                 double edge = row ? edges.Horizontal : edges.Vertical;
                 var mainProperty = row ? LayoutProperties.Width : LayoutProperties.Height;
                 var minProperty = row ? LayoutProperties.MinWidth : LayoutProperties.MinHeight;
                 var maxProperty = row ? LayoutProperties.MaxWidth : LayoutProperties.MaxHeight;
                 var basisValue = Get(child, LayoutProperties.FlexBasis); var mainValue = Get(child, mainProperty);
                 var minimumValue = Get(child, minProperty);
+                bool allocatedVerticalOverflowPane = definiteColumnAllocation && IsAutoHeightVerticalOverflow(child);
                 double? wrappedColumnWidth = null;
                 if (wrap && !row)
                 {
@@ -3144,40 +3279,47 @@ public static class BlockLayout
                         ? FitContentColumnWidth(child, container.Width, edges, margin)
                         : ContentLength(child, LayoutProperties.Width, container.Width, edges.Horizontal);
                 }
-                if (contentHeightColumn && item.Shrink != 0)
-                {
-                    if (!basisValue.IsAuto) throw Error(child, "flex-basis", "A shrinking auto-height column item requires flex-basis: auto.");
-                    if (!(mainValue.IsAuto || IsNumericMainSize(mainValue))) throw Error(child, mainProperty.Name, "A shrinking auto-height column item requires auto or a definite pixel or font-relative main size.");
-                    if (!(minimumValue.IsAuto || IsNumericMainSize(minimumValue))) throw Error(child, minProperty.Name, "A shrinking auto-height column item requires an auto or definite pixel or font-relative minimum.");
-                    var maximumValue = Get(child, maxProperty);
-                    if (maximumValue.Kind != LayoutLengthKind.None && !IsNumericMainSize(maximumValue))
-                        throw Error(child, maxProperty.Name, "A shrinking auto-height column item requires no maximum or a definite pixel or font-relative maximum.");
-                }
                 bool gridFlexItem = child.StoredDisplay == LayoutDisplay.Grid;
                 bool definiteGridMainSize = IsNumericFlexWidth(basisValue) || basisValue.IsAuto && IsNumericFlexWidth(mainValue);
                 bool explicitGridMinimum = IsNumericFlexWidth(minimumValue);
                 bool allocatedGridRowItem = gridFlexItem && row && !wrap &&
                     Get(child, LayoutProperties.Position) == PositionMode.Static && definiteGridMainSize && explicitGridMinimum;
                 bool nestedFlex = child.StoredDisplay == LayoutDisplay.Flex;
-                bool naturalRowInColumn = nestedFlex && definiteHeightColumn && CanMeasureNaturalRowInColumn(child, container.Width, Alignment(child, element));
-                bool naturalStaticColumnInColumn = nestedFlex && !row && !wrap &&
-                    direction == FlexDirection.Column && CanMeasureNaturalStaticColumnInColumn(child, element, container.Width);
-                if (naturalStaticColumnInColumn) ValidateNaturalStaticColumnDescendants(child);
+                bool knownWidthColumnFlex = nestedFlex && !row && !wrap &&
+                    direction is (FlexDirection.Column or FlexDirection.ColumnReverse) &&
+                    Get(child, LayoutProperties.Position) == PositionMode.Static &&
+                    (HasKnownColumnWidthShape(child, element) || IsFitContentColumn(child, element));
+                bool naturalStaticColumnInColumn = knownWidthColumnFlex &&
+                    Get(child, LayoutProperties.Direction) is (FlexDirection.Column or FlexDirection.ColumnReverse) &&
+                    Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+                    Get(child, LayoutProperties.Height).IsAuto &&
+                    Get(child, LayoutProperties.FlexBasis).IsAuto &&
+                    Get(child, LayoutProperties.FlexGrow) == 0 && Get(child, LayoutProperties.FlexShrink) == 0 &&
+                    Get(child, LayoutProperties.OverflowX) != OverflowMode.Auto &&
+                    Get(child, LayoutProperties.OverflowY) != OverflowMode.Auto;
                 bool boundedRowInColumn = nestedFlex && !row &&
                     Get(child, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
-                    Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap && Get(child, LayoutProperties.Height).IsAuto &&
+                    Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+                    Get(child, LayoutProperties.Width).IsAuto &&
+                    Alignment(child, element) != FlexAlignItems.Stretch &&
                     TryMeasureBoundedNoWrapFlexRow(child, element, container.Width, out _);
                 bool autoHeightWrappedRow = IsAutoHeightWrappedRow(child);
                 bool autoHeightGrid = child.StoredDisplay == LayoutDisplay.Grid;
                 var autoHeightColumnError = contentHeightColumn && (autoHeightWrappedRow || autoHeightGrid)
-                    ? AutoHeightColumnContainerError(child, element, container.Width)
+                    ? AutoHeightColumnContainerError(child, element)
                     : null;
                 if (autoHeightColumnError is { Property: "width" } invalidColumnChild)
                     throw Error(child, invalidColumnChild.Property, invalidColumnChild.Message);
                 bool naturalWrappedRowInColumn = contentHeightColumn && autoHeightWrappedRow && autoHeightColumnError is null;
                 bool naturalGridInColumn = contentHeightColumn && autoHeightGrid && autoHeightColumnError is null;
-                bool canReuseNaturalNode = naturalStaticColumnInColumn || naturalWrappedRowInColumn || naturalGridInColumn;
-                bool allocatedGridColumnItem = gridFlexItem && naturalGridInColumn;
+                bool canReuseNaturalNode = contentHeightColumn &&
+                    (naturalStaticColumnInColumn || naturalWrappedRowInColumn || naturalGridInColumn);
+                bool knownWidthColumnGrid = gridFlexItem && !row && !wrap &&
+                    direction is (FlexDirection.Column or FlexDirection.ColumnReverse) &&
+                    Get(child, LayoutProperties.Position) == PositionMode.Static &&
+                    HasKnownColumnWidthShape(child, element);
+                bool allocatedGridColumnItem = knownWidthColumnGrid &&
+                    (!contentHeightColumn || naturalGridInColumn);
                 if (gridFlexItem && !allocatedGridRowItem && !allocatedGridColumnItem)
                 {
                     if (contentHeightColumn && autoHeightColumnError is { } columnError)
@@ -3197,10 +3339,11 @@ public static class BlockLayout
                     throw Error(child, "display", "This grid does not meet the sizing requirements for its flex parent.");
                 }
                 (double Min, double Max)? boundedRowIntrinsic = null;
-                if (row && nestedFlex && !naturalRowInColumn && (basisValue.IsAuto && mainValue.IsAuto || minimumValue.IsAuto) &&
+                if (row && nestedFlex &&
+                    (basisValue.IsAuto && mainValue.IsAuto || minimumValue.IsAuto) &&
                     TryMeasureBoundedNoWrapFlexRow(child, element, container.Width, out var measuredIntrinsic))
                     boundedRowIntrinsic = measuredIntrinsic;
-                bool hasSupportedNestedFlexShape = naturalRowInColumn || naturalStaticColumnInColumn ||
+                bool hasSupportedNestedFlexShape = knownWidthColumnFlex ||
                     naturalWrappedRowInColumn || boundedRowInColumn || boundedRowIntrinsic.HasValue;
                 if (nestedFlex && !hasSupportedNestedFlexShape)
                 {
@@ -3211,33 +3354,39 @@ public static class BlockLayout
                     if (!basisValue.IsAuto && !IsNumericFlexWidth(basisValue))
                         throw Error(child, "flex-basis", "A nested flex item needs a numeric flex-basis.");
                 }
-                double? mainBasis = contentHeightColumn ? null : main;
+                double? mainBasis = row ? main : childHeightBasis;
                 double sizingEdge = edge;
-                double? specified = ContentLength(child, mainProperty, mainBasis, sizingEdge, floor: false);
-                double? basis = basisValue.IsAuto ? specified : ContentLength(child, LayoutProperties.FlexBasis, mainBasis, sizingEdge, floor: false);
+                double? specified = !row && mainBasis is null && mainProperty == LayoutProperties.Height &&
+                    mainValue.Kind == LayoutLengthKind.Percentage
+                    ? null
+                    : ContentLength(child, mainProperty, mainBasis, sizingEdge, floor: false);
+                double? basis = basisValue.IsAuto
+                    ? specified
+                    : !row && mainBasis is null && basisValue.Kind == LayoutLengthKind.Percentage
+                        ? null
+                        : ContentLength(child, LayoutProperties.FlexBasis, mainBasis, sizingEdge, floor: false);
+                if (allocatedVerticalOverflowPane && !basis.HasValue)
+                    throw Error(child, "flex-basis", "An allocated vertical overflow pane requires a definite flex-basis or height.");
                 Node? measured = null;
-                bool? containsIntrinsicContainer = null;
                 double NaturalMain()
                 {
                     if (row) return boundedRowIntrinsic?.Max ?? Intrinsic(child).Max;
                     if (child is DataGrid dataGrid && completeDataGridLayout is not null)
                         return dataGrid.NaturalLayoutHeight;
-                    if (!containsIntrinsicContainer.HasValue)
-                        containsIntrinsicContainer = naturalRowInColumn
-                            ? !boundedRowInColumn && ContainsVisibleIntrinsicDescendantContainer(child)
-                            : canReuseNaturalNode || boundedRowInColumn ? false
-                            : ContainsVisibleIntrinsicContainer(child);
-                    if (containsIntrinsicContainer.Value) throw Error(child, "flex-basis", "Intrinsic height of a subtree containing a flex, grid or table container is unsupported; supply definite sizing and an explicit minimum.");
                     double? width = wrappedColumnWidth ?? ColumnWidth(child, container.Width, edges, margin, Alignment(child, element));
-                    measured ??= Build(child, container.Width, fixedHeight, width, null, true, true);
-                    if (canReuseNaturalNode && !child.HasCustomContentMeasurement) item.Node = measured;
+                    measured ??= Build(child, container.Width, mainBasis, width, null, true, true);
+                    if (canReuseNaturalNode && !basis.HasValue && !child.HasCustomContentMeasurement)
+                        item.Node = measured;
                     return measured.Height;
                 }
                 item.Basis = basis ?? NaturalMain();
+                item.AssignedHeightIsDefinite = childHeightBasis.HasValue || !row && basis.HasValue;
                 double autoMin = 0;
                 if (Get(child, minProperty).IsAuto)
                 {
-                    autoMin = row ? boundedRowIntrinsic?.Min ?? Intrinsic(child).Min : NaturalMain();
+                    if (row) autoMin = boundedRowIntrinsic?.Min ?? Intrinsic(child).Min;
+                    else if (allocatedVerticalOverflowPane) autoMin = 0;
+                    else autoMin = NaturalMain();
                     if (specified.HasValue) autoMin = Math.Min(autoMin, specified.Value);
                     double? maximum = ContentLength(child, maxProperty, mainBasis, sizingEdge);
                     if (maximum.HasValue) autoMin = Math.Min(autoMin, maximum.Value);
@@ -3251,47 +3400,78 @@ public static class BlockLayout
             if (wrap)
             {
                 double crossGap = Get(element, row ? LayoutProperties.RowGap : LayoutProperties.ColumnGap);
-                return FlexWrapped(container, items, mainGap, crossGap, row, reverse, fixedHeight, heightOwner, naturalHeightOnly);
+                return FlexWrapped(container, items, mainGap, crossGap, row, reverse, fixedHeight, heightOwner,
+                    naturalHeightOnly, childHeightBasis);
             }
             double gapTotal = Finite(mainGap * Math.Max(0, items.Count - 1));
+            double naturalContentHeight = 0;
             if (contentHeightColumn)
             {
-                double naturalHeight = Finite(items.Sum(i => i.Hypothetical + EdgeAndMargin(i)) + gapTotal);
-                main = Clamp(element, false, naturalHeight, containingHeight, container.Padding.Vertical + container.Border.Vertical);
-                if (main >= naturalHeight)
-                    foreach (var item in items) { item.Target = item.Hypothetical; item.Frozen = true; }
+                naturalContentHeight = Finite(items.Sum(i => i.Hypothetical + EdgeAndMargin(i)) + gapTotal);
+                main = Clamp(element, false, naturalContentHeight, containingHeight, container.Padding.Vertical + container.Border.Vertical);
             }
             SizeFlexLine(items, main, mainGap, row);
             double lineCross = cross ?? 0;
             foreach (var item in items)
             {
                 var align = Alignment(item.Element, element);
-                double? height = !row ? item.Target : cross.HasValue && align == FlexAlignItems.Stretch && Get(item.Element, LayoutProperties.Height).IsAuto
+                double? height = !row ? item.Target : cross.HasValue && align == FlexAlignItems.Stretch &&
+                    !HasAutoMargin(item.Element, horizontal: false) && Get(item.Element, LayoutProperties.Height).IsAuto
                     ? Math.Max(0, cross.Value - item.Edge.Vertical - item.Margin.Vertical) : null;
                 bool reusableNaturalNode = item.Node is { } naturalNode && heightOwner is null &&
                     !item.Element.HasCustomContentMeasurement &&
                     item.Target == naturalNode.Height;
                 if (!reusableNaturalNode)
                 {
-                    double? width = row ? item.Target : ColumnWidth(item.Element, container.Width, item.Edge, item.Margin, align);
-                    item.Node = BuildOwnedHeightChild(element, item.Element, container.Width, fixedHeight, fixedHeight,
+                    FlexAlignItems widthAlignment = HasAutoMargin(item.Element, horizontal: true)
+                        ? FlexAlignItems.FlexStart
+                        : align;
+                    double? width = row ? item.Target : ColumnWidth(item.Element, container.Width, item.Edge, item.Margin, widthAlignment);
+                    item.Node = BuildOwnedHeightChild(element, item.Element, container.Width, childHeightBasis, fixedHeight,
                         heightOwner, width, height,
-                        boundary: true, definiteColumnAllocation: definiteColumnAllocation);
+                        boundary: true, definiteColumnAllocation: definiteColumnAllocation,
+                        assignedHeightIsDefinite: item.AssignedHeightIsDefinite,
+                        needsFirstBaseline: row && align == FlexAlignItems.Baseline);
                 }
                 if (!cross.HasValue) lineCross = Math.Max(lineCross, row ? item.Node!.OuterHeight : item.Node!.OuterWidth);
             }
+            (double baselineAbove, double baselineBelow, bool hasBaselineItems) =
+                row ? BaselineLine(items, element) : (0, 0, false);
+            if (hasBaselineItems && !cross.HasValue)
+                lineCross = Math.Max(lineCross, baselineAbove + baselineBelow);
             if (row && !cross.HasValue) lineCross = Clamp(element, false, lineCross, containingHeight, container.Padding.Vertical + container.Border.Vertical);
             double freeMain = Finite(main - gapTotal - items.Sum(i => row ? i.Node!.OuterWidth : i.Node!.OuterHeight));
+            freeMain = DistributeFlexAutoMargins(items, row, freeMain);
             (double offset, double between) = Justify(freeMain, mainGap, items.Count,
                 Get(element, LayoutProperties.JustifyContent), reverse);
             foreach (var item in items)
             {
                 var align = Alignment(item.Element, element);
-                if (row && !cross.HasValue && align == FlexAlignItems.Stretch && Get(item.Element, LayoutProperties.Height).IsAuto)
-                    item.Node = BuildOwnedHeightChild(element, item.Element, container.Width, fixedHeight, fixedHeight,
-                        heightOwner, item.Target, Math.Max(0, lineCross - item.Edge.Vertical - item.Margin.Vertical), true);
+                bool hasCrossAutoMargin = HasAutoMargin(item.Element, horizontal: !row);
+                if (row && !cross.HasValue && align == FlexAlignItems.Stretch && !hasCrossAutoMargin &&
+                    Get(item.Element, LayoutProperties.Height).IsAuto)
+                {
+                    item.Node = BuildOwnedHeightChild(element, item.Element, container.Width, childHeightBasis, fixedHeight,
+                        heightOwner, item.Target, Math.Max(0, lineCross - item.Edge.Vertical - item.Margin.Vertical), true,
+                        assignedHeightIsDefinite: false);
+                    item.Node.Margin = item.Margin;
+                }
                 var node = item.Node!; double spare = lineCross - (row ? node.OuterHeight : node.OuterWidth);
-                double crossOffset = align == FlexAlignItems.Center ? spare / 2 : align == FlexAlignItems.FlexEnd ? spare : 0;
+                double crossOffset;
+                if (hasCrossAutoMargin)
+                {
+                    int autoCount = AutoMarginCount(item.Element, horizontal: !row);
+                    double share = spare > 0 ? Finite(spare / autoCount) : 0;
+                    item.Margin = ShareAutoMargins(item.Element, item.Margin, !row, share);
+                    node.Margin = item.Margin;
+                    crossOffset = 0;
+                }
+                else
+                {
+                    crossOffset = row && align == FlexAlignItems.Baseline
+                        ? baselineAbove - item.Margin.Top - Baseline(item.Node!)
+                        : align == FlexAlignItems.Center ? spare / 2 : align == FlexAlignItems.FlexEnd ? spare : 0;
+                }
                 node.X = row
                     ? Finite((reverse ? main - offset - node.OuterWidth : offset) + node.Margin.Left)
                     : Finite(crossOffset + node.Margin.Left);
@@ -3300,10 +3480,11 @@ public static class BlockLayout
                     : Finite((reverse ? main - offset - node.OuterHeight : offset) + node.Margin.Top);
                 offset = Finite(offset + (row ? node.OuterWidth : node.OuterHeight) + between); container.Children.Add(node);
             }
-            return row ? lineCross : main;
+            return row ? lineCross : naturalHeightOnly && contentHeightColumn ? naturalContentHeight : main;
         }
         private double FlexWrapped(Node container, List<FlexItem> items, double mainGap, double crossGap,
-            bool row, bool reverse, double? fixedHeight, UiElement? heightOwner, bool naturalHeightOnly)
+            bool row, bool reverse, double? fixedHeight, UiElement? heightOwner, bool naturalHeightOnly,
+            double? childHeightBasis)
         {
             if (items.Count == 0) return fixedHeight ?? 0;
             double main = row ? container.Width : fixedHeight ?? throw Error(container.Element, "height", "A wrapped column requires a definite content height.");
@@ -3330,13 +3511,25 @@ public static class BlockLayout
                     : ContentLength(item.Element, LayoutProperties.Width, container.Width, item.Edge.Horizontal)
                         ?? throw Error(item.Element, "width", "A wrapped column item requires auto, min-content, max-content or an explicit numeric width.");
                 double? height = row ? null : item.Target;
-                item.Node = BuildOwnedHeightChild(container.Element, item.Element, container.Width, fixedHeight,
-                    fixedHeight, heightOwner, width, height, boundary: true);
+                item.Node = BuildOwnedHeightChild(container.Element, item.Element, container.Width,
+                    childHeightBasis, fixedHeight, heightOwner, width, height, boundary: true,
+                    assignedHeightIsDefinite: item.AssignedHeightIsDefinite,
+                    needsFirstBaseline: row && Alignment(item.Element, container.Element) == FlexAlignItems.Baseline);
             }
 
             var lineCrossSizes = new double[lines.Count];
+            var lineBaselines = new (double Above, double Below, bool HasItems)[lines.Count];
             for (int index = 0; index < lines.Count; index++)
-                lineCrossSizes[index] = lines[index].Max(item => row ? item.Node!.OuterHeight : item.Node!.OuterWidth);
+            {
+                List<FlexItem> itemsInLine = lines[index];
+                lineCrossSizes[index] = itemsInLine.Max(item => row ? item.Node!.OuterHeight : item.Node!.OuterWidth);
+                if (row)
+                {
+                    lineBaselines[index] = BaselineLine(itemsInLine, container.Element);
+                    if (lineBaselines[index].HasItems)
+                        lineCrossSizes[index] = Math.Max(lineCrossSizes[index], lineBaselines[index].Above + lineBaselines[index].Below);
+                }
+            }
 
             double occupiedCross = Finite(lineCrossSizes.Sum() + crossGap * Math.Max(0, lines.Count - 1));
             double usedCross = row
@@ -3381,25 +3574,45 @@ public static class BlockLayout
             {
                 var itemsInLine = lines[lineIndex]; double lineCross = lineCrossSizes[lineIndex];
                 foreach (var item in itemsInLine)
-                    if (row && Alignment(item.Element, container.Element) == FlexAlignItems.Stretch && Get(item.Element, LayoutProperties.Height).IsAuto)
-                        item.Node = BuildOwnedHeightChild(container.Element, item.Element, container.Width, fixedHeight,
-                            fixedHeight, heightOwner, item.Target,
-                            Math.Max(0, lineCross - item.Edge.Vertical - item.Margin.Vertical), true);
+                    if (row && Alignment(item.Element, container.Element) == FlexAlignItems.Stretch &&
+                        !HasAutoMargin(item.Element, horizontal: false) && Get(item.Element, LayoutProperties.Height).IsAuto)
+                        item.Node = BuildOwnedHeightChild(container.Element, item.Element, container.Width,
+                            childHeightBasis, fixedHeight, heightOwner, item.Target,
+                            Math.Max(0, lineCross - item.Edge.Vertical - item.Margin.Vertical), true,
+                            assignedHeightIsDefinite: childHeightBasis.HasValue);
                     else if (!row && Get(item.Element, LayoutProperties.Width).IsAuto &&
-                        Alignment(item.Element, container.Element) == FlexAlignItems.Stretch)
-                        item.Node = BuildOwnedHeightChild(container.Element, item.Element, container.Width, fixedHeight,
+                        Alignment(item.Element, container.Element) == FlexAlignItems.Stretch &&
+                        !HasAutoMargin(item.Element, horizontal: true))
+                        item.Node = BuildOwnedHeightChild(container.Element, item.Element, container.Width,
+                            childHeightBasis,
                             fixedHeight, heightOwner, Math.Max(0, lineCross - item.Edge.Horizontal - item.Margin.Horizontal),
-                            item.Target, true);
+                            item.Target, true, assignedHeightIsDefinite: item.AssignedHeightIsDefinite);
 
                 double gapTotal = Finite(mainGap * Math.Max(0, itemsInLine.Count - 1));
                 double freeMain = Finite(main - gapTotal - itemsInLine.Sum(item => row ? item.Node!.OuterWidth : item.Node!.OuterHeight));
+                freeMain = DistributeFlexAutoMargins(itemsInLine, row, freeMain);
                 (double offset, double between) = Justify(freeMain, mainGap, itemsInLine.Count,
                     Get(container.Element, LayoutProperties.JustifyContent), reverse);
                 foreach (var item in itemsInLine)
                 {
                     var node = item.Node!; var align = Alignment(item.Element, container.Element);
                     double spare = lineCross - (row ? node.OuterHeight : node.OuterWidth);
-                    double crossOffset = align == FlexAlignItems.Center ? spare / 2 : align == FlexAlignItems.FlexEnd ? spare : 0;
+                    bool hasCrossAutoMargin = HasAutoMargin(item.Element, horizontal: !row);
+                    double crossOffset;
+                    if (hasCrossAutoMargin)
+                    {
+                        int autoCount = AutoMarginCount(item.Element, horizontal: !row);
+                        double share = spare > 0 ? Finite(spare / autoCount) : 0;
+                        item.Margin = ShareAutoMargins(item.Element, item.Margin, !row, share);
+                        node.Margin = item.Margin;
+                        crossOffset = 0;
+                    }
+                    else
+                    {
+                        crossOffset = row && align == FlexAlignItems.Baseline
+                            ? lineBaselines[lineIndex].Above - item.Margin.Top - Baseline(node)
+                            : align == FlexAlignItems.Center ? spare / 2 : align == FlexAlignItems.FlexEnd ? spare : 0;
+                    }
                     node.X = Finite((row ? reverse ? main - offset - node.OuterWidth : offset : lineTop + crossOffset) + node.Margin.Left);
                     node.Y = Finite((row ? lineTop + crossOffset : reverse ? main - offset - node.OuterHeight : offset) + node.Margin.Top);
                     offset = Finite(offset + (row ? node.OuterWidth : node.OuterHeight) + between); container.Children.Add(node);
@@ -3499,51 +3712,7 @@ public static class BlockLayout
             if (align == FlexAlignItems.Stretch) return Math.Max(0, available - edges.Horizontal - margin.Horizontal);
             return FitContentColumnWidth(child, available, edges, margin);
         }
-        private bool CanMeasureNaturalRowInColumn(UiElement child, double availableWidth, FlexAlignItems align)
-        {
-            FlexDirection direction = Get(child, LayoutProperties.Direction);
-            LayoutLength width = Get(child, LayoutProperties.Width);
-            LayoutLengthKind widthKind = width.Kind;
-            bool definiteWidth = width.IsAuto
-                ? align == FlexAlignItems.Stretch
-                : widthKind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
-            return direction is (FlexDirection.Row or FlexDirection.RowReverse) &&
-                Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
-                Get(child, LayoutProperties.FlexGrow) == 0 && Get(child, LayoutProperties.FlexShrink) == 0 &&
-                Get(child, LayoutProperties.FlexBasis).IsAuto &&
-                Get(child, LayoutProperties.Height).IsAuto && Get(child, LayoutProperties.MinHeight).IsAuto &&
-                Get(child, LayoutProperties.OverflowX) == OverflowMode.Visible && Get(child, LayoutProperties.OverflowY) == OverflowMode.Visible &&
-                definiteWidth &&
-                (width.IsAuto || ContentLength(child, LayoutProperties.Width, availableWidth,
-                    Padding(child).Horizontal + Border(child).Horizontal).HasValue);
-        }
-
-        private bool CanMeasureNaturalStaticColumnInColumn(UiElement child, UiElement parent, double availableWidth)
-        {
-            LayoutLength width = Get(child, LayoutProperties.Width);
-            LayoutLength minWidth = Get(child, LayoutProperties.MinWidth);
-            LayoutLength maxWidth = Get(child, LayoutProperties.MaxWidth);
-            bool numericWidth = width.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
-            bool widthIsResolved = width.IsAuto
-                ? Alignment(child, parent) == FlexAlignItems.Stretch &&
-                    (minWidth.IsAuto || ContentLength(child, LayoutProperties.MinWidth, availableWidth,
-                        Padding(child).Horizontal + Border(child).Horizontal).HasValue) &&
-                    (maxWidth.Kind == LayoutLengthKind.None || ContentLength(child, LayoutProperties.MaxWidth, availableWidth,
-                        Padding(child).Horizontal + Border(child).Horizontal).HasValue)
-                : numericWidth && ContentLength(child, LayoutProperties.Width, availableWidth,
-                    Padding(child).Horizontal + Border(child).Horizontal).HasValue;
-            return Get(child, LayoutProperties.Position) == PositionMode.Static &&
-                Get(child, LayoutProperties.Direction) == FlexDirection.Column &&
-                Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
-                Get(child, LayoutProperties.Height).IsAuto &&
-                Get(child, LayoutProperties.FlexBasis).IsAuto &&
-                Get(child, LayoutProperties.FlexGrow) == 0 && Get(child, LayoutProperties.FlexShrink) == 0 &&
-                Get(child, LayoutProperties.OverflowX) != OverflowMode.Auto && Get(child, LayoutProperties.OverflowY) != OverflowMode.Auto &&
-                widthIsResolved;
-        }
-
-        private (string Property, string Message)? AutoHeightColumnContainerError(
-            UiElement child, UiElement parent, double? availableWidth = null)
+        private (string Property, string Message)? AutoHeightColumnContainerError(UiElement child, UiElement parent)
         {
             LayoutLength minimum = Get(child, LayoutProperties.MinHeight);
             LayoutLength maximum = Get(child, LayoutProperties.MaxHeight);
@@ -3560,9 +3729,7 @@ public static class BlockLayout
                 return ("overflow-x", "A natural-height column item requires visible horizontal overflow.");
             if (Get(child, LayoutProperties.OverflowY) != OverflowMode.Visible)
                 return ("overflow-y", "A natural-height column item requires visible vertical overflow.");
-            bool hasKnownWidth = availableWidth is double width
-                ? HasKnownColumnWidth(child, parent, width)
-                : HasKnownColumnWidthShape(child, parent);
+            bool hasKnownWidth = HasKnownColumnWidthShape(child, parent);
             if (!hasKnownWidth)
                 return ("width", "An auto-height column item needs a stretch or definite numeric width.");
             if (!minimum.IsAuto && !IsNumericMainSize(minimum))
@@ -3587,87 +3754,14 @@ public static class BlockLayout
                 LayoutLengthKind.Em or LayoutLengthKind.Rem;
         }
 
-        private bool HasKnownColumnWidth(UiElement child, UiElement parent, double availableWidth)
-        {
-            if (!HasKnownColumnWidthShape(child, parent)) return false;
-            if (Get(child, LayoutProperties.Width).IsAuto) return true;
-
-            return ContentLength(child, LayoutProperties.Width, availableWidth,
-                Padding(child).Horizontal + Border(child).Horizontal).HasValue;
-        }
-
-        private void ValidateNaturalStaticColumnDescendants(UiElement column)
-        {
-            Visit(column, hasDefiniteHeight: false, deferContainerValidation: false);
-
-            void Visit(UiElement element, bool hasDefiniteHeight, bool deferContainerValidation)
-            {
-                foreach (UiElement child in element.InternalChildren.OfType<UiElement>())
-                {
-                    ChargeLayoutWork();
-                    LayoutDisplay display = child.StoredDisplay;
-                    if (display == LayoutDisplay.None) continue;
-                    if (Get(child, LayoutProperties.OverflowX) == OverflowMode.Auto)
-                        throw Error(child, "overflow-x", "Auto-scroll descendants are unsupported in a natural-height static column.");
-                    if (Get(child, LayoutProperties.OverflowY) == OverflowMode.Auto)
-                        throw Error(child, "overflow-y", "Auto-scroll descendants are unsupported in a natural-height static column.");
-                    bool directAutoHeightItem = element == column &&
-                        (display == LayoutDisplay.Grid || IsAutoHeightWrappedRow(child));
-                    var autoHeightItemError = directAutoHeightItem
-                        ? AutoHeightColumnContainerError(child, column)
-                        : null;
-                    if (autoHeightItemError is { } invalidAutoHeightItem)
-                        throw Error(child, invalidAutoHeightItem.Property, invalidAutoHeightItem.Message);
-                    bool admittedAutoHeightItem = directAutoHeightItem && autoHeightItemError is null;
-                    bool directMeasurableWrappedRow = admittedAutoHeightItem && display == LayoutDisplay.Flex;
-                    bool directMeasurableGrid = admittedAutoHeightItem && display == LayoutDisplay.Grid;
-                    bool fixedAllocatedRow = element == column && display == LayoutDisplay.Flex &&
-                        Get(child, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
-                        Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
-                        Get(child, LayoutProperties.Position) == PositionMode.Static &&
-                        Get(child, LayoutProperties.OverflowX) == OverflowMode.Visible &&
-                        Get(child, LayoutProperties.OverflowY) == OverflowMode.Visible &&
-                        Get(child, LayoutProperties.FlexGrow) == 0 && Get(child, LayoutProperties.FlexShrink) == 0 &&
-                        HasFixedColumnMainSize(child);
-                    bool isUnsupportedContainer = display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or
-                        LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
-                        LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn;
-                    if (isUnsupportedContainer && !fixedAllocatedRow && !directMeasurableWrappedRow && !directMeasurableGrid &&
-                        !deferContainerValidation)
-                        throw Error(child, "display", "This flex, grid or table descendant is unsupported in a natural-height static column.");
-
-                    LayoutLength height = Get(child, LayoutProperties.Height);
-                    if (!hasDefiniteHeight)
-                    {
-                        if (height.Kind == LayoutLengthKind.Percentage)
-                            throw Error(child, LayoutProperties.Height.Name, "A percentage height cannot depend on an auto-height natural column.");
-                        if (Get(child, LayoutProperties.MinHeight).Kind == LayoutLengthKind.Percentage)
-                            throw Error(child, LayoutProperties.MinHeight.Name, "A percentage height cannot depend on an auto-height natural column.");
-                        if (Get(child, LayoutProperties.MaxHeight).Kind == LayoutLengthKind.Percentage)
-                            throw Error(child, LayoutProperties.MaxHeight.Name, "A percentage height cannot depend on an auto-height natural column.");
-                    }
-
-                    bool childHasDefiniteHeight = fixedAllocatedRow ||
-                        height.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
-                        height.Kind == LayoutLengthKind.Percentage && hasDefiniteHeight;
-                    bool childDefersContainerValidation = deferContainerValidation ||
-                        directMeasurableWrappedRow || directMeasurableGrid;
-                    if (child is not Control)
-                        Visit(child, childHasDefiniteHeight, childDefersContainerValidation);
-                }
-            }
-
-            static bool HasFixedColumnMainSize(UiElement row)
-            {
-                LayoutLength basis = Get(row, LayoutProperties.FlexBasis);
-                LayoutLength height = Get(row, LayoutProperties.Height);
-                LayoutLength minimum = Get(row, LayoutProperties.MinHeight);
-                LayoutLength maximum = Get(row, LayoutProperties.MaxHeight);
-
-                return (IsNumericMainSize(basis) || basis.IsAuto && IsNumericMainSize(height)) && IsNumericMainSize(minimum) &&
-                    (maximum.Kind == LayoutLengthKind.None || IsNumericMainSize(maximum));
-            }
-        }
+        private bool IsFitContentColumn(UiElement child, UiElement parent) =>
+            child.StoredDisplay == LayoutDisplay.Flex &&
+            Get(child, LayoutProperties.Direction) is (FlexDirection.Column or FlexDirection.ColumnReverse) &&
+            Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+            Get(child, LayoutProperties.Width).IsAuto &&
+            Alignment(child, parent) != FlexAlignItems.Stretch &&
+            Get(child, LayoutProperties.OverflowX) != OverflowMode.Auto &&
+            Get(child, LayoutProperties.OverflowY) != OverflowMode.Auto;
 
         private static bool IsNumericMainSize(LayoutLength value) =>
             value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
@@ -3741,8 +3835,15 @@ public static class BlockLayout
                         }
                         else childIntrinsic = Intrinsic(child);
                     }
-                    double preferred = naturalGrowContribution ? childIntrinsic.Max : basis ?? childIntrinsic.Max;
-                    double autoMinimum = minimumValue.IsAuto ? childIntrinsic.Min : 0;
+                    double minimumNaturalContribution = childIntrinsic.Min;
+                    double preferredNaturalContribution = childIntrinsic.Max;
+                    if (naturalGrowContribution && shrink == 0 && basis.HasValue)
+                    {
+                        minimumNaturalContribution = Math.Max(minimumNaturalContribution, basis.Value);
+                        preferredNaturalContribution = Math.Max(preferredNaturalContribution, basis.Value);
+                    }
+                    double preferred = naturalGrowContribution ? preferredNaturalContribution : basis ?? childIntrinsic.Max;
+                    double autoMinimum = minimumValue.IsAuto ? minimumNaturalContribution : 0;
                     if (specified.HasValue && minimumValue.IsAuto) autoMinimum = Math.Min(autoMinimum, specified.Value);
                     if (maximum.HasValue && minimumValue.IsAuto) autoMinimum = Math.Min(autoMinimum, maximum.Value);
                     double minimum = explicitMinimum ?? autoMinimum;
@@ -3751,7 +3852,7 @@ public static class BlockLayout
                     double hypothetical = Math.Max(minimum, maximumHypothetical);
                     bool definitePreferredSize = !childWidth.IsAuto || !basisValue.IsAuto;
                     double minimumHypothetical = naturalGrowContribution
-                        ? Math.Max(minimum, Math.Min(Math.Max(0, childIntrinsic.Min), maximumWidth))
+                        ? Math.Max(minimum, Math.Min(Math.Max(0, minimumNaturalContribution), maximumWidth))
                         : definitePreferredSize || grow == 0 && shrink == 0 ? hypothetical : minimum;
                     minimumTotal = Finite(minimumTotal + minimumHypothetical + edges.Horizontal + margin.Horizontal);
                     maximumTotal = Finite(maximumTotal + hypothetical + edges.Horizontal + margin.Horizontal);
@@ -3976,30 +4077,6 @@ public static class BlockLayout
         return (child is Control || display is not (LayoutDisplay.Inline or LayoutDisplay.ListItem)) &&
             !(display == LayoutDisplay.Flex && child is Control);
     }
-    private static bool ContainsVisibleIntrinsicContainer(UiElement element) =>
-        ContainsVisibleIntrinsicContainer(element, element.StoredDisplay);
-    private static bool ContainsVisibleIntrinsicContainer(UiElement element, LayoutDisplay display)
-    {
-        if (display == LayoutDisplay.None) return false;
-        if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) return true;
-        foreach (UiElement child in element.InternalChildren.OfType<UiElement>())
-        {
-            LayoutDisplay childDisplay = child.StoredDisplay;
-            if (childDisplay != LayoutDisplay.None && Get(child, LayoutProperties.Position) != PositionMode.Absolute &&
-                ContainsVisibleIntrinsicContainer(child, childDisplay)) return true;
-        }
-        return false;
-    }
-    private static bool ContainsVisibleIntrinsicDescendantContainer(UiElement element)
-    {
-        foreach (UiElement child in element.InternalChildren.OfType<UiElement>())
-        {
-            LayoutDisplay childDisplay = child.StoredDisplay;
-            if (childDisplay != LayoutDisplay.None && Get(child, LayoutProperties.Position) != PositionMode.Absolute &&
-                ContainsVisibleIntrinsicContainer(child, childDisplay)) return true;
-        }
-        return false;
-    }
     private static bool HasDefiniteIntrinsicWidth(UiElement element)
     {
         var width = Get(element, LayoutProperties.Width).Kind;
@@ -4012,11 +4089,19 @@ public static class BlockLayout
 
     private static bool IsIntrinsicWidthDefinite(LayoutLengthKind kind) => kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
     private static bool IsTableLayoutRole(LayoutDisplay display) => display is LayoutDisplay.Table or LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn;
-    private static FlexAlignItems Alignment(UiElement item, UiElement parent) => Get(item, LayoutProperties.AlignSelf) switch
+    private static FlexAlignItems Alignment(UiElement item, UiElement parent)
     {
-        FlexAlignSelf.Auto => Get(parent, LayoutProperties.AlignItems), FlexAlignSelf.Stretch => FlexAlignItems.Stretch,
-        FlexAlignSelf.Center => FlexAlignItems.Center, FlexAlignSelf.FlexEnd => FlexAlignItems.FlexEnd, _ => FlexAlignItems.FlexStart
-    };
+        FlexAlignItems alignment = Get(item, LayoutProperties.AlignSelf) switch
+        {
+            FlexAlignSelf.Auto => Get(parent, LayoutProperties.AlignItems), FlexAlignSelf.Stretch => FlexAlignItems.Stretch,
+            FlexAlignSelf.Center => FlexAlignItems.Center, FlexAlignSelf.FlexEnd => FlexAlignItems.FlexEnd,
+            FlexAlignSelf.Baseline => FlexAlignItems.Baseline, _ => FlexAlignItems.FlexStart
+        };
+        bool row = Get(parent, LayoutProperties.Direction) is FlexDirection.Row or FlexDirection.RowReverse;
+        if (!row && HasAutoMargin(item, horizontal: true)) return FlexAlignItems.FlexStart;
+        return alignment == FlexAlignItems.Baseline && !row ? FlexAlignItems.FlexStart : alignment;
+    }
+
     private static GridJustifyItems GridJustification(UiElement item, UiElement parent) => Get(item, LayoutProperties.JustifySelf) switch
     {
         GridJustifySelf.Auto => Get(parent, LayoutProperties.JustifyItems),
@@ -4140,6 +4225,67 @@ public static class BlockLayout
         element.StoredDisplay != LayoutDisplay.TableCell && (Padding(element) != default || Border(element) != default) || Margin(element) != default;
     private static Edges Padding(UiElement element) => new(Get(element, LayoutProperties.PaddingLeft), Get(element, LayoutProperties.PaddingTop), Get(element, LayoutProperties.PaddingRight), Get(element, LayoutProperties.PaddingBottom));
     private static Edges Margin(UiElement element) => new(Get(element, LayoutProperties.MarginLeft), Get(element, LayoutProperties.MarginTop), Get(element, LayoutProperties.MarginRight), Get(element, LayoutProperties.MarginBottom));
+
+    private static bool HasAutoMargin(UiElement element, bool horizontal) =>
+        horizontal
+            ? element.IsMarginAuto(LayoutProperties.MarginLeft) || element.IsMarginAuto(LayoutProperties.MarginRight)
+            : element.IsMarginAuto(LayoutProperties.MarginTop) || element.IsMarginAuto(LayoutProperties.MarginBottom);
+
+    private static int AutoMarginCount(UiElement element, bool horizontal)
+    {
+        if (horizontal)
+            return (element.IsMarginAuto(LayoutProperties.MarginLeft) ? 1 : 0) +
+                (element.IsMarginAuto(LayoutProperties.MarginRight) ? 1 : 0);
+
+        return (element.IsMarginAuto(LayoutProperties.MarginTop) ? 1 : 0) +
+            (element.IsMarginAuto(LayoutProperties.MarginBottom) ? 1 : 0);
+    }
+
+    private static Edges ShareAutoMargins(UiElement element, Edges margin, bool horizontal, double share)
+    {
+        if (horizontal)
+            return new(
+                element.IsMarginAuto(LayoutProperties.MarginLeft) ? share : margin.Left,
+                margin.Top,
+                element.IsMarginAuto(LayoutProperties.MarginRight) ? share : margin.Right,
+                margin.Bottom);
+
+        return new(
+            margin.Left,
+            element.IsMarginAuto(LayoutProperties.MarginTop) ? share : margin.Top,
+            margin.Right,
+            element.IsMarginAuto(LayoutProperties.MarginBottom) ? share : margin.Bottom);
+    }
+
+    private static Edges ResolveBlockAutoMargins(UiElement element, Edges margin, Edges edges,
+        double availableWidth, double contentWidth)
+    {
+        int autoCount = AutoMarginCount(element, horizontal: true);
+        if (autoCount == 0) return margin;
+
+        double freeSpace = Finite(availableWidth - contentWidth - edges.Horizontal - margin.Horizontal);
+        if (freeSpace <= 0) return margin;
+
+        return ShareAutoMargins(element, margin, true, freeSpace / autoCount);
+    }
+
+    private static double DistributeFlexAutoMargins(List<FlexItem> items, bool horizontal, double freeSpace)
+    {
+        if (freeSpace <= 0) return freeSpace;
+
+        int autoCount = items.Sum(item => AutoMarginCount(item.Element, horizontal));
+        if (autoCount == 0) return freeSpace;
+
+        double share = Finite(freeSpace / autoCount);
+        foreach (FlexItem item in items)
+        {
+            if (AutoMarginCount(item.Element, horizontal) == 0) continue;
+            item.Margin = ShareAutoMargins(item.Element, item.Margin, horizontal, share);
+            if (item.Node is { } node) node.Margin = item.Margin;
+        }
+
+        return 0;
+    }
     private static Edges Border(UiElement element)
     {
         double Width(StyleProperty<LayoutLength> width, StyleProperty<LayoutBorderStyle> style)
@@ -4264,17 +4410,7 @@ public static class BlockLayout
     {
         if (element.GetType() != typeof(UiElement)) return ("overflow-y", "Allocated vertical overflow is supported only on an ordinary UiElement pane.");
         if (element.StoredDisplay != LayoutDisplay.Block) return ("display", "An allocated vertical overflow pane requires display:block.");
-        if (!Get(element, LayoutProperties.Width).IsAuto) return ("width", "An allocated vertical overflow pane requires auto width.");
-        if (!Get(element, LayoutProperties.MinWidth).IsAuto) return ("min-width", "An allocated vertical overflow pane requires no minimum width.");
-        if (Get(element, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None) return ("max-width", "An allocated vertical overflow pane requires no maximum width.");
-        if (Get(element, LayoutProperties.MinHeight) != LayoutLength.Pixels(0)) return ("min-height", "An allocated vertical overflow pane requires min-height:0px.");
-        if (Get(element, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None) return ("max-height", "An allocated vertical overflow pane cannot set max-height.");
-        if (Padding(element) != default) return ("padding", "An allocated vertical overflow pane requires zero padding.");
         if (Get(element, StyleProperties.BorderRadius) != 0) return ("border-radius", "An allocated vertical overflow pane requires square clipping.");
-        LayoutLength flexBasis = Get(element, LayoutProperties.FlexBasis);
-        if (flexBasis != LayoutLength.Pixels(0) && flexBasis != LayoutLength.Percentage(0))
-            return ("flex-basis", "An allocated vertical overflow pane requires flex-basis:0px or flex-basis:0%.");
-        if (Get(element, LayoutProperties.FlexGrow) != 1) return ("flex-grow", "An allocated vertical overflow pane requires flex-grow:1.");
         return null;
     }
     internal static FlexRowLayoutException Error(UiElement element, string property, string message) => new(message, element, property);

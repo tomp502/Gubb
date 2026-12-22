@@ -992,7 +992,6 @@ public static class CompiledUiCodec
             throw new InvalidDataException("The reserved ScrollPanel viewport-height property must be registered as a Number.");
         if (!registry.Properties.TryGetValue(("scrollpanel", "horizontal-scroll-bar"), out var horizontalDefinition) || horizontalDefinition.Kind != CompiledValueKind.Boolean)
             throw new InvalidDataException("The reserved ScrollPanel horizontal-scroll-bar property must be registered as a Boolean.");
-        bool horizontalScrollBar = false;
         bool hasHeight = false;
         bool hasHorizontalScrollBar = false;
         bool validProperties = true;
@@ -1016,21 +1015,20 @@ public static class CompiledUiCodec
             }
             if (property.Key == "horizontal-scroll-bar")
             {
-                if (hasHorizontalScrollBar || property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool enabled })
+                if (hasHorizontalScrollBar || property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool })
                 {
                     validProperties = false;
                     continue;
                 }
                 hasHorizontalScrollBar = true;
-                horizontalScrollBar = enabled;
                 continue;
             }
             validProperties = false;
         }
         if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(node.Id) || !validProperties || horizontalScrollBar && !hasHeight || node.Events.Count != 0 ||
+            string.IsNullOrWhiteSpace(node.Id) || !validProperties || node.Events.Count != 0 ||
             node.Content.Any(content => content is not CompiledContent.Node))
-            throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, an optional finite positive viewport-height Number and horizontal-scroll-bar Boolean, a fixed height when horizontal scrolling is enabled, no events or instance boundary, and node-only content.");
+            throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, an optional finite positive viewport-height Number and horizontal-scroll-bar Boolean, no events or instance boundary, and node-only content.");
     }
 
     private static void ValidateScrollViewportNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)

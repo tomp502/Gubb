@@ -235,7 +235,7 @@ public sealed class TreeViewGuideCaptureAcceptanceTests
         InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: prepareInline, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 180, height));
         return new(root, coordinator, tree);

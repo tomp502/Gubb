@@ -153,6 +153,88 @@ public sealed class PriorityLayoutAllocationTests
     }
 
     [Test]
+    public void GridTakesRemainingHeightInDefiniteFlexColumn()
+    {
+        var root = new UiRoot();
+        var column = Block(100, 240);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.RowGap, 8d);
+        root.AddChild(column);
+
+        var grid = Block();
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        grid.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
+        var first = Block(height: 120);
+        var second = Block(height: 120);
+        var third = Block(height: 120);
+        grid.AddChild(first);
+        grid.AddChild(second);
+        grid.AddChild(third);
+
+        var footer = Block(height: 32);
+        column.AddChild(grid);
+        column.AddChild(footer);
+
+        var result = Layout(root, 100, 240);
+
+        Assert.That(Box(result, grid).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 200)));
+        Assert.That(Box(result, first).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 50, 120)));
+        Assert.That(Box(result, second).BorderBox, Is.EqualTo(new LogicalBounds(50, 0, 50, 120)));
+        Assert.That(Box(result, third).BorderBox, Is.EqualTo(new LogicalBounds(0, 120, 50, 120)));
+        Assert.That(Box(result, third).BorderBox.Bottom, Is.GreaterThan(Box(result, grid).BorderBox.Bottom));
+        Assert.That(Box(result, footer).BorderBox, Is.EqualTo(new LogicalBounds(0, 208, 100, 32)));
+
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(239));
+        var shorter = Layout(root, 100, 239);
+        Assert.That(Box(shorter, grid).BorderBox.Height, Is.EqualTo(199));
+        Assert.That(Box(shorter, footer).BorderBox.Y, Is.EqualTo(207));
+
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(241));
+        var taller = Layout(root, 100, 241);
+        Assert.That(Box(taller, grid).BorderBox.Height, Is.EqualTo(201));
+        Assert.That(Box(taller, footer).BorderBox.Y, Is.EqualTo(209));
+        Assert.That(Box(taller, third).BorderBox.Bottom, Is.GreaterThan(Box(taller, grid).BorderBox.Bottom));
+    }
+
+    [Test]
+    public void GridAutoRowsStretchInsideAllocatedFlexColumn()
+    {
+        var root = new UiRoot();
+        var column = Block(100, 240);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.RowGap, 8d);
+        root.AddChild(column);
+
+        var grid = Block();
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        grid.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
+        var first = Block();
+        var second = Block();
+        grid.AddChild(first);
+        grid.AddChild(second);
+        var footer = Block(height: 32);
+        column.AddChild(grid);
+        column.AddChild(footer);
+
+        var result = Layout(root, 100, 240);
+
+        Assert.That(Box(result, grid).BorderBox.Height, Is.EqualTo(200));
+        Assert.That(Box(result, first).BorderBox.Height, Is.EqualTo(200));
+        Assert.That(Box(result, second).BorderBox.Height, Is.EqualTo(200));
+        Assert.That(Box(result, footer).BorderBox.Y, Is.EqualTo(208));
+    }
+
+    [Test]
     public void GridWithNumericWidthAndMinimumRemainsAValidNoWrapFlexRowItem()
     {
         var root = new UiRoot();

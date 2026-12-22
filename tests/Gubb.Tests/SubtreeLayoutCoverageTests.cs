@@ -552,7 +552,7 @@ public sealed class SubtreeLayoutCoverageTests
     {
         var fixture = CreatePlainTextCacheFixture();
         int measureCalls = 0, prepareCalls = 0;
-        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
         {
             measureCalls++;
             return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
@@ -590,7 +590,7 @@ public sealed class SubtreeLayoutCoverageTests
                 StyleValue<string?>.From(family)))
         ])]);
         int measureCalls = 0;
-        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
         {
             measureCalls++;
             return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
@@ -617,7 +617,7 @@ public sealed class SubtreeLayoutCoverageTests
         var fixture = CreatePlainTextCacheFixture();
         int measureCalls = 0, prepareCalls = 0;
         double providerScale = 1;
-        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
         {
             measureCalls++;
             double width = text.Length * 6 * providerScale;
@@ -655,7 +655,7 @@ public sealed class SubtreeLayoutCoverageTests
     public void Separate_coordinator_does_not_reuse_another_roots_warmed_text_entries()
     {
         int measureCalls = 0, prepareCalls = 0;
-        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        TextContentMeasurer measure = (text, _, _, _, _, _, _) =>
         {
             measureCalls++;
             return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
@@ -696,7 +696,7 @@ public sealed class SubtreeLayoutCoverageTests
         return (root, label);
     }
 
-    private static TextContentMetrics MeasureFixtureText(string text, string? fontFamily, double fontSize, bool wrap, FontWeight weight, object? fontFamilyRequestIdentity) =>
+    private static TextContentMetrics MeasureFixtureText(string text, string? fontFamily, double fontSize, bool wrap, FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline = false) =>
         new(text.Length * 6, text.Length * 6, 14);
 
     private static (UiRoot Root, Label Label) CreateInheritedFontFixture(double fontSize)

@@ -2022,10 +2022,15 @@ public sealed class DesignerManagedConformanceTests
         string horizontalSource = source.Replace("data-gubb-scrollpanel=\"true\"",
             "data-gubb-scrollpanel=\"true\" data-gubb-viewport-height=\"200\" data-gubb-horizontal-scroll-bar=\"true\"", StringComparison.Ordinal);
         CompiledUiDescription horizontal = HtmlUiCompiler.Compile(horizontalSource);
-        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.ApplyIdentitySizeFields(horizontalSource,
+        string allocatedSource = DesignerSourceEdits.ApplyIdentitySizeFields(horizontalSource,
             horizontal, IndexOf(horizontal, "panel"), "panel", "custom", string.Empty, "300px",
-            _ => throw new AssertionException("Identity did not change."), "Automatic"));
-        Assert.That(Program.HtmlSourceWriter.Write(horizontal), Does.Contain("data-gubb-horizontal-scroll-bar=\"true\""));
+            _ => throw new AssertionException("Identity did not change."), "Automatic");
+        Assert.That(allocatedSource, Does.Not.Contain("data-gubb-viewport-height"));
+        CompiledUiDescription allocatedHorizontal = HtmlUiCompiler.Compile(allocatedSource);
+        Assert.That(allocatedHorizontal.Nodes[IndexOf(allocatedHorizontal, "panel")].Properties
+            .Select(property => property.Key), Is.EqualTo(new[] { "horizontal-scroll-bar" }));
+        Assert.That(Program.HtmlSourceWriter.Write(allocatedHorizontal),
+            Does.Contain("data-gubb-horizontal-scroll-bar=\"true\""));
 
         string saved = Program.HtmlSourceWriter.Write(fixedDescription);
         Assert.That(saved, Does.Contain("data-gubb-viewport-height=\"120\""));

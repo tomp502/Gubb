@@ -310,7 +310,7 @@ internal class TextPreparation : IDisposable
     }
 
     internal TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null)
+        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(text);
@@ -337,7 +337,7 @@ internal class TextPreparation : IDisposable
             if (text.Length == 0) return new TextContentMetrics(0, 0, 0);
             ShapedText shaped = TextProvider.Shape(text, shapingSize, fontFamily, weight);
             double width = Advance(shaped);
-            return new TextContentMetrics(width, width, LineHeight(shaped));
+            return new TextContentMetrics(width, width, LineHeight(shaped), includeBaseline ? Baseline(shaped) : null);
         }
 
         string[] words = wrappedWords!;
@@ -346,14 +346,15 @@ internal class TextPreparation : IDisposable
         {
             ShapedText word = TextProvider.Shape(words[0], shapingSize, fontFamily, weight);
             double width = Advance(word);
-            return new TextContentMetrics(Math.Max(0, width), width, LineHeight(word));
+            return new TextContentMetrics(Math.Max(0, width), width, LineHeight(word), includeBaseline ? Baseline(word) : null);
         }
         double minContentWidth = 0;
         int face = TextProvider.ResolveFaceId(fontFamily, weight);
         foreach (string word in words)
             minContentWidth = Math.Max(minContentWidth, Advance(TextProvider.ShapeResolved(word, shapingSize, face)));
         ShapedText fullLine = TextProvider.ShapeResolved(collapsed, shapingSize, face);
-        return new TextContentMetrics(minContentWidth, Advance(fullLine), LineHeight(fullLine));
+        return new TextContentMetrics(minContentWidth, Advance(fullLine), LineHeight(fullLine),
+            includeBaseline ? Baseline(fullLine) : null);
 
         static double Advance(ShapedText value)
         {
@@ -370,6 +371,17 @@ internal class TextPreparation : IDisposable
             if (!double.IsFinite(lineHeight) || lineHeight <= 0 || lineHeight > MaximumLogicalValue)
                 throw new NotSupportedException("The bundled font returned invalid line metrics.");
             return lineHeight;
+        }
+
+        static TextBaselineMetrics Baseline(ShapedText value)
+        {
+            double lineHeight = LineHeight(value);
+            double topBaseline = value.Ascender;
+            double centeredBaseline = topBaseline + value.LineGap / 2d;
+            if (!double.IsFinite(topBaseline) || topBaseline <= 0 || topBaseline > MaximumLogicalValue ||
+                !double.IsFinite(centeredBaseline) || centeredBaseline <= 0 || centeredBaseline > MaximumLogicalValue)
+                throw new NotSupportedException("The bundled font returned an invalid text baseline.");
+            return new TextBaselineMetrics(topBaseline, centeredBaseline, lineHeight);
         }
     }
 

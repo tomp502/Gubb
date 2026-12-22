@@ -13,7 +13,7 @@ namespace Gubb.Tests;
 public sealed class PickerStateTests
 {
     private static readonly LogicalBounds PickerContent = new(0, 0, 500, 240);
-    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _) =>
+    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _) =>
         new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
 
     [Test]

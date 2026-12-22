@@ -228,7 +228,9 @@ public enum FlexAlignItems
     /// <summary>Align items to the cross-axis start.</summary>
     FlexStart,
     /// <summary>Align items to the cross-axis end.</summary>
-    FlexEnd
+    FlexEnd,
+    /// <summary>Align the first text baselines of flex items.</summary>
+    Baseline
 }
 
 /// <summary>Main-axis direction for a flex container.</summary>
@@ -301,7 +303,9 @@ public enum FlexAlignSelf
     /// <summary>Align the item to the cross-axis start.</summary>
     FlexStart,
     /// <summary>Align the item to the cross-axis end.</summary>
-    FlexEnd
+    FlexEnd,
+    /// <summary>Align the item's first text baseline with the flex line.</summary>
+    Baseline
 }
 
 /// <summary>Alignment of grid items within their cells.</summary>

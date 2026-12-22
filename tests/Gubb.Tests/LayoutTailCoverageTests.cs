@@ -43,6 +43,234 @@ public sealed class LayoutTailCoverageTests
     }
 
     [Test]
+    public void Flex_allocated_auto_panes_use_grow_ratios_and_caps()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(100, 300);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        UiElement first = ScrollPane(null);
+        first.LocalStyle.Set(LayoutProperties.FlexGrow, 2d);
+        UiElement second = ScrollPane(null);
+        second.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        second.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Percentage(0));
+        UiElement firstContent = Block();
+        firstContent.AddChild(Block(height: 500));
+        UiElement secondContent = Block();
+        secondContent.AddChild(Block(height: 500));
+        first.AddChild(firstContent);
+        second.AddChild(secondContent);
+        column.AddChild(first);
+        column.AddChild(second);
+        root.AddChild(column);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 300));
+
+        Assert.That(Layout(root, first).BorderBox.Height, Is.EqualTo(200));
+        Assert.That(Layout(root, second).BorderBox.Height, Is.EqualTo(100));
+
+        first.LocalStyle.Set(LayoutProperties.MaxHeight, LayoutLength.Pixels(160));
+        coordinator.Update(new LogicalBounds(0, 0, 100, 300));
+
+        Assert.That(Layout(root, first).BorderBox.Height, Is.EqualTo(160));
+        Assert.That(Layout(root, second).BorderBox.Height, Is.EqualTo(140));
+
+        first.LocalStyle.Clear(LayoutProperties.MaxHeight);
+        first.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(220));
+        coordinator.Update(new LogicalBounds(0, 0, 100, 300));
+
+        Assert.That(Layout(root, first).BorderBox.Height, Is.EqualTo(220));
+        Assert.That(Layout(root, second).BorderBox.Height, Is.EqualTo(80));
+
+        first.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        first.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(30));
+        coordinator.Update(new LogicalBounds(0, 0, 100, 300));
+
+        Assert.That(Layout(root, first).BorderBox.Height, Is.EqualTo(210));
+        Assert.That(Layout(root, second).BorderBox.Height, Is.EqualTo(90));
+    }
+
+    [Test]
+    public void Flex_allocated_auto_pane_accounts_for_padding_once()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(100, 300);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        UiElement pane = ScrollPane(null);
+        pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        pane.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Auto);
+        pane.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(80));
+        pane.LocalStyle.Set(LayoutProperties.PaddingTop, 10d);
+        pane.LocalStyle.Set(LayoutProperties.PaddingBottom, 10d);
+        UiElement content = Block();
+        content.AddChild(Block(height: 500));
+        pane.AddChild(content);
+        column.AddChild(pane);
+        root.AddChild(column);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 300));
+
+        Assert.That(Layout(root, pane).BorderBox.Height, Is.EqualTo(300));
+        Assert.That(Layout(root, pane).BorderBox.Width, Is.EqualTo(80));
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 300))
+            .TryGetScrollState(pane, out var state), Is.True);
+        Assert.That(state.Height, Is.EqualTo(280));
+        Assert.That(state.ExtentY, Is.EqualTo(500));
+    }
+
+    [Test]
+    public void Auto_height_overflow_still_requires_a_definite_flex_column_allocation()
+    {
+        var root = new UiRoot();
+        UiElement parent = Block(100, 240);
+        UiElement pane = ScrollPane(null);
+        UiElement content = Block();
+        content.AddChild(Block(height: 500));
+        pane.AddChild(content);
+        parent.AddChild(pane);
+        root.AddChild(parent);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+            coordinator.Update(new LogicalBounds(0, 0, 100, 240)))!;
+
+        Assert.That(error.Message, Does.Contain("requires a final allocation from a definite nowrap flex column"));
+    }
+
+    [Test]
+    public void Flex_allocated_auto_pane_accepts_one_natural_grid_child()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(100, 240);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        UiElement pane = ScrollPane(null);
+        pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        var grid = Block();
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
+        grid.AddChild(Block(height: 300));
+        pane.AddChild(grid);
+        column.AddChild(pane);
+        root.AddChild(column);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 240));
+
+        Assert.That(Layout(root, pane).BorderBox.Height, Is.EqualTo(240));
+        Assert.That(Layout(root, grid).BorderBox.Height, Is.EqualTo(300));
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 240))
+            .TryGetScrollState(pane, out var state), Is.True);
+        Assert.That(state.ExtentY - state.Height, Is.EqualTo(60));
+
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(101)));
+        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() =>
+            coordinator.Update(new LogicalBounds(0, 0, 100, 240)))!;
+        Assert.That(widthError.Message, Does.Contain("Vertical overflow content must fit the viewport width"));
+    }
+
+    [Test]
+    public void Allocated_ratio_panes_reveal_focus_and_hit_only_the_visible_target()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(120, 348);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.RowGap, 8d);
+
+        UiElement first = ScrollPane(null);
+        first.LocalStyle.Set(LayoutProperties.FlexGrow, 2d);
+        var firstContent = Block();
+        Button source = FixedButton("Start", 28);
+        Button target = FixedButton("Finish", 28);
+        target.IsTabStop = true;
+        firstContent.AddChild(source);
+        firstContent.AddChild(Block(height: 260));
+        firstContent.AddChild(target);
+        first.AddChild(firstContent);
+
+        UiElement second = ScrollPane(null);
+        second.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        UiElement secondContent = Block();
+        secondContent.AddChild(Block(height: 140));
+        second.AddChild(secondContent);
+
+        UiElement footer = Block(height: 32);
+        footer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        column.AddChild(first);
+        column.AddChild(second);
+        column.AddChild(footer);
+        root.AddChild(column);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 120, 348);
+        coordinator.Update(viewport);
+
+        Assert.That(Layout(root, first).BorderBox.Height, Is.EqualTo(200));
+        Assert.That(Layout(root, second).BorderBox.Height, Is.EqualTo(100));
+        Assert.That(root.TryGetDisplayBounds(target, out LayoutBox clippedTarget), Is.True);
+        Assert.That(clippedTarget.BorderBox.Y, Is.GreaterThan(Layout(root, first).ContentBox.Bottom));
+
+        AssertHitIsInBranch(coordinator, 60, clippedTarget.BorderBox.Y + 4, second);
+        Assert.That(second.ScrollOffsetY, Is.Zero);
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(source), Is.True);
+        Assert.That(coordinator.FocusNext(backwards: false), Is.True);
+        Assert.That(first.ScrollOffsetY, Is.EqualTo(116));
+        Assert.That(second.ScrollOffsetY, Is.Zero);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(target, out LogicalBounds targetBounds,
+            out LogicalBounds targetClip), Is.True);
+        double targetX = targetBounds.X + targetBounds.Width / 2;
+        double targetY = targetBounds.Y + targetBounds.Height / 2;
+        Assert.That(targetClip.Contains(targetX, targetY), Is.True);
+        AssertHitIs(target, coordinator, targetX, targetY);
+
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(522));
+        coordinator.Update(new LogicalBounds(0, 0, 120, 522));
+
+        Assert.That(Layout(root, first).BorderBox.Height, Is.EqualTo(316));
+        Assert.That(Layout(root, second).BorderBox.Height, Is.EqualTo(158));
+        Assert.That(first.ScrollOffsetY, Is.Zero);
+        Assert.That(second.ScrollOffsetY, Is.Zero);
+        Assert.That(coordinator.TryGetDisplayPlacement(target, out LogicalBounds restoredTarget, out _), Is.True);
+        Assert.That(restoredTarget.Y, Is.EqualTo(clippedTarget.BorderBox.Y));
+        AssertHitIs(target, coordinator, restoredTarget.X + restoredTarget.Width / 2,
+            restoredTarget.Y + restoredTarget.Height / 2);
+    }
+
+    [Test]
+    public void Allocated_auto_pane_rejects_auto_basis_and_accepts_definite_percentage_basis()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(100, 240);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        UiElement pane = ScrollPane(null);
+        pane.LocalStyle.Clear(LayoutProperties.FlexBasis);
+        pane.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+        UiElement content = Block();
+        content.AddChild(Block(height: 200));
+        pane.AddChild(content);
+        column.AddChild(pane);
+        root.AddChild(column);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        FlexRowLayoutException basisError = Assert.Throws<FlexRowLayoutException>(() =>
+            coordinator.Update(new LogicalBounds(0, 0, 100, 240)))!;
+        Assert.That(basisError.Message, Does.Contain("requires a definite flex-basis or height"));
+
+        pane.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Percentage(50));
+        coordinator.Update(new LogicalBounds(0, 0, 100, 240));
+        Assert.That(Layout(root, pane).BorderBox.Height, Is.EqualTo(120));
+        Assert.That(Layout(root, content).BorderBox.Height, Is.EqualTo(200));
+    }
+
+    [Test]
     public void Flex_allocated_pane_clamps_to_zero_while_fixed_footer_still_fits()
     {
         var root = new UiRoot();
@@ -332,7 +560,7 @@ public sealed class LayoutTailCoverageTests
         FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
         Assert.That(error.Message, Does.Contain("one ordinary block content element"));
-        Assert.That(error.Message, Does.Contain("Element 'scroll-row', property 'children'."));
+        Assert.That(error.Message, Does.Contain("Element UiElement#scroll-row, property 'children'."));
     }
 
     [Test]
@@ -353,7 +581,7 @@ public sealed class LayoutTailCoverageTests
         FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
         Assert.That(error.Message, Does.Contain("A scrolling flex row cannot contain non-whitespace UiText siblings."));
-        Assert.That(error.Message, Does.Contain("Element 'scroll-row', property 'children'."));
+        Assert.That(error.Message, Does.Contain("Element UiElement#scroll-row, property 'children'."));
     }
 
     [Test]
@@ -377,7 +605,7 @@ public sealed class LayoutTailCoverageTests
         FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 100, 60)))!;
         Assert.That(error.Message, Does.Contain("Auto-height overflow is supported only for a vertical pane allocated by a definite nowrap flex column."));
-        Assert.That(error.Message, Does.Contain("Element 'scroll-row', property 'overflow-x'."));
+        Assert.That(error.Message, Does.Contain("Element UiElement#scroll-row, property 'overflow-x'."));
     }
 
     private static (UiRoot Root, UiElement Column, UiElement Pane, UiElement Footer) AllocatedPane()
@@ -407,6 +635,22 @@ public sealed class LayoutTailCoverageTests
         pane.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
         pane.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         return pane;
+    }
+
+    private static Button FixedButton(string text, double height)
+    {
+        var button = new Button(text);
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        return button;
+    }
+
+    private static void AssertHitIs(Button expected, ControlCoordinator coordinator, double x, double y)
+    {
+        Assert.That(coordinator.TryGetActualElementHitPlacement(x, y, out UiElement? hit,
+            out _, out _, out _, completedLayoutOnly: true), Is.True);
+        Assert.That(hit, Is.SameAs(expected));
     }
 
     private static UiElement PositionedScrollWrapper(int zIndex)

@@ -22,7 +22,7 @@ public sealed class PriorityCoreControlTests
     }
 
     private static TextContentMetrics MeasureMetrics(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null)
+        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
     {
         double width = text.Length * fontSize * 0.55;
         return new TextContentMetrics(width, width, fontSize * 1.2);
@@ -236,6 +236,88 @@ public sealed class PriorityCoreControlTests
                 if (child is UiElement nested)
                     foreach (UiElement descendant in Descendants(nested)) yield return descendant;
         }
+    }
+
+    [Test]
+    public void PropertyGridUsesAllocatedFlexHeightAndCanSelectFixedViewportHeight()
+    {
+        var staged = new PropertyGridItem("staged", "Staged", "before", draftPolicy: UiTextDraftPolicy.Identity);
+        PropertyGridItem[] items = [staged, .. Enumerable.Range(0, 9).Select(index =>
+            new PropertyGridItem($"item-{index}", $"Item {index}", "value"))];
+        var grid = new PropertyGrid(items);
+        grid.EnableTestingProof();
+        grid.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        var column = new UiElement();
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(420));
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(220));
+        var sibling = new UiElement();
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        sibling.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        column.AddChild(grid);
+        column.AddChild(sibling);
+        var root = new UiRoot();
+        root.AddChild(column);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 420, 220);
+
+        coordinator.Update(viewport);
+        ScrollPanel panel = grid.InternalChildren.OfType<ScrollPanel>().Single();
+        Assert.That(panel.Viewport.ViewportHeight, Is.EqualTo(160).Within(0.001));
+        Assert.That(grid.TryGetTestingEditor("staged", out TextBox? editor), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(editor!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        editor!.Text = "uncommitted";
+        editor.Select(0, editor.Text.Length);
+
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        coordinator.Update(viewport);
+        Assert.That(panel.Viewport.ViewportHeight, Is.EqualTo(100).Within(0.001));
+        Assert.That(coordinator.CaptureMenuInputState().Focus, Is.SameAs(editor));
+        Assert.That(editor.Text, Is.EqualTo("uncommitted"));
+        Assert.That(staged.Value, Is.EqualTo("before"));
+
+        coordinator.SetKeyboardFocus(false);
+        panel.Viewport.ScrollTo(double.MaxValue);
+        coordinator.Update(viewport);
+        double shortViewportMaximum = panel.Viewport.MaximumScrollOffsetY;
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(shortViewportMaximum).Within(0.001));
+        Assert.That(grid.TryGetTestingEditor("item-8", out TextBox? lastEditor), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(lastEditor!, out LogicalBounds lastEditorBounds,
+            out LogicalBounds lastEditorClip), Is.True);
+        LogicalBounds visibleLastEditor = lastEditorBounds.Intersect(lastEditorClip);
+        Assert.That(visibleLastEditor.Width, Is.GreaterThan(0));
+        Assert.That(visibleLastEditor.Height, Is.GreaterThan(0));
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        coordinator.Update(viewport);
+        Assert.That(panel.Viewport.ViewportHeight, Is.EqualTo(160).Within(0.001));
+        Assert.That(panel.Viewport.MaximumScrollOffsetY, Is.LessThan(shortViewportMaximum));
+        Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(panel.Viewport.MaximumScrollOffsetY).Within(0.001));
+
+        grid.SetAllocatedHeight(240);
+        coordinator.Update(viewport);
+        Assert.That(panel.Viewport.ViewportHeight, Is.EqualTo(240).Within(0.001));
+    }
+
+    [Test]
+    public void PropertyGridKeepsItsDefaultViewportHeightWithoutAHeightAssignment()
+    {
+        var grid = new PropertyGrid([new PropertyGridItem("name", "Name", "value")]);
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(420));
+        using var root = new UiRoot();
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+
+        coordinator.Update(new LogicalBounds(0, 0, 420, 300));
+
+        ScrollPanel panel = grid.InternalChildren.OfType<ScrollPanel>().Single();
+        Assert.That(panel.Viewport.ViewportHeight, Is.EqualTo(240).Within(0.001));
     }
 
     [Test]

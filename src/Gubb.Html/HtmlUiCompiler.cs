@@ -1573,9 +1573,6 @@ public static class HtmlUiCompiler
                     scrollPanelHeight = height;
                 }
                 scrollPanelHorizontalScrollBar = ParseBooleanAttribute(e, "data-gubb-horizontal-scroll-bar") == true;
-                if (scrollPanelHorizontalScrollBar && scrollPanelHeight is null)
-                    Fail(e.Attributes["data-gubb-horizontal-scroll-bar"].Offset,
-                        "data-gubb-horizontal-scroll-bar requires a finite positive data-gubb-viewport-height.");
             }
             if (isListView && (tag != "div" || listViewAttribute!.Value != "true"))
                 Fail(listViewAttribute!.Offset, "data-gubb-listview is supported only on div elements and must be exactly \"true\".");

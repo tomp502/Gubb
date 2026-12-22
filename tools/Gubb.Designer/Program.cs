@@ -8566,8 +8566,6 @@ internal static partial class Program
                         throw new InvalidDataException("A ScrollPanel accepts only viewport-height and horizontal-scroll-bar properties.");
                     }
                 }
-                if (horizontalScrollBar && height is null)
-                    throw new InvalidDataException("A ScrollPanel horizontal scrollbar requires a fixed positive viewport height.");
                 if (node.Content.Any(item => item is not CompiledContent.Node))
                     throw new InvalidDataException("A ScrollPanel can contain only authored child elements.");
                 string indent = new(' ', depth * 2);

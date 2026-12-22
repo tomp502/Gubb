@@ -31,7 +31,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         var root = new UiRoot();
         root.SetStyleSheets([prepared.StyleSheet]);
         root.AddChild(prepared.Instance);
-        TextContentMeasurer measureText = static (text, _, size, _, _, _) =>
+        TextContentMeasurer measureText = static (text, _, size, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: MeasureInline, measureText: measureText, measureInlineIntrinsic: MeasureInlineIntrinsic);
@@ -79,7 +79,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         UiRoot root = browser.Content.Root;
         UiElement content = (UiElement)root.Children[0];
         UiElement row = (UiElement)content.Children[0];
-        TextContentMeasurer measure = static (text, _, size, _, _, _) =>
+        TextContentMeasurer measure = static (text, _, size, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: MeasureInline, measureText: measure, measureInlineIntrinsic: MeasureInlineIntrinsic);
@@ -106,7 +106,7 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         UiRoot root = browser.Content.Root;
         UiElement content = (UiElement)root.Children[0];
         UiElement row = (UiElement)content.Children[0];
-        TextContentMeasurer measure = static (text, _, size, _, _, _) =>
+        TextContentMeasurer measure = static (text, _, size, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareInline: MeasureInline, measureText: measure, measureInlineIntrinsic: MeasureInlineIntrinsic);

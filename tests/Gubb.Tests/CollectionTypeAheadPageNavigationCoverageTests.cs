@@ -253,7 +253,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
 
     private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;

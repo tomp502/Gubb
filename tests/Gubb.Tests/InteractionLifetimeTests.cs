@@ -132,7 +132,7 @@ public sealed class InteractionLifetimeTests
     }
 
     private static TextContentMetrics MeasureText(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null) =>
+        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
 
     private static PreparedInlineTextLayout MeasureInline(IReadOnlyList<InlineTextRun> runs, string? family,

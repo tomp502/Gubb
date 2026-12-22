@@ -276,7 +276,7 @@ public sealed class DesignerPreviewCacheTests
         public InlineTextPreparer? PrepareInline => null;
         public TextEditorGeometryPreparer? PrepareEditor => null;
         public TextBoxGeometryPreparer? PrepareTextBox => null;
-        public TextContentMeasurer? MeasureText => static (_, _, fontSize, _, _, _) => new(40, 40, fontSize * 1.2);
+        public TextContentMeasurer? MeasureText => static (_, _, fontSize, _, _, _, _) => new(40, 40, fontSize * 1.2);
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
 

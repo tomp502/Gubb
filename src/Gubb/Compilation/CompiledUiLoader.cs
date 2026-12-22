@@ -1252,7 +1252,7 @@ public static class CompiledUiLoader
                 double? height = ReadScrollPanelHeight(definition);
                 bool horizontalScrollBar = ReadScrollPanelHorizontalScrollBar(definition);
                 UiElement returned = kind.BuiltInScrollPanel && kind.DerivedFactory is null
-                    ? height is double fixedHeight ? new ScrollPanel(fixedHeight, horizontalScrollBar) : new ScrollPanel()
+                    ? height is double fixedHeight ? new ScrollPanel(fixedHeight, horizontalScrollBar) : new ScrollPanel(horizontalScrollBar)
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
                         new CompiledControlConstructionData.ScrollPanel(height, horizontalScrollBar))) ?? throw new InvalidOperationException("Kind 'scrollpanel' returned null.");
                 if (returned is not ScrollPanel scrollPanel)

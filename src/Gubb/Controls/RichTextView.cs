@@ -48,11 +48,12 @@ public class RichTextView : UiElement
             ? this
             : null;
 
-    internal override bool OwnsAllocatedChildContentHeight(UiElement parent, UiElement child)
+    internal override double? GetAllocatedChildParentContentHeight(UiElement parent, UiElement child,
+        double availableParentContentHeight)
     {
-        if (!HasExactLayoutScaffold()) return false;
-        if (ReferenceEquals(parent, this) && ReferenceEquals(child, _scrollPanel)) return true;
-        return _scrollPanel.OwnsVerticalChildPair(parent, child);
+        if (!HasExactLayoutScaffold()) return null;
+        if (ReferenceEquals(parent, this) && ReferenceEquals(child, _scrollPanel)) return availableParentContentHeight;
+        return _scrollPanel.OwnsVerticalChildPair(parent, child) ? availableParentContentHeight : null;
     }
 
     private bool HasExactLayoutScaffold()

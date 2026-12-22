@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.Platform.Win32;
 using Gubb.Styling;
 using Gubb.TextLayout;
@@ -498,6 +499,19 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     {
         if (!GetTextMetricsW(_dc, out TextMetric metrics)) throw LastError("GetTextMetricsW failed during native text shaping.");
         return metrics;
+    }
+
+    internal static TextBaselineMetrics GetSelectedFaceBaseline(nint deviceContext, double toLogical)
+    {
+        if (!GetTextMetricsW(deviceContext, out TextMetric metrics))
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetTextMetricsW failed while measuring control text.");
+        double ascent = metrics.Ascent * toLogical;
+        double centered = (metrics.Ascent + metrics.ExternalLeading / 2d) * toLogical;
+        double lineHeight = (metrics.Ascent + metrics.Descent + metrics.ExternalLeading) * toLogical;
+        if (!double.IsFinite(ascent) || ascent <= 0 || !double.IsFinite(centered) || centered <= 0 ||
+            !double.IsFinite(lineHeight) || lineHeight <= 0)
+            throw new NotSupportedException("The selected GDI font returned invalid text line metrics.");
+        return new TextBaselineMetrics(ascent, centered, lineHeight);
     }
 
     private static NativeMethods.LogFont GetMessageFont(uint dpi)

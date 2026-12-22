@@ -68,7 +68,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     }
 
     [Test]
-    public void Authored_scrollpanel_horizontal_bar_requires_fixed_height_and_loads_both_axes()
+    public void Authored_scrollpanel_horizontal_bar_loads_with_fixed_or_allocated_height()
     {
         const string html = """
             <div>
@@ -91,6 +91,35 @@ public sealed class RetainedPickerAndLayoutConformanceTests
             .UseControlFactory<DerivedScrollPanel>("scrollpanel", construction => new DerivedScrollPanel(construction));
         using PreparedUi derived = CompiledUiLoader.Prepare(derivedDescription, registry: registry);
         Assert.That(derived.Instance.Find<DerivedScrollPanel>("panel")!.HorizontalScrollBar, Is.Not.Null);
+
+        const string allocatedHtml = "<div><div id=\"panel\" data-gubb-scrollpanel=\"true\" " +
+            "data-gubb-horizontal-scroll-bar=\"true\" style=\"width: 200px; height: 130px\">" +
+            "<div id=\"content\" style=\"width: 400px; height: 300px\"></div></div></div>";
+        CompiledUiDescription allocatedDescription = RoundTrip(HtmlUiCompiler.Compile(allocatedHtml));
+        Assert.That(Node(allocatedDescription, "panel").Properties.Select(property => property.Key),
+            Is.EqualTo(new[] { "horizontal-scroll-bar" }));
+        using PreparedUi allocated = CompiledUiLoader.Prepare(allocatedDescription);
+        ScrollPanel allocatedPanel = allocated.Instance.Find<ScrollPanel>("panel")!;
+        Assert.That(allocatedPanel.HorizontalScrollBar, Is.Not.Null);
+        Assert.That(allocatedPanel.ViewportHeight, Is.Zero);
+
+        using var allocatedRoot = new UiRoot();
+        allocatedRoot.AddChild(allocated.Instance);
+        allocatedRoot.SetStyleSheets([allocated.StyleSheet]);
+        new StyleResolver().Update(allocatedRoot);
+        BlockLayoutResult allocatedLayout = BlockLayout.Calculate(allocatedRoot, new LogicalBounds(0, 0, 200, 300));
+        Assert.That(allocatedLayout.TryGetBounds(allocatedPanel, out LayoutBox panelBox), Is.True);
+        Assert.That(allocatedLayout.TryGetBounds(allocatedPanel.Viewport, out LayoutBox viewportBox), Is.True);
+        Assert.That(allocatedLayout.TryGetBounds(allocatedPanel.VerticalScrollBar, out LayoutBox verticalBarBox), Is.True);
+        Assert.That(allocatedLayout.TryGetBounds(allocatedPanel.HorizontalScrollBar!, out LayoutBox horizontalBarBox), Is.True);
+        Assert.That(panelBox.BorderBox.Height, Is.EqualTo(130).Within(0.001));
+        Assert.That(viewportBox.BorderBox.Height, Is.EqualTo(116).Within(0.001));
+        Assert.That(verticalBarBox.BorderBox.Height, Is.EqualTo(116).Within(0.001));
+        Assert.That(horizontalBarBox.BorderBox.Height, Is.EqualTo(14).Within(0.001));
+        Assert.That(horizontalBarBox.BorderBox.Bottom, Is.EqualTo(panelBox.BorderBox.Bottom).Within(0.001));
+
+        using PreparedUi allocatedDerived = CompiledUiLoader.Prepare(allocatedDescription, registry: registry);
+        Assert.That(allocatedDerived.Instance.Find<DerivedScrollPanel>("panel")!.HorizontalScrollBar, Is.Not.Null);
     }
 
     [Test]
@@ -102,11 +131,6 @@ public sealed class RetainedPickerAndLayoutConformanceTests
             </div></div>
             """);
         Assert.That(Node(vertical, "panel").Properties, Is.Empty);
-
-        HtmlCompilationException missingHeight = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile("""
-            <div><div id="panel" data-gubb-scrollpanel="true" data-gubb-horizontal-scroll-bar="true"></div></div>
-            """))!;
-        Assert.That(missingHeight.Message, Does.Contain("finite positive data-gubb-viewport-height"));
 
         HtmlCompilationException invalidBoolean = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile("""
             <div><div id="panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="80"
@@ -131,7 +155,7 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         [
             new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
             new CompiledNodeDefinition("scrollpanel", id: "panel", tag: "div",
-                properties: [new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(true))])
+                properties: [new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From("true"))])
         ]);
         Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, invalidBinary));
     }

@@ -252,6 +252,47 @@ public sealed class FixedLeafFlexRowCoverageTests
         AssertBounds(layout, button, new LogicalBounds(0, 0, 30, 24));
     }
 
+    [Test]
+    public void Nonshrinking_growing_leaf_contributes_its_definite_basis_to_its_toolbar()
+    {
+        var root = new UiRoot();
+        UiElement outer = FlexRow(width: 200);
+        UiElement toolbar = FlexRow();
+        Button button = GrowingBasisLeaf("Run", basis: 100);
+        UiElement trailing = Block(width: 50);
+        toolbar.AddChild(button);
+        outer.AddChild(toolbar);
+        outer.AddChild(trailing);
+        root.AddChild(outer);
+
+        BlockLayoutResult layout = Calculate(root, 200);
+
+        // The fixture measurer returns three characters × 20px × 0.5 = 30px.
+        AssertBounds(layout, toolbar, new LogicalBounds(0, 0, 100, 40));
+        AssertBounds(layout, button, new LogicalBounds(0, 0, 100, 24));
+        AssertBounds(layout, trailing, new LogicalBounds(100, 0, 50, 40));
+    }
+
+    [Test]
+    public void Nonshrinking_growing_leaf_caps_its_definite_basis_before_toolbar_contribution()
+    {
+        var root = new UiRoot();
+        UiElement outer = FlexRow(width: 200);
+        UiElement toolbar = FlexRow();
+        Button button = GrowingBasisLeaf("Run", basis: 100, maximum: 80);
+        UiElement trailing = Block(width: 50);
+        toolbar.AddChild(button);
+        outer.AddChild(toolbar);
+        outer.AddChild(trailing);
+        root.AddChild(outer);
+
+        BlockLayoutResult layout = Calculate(root, 200);
+
+        AssertBounds(layout, toolbar, new LogicalBounds(0, 0, 80, 40));
+        AssertBounds(layout, button, new LogicalBounds(0, 0, 80, 24));
+        AssertBounds(layout, trailing, new LogicalBounds(80, 0, 50, 40));
+    }
+
     private static UiElement FlexRow(double width, double gap = 0)
     {
         UiElement row = Block(width: width, height: 40);
@@ -280,6 +321,19 @@ public sealed class FixedLeafFlexRowCoverageTests
         button.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
         button.LocalStyle.Set(LayoutProperties.FlexShrink, shrink);
         button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        SetZeroEdges(button);
+        return button;
+    }
+
+    private static Button GrowingBasisLeaf(string caption, double basis, double? maximum = null)
+    {
+        var button = new Button(caption);
+        button.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(basis));
+        button.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        button.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        button.LocalStyle.Set(StyleProperties.FontSize, 20d);
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        if (maximum.HasValue) button.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(maximum.Value));
         SetZeroEdges(button);
         return button;
     }
@@ -346,7 +400,7 @@ public sealed class FixedLeafFlexRowCoverageTests
     }
 
     private static TextContentMetrics MeasureText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null)
+        FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
     {
         double width = text.Length * fontSize * 0.5;
         return new TextContentMetrics(width, width, fontSize * 1.2);

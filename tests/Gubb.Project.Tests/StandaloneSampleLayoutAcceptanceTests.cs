@@ -534,7 +534,7 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         public InlineTextPreparer? PrepareInline => null;
         public TextEditorGeometryPreparer? PrepareEditor => null;
         public TextBoxGeometryPreparer? PrepareTextBox => null;
-        public TextContentMeasurer? MeasureText => static (text, _, size, _, _, _) =>
+        public TextContentMeasurer? MeasureText => static (text, _, size, _, _, _, _) =>
         {
             double advance = size * .56;
             double lineHeight = size * 1.2;

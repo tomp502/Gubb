@@ -28,6 +28,10 @@ public partial class ScrollPanel : UiElement
     /// <remarks>The containing layout must assign a finite definite height. Use a numeric constructor for a fixed viewport.</remarks>
     public ScrollPanel() : this(null, horizontalScrollBar: false) { }
 
+    /// <summary>Creates a scroll panel whose viewport uses the height assigned by its layout.</summary>
+    /// <param name="horizontalScrollBar">Whether to compose a horizontal scrollbar below the viewport.</param>
+    public ScrollPanel(bool horizontalScrollBar) : this(null, horizontalScrollBar) { }
+
     /// <summary>Creates a scroll panel whose viewport height is the supplied logical-pixel value.</summary>
     /// <param name="viewportHeight">A finite, positive height in logical pixels.</param>
     /// <exception cref="ArgumentOutOfRangeException">The height is not finite or is not positive.</exception>
@@ -186,18 +190,50 @@ public partial class ScrollPanel : UiElement
     internal override UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) =>
         _fixedViewportHeight is null &&
         definiteContentHeight is double height && double.IsFinite(height) && height >= 0 &&
-        HasExactVerticalComposition()
+        HasExactComposition()
             ? this
             : null;
 
     internal bool AllowsAllocatedViewportHeight(UiElement wrapper, UiElement child) =>
         _fixedViewportHeight is null && OwnsWrapper(wrapper) && OwnsViewport(child) &&
-        HasExactVerticalComposition() &&
+        HasExactComposition() &&
         _viewport.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength height) &&
         height == LayoutLength.Percentage(100);
 
-    internal override bool OwnsAllocatedChildContentHeight(UiElement parent, UiElement child) =>
-        _fixedViewportHeight is null && OwnsVerticalChildPair(parent, child);
+    internal override double? GetAllocatedChildParentContentHeight(UiElement parent, UiElement child,
+        double availableParentContentHeight)
+    {
+        if (_fixedViewportHeight is not null || !HasExactComposition())
+            return null;
+
+        if (ReferenceEquals(parent, this) && OwnsWrapper(child))
+            return availableParentContentHeight;
+
+        if (ReferenceEquals(parent, this) && OwnsVerticalBar(child))
+            return Math.Max(0, availableParentContentHeight - GetHorizontalGutterHeight());
+
+        if (OwnsWrapper(parent) && OwnsViewport(child))
+        {
+            if (_horizontalScrollBar is null)
+                return availableParentContentHeight;
+
+            double viewportMargins = GetMargin(_viewport, LayoutProperties.MarginTop) +
+                GetMargin(_viewport, LayoutProperties.MarginBottom);
+            // The layout path subtracts viewport margins after this height, so reserve only the rest of the gutter.
+            double remainingGutter = GetHorizontalGutterHeight() - viewportMargins;
+            return Math.Max(0, availableParentContentHeight - remainingGutter);
+        }
+
+        return null;
+    }
+
+    internal override LogicalBounds ClipOwnedLayoutChildren(LogicalBounds contentBounds, LogicalBounds inheritedClip)
+    {
+        if (_fixedViewportHeight is null && _horizontalScrollBar is not null)
+            return inheritedClip.Intersect(contentBounds);
+
+        return inheritedClip;
+    }
 
     internal bool OwnsVerticalChildPair(UiElement parent, UiElement child)
     {
@@ -209,17 +245,38 @@ public partial class ScrollPanel : UiElement
     }
 
     internal bool HasExactVerticalComposition()
+        => _horizontalScrollBar is null && HasExactComposition();
+
+    private bool HasExactComposition()
     {
         UiElement wrapper = _wrapper;
-        return !IsDisposed && !_content.IsDisposed && !_viewport.IsDisposed && !wrapper.IsDisposed &&
-            !_verticalScrollBar.IsDisposed && _horizontalScrollBar is null && InternalChildren.Count == 2 &&
-            ReferenceEquals(InternalChildren[0], wrapper) && ReferenceEquals(InternalChildren[1], _verticalScrollBar) &&
-            ReferenceEquals(wrapper.Parent, this) && wrapper.InternalChildren.Count == 1 &&
-            ReferenceEquals(wrapper.InternalChildren[0], _viewport) && ReferenceEquals(_viewport.Parent, wrapper) &&
-            _viewport.InternalChildren.Count == 1 && ReferenceEquals(_viewport.InternalChildren[0], _content) &&
-            ReferenceEquals(_content.Parent, _viewport) && ReferenceEquals(_verticalScrollBar.Parent, this) &&
-            ReferenceEquals(_verticalScrollBar.Viewport, _viewport) &&
-            _verticalScrollBar.Orientation == ScrollBarOrientation.Vertical;
+        ScrollBar? horizontalBar = _horizontalScrollBar;
+        int expectedWrapperChildren = horizontalBar is null ? 1 : 2;
+        if (IsDisposed || wrapper.IsDisposed || _verticalScrollBar.IsDisposed || InternalChildren.Count != 2)
+            return false;
+
+        if (!ReferenceEquals(InternalChildren[0], wrapper) || !ReferenceEquals(InternalChildren[1], _verticalScrollBar) ||
+            !ReferenceEquals(wrapper.Parent, this) || wrapper.InternalChildren.Count != expectedWrapperChildren)
+            return false;
+
+        if (_viewport.IsDisposed || _content.IsDisposed ||
+            !ReferenceEquals(wrapper.InternalChildren[0], _viewport) || !ReferenceEquals(_viewport.Parent, wrapper) ||
+            _viewport.InternalChildren.Count != 1 || !ReferenceEquals(_viewport.InternalChildren[0], _content) ||
+            !ReferenceEquals(_content.Parent, _viewport))
+            return false;
+
+        if (!ReferenceEquals(_verticalScrollBar.Parent, this) ||
+            !ReferenceEquals(_verticalScrollBar.Viewport, _viewport) ||
+            _verticalScrollBar.Orientation != ScrollBarOrientation.Vertical)
+            return false;
+
+        if (horizontalBar is not null && (horizontalBar.IsDisposed ||
+            !ReferenceEquals(wrapper.InternalChildren[1], horizontalBar) ||
+            !ReferenceEquals(horizontalBar.Parent, wrapper) || !ReferenceEquals(horizontalBar.Viewport, _viewport) ||
+            horizontalBar.Orientation != ScrollBarOrientation.Horizontal))
+            return false;
+
+        return true;
     }
 
     private double ResolveOuterThickness(UiElement element, StyleProperty<LayoutLength> property, double fallback, bool horizontal)

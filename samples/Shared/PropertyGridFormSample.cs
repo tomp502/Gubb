@@ -105,11 +105,8 @@ internal sealed class PropertyGridFormSample : IDisposable
         _grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         _grid.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         _grid.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        _grid.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        double initialGridHeight = _testProof ? 360 : 96;
-        _grid.SetAllocatedHeight(initialGridHeight);
-        _grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(initialGridHeight));
-        _grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(initialGridHeight));
+        _grid.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        _grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
 
         actions.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         actions.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
@@ -168,20 +165,6 @@ internal sealed class PropertyGridFormSample : IDisposable
     {
         ArgumentNullException.ThrowIfNull(window);
         _testing = GubbTestHost.ConnectIfRequested(window);
-        void UpdateAllocatedHeight(object? sender, EventArgs args)
-        {
-            if (window.Geometry is not { } geometry) return;
-            double fixedVerticalChrome = 34 + 24 + ActionRowHeight + (_testProof ? 48 : 0) + (_testProof ? 7 : 3) * 8 + 2 * 16;
-            double height = Math.Max(32, geometry.ContentBounds.Height - fixedVerticalChrome);
-            _grid.SetAllocatedHeight(height);
-            _grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
-            _grid.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(height));
-            _eventReadout.Text = $"Available grid viewport: {height:0.#} px.";
-        }
-
-        window.GeometryChanged += UpdateAllocatedHeight;
-        window.Closed += (_, _) => window.GeometryChanged -= UpdateAllocatedHeight;
-        UpdateAllocatedHeight(window, EventArgs.Empty);
     }
 
     private void RefreshTestingEditorReadouts()

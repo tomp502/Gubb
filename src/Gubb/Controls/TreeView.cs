@@ -221,8 +221,11 @@ public partial class TreeView : UiElement
             ? this
             : null;
 
-    internal override bool OwnsAllocatedChildContentHeight(UiElement parent, UiElement child) =>
-        ReferenceEquals(parent, this) && ReferenceEquals(child, _viewport) && OwnsFlexAssignedViewport;
+    internal override double? GetAllocatedChildParentContentHeight(UiElement parent, UiElement child,
+        double availableParentContentHeight) =>
+        ReferenceEquals(parent, this) && ReferenceEquals(child, _viewport) && OwnsFlexAssignedViewport
+            ? availableParentContentHeight
+            : null;
 
     /// <summary>Raised synchronously after the selected node changes.</summary>
     /// <remarks>Its arguments retain the previous and new node references for that change. No event is raised when the selected node is unchanged.</remarks>

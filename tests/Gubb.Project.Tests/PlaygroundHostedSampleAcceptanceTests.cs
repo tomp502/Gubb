@@ -62,7 +62,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         root.SetThemeStyleSheets([]);
         root.AddChild(prepared.Instance);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (text, family, size, wrap, weight, identity) =>
+            measureText: static (text, family, size, wrap, weight, identity, _) =>
                 new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2));
         var bounds = new LogicalBounds(0, 0, 564, 160);
         coordinator.Update(bounds);
@@ -2802,7 +2802,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         public InlineTextPreparer? PrepareInline => _text.PrepareInline;
         public TextEditorGeometryPreparer? PrepareEditor => _text.PrepareEditor;
         public TextBoxGeometryPreparer? PrepareTextBox => _text.PrepareTextBox;
-        public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _) => _text.MeasureText(text, family, size, wrap, weight);
+        public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _, includeBaseline) =>
+            _text.MeasureText(text, family, size, wrap, weight, includeBaseline: includeBaseline);
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
         public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry,

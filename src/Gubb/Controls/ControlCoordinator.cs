@@ -24,7 +24,8 @@ internal sealed class ControlCoordinator : IDisposable
         private const int MaximumPreparedTextCacheEntries = 512;
         private const int MaximumMeasuredTextCacheEntries = 512;
         private readonly record struct PreparedTextKey(string Text, string? FontFamily, long FontSizeBits, long AvailableWidthBits, FontWeight Weight);
-        private readonly record struct MeasuredTextKey(string Text, string? FontFamily, long FontSizeBits, bool Wrap, FontWeight Weight);
+        private readonly record struct MeasuredTextKey(string Text, string? FontFamily, long FontSizeBits, bool Wrap,
+            FontWeight Weight, bool IncludeBaseline);
         private readonly Dictionary<PreparedTextKey, LinkedListNode<(PreparedTextKey Key, PreparedTextLayout Layout, int Weight)>> _prepared = [];
         private readonly LinkedList<(PreparedTextKey Key, PreparedTextLayout Layout, int Weight)> _preparedLru = [];
         private readonly Dictionary<MeasuredTextKey, LinkedListNode<(MeasuredTextKey Key, TextContentMetrics Metrics)>> _measured = [];
@@ -69,18 +70,19 @@ internal sealed class ControlCoordinator : IDisposable
         }
 
         internal TextContentMetrics Measure(string text, string? fontFamily, double fontSize, bool wrap,
-            FontWeight weight, object? fontFamilyRequestIdentity)
+            FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline)
         {
             TextContentMeasurer provider = measureProvider!;
             // An explicit assignment must reach the provider even when matching style metrics are cached.
             if (fontFamilyRequestIdentity is not null)
-                return provider(text, fontFamily, fontSize, wrap, weight, fontFamilyRequestIdentity);
+                return provider(text, fontFamily, fontSize, wrap, weight, fontFamilyRequestIdentity, includeBaseline);
 
             if (text is null || text.Length > MaximumCachedPlainTextLength ||
                 fontFamily is { Length: > MaximumCachedFontFamilyLength })
-                return provider(text!, fontFamily, fontSize, wrap, weight);
+                return provider(text!, fontFamily, fontSize, wrap, weight, includeBaseline: includeBaseline);
 
-            var key = new MeasuredTextKey(text, fontFamily, BitConverter.DoubleToInt64Bits(fontSize), wrap, weight);
+            var key = new MeasuredTextKey(text, fontFamily, BitConverter.DoubleToInt64Bits(fontSize), wrap,
+                weight, includeBaseline);
             if (_measured.TryGetValue(key, out LinkedListNode<(MeasuredTextKey Key, TextContentMetrics Metrics)>? cached))
             {
                 _measuredLru.Remove(cached);
@@ -88,7 +90,8 @@ internal sealed class ControlCoordinator : IDisposable
                 return cached.Value.Metrics;
             }
 
-            TextContentMetrics metrics = provider(text, fontFamily, fontSize, wrap, weight);
+            TextContentMetrics metrics = provider(text, fontFamily, fontSize, wrap, weight,
+                includeBaseline: includeBaseline);
             var node = _measuredLru.AddFirst((key, metrics));
             _measured.Add(key, node);
             if (_measured.Count > MaximumMeasuredTextCacheEntries)

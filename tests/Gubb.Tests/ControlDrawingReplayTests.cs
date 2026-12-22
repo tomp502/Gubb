@@ -3307,7 +3307,7 @@ public sealed class ControlDrawingReplayTests
             return new PreparedTextLayout(size, width, lineHeight, [new PreparedTextLine(size * 0.8, glyphs, lineHeight)]);
         }
         TextContentMetrics Measure(string text, string? family, double size, bool wrap, FontWeight weight,
-            object? identity) => new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+            object? identity, bool includeBaseline = false) => new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: Prepare, measureText: Measure);
         LogicalBounds viewport = new(0, 0, 140, 40);
         coordinator.Update(viewport);
@@ -4815,7 +4815,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(retainedView, Is.EqualTo(previousView));
         Assert.That(retainedViewport, Is.EqualTo(previousViewport));
     }
-    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _) =>
+    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
 
     private static PreparedInlineTextLayout MeasureInline(IReadOnlyList<InlineTextRun> runs, string? fontFamily,

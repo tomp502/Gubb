@@ -240,7 +240,7 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
 
     private static ControlCoordinator Coordinator(UiRoot root, double width, double height)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 6, 6, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 6, 6, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;
@@ -309,7 +309,7 @@ public sealed class TreeViewBranchGuideCaptureCoverageTests
         InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: prepareInline, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 180, 80));
 
@@ -335,7 +335,7 @@ public sealed class TreeViewBranchGuideCaptureCoverageTests
         InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: prepareInline, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 180, 80));
 

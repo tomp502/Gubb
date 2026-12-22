@@ -698,10 +698,10 @@ public sealed class ListBoxAcceptanceTests
     }
 
     private static TextContentMetrics Measure(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null) => new(text.Length * 7, 7, 14);
+        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) => new(text.Length * 7, 7, 14);
 
     private static TextContentMetrics MeasureTemplateText(string text, string? family, double size, bool wrap,
-        FontWeight weight = FontWeight.Normal, object? identity = null) => new(text.Length * 7, text.Length * 7, 14);
+        FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) => new(text.Length * 7, text.Length * 7, 14);
 
     private static CompiledUiDescription RoundTrip(CompiledUiDescription description)
     {

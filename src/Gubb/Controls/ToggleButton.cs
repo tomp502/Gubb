@@ -9,6 +9,7 @@ namespace Gubb.Controls;
 /// <remarks>User activation toggles the state; assigning <see cref="IsChecked"/> sets it directly. The initial caption is “Toggle” and the initial state is unchecked.</remarks>
 public class ToggleButton : Control
 {
+    internal override bool SupportsFirstTextBaseline => true;
     internal const string ThemeToggleClassName = "gubb-toggle-button";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -134,9 +135,13 @@ public class ToggleButton : Control
             ?? throw new NotSupportedException("ToggleButton intrinsic sizing requires a text measurement provider.");
         TextContentMetrics metrics = measure(caption.Length == 0 ? "0" : caption,
             TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
-            fontSize, wrap: false, TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> measuredWeight) ? measuredWeight.Value : FontWeight.Normal);
+            fontSize, wrap: false, TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> measuredWeight) ? measuredWeight.Value : FontWeight.Normal,
+            includeBaseline: context.NeedsFirstBaseline && caption.Length != 0);
         double width = caption.Length == 0 ? 0 : metrics.MaxContentWidth;
-        return new ContentMeasurement(width, width, metrics.LineHeight);
+        ContentBaseline? firstBaseline = caption.Length == 0 || metrics.Baseline is not { } textBaseline
+            ? null
+            : new ContentBaseline(textBaseline.Centered, textBaseline.LineHeight, ContentBaselineAlignment.Center);
+        return new ContentMeasurement(width, width, metrics.LineHeight, FirstBaseline: firstBaseline);
     }
 
     internal override void ValidateLayoutContent()

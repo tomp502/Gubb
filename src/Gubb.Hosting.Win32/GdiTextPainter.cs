@@ -92,7 +92,7 @@ internal static class GdiTextPainter
     }
 
     internal static TextContentMetrics Measure(nint window, string text, string? fontFamily, double fontSize, FontWeight fontWeight,
-        uint dpi, GdiFontFamilyResolver familyResolver, object? familyRequestIdentity)
+        uint dpi, GdiFontFamilyResolver familyResolver, object? familyRequestIdentity, bool includeBaseline)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(familyResolver);
@@ -130,7 +130,8 @@ internal static class GdiTextPainter
                 double toLogical = 96d / dpi;
                 double width = text.Length == 0 ? 0 : (bounds.Right - bounds.Left) * toLogical;
                 double height = (bounds.Bottom - bounds.Top) * toLogical;
-                return new TextContentMetrics(width, width, height);
+                TextBaselineMetrics? baseline = includeBaseline ? SelectedFaceBaseline(deviceContext, toLogical) : null;
+                return new TextContentMetrics(width, width, height, baseline);
             }
             finally
             {
@@ -149,7 +150,7 @@ internal static class GdiTextPainter
 
     internal static TextContentMetrics MeasureOnDeviceContext(nint deviceContext, string text, string? fontFamily,
         double fontSize, FontWeight fontWeight, uint dpi, GdiFontFamilyResolver familyResolver,
-        object? familyRequestIdentity)
+        object? familyRequestIdentity, bool includeBaseline)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(familyResolver);
@@ -183,7 +184,8 @@ internal static class GdiTextPainter
             double toLogical = 96d / dpi;
             double width = text.Length == 0 ? 0 : (bounds.Right - bounds.Left) * toLogical;
             double height = (bounds.Bottom - bounds.Top) * toLogical;
-            return new TextContentMetrics(width, width, height);
+            TextBaselineMetrics? baseline = includeBaseline ? SelectedFaceBaseline(deviceContext, toLogical) : null;
+            return new TextContentMetrics(width, width, height, baseline);
         }
         catch (Exception error)
         {
@@ -215,6 +217,9 @@ internal static class GdiTextPainter
         logFont.Quality = 0;
         return NativeMethods.CreateFontIndirectW(ref logFont);
     }
+
+    private static TextBaselineMetrics SelectedFaceBaseline(nint deviceContext, double toLogical)
+        => GdiTextShapingProvider.GetSelectedFaceBaseline(deviceContext, toLogical);
 
     private static NativeMethods.LogFont GetMessageFont(uint dpi)
     {

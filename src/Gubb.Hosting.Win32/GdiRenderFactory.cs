@@ -185,20 +185,20 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     public void SuspendCanvas() { }
 
     private TextContentMetrics MeasurePlainText(string text, string? fontFamily, double fontSize, bool wrap,
-        FontWeight weight, object? fontFamilyRequestIdentity)
+        FontWeight weight, object? fontFamilyRequestIdentity, bool includeBaseline)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         uint dpi = RefreshTextDpi();
         if (wrap)
         {
             object? previousIdentity = _textProvider.ExchangeFamilyRequestIdentity(fontFamilyRequestIdentity);
-            try { return _text.MeasureText(text, fontFamily, fontSize, wrap: true, weight: weight); }
+            try { return _text.MeasureText(text, fontFamily, fontSize, wrap: true, weight: weight, includeBaseline: includeBaseline); }
             finally { _textProvider.ExchangeFamilyRequestIdentity(previousIdentity); }
         }
 
         // Keep native stock-font single-line metrics for the non-wrapping path.
         return GdiTextPainter.MeasureOnDeviceContext(_textProvider.MeasurementDeviceContext, text, fontFamily,
-            fontSize, weight, dpi, _fontFamilies, fontFamilyRequestIdentity);
+            fontSize, weight, dpi, _fontFamilies, fontFamilyRequestIdentity, includeBaseline);
     }
 
     private uint RefreshTextDpi()

@@ -155,7 +155,7 @@ public sealed class CalendarDatePickerTests
         calendar.SelectionChanged += (_, args) => selectionChanges.Add(args);
         using var root = new UiRoot();
         root.AddChild(calendar);
-        TextContentMeasurer measureText = (text, _, size, _, _, _) =>
+        TextContentMeasurer measureText = (text, _, size, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
         var viewport = new LogicalBounds(0, 0, 420, 360);
@@ -286,7 +286,7 @@ public sealed class CalendarDatePickerTests
         using var root = new UiRoot();
         root.AddChild(picker);
         root.AddChild(otherTarget);
-        TextContentMeasurer measureText = (text, _, size, _, _, _) =>
+        TextContentMeasurer measureText = (text, _, size, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
         coordinator.Update(new LogicalBounds(0, 0, 420, 160));
@@ -525,7 +525,7 @@ public sealed class CalendarDatePickerTests
     private sealed class DatePickerFixture : IDisposable
     {
         private static readonly LogicalBounds Content = new(0, 0, 500, 400);
-        private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _) =>
+        private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _, _) =>
             new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
         private readonly ControlCoordinator _coordinator;
         internal DatePicker Picker { get; }

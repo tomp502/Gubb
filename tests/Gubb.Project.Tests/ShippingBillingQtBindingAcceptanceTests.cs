@@ -23,7 +23,7 @@ public sealed class ShippingBillingQtBindingAcceptanceTests
         root.AddChild(form);
         root.SetStyleSheets([prepared.StyleSheet]);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
         coordinator.Update(new LogicalBounds(0, 0, 760, 420));
         UiInstance shipping = form.FindAll<UiInstance>("shipping").Single();
         UiInstance billing = form.FindAll<UiInstance>("billing").Single();

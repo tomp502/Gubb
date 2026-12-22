@@ -12,6 +12,7 @@ namespace Gubb.Controls;
 /// <remarks>The default caption is <c>Button</c>. The control's appearance is resolved through Gubb styles.</remarks>
 public class Button : Control
 {
+    internal override bool SupportsFirstTextBaseline => true;
     internal override string TestingControlKind => "Button";
     internal override bool CanDrawFocusOutline => true;
 
@@ -1053,8 +1054,11 @@ public class Button : Control
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
-        (double captionAdvance, double lineHeight) = MeasureFirstLine(context.MeasureText, caption,
-            EffectiveFontFamily, fontSize, EffectiveFontWeight, "Button intrinsic sizing requires a text measurement provider.");
+        bool includeBaseline = context.NeedsFirstBaseline && caption.Length != 0 && !SuppressCaptionDrawing;
+        if (includeBaseline && UsesButtonArtwork(out _)) includeBaseline = false;
+        (double captionAdvance, double lineHeight, TextBaselineMetrics? captionBaseline) = MeasureFirstLine(context.MeasureText, caption,
+            EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline,
+            "Button intrinsic sizing requires a text measurement provider.");
         double contentWidth = leadingArtwork is { } row
             ? Math.Max(row.TextOffset + captionAdvance, row.IconLeading + row.IconSize)
             : captionAdvance + (usesIcon ? iconSlotWidth : 0);
@@ -1062,11 +1066,23 @@ public class Button : Control
         if (CheckState.HasValue)
         {
             width += 24;
-            return new ContentMeasurement(width, width, Math.Max(24, Math.Max(lineHeight,
-                leadingArtwork is { } checkedRow ? checkedRow.IconSize : usesIcon ? iconSlotHeight : 0)));
+            double height = Math.Max(24, Math.Max(lineHeight,
+                leadingArtwork is { } checkedRow ? checkedRow.IconSize : usesIcon ? iconSlotHeight : 0));
+            ContentBaseline? baseline = captionBaseline is { } textBaseline
+                ? new ContentBaseline(leadingArtwork is null ? textBaseline.Centered : textBaseline.Top,
+                    textBaseline.LineHeight,
+                    leadingArtwork is null ? ContentBaselineAlignment.Center : ContentBaselineAlignment.Top)
+                : null;
+            return new ContentMeasurement(width, width, height, FirstBaseline: baseline);
         }
-        return new ContentMeasurement(width, width, Math.Max(lineHeight,
-            leadingArtwork is { } measuredRow ? measuredRow.IconSize : usesIcon ? iconSlotHeight : 0));
+        double measuredHeight = Math.Max(lineHeight,
+            leadingArtwork is { } measuredRow ? measuredRow.IconSize : usesIcon ? iconSlotHeight : 0);
+        ContentBaseline? measuredBaseline = captionBaseline is { } captionTextBaseline
+            ? new ContentBaseline(leadingArtwork is null ? captionTextBaseline.Centered : captionTextBaseline.Top,
+                captionTextBaseline.LineHeight,
+                leadingArtwork is null ? ContentBaselineAlignment.Center : ContentBaselineAlignment.Top)
+            : null;
+        return new ContentMeasurement(width, width, measuredHeight, FirstBaseline: measuredBaseline);
     }
 
     internal override void ValidateLayoutContent()
@@ -1097,13 +1113,11 @@ public class Button : Control
         TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out var effectiveAlignment)
             ? effectiveAlignment.Value : TextAlignment.Left;
         double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, caption,
-            EffectiveFontFamily, fontSize, EffectiveFontWeight, "Button icon drawing requires a text measurement provider.").Advance;
+            EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline: false,
+            "Button icon drawing requires a text measurement provider.").Advance;
         CapturedIcon? buttonArtworkImage = null;
-        bool hasButtonArtworkStyle = TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage,
-            out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
-        bool usesButtonArtwork = !SuppressCaptionDrawing && (HasClass(ButtonArtworkRoleClassName) ||
-            hasButtonArtworkStyle && buttonArtworkStyle.Source.Origin != StyleOrigin.Initial);
-        if (usesButtonArtwork && hasButtonArtworkStyle && buttonArtworkStyle.Value is { } artwork)
+        bool usesButtonArtwork = UsesButtonArtwork(out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
+        if (usesButtonArtwork && buttonArtworkStyle.Value is { } artwork)
             buttonArtworkImage = artwork.Capture(foreground);
         return new ButtonDrawing(caption, foreground, fontSize,
             context.SeparateBlockDecoration ? null : background, EffectiveFontFamily,
@@ -1248,13 +1262,21 @@ public class Button : Control
         });
     }
 
-    private static (double Advance, double LineHeight) MeasureFirstLine(TextContentMeasurer? measure, string caption,
-        string? fontFamily, double fontSize, FontWeight weight, string missingProviderMessage)
+    private static (double Advance, double LineHeight, TextBaselineMetrics? Baseline) MeasureFirstLine(TextContentMeasurer? measure, string caption,
+        string? fontFamily, double fontSize, FontWeight weight, bool includeBaseline, string missingProviderMessage)
     {
         TextContentMeasurer provider = measure
             ?? throw new NotSupportedException(missingProviderMessage);
         TextContentMetrics metrics = provider(caption.Length == 0 ? "0" : caption, fontFamily,
-            fontSize, wrap: false, weight);
-        return (caption.Length == 0 ? 0 : metrics.MaxContentWidth, metrics.LineHeight);
+            fontSize, wrap: false, weight, includeBaseline: includeBaseline && caption.Length != 0);
+        return (caption.Length == 0 ? 0 : metrics.MaxContentWidth, metrics.LineHeight,
+            caption.Length == 0 ? null : metrics.Baseline);
+    }
+
+    private bool UsesButtonArtwork(out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle)
+    {
+        bool hasButtonArtworkStyle = TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage, out buttonArtworkStyle);
+        return !SuppressCaptionDrawing && (HasClass(ButtonArtworkRoleClassName) ||
+            hasButtonArtworkStyle && buttonArtworkStyle.Source.Origin != StyleOrigin.Initial);
     }
 }

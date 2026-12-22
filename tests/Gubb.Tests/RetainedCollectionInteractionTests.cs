@@ -355,7 +355,7 @@ public sealed class ListViewRetainedBehaviourTests
         root.AddChild(view);
         view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
         view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 14);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 14);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measure);
         coordinator.Update(new(0, 0, 160, 300));
         List<Control> focusAdmissions = [];

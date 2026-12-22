@@ -11,6 +11,7 @@ namespace Gubb.Controls;
 public class Label : Control
 {
     internal override string TestingControlKind => "Label";
+    internal override bool SupportsFirstTextBaseline => true;
     internal override StyleDeclaration<double> FrameworkFontSizeDeclaration => FrameworkStyleDefaults.LabelFontSize;
 
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
@@ -581,8 +582,10 @@ public class Label : Control
                 ?? throw new NotSupportedException("Label white-space:nowrap requires a text measurement provider.");
             string collapsed = CollapseWhiteSpace(text);
             metrics = measure(collapsed, ActiveFontFamily, fontSize, wrap: false, EffectiveFontWeight,
-                HasLocalFontFamily ? _fontFamilyRequestIdentity : null);
-            metrics = new TextContentMetrics(metrics.MaxContentWidth, metrics.MaxContentWidth, metrics.LineHeight);
+                HasLocalFontFamily ? _fontFamilyRequestIdentity : null,
+                includeBaseline: context.NeedsFirstBaseline && HasVisibleCaption(text) && prepared is null);
+            metrics = new TextContentMetrics(metrics.MaxContentWidth, metrics.MaxContentWidth, metrics.LineHeight,
+                metrics.Baseline);
         }
         else if (overflowWrap == OverflowWrapMode.Anywhere)
         {
@@ -599,12 +602,18 @@ public class Label : Control
             TextContentMeasurer measure = context.MeasureText
                 ?? throw new NotSupportedException("Label intrinsic sizing requires a text measurement provider.");
             metrics = measure(text, ActiveFontFamily, fontSize, wrap: true, EffectiveFontWeight,
-                HasLocalFontFamily ? _fontFamilyRequestIdentity : null);
+                HasLocalFontFamily ? _fontFamilyRequestIdentity : null,
+                includeBaseline: context.NeedsFirstBaseline && HasVisibleCaption(text) && prepared is null);
         }
         double iconSlotHeight = EffectiveIconSlotHeight;
         double widthOffset = _icon is null ? 0 : iconSlotHeight + (HasVisibleCaption(text) ? IconGap : 0);
+        ContentBaseline? firstBaseline = !context.NeedsFirstBaseline || !HasVisibleCaption(text) ? null : prepared is { Lines.Count: > 0 }
+            ? new ContentBaseline(prepared.Lines[0].Baseline, prepared.Lines[0].LineHeight, ContentBaselineAlignment.Top)
+            : metrics.Baseline is { } measuredBaseline
+                ? new ContentBaseline(measuredBaseline.Top, measuredBaseline.LineHeight, ContentBaselineAlignment.Top)
+                : null;
         return new ContentMeasurement(metrics.MinContentWidth + widthOffset, metrics.MaxContentWidth + widthOffset,
-            Math.Max(prepared?.Height ?? metrics.LineHeight, _icon is null ? 0 : iconSlotHeight), prepared);
+            Math.Max(prepared?.Height ?? metrics.LineHeight, _icon is null ? 0 : iconSlotHeight), prepared, firstBaseline);
     }
 
     internal override PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth)

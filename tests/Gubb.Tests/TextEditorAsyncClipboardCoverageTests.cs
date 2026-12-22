@@ -384,7 +384,7 @@ public sealed class TextEditorAsyncClipboardCoverageTests
 
     private static ControlCoordinator Coordinator(UiRoot root)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 300, 80));
         return coordinator;
@@ -513,7 +513,7 @@ public sealed class TextBoxAsyncClipboardCoverageTests
         box.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         box.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         root.AddChild(box);
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(text.Length * 7, 7, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 300, 80));
         return (box, coordinator);

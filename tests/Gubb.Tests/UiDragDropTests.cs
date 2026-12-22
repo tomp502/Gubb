@@ -130,7 +130,7 @@ public sealed class UiDragDropTests
         root.AddChild(upper);
         root.AddChild(lower);
 
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) =>
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) =>
             new TextContentMetrics(text.Length * 6, 6, 12);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measure);
         coordinator.Update(Viewport);

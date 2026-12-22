@@ -97,7 +97,7 @@ public sealed class GdiControlTextRegressionTests
         }, Is.Null, "Separate block decoration must leave the captured control drawing without a background fill.");
 
         var measurementCalls = new List<(string Text, string? Family, double Size, bool Wrap, FontWeight Weight)>();
-        TextContentMeasurer recordingMeasure = (text, family, size, wrap, weight, _) =>
+        TextContentMeasurer recordingMeasure = (text, family, size, wrap, weight, _, _) =>
         {
             measurementCalls.Add((text, family, size, wrap, weight));
             return renderer.MeasureText!(text, family, size, wrap, weight);

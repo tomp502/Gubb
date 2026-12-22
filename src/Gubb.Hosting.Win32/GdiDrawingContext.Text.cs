@@ -75,7 +75,7 @@ internal sealed partial class GdiDrawingContext
         if (!showCaret || pixels.Right <= pixels.Left || pixels.Bottom <= pixels.Top) return;
 
         TextContentMetrics metrics = GdiTextPainter.MeasureOnDeviceContext(deviceContext, text, fontFamily, fontSize,
-            fontWeight, _dpi, familyResolver, null);
+            fontWeight, _dpi, familyResolver, null, includeBaseline: false);
         int caretPixels = Math.Min(AlignedCaretPixels(caretWidth, _dpi), pixels.Right - pixels.Left);
         if (caretPixels <= 0) return;
         double caretLogicalWidth = caretPixels * 96d / _dpi;

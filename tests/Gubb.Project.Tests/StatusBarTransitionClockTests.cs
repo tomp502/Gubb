@@ -6202,7 +6202,7 @@ public sealed class StatusBarTransitionClockTests
         }
         public TextBoxGeometryPreparer? PrepareTextBox => prepareTextBox;
         public TextContentMeasurer? MeasureText => syntheticMeasurement
-            ? (text, _, size, _, _, _) => new TextContentMetrics(text.Length * size * 0.5,
+            ? (text, _, size, _, _, _, _) => new TextContentMetrics(text.Length * size * 0.5,
                 text.Length * size * 0.5, size * 1.2)
             : null;
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;

@@ -1295,7 +1295,7 @@ public sealed class NumericRepeatInputCoverageTests
 
     private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(8, 8, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(8, 8, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;
@@ -1350,7 +1350,7 @@ public sealed class DomainUpDownInputCoverageTests
 
     private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
     {
-        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(8, 8, 12);
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity, _) => new TextContentMetrics(8, 8, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;

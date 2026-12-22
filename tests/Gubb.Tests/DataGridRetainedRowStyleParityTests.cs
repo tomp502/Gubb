@@ -269,7 +269,7 @@ public sealed class DataGridRetainedRowStyleParityTests
     }
 
     private static TextContentMetrics MeasureMetrics(string text, string? fontFamily, double fontSize,
-        bool wrap, FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null)
+        bool wrap, FontWeight weight = FontWeight.Normal, object? fontFamilyRequestIdentity = null, bool includeBaseline = false)
     {
         double width = text.Length * fontSize * 0.55;
         return new TextContentMetrics(width, width, fontSize * 1.2);

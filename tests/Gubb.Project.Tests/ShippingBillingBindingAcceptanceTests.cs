@@ -7194,7 +7194,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         public InlineTextPreparer? PrepareInline => _text.PrepareInline;
         public TextEditorGeometryPreparer? PrepareEditor => _prepareTextGeometry ? _text.PrepareEditor : null;
         public TextBoxGeometryPreparer? PrepareTextBox => _prepareTextGeometry ? _text.PrepareTextBox : null;
-        public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _) => _text.MeasureText(text, family, size, wrap, weight);
+        public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _, includeBaseline) =>
+            _text.MeasureText(text, family, size, wrap, weight, includeBaseline: includeBaseline);
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
         public Exception? NextDrawFailure { get; set; }

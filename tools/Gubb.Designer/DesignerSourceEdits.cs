@@ -190,9 +190,6 @@ internal static partial class DesignerSourceEdits
         CompiledNodeDefinition node = model.Nodes[index];
         if (node.Kind != "scrollpanel") throw Unsupported("Viewport height applies only to a ScrollPanel.");
         double? requestedHeight = ParseViewportHeightEditorValue(value);
-        bool horizontalScrollBar = node.Properties.FirstOrDefault(property => property.Key == "horizontal-scroll-bar")?.Value.Value is true;
-        if (horizontalScrollBar && requestedHeight is null)
-            throw Unsupported("A ScrollPanel with a horizontal scrollbar requires a fixed positive viewport height.");
         double? currentHeight = node.Properties.FirstOrDefault(property => property.Key == "viewport-height")?.Value.Value as double?;
         if (currentHeight == requestedHeight) return source;
 

@@ -4,7 +4,9 @@ using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Html;
+using Gubb.Layout;
 using Gubb.Qt;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -75,6 +77,26 @@ public sealed class QtUiCompilerTests
          <connections/>
         </ui>
         """;
+
+    [Test]
+    public void Baseline_flex_alignment_is_authored_encoded_and_decoded_for_items_and_self()
+    {
+        const string css = ".container { align-items: baseline; } .item { align-self: baseline; }";
+        var compiler = new CssCompiler(css, "baseline.css", null, null, null, null, null);
+        compiler.ParseStyleSources([new CssCompiler.InlineStyleSource(0, css)]);
+        var description = new CompiledUiDescription([new CompiledNodeDefinition("element")], compiler.Rules);
+
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, description);
+        stream.Position = 0;
+        CompiledUiDescription roundTrip = CompiledUiCodec.Read(stream);
+        var registry = CompiledUiRegistry.CreateDefault();
+
+        var items = (StyleDeclaration<FlexAlignItems>)registry.MakeDeclaration(roundTrip.Rules[0].Declarations[0]);
+        var self = (StyleDeclaration<FlexAlignSelf>)registry.MakeDeclaration(roundTrip.Rules[1].Declarations[0]);
+        Assert.That(items.Value.Value, Is.EqualTo(FlexAlignItems.Baseline));
+        Assert.That(self.Value.Value, Is.EqualTo(FlexAlignSelf.Baseline));
+    }
 
     private const string Address = """
         <ui version="4.0">
@@ -180,7 +202,7 @@ public sealed class QtUiCompilerTests
         root.AddChild(form.Instance);
         root.SetStyleSheets([form.StyleSheet]);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
         coordinator.Update(new LogicalBounds(0, 0, 300, 80));
         Button left = form.Instance.Find<Button>("left")!;
         Button right = form.Instance.Find<Button>("right")!;
@@ -208,7 +230,7 @@ public sealed class QtUiCompilerTests
         root.AddChild(form.Instance);
         root.SetStyleSheets([form.StyleSheet]);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
         coordinator.Update(new LogicalBounds(0, 0, 300, 120));
 
         TextBox quantity = form.Instance.Find<TextBox>("quantity")!;
@@ -494,7 +516,7 @@ public sealed class QtUiCompilerTests
         root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         using var coordinator = new ControlCoordinator(root, static () => { },
-            measureText: static (_, _, size, _, _, _) => new(40, 40, size * 1.2));
+            measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
         coordinator.Update(new LogicalBounds(0, 0, 300, 120));
 
         Gubb.Controls.ListBox list = prepared.Instance.Find<Gubb.Controls.ListBox>("choices")!;
@@ -592,7 +614,7 @@ public sealed class QtUiCompilerTests
             root.AddChild(prepared.Instance);
             root.SetStyleSheets([prepared.StyleSheet]);
             using var coordinator = new ControlCoordinator(root, static () => { },
-                measureText: static (_, _, size, _, _, _) => new(40, 40, size * 1.2));
+                measureText: static (_, _, size, _, _, _, _) => new(40, 40, size * 1.2));
             coordinator.Update(new LogicalBounds(0, 0, 400, 160));
 
             IReadOnlyList<TextBox> postcodes = prepared.Instance.FindAll<TextBox>("postcode");

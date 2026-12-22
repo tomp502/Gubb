@@ -9,5 +9,32 @@ internal delegate InlineTextIntrinsicWidths InlineTextIntrinsicMeasurer(IReadOnl
 internal readonly record struct ContentMeasurementContext(PlainTextPreparer? PrepareText, TextContentMeasurer? MeasureText,
     InlineTextMaxContentMeasurer? MeasureInlineMaxContent = null, InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic = null,
     TextBoxGeometryPreparer? PrepareTextBox = null, InlineTextPreparer? PrepareInline = null,
-    TextEditorGeometryPreparer? PrepareEditor = null, bool IsIntrinsicWidthRequest = false);
-internal readonly record struct ContentMeasurement(double MinContentWidth, double MaxContentWidth, double Height, PreparedTextLayout? PreparedText = null);
+    TextEditorGeometryPreparer? PrepareEditor = null, bool IsIntrinsicWidthRequest = false,
+    bool NeedsFirstBaseline = false);
+
+internal enum ContentBaselineAlignment { Top, Center, TextBox }
+
+internal readonly record struct ContentBaseline(double LineBaseline, double LineHeight,
+    ContentBaselineAlignment Alignment, double FrameWidth = 0)
+{
+    internal double Resolve(double finalContentWidth, double finalContentHeight)
+    {
+        if (Alignment == ContentBaselineAlignment.Top) return LineBaseline;
+        if (Alignment == ContentBaselineAlignment.Center) return (finalContentHeight - LineHeight) / 2 + LineBaseline;
+
+        double frameEdge = Math.Min(FrameWidth, Math.Min(finalContentWidth, finalContentHeight));
+        return TextBoxTop(finalContentHeight, frameEdge, LineHeight) + LineBaseline;
+    }
+
+    internal static double TextBoxTop(double contentHeight, double frameEdge, double lineHeight)
+    {
+        double availableHeight = Math.Max(0, contentHeight - 2 * frameEdge);
+        double visibleLineHeight = Math.Min(availableHeight, lineHeight);
+        return frameEdge + (availableHeight - visibleLineHeight) / 2;
+    }
+}
+
+internal readonly record struct ContentMeasurement(double MinContentWidth, double MaxContentWidth, double Height,
+    PreparedTextLayout? PreparedText = null,
+    // Line metrics and internal placement only; BlockLayout adds outer border and padding once.
+    ContentBaseline? FirstBaseline = null);

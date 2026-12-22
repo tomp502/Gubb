@@ -1857,6 +1857,7 @@ public sealed class CompiledUiRegistry
                 "center" => FlexAlignItems.Center,
                 "flex-start" => FlexAlignItems.FlexStart,
                 "flex-end" => FlexAlignItems.FlexEnd,
+                "baseline" => FlexAlignItems.Baseline,
                 _ => throw new InvalidDataException("The align-items value is unsupported.")
             });
         registry.RegisterStyleProperty("flex-grow", LayoutProperties.FlexGrow, CompiledValueKind.Number,
@@ -1920,6 +1921,7 @@ public sealed class CompiledUiRegistry
                 "center" => FlexAlignSelf.Center,
                 "flex-start" => FlexAlignSelf.FlexStart,
                 "flex-end" => FlexAlignSelf.FlexEnd,
+                "baseline" => FlexAlignSelf.Baseline,
                 _ => throw new InvalidDataException("The align-self value is unsupported.")
             });
         registry.RegisterStyleProperty("padding-left", LayoutProperties.PaddingLeft, CompiledValueKind.Number,

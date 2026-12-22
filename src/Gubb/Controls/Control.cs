@@ -48,6 +48,7 @@ public abstract class Control : UiElement
     internal Control() { }
 
     internal virtual StyleDeclaration<double> FrameworkFontSizeDeclaration => FrameworkStyleDefaults.ControlFontSize;
+    internal virtual bool SupportsFirstTextBaseline => false;
 
     internal RgbaColor? GetUnresolvedFrameworkBackground()
     {
