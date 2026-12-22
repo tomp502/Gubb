@@ -374,6 +374,7 @@ internal static class CssSelectedValueParser
             "text-overflow" when lower is "clip" or "ellipsis" => CompiledValue.From(lower),
             "-gubb-caption-layout" when lower is "ordinary" or "grouped" => CompiledValue.From(lower),
             "appearance" when lower is "auto" or "none" => CompiledValue.From(lower),
+            "container-type" when lower is "normal" or "inline-size" => CompiledValue.From(lower),
             "box-shadow" => CompiledValue.From(InsetBoxShadow.Parse(value)?.ToString() ?? "none"),
             "outline" => CompiledValue.From(ParseOutline(value)?.ToString() ?? "none"),
             "display" when lower is "inline" or "block" or "flex" or "list-item" or "none" or "grid" or "table" or "table-header-group" or "table-row-group" or "table-footer-group" or "table-row" or "table-cell" or "table-column-group" or "table-column" => CompiledValue.From(lower),

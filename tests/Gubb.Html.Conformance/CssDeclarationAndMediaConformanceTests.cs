@@ -18,7 +18,7 @@ public sealed class CssDeclarationAndMediaConformanceTests
     {
         const string html = """
             <style>
-            .pane { container-type: inline-size; }
+            .pane { --container: inline-size; container-type: var(--container); }
             @container (min-width: 320px) and (max-width: 640px) {
               .find-row { display: flex; }
             }
@@ -35,11 +35,15 @@ public sealed class CssDeclarationAndMediaConformanceTests
         IStyleDeclaration containerType = containerRule.Declarations.OfType<IStyleDeclaration>().Single();
         Assert.That(containerType.PropertyUntyped, Is.SameAs(LayoutProperties.ContainerType));
         Assert.That(containerType.ValueUntyped, Is.EqualTo(LayoutContainerType.InlineSize));
+
+        Assert.Throws<ArgumentException>(() => CompiledStyleRule.ForContainerWidth(
+            Selector.Parse(".target"), [], default));
     }
 
     [TestCase("@container .named (min-width: 320px) { .target { display: block; } }")]
     [TestCase("@container (min-height: 320px) { .target { display: block; } }")]
     [TestCase("@container (min-width: 320em) { .target { display: block; } }")]
+    [TestCase("@container (min-width: 320px) and { .target { display: block; } }")]
     public void Container_queries_reject_names_height_and_font_relative_widths(string query)
     {
         Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(

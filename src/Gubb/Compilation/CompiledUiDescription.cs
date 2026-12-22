@@ -440,8 +440,13 @@ public sealed class CompiledStyleRule
 
     /// <summary>Creates a style rule gated by its nearest eligible container's content width.</summary>
     public static CompiledStyleRule ForContainerWidth(Selector selector, IReadOnlyList<CompiledStyleValue> declarations,
-        ContainerWidthCondition condition, string? diagnosticSelectorText = null) =>
-        new(selector, declarations, diagnosticSelectorText, condition);
+        ContainerWidthCondition condition, string? diagnosticSelectorText = null)
+    {
+        if (condition.MinWidth is null && condition.MaxWidth is null)
+            throw new ArgumentException("A container width condition needs a minimum or maximum width.", nameof(condition));
+
+        return new(selector, declarations, diagnosticSelectorText, condition);
+    }
 }
 
 /// <summary>The source construct identified by a compiled source-map location.</summary>

@@ -1051,6 +1051,7 @@ internal sealed class CssCompiler
                 if (!TryReadCssValueIdentifier(query, cursor, out int andEnd, out string conjunction) || !conjunction.Equals("and", StringComparison.OrdinalIgnoreCase))
                     Fail(baseOffset + queryStart + cursor, "Only 'and' may join container width bounds.");
                 cursor = SkipImportTrivia(query, andEnd, query.Length, baseOffset + queryStart);
+                if (cursor >= query.Length) Fail(baseOffset + queryStart + andEnd, "A container width conjunction needs another range.");
             }
             ContainerWidthCondition condition;
             try { condition = new(minimum, maximum); }
