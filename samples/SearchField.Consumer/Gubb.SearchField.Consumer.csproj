@@ -33,10 +33,10 @@
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.SearchField" Version="[$(GubbSearchFieldLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbSearchFieldLibraryVersion)' != ''" />
     <PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbCustomControlsLibraryVersion)' != ''" />
-    <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbStarterForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" Condition="'$(GubbPackageVersion)' == ''" />
   </ItemGroup>
-  <Import Project="SearchField.Consumer.Build.targets" Condition="'$(GubbPackageVersion)' == ''" />
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
 
   <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore;PrepareForBuild"
           Condition="('$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbPackageVersion)' == ''">

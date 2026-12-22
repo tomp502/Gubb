@@ -4,10 +4,15 @@ using Gubb.Styling;
 
 namespace Gubb.CustomControls;
 
+[GubbComponent("example.indicator-button")]
+[GubbMarkupName("html", "example-indicator-button")]
 public sealed class IndicatorButton : CustomControl
 {
     private static readonly IReadOnlyList<StyleSheet> StyleSheets = LoadStyleSheets();
     private bool _isOn;
+    private long _isOnRevision;
+
+    private event Action? IsOnChanged;
 
     public IndicatorButton()
     {
@@ -16,6 +21,7 @@ public sealed class IndicatorButton : CustomControl
         Activated += (_, _) => IsOn = !IsOn;
     }
 
+    [GubbBindable(nameof(IsOnProperty))]
     public bool IsOn
     {
         get { VerifyOwnerThreadAccess(); return _isOn; }
@@ -24,9 +30,15 @@ public sealed class IndicatorButton : CustomControl
             VerifyOwnerThreadAccess();
             if (_isOn == value) return;
             _isOn = value;
+            _isOnRevision++;
             InvalidatePaint();
+            IsOnChanged?.Invoke();
         }
     }
+
+    public static UiBindingProperty<IndicatorButton, bool> IsOnProperty { get; } = new(
+        nameof(IsOn), control => control.IsOn, (control, value) => control.IsOn = value,
+        control => control._isOnRevision, (control, changed) => control.SubscribeIsOn(changed));
 
     public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets;
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
@@ -34,6 +46,12 @@ public sealed class IndicatorButton : CustomControl
 
     protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
         new(20, 20, 20);
+
+    private Action SubscribeIsOn(Action changed)
+    {
+        IsOnChanged += changed;
+        return () => IsOnChanged -= changed;
+    }
 
     protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
     {

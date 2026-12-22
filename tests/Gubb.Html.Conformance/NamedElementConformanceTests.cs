@@ -52,15 +52,27 @@ public sealed class NamedElementConformanceTests
     public void Declared_library_markup_name_normalises_to_its_component_key()
     {
         using var project = new TemporaryProject();
-        string htmlPath = project.Write("Form.html", "<div><example-rating id=\"rating\"></example-rating></div>");
+        string htmlPath = project.Write("Form.html", "<div><example-indicator-button id=\"indicator\"></example-indicator-button></div>");
         var declarations = new GubbComponentDeclarations([
-            new GubbComponentDeclaration("example.rating", "Example", "Example.Rating", [new("html", "example-rating")], [])
+            new GubbComponentDeclaration("example.indicator-button", "Gubb.CustomControls", "Gubb.CustomControls.IndicatorButton",
+                [new("html", "example-indicator-button")], [new("IsOn", "IsOnProperty")])
         ]);
 
         var result = HtmlUiCompiler.CompileRelativeHtmlFile(htmlPath, "Form.html", includeSourceMap: false,
             projectRoot: project.Root, componentDeclarations: declarations);
 
-        Assert.That(result.Description.Nodes.Single(node => node.Id == "rating").Kind, Is.EqualTo("component"));
+        CompiledNodeDefinition named = result.Description.Nodes.Single(node => node.Id == "indicator");
+        Assert.That(named.Kind, Is.EqualTo("component"));
+        Assert.That(named.Properties.Single(property => property.Key == "component-key").Value.Value,
+            Is.EqualTo("example.indicator-button"));
+
+        string explicitPath = project.Write("Explicit.html",
+            "<div id=\"form\"><div id=\"indicator\" data-gubb-component=\"example.indicator-button\"></div></div>");
+        CompiledUiDescription explicitDescription = HtmlUiCompiler.CompileRelativeHtmlFile(explicitPath, "Explicit.html",
+            includeSourceMap: false, projectRoot: project.Root, componentDeclarations: declarations).Description;
+        CompiledNodeDefinition explicitReference = explicitDescription.Nodes.Single(node => node.Id == "indicator");
+        Assert.That(explicitReference.Properties.Single(property => property.Key == "component-key").Value.Value,
+            Is.EqualTo(named.Properties.Single(property => property.Key == "component-key").Value.Value));
     }
 
     [Test]

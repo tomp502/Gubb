@@ -165,6 +165,19 @@ protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompile
 <pre><code class="language-html">&lt;div id="shipping-search"
      data-gubb-component="example.search-field"&gt;&lt;/div&gt;
 </code></pre>
+<p><code>IndicatorButton</code> also advertises the HTML tag <code>example-indicator-button</code> for its existing key <code>example.indicator-button</code>. The form compiler reads the component name and the two-way <code>IsOnProperty</code> descriptor from the library assembly. The consuming form registers <code>IndicatorButton.ComponentRegistration</code> and attaches its generated helper:</p>
+<pre><code class="language-html">&lt;div id="form" data-gubb-model="MyApp.IndicatorModel"&gt;
+  &lt;example-indicator-button id="indicator"
+      data-gubb-bind-is-on="IsOn" data-gubb-bind-is-on-mode="two-way"&gt;&lt;/example-indicator-button&gt;
+&lt;/div&gt;
+</code></pre>
+<p>The explicit-key form uses the same model scope and property binding:</p>
+<pre><code class="language-html">&lt;div id="form" data-gubb-model="MyApp.IndicatorModel"&gt;
+  &lt;div id="indicator" data-gubb-component="example.indicator-button"
+       data-gubb-bind-is-on="IsOn" data-gubb-bind-is-on-mode="two-way"&gt;&lt;/div&gt;
+&lt;/div&gt;
+</code></pre>
+<p>The build warns if an exported HTML name does not start with a lowercase ASCII letter, is shorter than three characters, lacks a hyphen or contains other characters. An unused bad name does not fail the library build; a form using it still gets the compiler's source-located unknown-tag error. XAML and Qt names use their own rules.</p>
 <p>The library's <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.html">SearchField.html</a> supplies the TextBox and three Buttons; its <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.css">SearchField.css</a> lays them out. The consumer's <code>SearchFieldForm.css</code> gives the Shipping and Orders instances different scoped colours. The SearchField class exposes <code>Query</code> and raises three action events; it does not own search data or perform a search.</p>
 
 <p>Each SearchField owns its own TextBox and exposes the current text as <code>Query</code>. The consumer sets an initial value, then handles its actions. Editing or submitting one instance does not change the other instance:</p>
@@ -193,7 +206,7 @@ protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompile
 <h2>Draw one leaf control</h2>
 <p><code>CustomControl</code> is a leaf with an activation event, style snapshot, measurement callback and bounded drawing builder. The following excerpt shows the measured size and a rounded outline using the resolved foreground colour:</p>
 
-<p>These are excerpts from <code>IndicatorButton : CustomControl</code>. Its constructor sets the tag and class and toggles <code>IsOn</code> on activation; the property invalidates paint when changed.</p>
+<p>These are excerpts from <code>IndicatorButton : CustomControl</code>. Its constructor sets the tag and class and toggles <code>IsOn</code> on activation; the property invalidates paint when changed and notifies the descriptor subscriber.</p>
 <pre><code class="language-csharp">public IndicatorButton()
 {
     Tag = "button";
@@ -201,6 +214,37 @@ protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompile
     Activated += (_, _) =&gt; IsOn = !IsOn;
 }
 </code></pre>
+<pre><code class="language-csharp">using System;
+using Gubb.Controls;
+
+private long _isOnRevision;
+private event Action? IsOnChanged;
+
+public bool IsOn
+{
+    get { VerifyOwnerThreadAccess(); return _isOn; }
+    set
+    {
+        VerifyOwnerThreadAccess();
+        if (_isOn == value) return;
+        _isOn = value;
+        _isOnRevision++;
+        InvalidatePaint();
+        IsOnChanged?.Invoke();
+    }
+}
+
+public static UiBindingProperty&lt;IndicatorButton, bool&gt; IsOnProperty { get; } = new(
+    nameof(IsOn), control =&gt; control.IsOn, (control, value) =&gt; control.IsOn = value,
+    control =&gt; control._isOnRevision, (control, changed) =&gt; control.SubscribeIsOn(changed));
+
+private Action SubscribeIsOn(Action changed)
+{
+    IsOnChanged += changed;
+    return () =&gt; IsOnChanged -= changed;
+}
+</code></pre>
+
 <pre><code class="language-csharp">using System;
 using Gubb.Controls;
 
@@ -231,7 +275,14 @@ dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Pa
   "-p:GubbPackageVersion=$matchedVersion" `
   "-p:GubbSearchFieldLibraryVersion=$matchedVersion" `
   "-p:GubbCustomControlsLibraryVersion=$matchedVersion"</code></pre>
-<p>Replace the placeholders with the exact version and feed from one matched kit. Use <code>WaylandPackageDebug</code> for the Wayland package route. This package-only route is available only when the matching runtime and both library packages have been built and published to that feed. The ordinary sample build uses project references for SearchField and CustomControls instead. A project reference is still a checkout build, even when the runtime comes from packages. The public 0.8.1 runtime does not include the later APIs used by the current example. Keep all package versions on one source revision.</p>
+<p>The library project can also pack <code>Gubb.CustomControls</code> once with both target frameworks. Its <code>net10.0-windows</code> target references <code>Gubb.Windows</code>, while its <code>net10.0</code> target references <code>Gubb.Wayland</code>. This sample chooses plain <code>net10.0</code> for its Wayland build; that framework does not imply Wayland for every library.</p>
+<pre><code class="language-powershell">dotnet pack samples/Gubb.CustomControls/Gubb.CustomControls.csproj -c PackageDebug `
+  -p:GubbCustomControlsMultiTarget=true `
+  -p:GubbPackageVersion=$matchedVersion `
+  -p:PackageVersion=$customControlsVersion `
+  -o $env:GUBB_PACKAGE_FEED</code></pre>
+<p>That package has one version and contains both framework assets. The consuming project still selects a compatible framework and runtime identifier: use <code>net10.0-windows</code> with <code>win-x64</code>, or <code>net10.0</code> with <code>linux-x64</code> for this library. A runtime identifier alone cannot turn <code>net10.0</code> into the Windows target. Keep the host package selected for the same target framework and use the one <code>GubbCustomControlsLibraryVersion</code> for both restores.</p>
+<p>Replace placeholders with the exact version and feed from one matched kit. Use <code>WaylandPackageDebug</code> for the Wayland package route. This package-only route is available only when the matching runtime and both library packages have been built and published to that feed. The ordinary sample build uses project references for SearchField and CustomControls instead. A project reference is still a checkout build, even when the runtime comes from packages. The public 0.8.1 runtime does not include the later APIs used by the current example. Keep all package versions on one source revision.</p>
 
 <h2>Extend a supplied control</h2>
 <p>Derive from an existing control when its normal layout, drawing, focus and input behaviour are still useful. Override the protected hook for the one behaviour you need, and call <code>base</code> when the supplied behaviour should run too. This example keeps Button's Click publication, then adds a second notification:</p>

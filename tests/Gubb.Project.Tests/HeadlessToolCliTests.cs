@@ -27,6 +27,67 @@ public sealed class HeadlessToolCliTests
     ];
 
     [Test]
+    public async Task Component_declaration_cli_warns_for_only_the_final_unsupported_html_name()
+    {
+        using var temporary = new TemporaryDirectory();
+        string assemblyPath = Path.Combine(temporary.Path, "Components.dll");
+        const string componentSource = """
+            using Gubb.Compilation;
+            [GubbComponent("records.rating")]
+            [GubbMarkupName("html", "rating")]
+            [GubbMarkupName("xaml", "Rating")]
+            public sealed class Rating : Gubb.Ui.UiElement { }
+            """;
+        var componentCompilation = CSharpCompilation.Create("Components", [CSharpSyntaxTree.ParseText(componentSource)],
+            TrustedPlatformReferences().Append(MetadataReference.CreateFromFile(typeof(GubbComponentAttribute).Assembly.Location)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using (var output = File.Create(assemblyPath))
+        {
+            Microsoft.CodeAnalysis.Emit.EmitResult emitted = componentCompilation.Emit(output);
+            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+                emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        }
+
+        string assembliesFile = Path.Combine(temporary.Path, "assemblies.txt");
+        string aliasesFile = Path.Combine(temporary.Path, "aliases.txt");
+        string declarationsFile = Path.Combine(temporary.Path, "declarations.json");
+        File.WriteAllText(assembliesFile, assemblyPath);
+        File.WriteAllText(aliasesFile, string.Empty);
+
+        CliResult invalidName = await InvokeEntryPointAsync("Gubb.Build", "prepare-component-declarations",
+            declarationsFile, "--assemblies-file", assembliesFile, "--aliases-file", aliasesFile);
+        Assert.That(invalidName.ExitCode, Is.Zero, invalidName.StandardError);
+        Assert.That(invalidName.StandardError, Does.Contain("Gubb.Build: warning GUBB1002")
+            .And.Contain("HTML name 'rating'").And.Contain("records.rating")
+            .And.Contain("start with a lowercase ASCII letter").And.Contain("at least three characters"));
+        Assert.That(invalidName.StandardError, Does.Not.Contain("HTML name 'Rating'"),
+            "A compiler-specific XAML name does not use the HTML named-element rule.");
+        Assert.That(File.Exists(declarationsFile), Is.True, "An unused invalid HTML name must not prevent declaration generation.");
+
+        string fullKeyHtml = Path.Combine(temporary.Path, "FullKey.html");
+        string fullKeyOutput = Path.Combine(temporary.Path, "FullKey.gubb");
+        File.WriteAllText(fullKeyHtml,
+            "<div id=\"form\"><div id=\"rating\" data-gubb-component=\"records.rating\"></div></div>");
+        CliResult fullKey = await InvokeEntryPointAsync("Gubb.Build", "compile-html", fullKeyHtml, fullKeyOutput,
+            "--project-root", temporary.Path, "--component-declarations", declarationsFile, "--no-source-map");
+        Assert.That(fullKey.ExitCode, Is.Zero, fullKey.StandardError);
+        Assert.That(File.Exists(fullKeyOutput), Is.True);
+
+        File.WriteAllText(aliasesFile, "records.rating\thtml\trecords-rating");
+        CliResult repairedAlias = await InvokeEntryPointAsync("Gubb.Build", "prepare-component-declarations",
+            declarationsFile, "--assemblies-file", assembliesFile, "--aliases-file", aliasesFile);
+        Assert.That(repairedAlias.ExitCode, Is.Zero, repairedAlias.StandardError);
+        Assert.That(repairedAlias.StandardError, Does.Not.Contain("GUBB1002"));
+        using (var declarationsStream = File.OpenRead(declarationsFile))
+        {
+            GubbComponentDeclaration component = GubbComponentDeclarations.Read(declarationsStream)
+                .Components.Single();
+            Assert.That(component.MarkupNames, Does.Contain(new ComponentMarkupName("html", "records-rating")));
+            Assert.That(component.MarkupNames, Does.Contain(new ComponentMarkupName("xaml", "Rating")));
+        }
+    }
+
+    [Test]
     public async Task BuildGeneratesCompilableRasterExpectationsFromTemporaryInputs()
     {
         using var temporary = new TemporaryDirectory();

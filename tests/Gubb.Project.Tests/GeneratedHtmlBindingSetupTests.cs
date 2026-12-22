@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.CustomControls;
 using Gubb.Html;
 using Gubb.Ui;
 using Microsoft.CodeAnalysis;
@@ -184,6 +185,73 @@ public sealed class GeneratedHtmlBindingSetupTests
         modelType.GetProperty("Count")!.SetValue(model, 30);
         Assert.That(controlType.GetProperty("Value")!.GetValue(target), Is.EqualTo(20));
         Assert.That(modelType.GetProperty("Count")!.GetValue(model), Is.EqualTo(30));
+    }
+
+    [Test]
+    public void Generated_named_indicator_binding_uses_the_library_descriptor_in_both_directions()
+    {
+        using var directory = new TemporaryDirectory();
+        string htmlPath = Path.Combine(directory.Path, "Indicator.html");
+        const string source = "<div id=\"form\" data-gubb-model=\"Samples.Model\"><example-indicator-button id=\"indicator\" data-gubb-bind-is-on=\"IsOn\" data-gubb-bind-is-on-mode=\"two-way\"></example-indicator-button></div>";
+        File.WriteAllText(htmlPath, source);
+        var declaration = new GubbComponentDeclaration("example.indicator-button",
+            typeof(IndicatorButton).Assembly.GetName().Name!, typeof(IndicatorButton).FullName!,
+            [new ComponentMarkupName("html", "example-indicator-button")],
+            [new GubbBindableProperty(nameof(IndicatorButton.IsOn), nameof(IndicatorButton.IsOnProperty))]);
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = HtmlUiCompiler.CompileRelativeHtmlFile(htmlPath, "Indicator.html",
+            includeSourceMap: false, projectRoot: directory.Path,
+            bindings: observed => plan = observed,
+            componentDeclarations: new GubbComponentDeclarations([declaration])).Description;
+        string generated = plan!.GenerateCSharp("Samples.ComponentBindings");
+        const string modelSource = """
+            using System.ComponentModel;
+            namespace Samples;
+            public sealed class Model : INotifyPropertyChanged
+            {
+                private bool _isOn = true;
+                public event PropertyChangedEventHandler? PropertyChanged;
+                public bool IsOn
+                {
+                    get => _isOn;
+                    set
+                    {
+                        if (_isOn == value) return;
+                        _isOn = value;
+                        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOn)));
+                    }
+                }
+            }
+            """;
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource, typeof(IndicatorButton).Assembly.Location);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult emitted = compilation.Emit(image);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+            emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+
+        image.Position = 0;
+        Assembly generatedAssembly = Assembly.Load(image.ToArray());
+        Type modelType = generatedAssembly.GetType("Samples.Model", throwOnError: true)!;
+        Type bindingsType = generatedAssembly.GetType("Samples.ComponentBindings", throwOnError: true)!;
+        MethodInfo attachMethod = bindingsType.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+        object model = Activator.CreateInstance(modelType)!;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description,
+            registry: CompiledUiRegistry.CreateDefault().RegisterComponent(IndicatorButton.ComponentRegistration));
+        IndicatorButton indicator = prepared.Instance.Find<IndicatorButton>("indicator")!;
+
+        using (var attachment = (IDisposable)attachMethod.Invoke(null, [prepared.Instance, model])!)
+        {
+            Assert.That(indicator.IsOn, Is.True, "The generated helper copies the model value into the component.");
+            indicator.IsOn = false;
+            Assert.That(modelType.GetProperty("IsOn")!.GetValue(model), Is.False,
+                "The component descriptor reports an edited value back to the model.");
+            modelType.GetProperty("IsOn")!.SetValue(model, true);
+            Assert.That(indicator.IsOn, Is.True, "A model edit updates the component through its descriptor.");
+        }
+
+        modelType.GetProperty("IsOn")!.SetValue(model, false);
+        Assert.That(indicator.IsOn, Is.True, "Disposing the generated attachment removes its model listener.");
     }
 
     [Test]
@@ -1256,13 +1324,14 @@ public sealed class GeneratedHtmlBindingSetupTests
         return CompiledUiLoader.Prepare(description);
     }
 
-    private static CSharpCompilation CreateCompilation(string generated, string modelSource)
+    private static CSharpCompilation CreateCompilation(string generated, string modelSource,
+        params string[] additionalAssemblies)
     {
         string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         IEnumerable<MetadataReference> references = trusted.Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path))
             .Concat(new[] { typeof(UiInstance).Assembly.Location, typeof(HtmlUiCompiler).Assembly.Location }
-                .Select(path => MetadataReference.CreateFromFile(path)));
+                .Concat(additionalAssemblies).Select(path => MetadataReference.CreateFromFile(path)));
         return CSharpCompilation.Create("GeneratedBindingWitness_" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(modelSource), CSharpSyntaxTree.ParseText(generated)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));

@@ -70,6 +70,18 @@ if (args.Length > 0 && args[0] == "prepare-component-declarations")
             throw new InvalidOperationException("Component declaration output must differ from every assembly and declaration list input.");
 
         GubbComponentDeclarations declarations = GubbComponentDeclarations.ReadAssemblies(assemblyPaths).ApplyAliases(aliases);
+        foreach (GubbComponentDeclaration component in declarations.Components)
+        {
+            foreach (ComponentMarkupName markupName in component.MarkupNames)
+            {
+                if (!StringComparer.Ordinal.Equals(markupName.Compiler, "html") || HtmlUiCompiler.IsNamedElementName(markupName.Name))
+                    continue;
+
+                string exampleName = component.Key.Replace('.', '-');
+                Console.Error.WriteLine(
+                    $"Gubb.Build: warning GUBB1002: HTML name '{markupName.Name}' on {component.TypeName} (component key '{component.Key}') is not a supported named element. A tag must start with a lowercase ASCII letter, have at least three characters, contain a hyphen, and use only lowercase ASCII letters, digits, and hyphens. Try '{exampleName}', add a valid HTML alias, or reference the full key with data-gubb-component=\"{component.Key}\".");
+            }
+        }
         string? outputDirectory = Path.GetDirectoryName(outputPath);
         if (outputDirectory is not null) Directory.CreateDirectory(outputDirectory);
         string temporaryPath = Path.Combine(outputDirectory ?? Directory.GetCurrentDirectory(), $"{Path.GetFileName(outputPath)}.{Guid.NewGuid():N}.tmp");

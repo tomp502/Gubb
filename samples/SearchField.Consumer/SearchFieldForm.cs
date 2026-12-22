@@ -3,6 +3,7 @@ using Gubb.Controls;
 using Gubb.CustomControls;
 using Gubb.Hosting;
 using Gubb.SearchField;
+using System.ComponentModel;
 
 namespace Gubb.SearchField.Consumer;
 
@@ -30,6 +31,7 @@ internal sealed class SearchFieldForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
+        Own(SearchFieldFormBindings.Attach(Instance, new IndicatorModel()));
         SearchField shipping = GetControl<SearchField>("shipping-search");
         SearchField orders = GetControl<SearchField>("orders-search");
         Label result = GetControl<Label>("result");
@@ -56,5 +58,23 @@ internal sealed class SearchFieldForm : UiForm
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
+    }
+}
+
+internal sealed class IndicatorModel : INotifyPropertyChanged
+{
+    private bool _isOn;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public bool IsOn
+    {
+        get => _isOn;
+        set
+        {
+            if (_isOn == value) return;
+            _isOn = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOn)));
+        }
     }
 }

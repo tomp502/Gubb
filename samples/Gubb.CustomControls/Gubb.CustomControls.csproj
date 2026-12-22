@@ -5,8 +5,9 @@
     <RuntimeIdentifier Condition="('$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbSearchFieldPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbSearchFieldPlatform>
     <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == ''">Wayland</GubbSearchFieldPlatform>
-    <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <TargetFrameworks Condition="'$(GubbCustomControlsMultiTarget)' == 'true'">net10.0-windows;net10.0</TargetFrameworks>
+    <TargetFramework Condition="'$(GubbCustomControlsMultiTarget)' != 'true' and '$(GubbSearchFieldPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbCustomControlsMultiTarget)' != 'true' and '$(GubbSearchFieldPlatform)' == 'Wayland'">net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
@@ -22,10 +23,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Gubb/Gubb.csproj" Condition="'$(GubbPackageVersion)' == ''" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
-    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' == ''" />
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0-windows' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' != ''" />
     <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="IndicatorButton.html" OutputFile="IndicatorButton.gubb" ResourceName="Gubb.CustomControls.IndicatorButton.gubb" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>
