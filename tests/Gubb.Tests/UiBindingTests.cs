@@ -984,6 +984,49 @@ public sealed class UiBindingTests
         Assert.That(slider.Value, Is.EqualTo(175));
         Assert.That(model.SetCount, Is.EqualTo(2));
     }
+
+    [Test]
+    public void Event_only_binding_does_not_reflect_clamped_values_back_to_the_model()
+    {
+        var model = new IntModel(150);
+        var target = new EventOnlyElement(100);
+        using IDisposable binding = UiBinding.BindTwoWay(target, EventOnlyElement.ValueProperty, model,
+            nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
+
+        Assert.That(target.Value, Is.EqualTo(100));
+        Assert.That(model.Value, Is.EqualTo(150));
+        Assert.That(model.SetCount, Is.Zero);
+
+        model.Value = 175;
+        int writesAfterSecondClamp = model.SetCount;
+        Assert.That(target.Value, Is.EqualTo(100));
+        Assert.That(model.Value, Is.EqualTo(175));
+        Assert.That(writesAfterSecondClamp, Is.EqualTo(1));
+
+        target.Value = 99;
+        Assert.That(model.Value, Is.EqualTo(99));
+        Assert.That(model.SetCount, Is.EqualTo(writesAfterSecondClamp + 1));
+    }
+
+    [Test]
+    public void Event_only_binding_reads_a_nested_edit_when_the_nested_event_arrives_first()
+    {
+        var model = new IntModel(5);
+        var target = new EventOnlyElement(100);
+        target.ValueChanged += () =>
+        {
+            if (target.Value == 5)
+                target.Value = 6;
+        };
+
+        using IDisposable binding = UiBinding.BindTwoWay(target, EventOnlyElement.ValueProperty, model,
+            nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
+
+        Assert.That(target.Value, Is.EqualTo(6));
+        Assert.That(model.Value, Is.EqualTo(6));
+        Assert.That(model.SetCount, Is.EqualTo(1));
+    }
+
     [Test]
     public void Generic_subscription_notification_during_setup_does_not_override_initial_model_value()
     {
@@ -1111,6 +1154,55 @@ public sealed class UiBindingTests
             new TextModel("first"), nameof(TextModel.Value), source => source.Value, (source, value) => source.Value = value));
         using IDisposable recovered = BindText(target, new TextModel("recovered"));
         Assert.That(target.Text, Is.EqualTo("recovered"));
+    }
+
+    [Test]
+    public void Generic_revision_constructor_still_rejects_an_explicit_null_revision_reader()
+    {
+        Assert.Throws<ArgumentNullException>(() => new UiBindingProperty<TextBox, string>(nameof(TextBox.Text),
+            textBox => textBox.Text, (textBox, value) => textBox.Text = value, null!,
+            (_, _) => static () => { }));
+    }
+
+    [Test]
+    public void Generic_revision_baseline_failure_after_subscription_removes_listener_and_allows_rebind()
+    {
+        var target = new TextBox();
+        var model = new TextModel("initial");
+        var baselineError = new InvalidOperationException("revision baseline");
+        bool failBaseline = true;
+        int targetListeners = 0;
+        int targetRemovals = 0;
+        var property = new UiBindingProperty<TextBox, string>(nameof(TextBox.Text),
+            textBox => textBox.Text, (textBox, value) => textBox.Text = value,
+            textBox => failBaseline ? throw baselineError : textBox.TextRevision,
+            (textBox, changed) =>
+            {
+                EventHandler handler = (_, _) => changed();
+                textBox.TextChanged += handler;
+                targetListeners++;
+                return () =>
+                {
+                    textBox.TextChanged -= handler;
+                    targetListeners--;
+                    targetRemovals++;
+                };
+            });
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+            UiBinding.BindTwoWay(target, property, model,
+                nameof(model.Value), source => source.Value, (source, value) => source.Value = value))!;
+
+        Assert.That(error, Is.SameAs(baselineError));
+        Assert.That(targetListeners, Is.Zero);
+        Assert.That(targetRemovals, Is.EqualTo(1));
+        Assert.That(model.ListenerCount, Is.Zero);
+
+        failBaseline = false;
+        using IDisposable recovered = UiBinding.BindTwoWay(target, property, model,
+            nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
+        Assert.That(target.Text, Is.EqualTo("initial"));
+        Assert.That(targetListeners, Is.EqualTo(1));
     }
 
     [Test]
@@ -2361,6 +2453,34 @@ public sealed class UiBindingTests
         public int First { get => _first; set { if (_first == value) return; _first = value; _firstRevision++; FirstChanged?.Invoke(this, EventArgs.Empty); } }
         public int Second { get => _second; set { if (_second == value) return; _second = value; _secondRevision++; SecondChanged?.Invoke(this, EventArgs.Empty); } }
     }
+
+    private sealed class EventOnlyElement(int maximum) : Gubb.Ui.UiElement
+    {
+        private int _value;
+
+        public static UiBindingProperty<EventOnlyElement, int> ValueProperty { get; } = new(nameof(Value),
+            target => target.Value,
+            (target, value) => target.Value = value,
+            (target, changed) =>
+            {
+                target.ValueChanged += changed;
+                return () => target.ValueChanged -= changed;
+            });
+
+        public event Action? ValueChanged;
+        public int Value
+        {
+            get => _value;
+            set
+            {
+                int clamped = Math.Min(value, maximum);
+                if (_value == clamped) return;
+                _value = clamped;
+                ValueChanged?.Invoke();
+            }
+        }
+    }
+
     private sealed class IntModel(int value) : INotifyPropertyChanged
     {
         private int _value = value;

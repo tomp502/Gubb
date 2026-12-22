@@ -2,6 +2,7 @@ using System.Text;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -67,6 +68,52 @@ public sealed class HtmlEditorAndLabelAuthoringConformanceTests
 
         var direct = new Label { Target = combo };
         Assert.That(direct.Target, Is.SameAs(combo));
+    }
+
+    [Test]
+    public void Static_labels_and_headings_can_be_compiled_without_ids()
+    {
+        const string source = """
+            <style>
+              .caption { color: #123456; }
+              h1 { font-size: 24px; }
+            </style>
+            <div id="form">
+              <label class="caption" for="editor">Editor caption</label>
+              <input id="editor" type="text" value="draft">
+              <h1>Heading</h1>
+              <label id="status" class="caption">Ready</label>
+            </div>
+            """;
+
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source, "static-captions.html"));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        new StyleResolver().Update(root);
+
+        UiElement form = prepared.Instance.Find<UiElement>("form")!;
+        Label[] labels = form.Children.OfType<Label>().ToArray();
+        Assert.That(labels.Select(label => label.Text), Is.EqualTo(new[] { "Editor caption", "Heading", "Ready" }));
+        Assert.That(labels[0].Id, Is.Null);
+        Assert.That(labels[0].Target?.Id, Is.EqualTo("editor"));
+        Assert.That(labels[0].Classes, Does.Contain("caption"));
+        Assert.That(labels[0].TryGetEffectiveStyle(StyleProperties.Color, out var anonymousColour), Is.True);
+        Assert.That(anonymousColour.Value, Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+        Assert.That(labels[1].TryGetEffectiveStyle(StyleProperties.FontSize, out var headingSize), Is.True);
+        Assert.That(headingSize.Value, Is.EqualTo(24));
+        Assert.That(labels[2].Id, Is.EqualTo("status"));
+        Assert.That(prepared.Instance.Find<Label>("status"), Is.SameAs(labels[2]));
+    }
+
+    [Test]
+    public void Static_label_keeps_explicit_blank_id_invalid()
+    {
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.Compile("<div><label id=\"\">Caption</label></div>", "blank-caption-id.html"))!;
+
+        Assert.That(error.Message, Does.Contain("<label> requires an id."));
     }
 
     [Test]

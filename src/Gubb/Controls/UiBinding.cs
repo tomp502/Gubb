@@ -478,7 +478,7 @@ public static partial class UiBinding
         private PropertyChangedEventHandler? _sourceChanged;
         private IDisposable? _targetDisposalRegistration;
         private Direction _pendingDirection;
-        private long _lastTargetRevision;
+        private long? _lastTargetRevision;
         private long _targetWriteRevision;
         private bool _active = true;
         private bool _initializingTargetSubscription, _reserved;
@@ -488,7 +488,7 @@ public static partial class UiBinding
         private bool _deferredSourceUnsubscribe;
         private bool _transferring;
         private bool _writingModel;
-        private bool _writingTarget;
+        private bool _suppressModelWriteNotification;
         private bool _faultReportingEnabled;
 
         protected TwoWayBinding(TTarget target, TSource source, string propertyName,
@@ -512,8 +512,11 @@ public static partial class UiBinding
             ReserveTarget(target, this);
             _reserved = true;
             _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
-            _lastTargetRevision = TargetRevision(target);
-            if (!_active || !ReferenceEquals(_target, target) || !OwnerCurrent) { Disconnect(); throw new ObjectDisposedException(target.GetType().Name); }
+            if (!_active || !ReferenceEquals(_target, target) || !OwnerCurrent)
+            {
+                Disconnect();
+                throw new ObjectDisposedException(target.GetType().Name);
+            }
 
             _initializingTargetSubscription = true;
             _targetSubscriptionAttempted = true;
@@ -576,7 +579,7 @@ public static partial class UiBinding
         protected abstract void UnsubscribeTarget(TTarget target);
         protected abstract TValue ReadTarget(TTarget target);
         protected abstract void WriteTarget(TTarget target, TValue value);
-        protected abstract long TargetRevision(TTarget target);
+        protected abstract long? TargetRevision(TTarget target);
         protected abstract bool ValuesEqual(TValue left, TValue right);
 
         protected void OnTargetChanged(object? sender)
@@ -584,16 +587,25 @@ public static partial class UiBinding
             if (!_active || _initializingTargetSubscription) return;
             VerifyThread();
             if (_target is not { } target || !ReferenceEquals(sender, target)) return;
-            long revision;
+            long? revision;
             try { revision = TargetRevision(target); }
             catch (Exception error)
             {
                 if (_faultReportingEnabled && !_transferring) _faultReporter?.Rethrow(error, UiBindingFaultDirection.TargetToModel);
                 throw;
             }
-            if (!_active || !ReferenceEquals(_target, target) || revision == _lastTargetRevision) return;
-            _lastTargetRevision = revision;
-            if (_writingTarget && revision == _targetWriteRevision) return;
+            if (!_active || !ReferenceEquals(_target, target)) return;
+            if (revision is { } currentRevision)
+            {
+                if (currentRevision == _lastTargetRevision) return;
+                _lastTargetRevision = currentRevision;
+                if (_suppressModelWriteNotification && currentRevision == _targetWriteRevision) return;
+            }
+            else if (_suppressModelWriteNotification)
+            {
+                _suppressModelWriteNotification = false;
+                return;
+            }
             Request(Direction.TargetToModel);
         }
 
@@ -707,12 +719,13 @@ public static partial class UiBinding
             bool valuesMatch = ValuesEqual(currentValue, value);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None || valuesMatch) return;
 
-            long targetRevision = TargetRevision(target);
+            long? targetRevision = TargetRevision(target);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None) return;
-            _targetWriteRevision = unchecked(targetRevision + 1);
-            _writingTarget = true;
+            if (targetRevision is { } revision)
+                _targetWriteRevision = unchecked(revision + 1);
+            _suppressModelWriteNotification = true;
             try { WriteTarget(target, value); }
-            finally { _writingTarget = false; }
+            finally { _suppressModelWriteNotification = false; }
             if (!IsCurrent(source, target)) return;
         }
 
@@ -798,7 +811,7 @@ public static partial class UiBinding
         }
         protected override TValue ReadTarget(TTarget target) => _property.Read(target);
         protected override void WriteTarget(TTarget target, TValue value) => _property.Write(target, value);
-        protected override long TargetRevision(TTarget target) => _property.Revision(target);
+        protected override long? TargetRevision(TTarget target) => _property.Revision(target);
         protected override bool ValuesEqual(TValue left, TValue right) =>
             _valuesEqual?.Invoke(left, right) ?? EqualityComparer<TValue>.Default.Equals(left, right);
     }
@@ -827,7 +840,7 @@ public static partial class UiBinding
         }
         protected override string ReadTarget(TextBox target) => target.Text;
         protected override void WriteTarget(TextBox target, string value) => target.Text = value;
-        protected override long TargetRevision(TextBox target) => target.TextRevision;
+        protected override long? TargetRevision(TextBox target) => target.TextRevision;
         protected override bool ValuesEqual(string left, string right) => StringComparer.Ordinal.Equals(left, right);
     }
 

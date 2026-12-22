@@ -126,7 +126,6 @@ public sealed class GeneratedHtmlBindingSetupTests
                 public sealed class ObservableRatingLike : UiElement
                 {
                     private int _value;
-                    private long _revision;
                     private Action? _changed;
                     public int Value
                     {
@@ -135,14 +134,13 @@ public sealed class GeneratedHtmlBindingSetupTests
                         {
                             if (_value == value) return;
                             _value = value;
-                            _revision++;
                             _changed?.Invoke();
                         }
                     }
                     public int ListenerCount => _changed?.GetInvocationList().Length ?? 0;
                     public static UiBindingProperty<ObservableRatingLike, int> ValueProperty { get; } = new(
                         nameof(Value), target => target.Value, (target, value) => target.Value = value,
-                        target => target._revision, (target, changed) => target.Subscribe(changed));
+                        (target, changed) => target.Subscribe(changed));
                     private Action Subscribe(Action changed)
                     {
                         _changed += changed;

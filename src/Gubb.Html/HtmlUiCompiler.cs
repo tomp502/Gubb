@@ -2112,7 +2112,9 @@ public static class HtmlUiCompiler
             }
             var scopeIds = instanceBoundary || inheritedIds is null ? new HashSet<string>(StringComparer.Ordinal) : inheritedIds;
             string? id = GetNullable(e, "id");
-            if (kind != "element" && string.IsNullOrWhiteSpace(id)) Fail(e.Offset, $"<{tag}> requires an id.");
+            bool anonymousLabel = kind == "label" && id is null;
+            if (kind != "element" && !anonymousLabel && string.IsNullOrWhiteSpace(id))
+                Fail(e.Offset, $"<{tag}> requires an id.");
             if (id is not null && !scopeIds.Add(id)) Fail(e.Attributes["id"].Offset, $"Duplicate id '{id}' within this UI instance.");
             Element? buttonIconElement = null;
             string? buttonIconKey = null, buttonIconPayload = null, buttonIconCaption = null;

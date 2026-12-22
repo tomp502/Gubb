@@ -4,7 +4,12 @@
 
 ### Bindings
 
+- `UiBindingProperty<TTarget, TValue>` now has a four-argument constructor for targets whose setter notifies listeners for every effective change, including nested edits. The five-argument form remains available when a binding must distinguish repeated or out-of-order notifications about the same change.
 - `UiBindingProperty` subscription delegates now return the action that removes their listener instead of an `IDisposable` wrapper. Library authors defining custom two-way properties must update and rebuild those descriptors; application calls to `UiBinding.BindTwoWay` and the returned binding `IDisposable` are unchanged.
+
+### HTML authoring
+
+- Static literal `<label>` and heading elements can omit `id` unless an ID-based selector, binding or lookup uses them. A Label's `for` still names its control, and supplied IDs are preserved.
 
 ### Hosting
 

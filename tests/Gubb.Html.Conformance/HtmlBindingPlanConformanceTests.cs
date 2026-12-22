@@ -469,6 +469,7 @@ public sealed class HtmlBindingPlanConformanceTests
     [TestCase("<div id=\"form\" data-gubb-model=\"Bad.Type+\"></div>", "qualified C# model type")]
     [TestCase("<div id=\"form\" data-gubb-model=\"M\"><input id=\"name\" type=\"text\" data-gubb-bind-text=\"Name.Value\"></div>", "single C# property identifier")]
     [TestCase("<div id=\"form\" data-gubb-model=\"M\"><input id=\"name\" type=\"text\" data-gubb-bind-text=\"Name\"></div>", "unsupported")]
+    [TestCase("<div id=\"form\" data-gubb-model=\"M\"><label data-gubb-bind-text=\"Name\">Name</label></div>", "non-blank id")]
     [TestCase("<div id=\"form\" data-gubb-model=\"M\"><label id=\"name\" data-gubb-bind-text=\"Name\" data-gubb-bind-mode=\"two-way\">x</label></div>", "one-way")]
     [TestCase("<div id=\"form\" data-gubb-model=\"M\"><section data-gubb-instance=\"true\"><input id=\"name\" type=\"text\" data-gubb-bind-value=\"Name\"></section></div>", "UiInstance")]
     [TestCase("<div id=\"form\" data-gubb-model=\"M\"><input id=\"name\" type=\"text\" data-gubb-bind-mode=\"two-way\"></div>", "requires a binding")]
