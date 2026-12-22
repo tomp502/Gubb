@@ -642,6 +642,104 @@ public sealed class SplitContainerInputCoverageTests
     }
 
     [Test]
+    public void SplitterResizeUpdatesFindBarContainerAndPreservesTextSelection()
+    {
+        var root = new UiRoot();
+        var split = Split();
+        split.FirstPane.LocalStyle.Set(LayoutProperties.ContainerType, LayoutContainerType.InlineSize);
+        var findBar = new UiElement();
+        findBar.AddClass("find-bar");
+        var textBox = new TextBox { Text = "Find results", IsTabStop = true };
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        findBar.AddChild(textBox);
+        split.FirstPane.AddChild(findBar);
+        root.AddChild(split);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".find-bar",
+                new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                    StyleValue<LayoutDisplay>.From(LayoutDisplay.None))),
+            StyleRule.ForViewport(".find-bar", [new ViewportRange(minWidth: 400)],
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(24)))),
+            StyleRule.ForContainerWidth(".find-bar", Selector.Parse(".find-bar"), [
+                new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                    StyleValue<LayoutDisplay>.From(LayoutDisplay.Block))
+            ], new ContainerWidthCondition(minWidth: 150))
+        ])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            measureText: static (_, _, size, _, _, _, _) => new(120, 120, size * 1.2),
+            styleViewport: new LogicalBounds(0, 0, 500, 100));
+        var viewport = new LogicalBounds(0, 0, 300, 100);
+        SplitterControl divider = Divider(split);
+        coordinator.Update(viewport);
+        Assert.That(findBar.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> initiallyHidden), Is.True);
+        Assert.That(initiallyHidden.Value, Is.EqualTo(LayoutDisplay.None));
+
+        Assert.That(coordinator.PointerPressed(104, 50), Is.True);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(divider));
+        coordinator.PointerMoved(170, 50);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(166));
+        Assert.That(findBar.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> visibleDisplay), Is.True);
+        Assert.That(visibleDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
+        Assert.That(findBar.TryGetEffectiveStyle(LayoutProperties.Height,
+            out EffectiveStyle<LayoutLength> viewportHeight), Is.True);
+        Assert.That(viewportHeight.Value, Is.EqualTo(LayoutLength.Pixels(24)));
+        Assert.That(coordinator.TryGetDisplayPlacement(textBox, out LogicalBounds textBounds,
+            out LogicalBounds textClip), Is.True);
+        Assert.That(textBounds.Intersect(textClip), Is.EqualTo(textBounds));
+        Assert.That(coordinator.TryGetActualElementHitPlacement(textBounds.X + 30, textBounds.Y + 10,
+            out UiElement? hit, out _, out _, out _, completedLayoutOnly: true), Is.True);
+        Assert.That(hit, Is.SameAs(textBox));
+        Assert.That(root.TryGetLayoutBounds(split.SecondPane, out LayoutBox secondPane), Is.True);
+        Assert.That(secondPane.BorderBox.X, Is.EqualTo(174));
+
+        coordinator.PointerMoved(104, 50);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(100));
+        Assert.That(findBar.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> hiddenAgain), Is.True);
+        Assert.That(hiddenAgain.Value, Is.EqualTo(LayoutDisplay.None));
+        coordinator.PointerReleased(104, 50);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(textBox.Text, Is.EqualTo("Find results"));
+
+        split.PreferredFirstSize = 166;
+        coordinator.Update(viewport);
+        findBar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(viewport);
+        Assert.That(findBar.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> locallyHidden), Is.True);
+        Assert.That(locallyHidden.Value, Is.EqualTo(LayoutDisplay.None));
+        split.PreferredFirstSize = 100;
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(textBox, out _, out _), Is.False);
+        split.PreferredFirstSize = 166;
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(textBox, out _, out _), Is.False);
+        Assert.That(findBar.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> stillHidden), Is.True);
+        Assert.That(stillHidden.Value, Is.EqualTo(LayoutDisplay.None));
+        Assert.That(findBar.LocalStyle.Clear(LayoutProperties.Display), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(findBar.TryGetEffectiveStyle(LayoutProperties.Display,
+            out EffectiveStyle<LayoutDisplay> restored), Is.True);
+        Assert.That(restored.Value, Is.EqualTo(LayoutDisplay.Block));
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(textBox), Is.True);
+        textBox.Select(1, 4);
+        split.PreferredFirstSize = 180;
+        coordinator.Update(viewport);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(textBox));
+        Assert.That((textBox.SelectionStart, textBox.SelectionLength), Is.EqualTo((1, 4)));
+        Assert.That(textBox.Text, Is.EqualTo("Find results"));
+    }
+
+    [Test]
     public void SplitterDragFromAuthoredBasisPublishesLocalPreferenceWithCorrectProvenance()
     {
         var root = new UiRoot();

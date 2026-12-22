@@ -19,22 +19,43 @@ public sealed class CssDeclarationAndMediaConformanceTests
         const string html = """
             <style>
             .pane { --container: inline-size; container-type: var(--container); }
+            .find-row { display: block; }
             @container (min-width: 320px) and (max-width: 640px) {
               .find-row { display: flex; }
             }
             </style>
-            <div class="pane"><div class="find-row"></div></div>
+            <div id="pane" class="pane"><div id="find-row" class="find-row"></div></div>
             """;
 
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html, "container-width.html"));
         CompiledStyleRule query = compiled.Rules.Single(rule => rule.ContainerWidth is not null);
         Assert.That(query.ContainerWidth, Is.EqualTo(new ContainerWidthCondition(320, 640)));
 
-        StyleSheet loaded = CompiledUiLoader.LoadStyleSheet(compiled);
-        StyleRule containerRule = loaded.Rules.Single(rule => rule.SelectorText == ".pane");
-        IStyleDeclaration containerType = containerRule.Declarations.OfType<IStyleDeclaration>().Single();
-        Assert.That(containerType.PropertyUntyped, Is.SameAs(LayoutProperties.ContainerType));
-        Assert.That(containerType.ValueUntyped, Is.EqualTo(LayoutContainerType.InlineSize));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+        using var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        var resolver = new StyleResolver();
+        UiElement pane = prepared.Instance.Find<UiElement>("pane")!;
+        UiElement findRow = prepared.Instance.Find<UiElement>("find-row")!;
+
+        Assert.Throws<InvalidOperationException>(() => resolver.Update(root));
+        foreach ((double width, LayoutDisplay expectedDisplay) in new[]
+                 {
+                     (319d, LayoutDisplay.Block),
+                     (320d, LayoutDisplay.Flex),
+                     (640d, LayoutDisplay.Flex),
+                     (641d, LayoutDisplay.Block)
+                 })
+        {
+            resolver.Update(root, width);
+            Assert.That(pane.TryGetEffectiveStyle(LayoutProperties.ContainerType,
+                out EffectiveStyle<LayoutContainerType> containerType), Is.True);
+            Assert.That(containerType.Value, Is.EqualTo(LayoutContainerType.InlineSize));
+            Assert.That(findRow.TryGetEffectiveStyle(LayoutProperties.Display,
+                out EffectiveStyle<LayoutDisplay> display), Is.True);
+            Assert.That(display.Value, Is.EqualTo(expectedDisplay), $"at viewport width {width}px");
+        }
 
         Assert.Throws<ArgumentException>(() => CompiledStyleRule.ForContainerWidth(
             Selector.Parse(".target"), [], default));

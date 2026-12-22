@@ -694,6 +694,96 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Designer_save_preserves_container_queries_and_grid_column_thresholds()
+    {
+        const string source = """
+            <style>
+              #parent { width: 363px; }
+              #pane {
+                container-type: inline-size;
+                width: clamp(220px, 100% - 40px, 324px);
+              }
+              #cards {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+                font-size: 16px;
+                row-gap: 0;
+              }
+              .card { display: block; height: 20px; }
+              #marker { display: block; height: 10px; }
+              @media (min-width: 500px) {
+                #cards { column-gap: 0.75em; }
+              }
+              @container (min-width: 324px) {
+                #marker { height: 20px; }
+              }
+            </style>
+            <div id="form">
+              <div id="parent">
+                <div id="pane">
+                  <div id="cards">
+                    <div id="first" class="card"></div>
+                    <div id="second" class="card"></div>
+                    <div id="third" class="card"></div>
+                  </div>
+                  <div id="marker"></div>
+                </div>
+              </div>
+            </div>
+            """;
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(source, "container-grid.html");
+        using var encoded = new MemoryStream();
+        CompiledUiCodec.Write(encoded, initial);
+        encoded.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(encoded);
+        string saved = Program.HtmlSourceWriter.Write(decoded);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(saved, "container-grid.html");
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+        using var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        const double viewportWidth = 600;
+        var viewport = new LogicalBounds(0, 0, viewportWidth, 200);
+        UiElement parent = prepared.Instance.Find<UiElement>("parent")!;
+        UiElement pane = prepared.Instance.Find<UiElement>("pane")!;
+        UiElement cards = prepared.Instance.Find<UiElement>("cards")!;
+        UiElement first = prepared.Instance.Find<UiElement>("first")!;
+        UiElement second = prepared.Instance.Find<UiElement>("second")!;
+        UiElement third = prepared.Instance.Find<UiElement>("third")!;
+        UiElement marker = prepared.Instance.Find<UiElement>("marker")!;
+
+        coordinator.Update(viewport);
+        AssertLayout(323, secondRow: true, markerHeight: 10);
+
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(365));
+        coordinator.Update(viewport);
+        AssertLayout(324, secondRow: false, markerHeight: 20);
+
+        parent.LocalStyle.Clear(LayoutProperties.Width);
+        coordinator.Update(viewport);
+        AssertLayout(323, secondRow: true, markerHeight: 10);
+
+        void AssertLayout(double expectedPaneWidth, bool secondRow, double markerHeight)
+        {
+            Assert.That(root.TryGetLayoutBounds(pane, out LayoutBox paneBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(cards, out LayoutBox cardsBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(first, out LayoutBox firstBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(second, out LayoutBox secondBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(third, out LayoutBox thirdBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(marker, out LayoutBox markerBox), Is.True);
+            Assert.That(paneBox.BorderBox.Width, Is.EqualTo(expectedPaneWidth).Within(0.001));
+            Assert.That(cardsBox.BorderBox.Width, Is.EqualTo(expectedPaneWidth).Within(0.001));
+            Assert.That(secondBox.BorderBox.X - firstBox.BorderBox.Right, Is.EqualTo(12).Within(0.001));
+            Assert.That(thirdBox.BorderBox.Y, Is.EqualTo(secondRow ? firstBox.BorderBox.Bottom : firstBox.BorderBox.Y)
+                .Within(0.001));
+            Assert.That(markerBox.BorderBox.Y, Is.EqualTo(cardsBox.BorderBox.Bottom).Within(0.001));
+            Assert.That(markerBox.BorderBox.Height, Is.EqualTo(markerHeight).Within(0.001));
+        }
+    }
+
+    [Test]
     public void Designer_image_fit_save_and_clear_keep_the_relative_png_bytes()
     {
         using var directory = new TemporaryDirectory();

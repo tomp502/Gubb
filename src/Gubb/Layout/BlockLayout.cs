@@ -454,7 +454,8 @@ public static class BlockLayout
                 else
                 {
                     UiElement parent = path[index - 1];
-                    if (parent.StoredDisplay is LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.Inline)
+                    if (parent.StoredDisplay is LayoutDisplay.Grid or LayoutDisplay.Table ||
+                        parent is not UiRoot && parent.StoredDisplay == LayoutDisplay.Inline)
                         throw Error(current, "width", "The parent layout does not expose an independent child width allocation.");
                     if (parent is FileBrowserEntriesBand || parent is Control)
                         throw Error(current, "width", "The parent assigns this child's layout outside ordinary block allocation.");

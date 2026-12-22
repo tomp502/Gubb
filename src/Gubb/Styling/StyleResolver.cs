@@ -173,7 +173,12 @@ public sealed class StyleResolver
     /// <exception cref="ArgumentNullException"><paramref name="root"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Called from a thread other than the root's owner thread.</exception>
     public bool Update(UiRoot root)
-        => UpdateCore(root, null);
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        if (HasContainerWidthConditions(root.StyleSheets, root.ThemeStyleSheets))
+            throw new InvalidOperationException("Container width rules require Update(root, viewportWidth) with the actual viewport width.");
+        return UpdateCore(root, null);
+    }
 
     /// <summary>Resolves styles using a viewport width for width-conditioned rules.</summary>
     /// <param name="root">The root whose applied sheets and element tree are resolved.</param>

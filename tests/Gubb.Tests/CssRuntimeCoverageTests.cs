@@ -111,6 +111,110 @@ public sealed class CssColourAndDeclarationCoverageTests
 public sealed class ContainerWidthStyleCoverageTests
 {
     [Test]
+    public void Grid_child_container_query_reports_that_the_grid_does_not_allocate_a_child_width()
+    {
+        var gridRoot = new UiRoot();
+        var grid = new UiElement();
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        var container = MakeContainer("pane");
+        var gridChild = MakeTarget();
+        grid.AddChild(container);
+        container.AddChild(gridChild);
+        gridRoot.AddChild(grid);
+        AssertUnsupportedQuery(gridRoot, "parent layout does not expose");
+    }
+
+    [Test]
+    public void Wrapping_flex_row_container_query_reports_its_unresolved_child_allocation()
+    {
+        var wrappingRoot = new UiRoot();
+        var wrappingRow = new UiElement();
+        wrappingRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        wrappingRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        wrappingRow.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        var container = MakeContainer("pane");
+        var wrappingChild = MakeTarget();
+        container.AddChild(wrappingChild);
+        wrappingRow.AddChild(container);
+        wrappingRoot.AddChild(wrappingRow);
+        AssertUnsupportedQuery(wrappingRoot, "unresolved wrapping flex row");
+    }
+
+    [Test]
+    public void Non_stretched_flex_column_container_query_reports_the_intrinsic_width_requirement()
+    {
+        var intrinsicColumnRoot = new UiRoot();
+        var intrinsicColumn = new UiElement();
+        intrinsicColumn.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        intrinsicColumn.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        intrinsicColumn.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+        var container = MakeContainer("pane");
+        var intrinsicColumnChild = MakeTarget();
+        container.AddChild(intrinsicColumnChild);
+        intrinsicColumn.AddChild(container);
+        intrinsicColumnRoot.AddChild(intrinsicColumn);
+        AssertUnsupportedQuery(intrinsicColumnRoot, "needs intrinsic width measurement");
+    }
+
+    [Test]
+    public void Height_dependent_auto_width_container_query_reports_its_unavailable_height_allocation()
+    {
+        var heightDependentRoot = new UiRoot();
+        var heightDependent = MakeContainer("pane");
+        heightDependent.LocalStyle.Set(LayoutProperties.AspectRatio, 2d);
+        heightDependent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        heightDependent.AddChild(MakeTarget());
+        heightDependentRoot.AddChild(heightDependent);
+        AssertUnsupportedQuery(heightDependentRoot, "depends on the element's allocated height");
+    }
+
+    [Test]
+    public void File_browser_entries_band_container_query_reports_its_owner_specific_allocation()
+    {
+        var fileBrowserRoot = new UiRoot();
+        var entriesBand = new FileBrowserEntriesBand(new ListBox());
+        entriesBand.LocalStyle.Set(LayoutProperties.ContainerType, LayoutContainerType.InlineSize);
+        entriesBand.Entries.AddClass("target");
+        fileBrowserRoot.AddChild(entriesBand);
+        AssertUnsupportedQuery(fileBrowserRoot, "outside ordinary block allocation");
+    }
+
+    private static void AssertUnsupportedQuery(UiRoot root, string expectedReason)
+    {
+        root.SetStyleSheets([new StyleSheet([
+            StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
+                new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                    StyleValue<RgbColor>.From(new RgbColor(20, 40, 60)))
+            ], new ContainerWidthCondition(minWidth: 100))
+        ])]);
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(
+            () => new StyleResolver().Update(root, 640, 480))!;
+        StringAssert.Contains(expectedReason, error.Message);
+    }
+
+    [Test]
+    public void Direct_style_update_requires_viewport_width_for_container_rules()
+    {
+        var resolver = new StyleResolver();
+        Assert.Throws<ArgumentNullException>(() => resolver.Update(null!));
+
+        var root = new UiRoot();
+        root.AddChild(MakeTarget());
+        root.SetStyleSheets([new StyleSheet([
+            StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
+                new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                    StyleValue<RgbColor>.From(new RgbColor(20, 40, 60)))
+            ], new ContainerWidthCondition(minWidth: 100))
+        ])]);
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => resolver.Update(root))!;
+        StringAssert.Contains("actual viewport width", error.Message);
+        Assert.DoesNotThrow(() => resolver.UpdateHosted(root, null, null));
+        Assert.DoesNotThrow(() => resolver.Update(root, 600));
+    }
+
+    [Test]
     public void NearestContainerWidthUsesPublishedOuterQueryAndCompletedWidthForHiddenReads()
     {
         var root = new UiRoot();
