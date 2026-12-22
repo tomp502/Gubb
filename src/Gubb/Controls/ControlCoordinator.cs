@@ -3290,6 +3290,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool layoutChanged;
         bool stylesResolved = true;
         LogicalBounds? styleViewport = _styleViewport ?? (_hasHostViewport ? _viewport : null);
+        double? layoutViewportWidth = _hasHostViewport ? _viewport.Width : styleViewport?.Width;
         if (!styleViewport.HasValue && StyleResolver.HasViewportConditions(_root.StyleSheets, _root.ThemeStyleSheets))
         {
             stylesResolved = false;
@@ -3306,7 +3307,8 @@ internal sealed class ControlCoordinator : IDisposable
                 pendingStateInvalidation
                 ? recordedStateElements
                 : null;
-            layoutChanged = _styleResolver.UpdateHosted(_root, styleViewport?.Width, styleViewport?.Height, pending);
+            layoutChanged = _styleResolver.UpdateHosted(_root, styleViewport?.Width, styleViewport?.Height, pending,
+                layoutViewportWidth);
         }
         else
         {
@@ -7572,7 +7574,7 @@ internal sealed class ControlCoordinator : IDisposable
                 reuseProofCurrent ? styles.StructuralReuseCandidates :
                     Array.Empty<StyleResolver.StructuralReuseCandidate>();
             return _styleResolver.UpdateLayoutPreparationRegion(_root, styleViewport.Width, styleViewport.Height,
-                styles.Region, candidates);
+                styles.Region, candidates, _hasHostViewport ? _viewport.Width : styleViewport.Width);
         }
 
         bool ReconcileChangedLayoutPreparationOwners(ref bool layoutChanged, ref long revision,

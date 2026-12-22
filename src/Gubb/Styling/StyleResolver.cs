@@ -218,13 +218,18 @@ public sealed class StyleResolver
     }
 
     internal bool UpdateHosted(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlySet<UiElement>? pendingElements = null)
+        IReadOnlySet<UiElement>? pendingElements = null, double? layoutViewportWidth = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         if (viewportWidth is double width && (!double.IsFinite(width) || width < 0))
             throw new ArgumentOutOfRangeException(nameof(viewportWidth), "Viewport width must be finite and non-negative.");
         if (viewportHeight is double height && (!double.IsFinite(height) || height < 0))
             throw new ArgumentOutOfRangeException(nameof(viewportHeight), "Viewport height must be finite and non-negative.");
+        bool hasContainerQueries = HasContainerWidthConditions(root.StyleSheets, root.ThemeStyleSheets);
+        if (hasContainerQueries)
+            return UpdateCore(root, viewportWidth, viewportHeight, pendingElements: null,
+                containerQueryPass: true, layoutViewportWidth: layoutViewportWidth ?? viewportWidth,
+                participatingOverride: !root.ResolveAllStyles);
         if (root.ResolveAllStyles) return UpdateCore(root, viewportWidth, viewportHeight, null, null, pendingElements);
         return UpdateHostedCore(root, viewportWidth, viewportHeight, pendingElements);
     }
@@ -534,13 +539,17 @@ public sealed class StyleResolver
     }
 
     internal bool UpdateLayoutPreparationRegion(UiRoot root, double viewportWidth, double viewportHeight,
-        UiElement region, IReadOnlyList<StructuralReuseCandidate> reuseCandidates)
+        UiElement region, IReadOnlyList<StructuralReuseCandidate> reuseCandidates, double? layoutViewportWidth = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(region);
         ArgumentNullException.ThrowIfNull(reuseCandidates);
         if (!double.IsFinite(viewportWidth) || viewportWidth < 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth));
         if (!double.IsFinite(viewportHeight) || viewportHeight < 0) throw new ArgumentOutOfRangeException(nameof(viewportHeight));
+        if (HasContainerWidthConditions(root.StyleSheets, root.ThemeStyleSheets))
+            return UpdateCore(root, viewportWidth, viewportHeight, containerQueryPass: true,
+                layoutViewportWidth: layoutViewportWidth ?? viewportWidth,
+                participatingOverride: !root.ResolveAllStyles);
         if (!root.ResolveAllStyles)
             return UpdateHostedCore(root, viewportWidth, viewportHeight, null, region, reuseCandidates);
         return UpdateCore(root, viewportWidth, viewportHeight, region, reuseCandidates);
@@ -548,7 +557,8 @@ public sealed class StyleResolver
 
     private bool UpdateCore(UiRoot root, double? viewportWidth, double? viewportHeight = null, UiElement? requestedRegion = null,
         IReadOnlyList<StructuralReuseCandidate>? reuseCandidates = null, IReadOnlySet<UiElement>? pendingElements = null,
-        HostedPassInput? hostedInput = null)
+        HostedPassInput? hostedInput = null, bool containerQueryPass = false, double? layoutViewportWidth = null,
+        bool? participatingOverride = null)
     {
         StyleReuseSnapshot? previousSnapshot = _previousSuccessfulSnapshot;
         _previousSuccessfulSnapshot = null;
@@ -560,9 +570,17 @@ public sealed class StyleResolver
         using var passTiming = UiBenchmarkTrace.BeginStylePassTiming();
         var authorSheets = root.StyleSheets;
         var themeSheets = root.ThemeStyleSheets;
+        containerQueryPass |= HasContainerWidthConditions(authorSheets, themeSheets);
+        layoutViewportWidth ??= viewportWidth;
         if (!viewportWidth.HasValue || !viewportHeight.HasValue)
             VerifyViewportDimensions(authorSheets.Concat(themeSheets), viewportWidth, viewportHeight);
         var nodes = hostedInput?.Nodes.ToArray() ?? Walk(root).ToArray();
+        if (containerQueryPass)
+        {
+            requestedRegion = null;
+            reuseCandidates = null;
+            pendingElements = null;
+        }
         var diagnostics = new List<StyleResolutionDiagnostic>();
         bool diagnosticsTruncated = false;
         var budgets = hostedInput?.Budget ?? new ResolutionBudget();
@@ -615,9 +633,9 @@ public sealed class StyleResolver
         StyleSheet[] authorSheetSnapshot = authorSheets.ToArray();
         StyleSheet[] themeSheetSnapshot = themeSheets.ToArray();
         IStyleProperty[] propertySnapshot = resolutionProperties.Select(item => item.Property).ToArray();
-        bool participatingPass = hostedInput is not null;
+        bool participatingPass = hostedInput is not null || participatingOverride == true;
         if (hostedInput?.RegionScoped == true) requestedRegion = hostedInput.Region;
-        bool cacheEligible = (requestedRegion is null || participatingPass && hostedInput?.RegionScoped == true) && !hasInlineAuthoredDeclarations &&
+        bool cacheEligible = !containerQueryPass && (requestedRegion is null || participatingPass && hostedInput?.RegionScoped == true) && !hasInlineAuthoredDeclarations &&
             !root.HasOrdinaryStyleDiagnostics &&
             resolutionProperties.All(item => item.FixedEffect.HasValue) &&
             !HasAuthoredDeclarations(authorSheetSnapshot) && !HasAuthoredDeclarations(themeSheetSnapshot);
@@ -659,7 +677,14 @@ public sealed class StyleResolver
             }
         }
         var layoutChanged = false;
-        foreach (var node in resolutionNodes)
+        var containerWidthLookup = containerQueryPass && layoutViewportWidth is double knownLayoutWidth
+            ? BlockLayout.CreateContainerWidthLookup(root, knownLayoutWidth)
+            : null;
+        var containerBoundariesToClear = containerQueryPass && participatingPass ? new List<UiElement>() : null;
+        IEnumerable<UiNode> passNodes = containerQueryPass
+            ? WalkContainerQueryPass(root, participatingPass)
+            : resolutionNodes;
+        foreach (UiNode node in passNodes)
         {
             if (resolvePendingElements)
             {
@@ -686,7 +711,8 @@ public sealed class StyleResolver
             }
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.Matching);
             var winners = hostedInput is null
-                ? node is UiElement element ? BuildWinners(element, frameworkRules, themeRules, authorRules) : null
+                ? node is UiElement element ? BuildWinners(element, frameworkRules, themeRules, authorRules,
+                    containerWidthLookup: containerWidthLookup) : null
                 : hostedWork!.Winners;
             Dictionary<string, ComputedCustomValue>? customValues = null;
             if (hostedInput is not null) customValues = hostedWork!.CustomValues;
@@ -704,6 +730,10 @@ public sealed class StyleResolver
             if (cacheEligible && !hasPreviousNode) nodeSetChanged = true;
             bool nodeCanReuse = hasPreviousNode && HasSameNodeStamp(node, previousNode!);
             bool effectiveStyleChanged = false;
+            IEffectiveStyle? previousDisplay = null;
+            bool hadPreviousDisplay = node is UiElement displayElementBefore &&
+                TryGetUnderlying(displayElementBefore, LayoutProperties.Display, out previousDisplay);
+            object? previousDisplayValue = previousDisplay?.ValueUntyped;
             Dictionary<IStyleProperty, PropertyStyleSnapshot>? stagedProperties = null;
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.ResolvePublish);
             foreach (var (property, fixedEffect) in resolutionProperties)
@@ -793,6 +823,10 @@ public sealed class StyleResolver
                     (!hadPrevious || autoMarginChanged || !reused && !Equals(previousValue, resolved.ValueUntyped)))
                     layoutChanged = true;
             }
+            if (containerBoundariesToClear is not null && node is UiElement hiddenBoundary &&
+                Equals(hiddenBoundary.StoredDisplay, LayoutDisplay.None) &&
+                (!previousWasParticipating || !hadPreviousDisplay || !Equals(previousDisplayValue, LayoutDisplay.None)))
+                containerBoundariesToClear.Add(hiddenBoundary);
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
             if (node is UiElement appearanceOwner) appearanceOwner.OnThemeAppearanceResolved(appearance);
             if (node is UiElement styledElement)
@@ -814,6 +848,8 @@ public sealed class StyleResolver
         root.PublishStyleDiagnostics(diagnostics, diagnosticsTruncated);
         if (hostedInput is not null)
             foreach (UiElement boundary in hostedInput.BoundariesToClear) boundary.ClearStoredStylesBelow();
+        if (containerBoundariesToClear is not null)
+            foreach (UiElement boundary in containerBoundariesToClear) boundary.ClearStoredStylesBelow();
         if (cacheEligible && hostedInput?.RegionScoped != true && diagnostics.Count == 0 && !diagnosticsTruncated)
         {
             stagedNodeSnapshots ??= previousSnapshot!.Nodes;
@@ -1027,6 +1063,10 @@ public sealed class StyleResolver
             rule.MinWidth.HasValue || rule.ViewportRanges is not null || rule.ContainerWidth is not null));
     }
 
+    private static bool HasContainerWidthConditions(IEnumerable<StyleSheet> authorSheets,
+        IEnumerable<StyleSheet> themeSheets) => authorSheets.Concat(themeSheets)
+        .Any(sheet => sheet.Rules.Any(rule => rule.ContainerWidth is not null));
+
     private static bool ViewportDimensionsCompatible(IEnumerable<StyleSheet> authorSheets, IEnumerable<StyleSheet> themeSheets,
         double? oldWidth, double? oldHeight, double? newWidth, double? newHeight) =>
         oldWidth == newWidth && oldHeight == newHeight || !HasViewportConditions(authorSheets, themeSheets);
@@ -1235,6 +1275,12 @@ public sealed class StyleResolver
         var frameworkRules = CollectRules([FrameworkStyleDefaults.ControlDefaults], properties, width, height);
         var authorRules = CollectRules(authorSheets, properties, width, height);
         var themeRules = CollectRules(themeSheets, properties, width, height);
+        double? CompletedContainerWidth(UiElement container)
+        {
+            if (container.StoredDisplay == LayoutDisplay.None || !root.TryGetLayoutBounds(container, out LayoutBox box))
+                return null;
+            return box.ContentBox.Width;
+        }
         var budgets = new ResolutionBudget();
         var diagnostics = new List<StyleResolutionDiagnostic>();
         bool diagnosticsTruncated = false;
@@ -1255,7 +1301,8 @@ public sealed class StyleResolver
         foreach (UiNode node in chain)
         {
             if (node is not UiElement element) continue;
-            CascadeWinners winners = BuildWinners(element, frameworkRules, themeRules, authorRules);
+            CascadeWinners winners = BuildWinners(element, frameworkRules, themeRules, authorRules,
+                containerWidthLookup: CompletedContainerWidth);
             Dictionary<string, ComputedCustomValue>? inherited = element.Parent is UiElement parent &&
                 customByElement.TryGetValue(parent, out var parentValues) ? parentValues : null;
             Dictionary<string, ComputedCustomValue> custom = ComputeCustomProperties(winners, inherited, budgets);
@@ -1346,18 +1393,19 @@ public sealed class StyleResolver
     }
 
     private static CascadeWinners BuildWinners(UiElement element, List<ActiveRule> frameworkRules,
-        List<ActiveRule> themeRules, List<ActiveRule> authorRules, HashSet<IStyleProperty>? discovery = null)
+        List<ActiveRule> themeRules, List<ActiveRule> authorRules, HashSet<IStyleProperty>? discovery = null,
+        Func<UiElement, double?>? containerWidthLookup = null)
     {
         var winners = new CascadeWinners();
         bool ownerAnsweredState = AddFrameworkOwnerContributions(element, discovery, winners.Typed);
         AddFrameworkDefaults(element, winners.Typed, includeElementStateDefaults: !ownerAnsweredState);
-        AddRuleCandidates(element, winners, frameworkRules, StyleOrigin.Framework);
+        AddRuleCandidates(element, winners, frameworkRules, StyleOrigin.Framework, containerWidthLookup);
         if (element is Control && !winners.Typed.ContainsKey(LayoutProperties.Display) &&
             !winners.Deferred.ContainsKey(LayoutProperties.Display))
             winners.Typed.TryAdd(LayoutProperties.Display,
                 MakeFrameworkCandidate(FrameworkStyleDefaults.BlockDisplay));
-        AddRuleCandidates(element, winners, themeRules, StyleOrigin.Theme);
-        AddRuleCandidates(element, winners, authorRules, StyleOrigin.Author);
+        AddRuleCandidates(element, winners, themeRules, StyleOrigin.Theme, containerWidthLookup);
+        AddRuleCandidates(element, winners, authorRules, StyleOrigin.Author, containerWidthLookup);
         var inlineDeclarations = element.InlineStyle.Declarations;
         for (var inlineDeclarationIndex = 0; inlineDeclarationIndex < inlineDeclarations.Count; inlineDeclarationIndex++)
         {
@@ -1398,12 +1446,15 @@ public sealed class StyleResolver
         return hasTyped && (typed.Rank is AuthorImportantRank or InlineImportantRank);
     }
 
-    private static void AddRuleCandidates(UiElement element, CascadeWinners winners, List<ActiveRule> activeRules, StyleOrigin origin)
+    private static void AddRuleCandidates(UiElement element, CascadeWinners winners, List<ActiveRule> activeRules,
+        StyleOrigin origin, Func<UiElement, double?>? containerWidthLookup = null)
     {
         bool isAuthor = origin == StyleOrigin.Author;
         foreach (var (rule, ruleOrder) in activeRules)
         {
             if (!rule.Selector.TryMatch(element, out var specificity)) continue;
+            if (rule.ContainerWidth is { } condition && !MatchesContainerWidth(element, condition, containerWidthLookup))
+                continue;
             for (int declarationIndex = 0; declarationIndex < rule.Declarations.Count; declarationIndex++)
             {
                 object declaration = rule.Declarations[declarationIndex];
@@ -1417,6 +1468,22 @@ public sealed class StyleResolver
                     }, specificity, ruleOrder, declarationIndex);
             }
         }
+    }
+
+    private static bool MatchesContainerWidth(UiElement element, ContainerWidthCondition condition,
+        Func<UiElement, double?>? containerWidthLookup)
+    {
+        for (UiElement? ancestor = element.Parent; ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (!TryGetUnderlying(ancestor, LayoutProperties.ContainerType, out IEffectiveStyle type) ||
+                !Equals(type.ValueUntyped, LayoutContainerType.InlineSize))
+                continue;
+
+            double? width = containerWidthLookup?.Invoke(ancestor);
+            return width is double value && condition.Matches(value);
+        }
+
+        return false;
     }
 
     private static bool RuleMatches(double? minWidth, IReadOnlyList<ViewportRange>? ranges, double? width, double? height)
@@ -2220,5 +2287,25 @@ public sealed class StyleResolver
         yield return root;
         foreach (var child in root.InternalChildren)
             foreach (var descendant in Walk(child)) yield return descendant;
+    }
+
+    private static IEnumerable<UiNode> WalkContainerQueryPass(UiRoot root, bool participating)
+    {
+        var pending = new Queue<UiNode>();
+        pending.Enqueue(root);
+
+        while (pending.Count != 0)
+        {
+            UiNode node = pending.Dequeue();
+            if (node.OwnerThreadId != root.OwnerThreadId || node.IsDisposed || node.IsDetaching)
+                throw new InvalidOperationException("A style node is no longer current on the root's owner thread.");
+
+            yield return node;
+            if (node is not UiElement element || participating && element.StoredDisplay == LayoutDisplay.None)
+                continue;
+
+            foreach (UiNode child in node.InternalChildren)
+                pending.Enqueue(child);
+        }
     }
 }

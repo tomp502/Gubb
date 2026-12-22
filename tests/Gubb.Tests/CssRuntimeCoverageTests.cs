@@ -108,6 +108,96 @@ public sealed class CssColourAndDeclarationCoverageTests
 }
 
 [TestFixture]
+public sealed class ContainerWidthStyleCoverageTests
+{
+    [Test]
+    public void NearestContainerWidthUsesPublishedOuterQueryAndCompletedWidthForHiddenReads()
+    {
+        var root = new UiRoot();
+        var narrowOuter = MakeContainer("outer", 250);
+        var wideOuter = MakeContainer("outer", 300);
+        var narrowInner = MakeContainer("inner");
+        var wideInner = MakeContainer("inner");
+        var narrowTarget = MakeTarget();
+        var wideTarget = MakeTarget();
+        var hiddenRead = MakeTarget();
+        narrowInner.AddChild(narrowTarget);
+        wideInner.AddChild(wideTarget);
+        wideTarget.AddChild(hiddenRead);
+        narrowOuter.AddChild(narrowInner);
+        wideOuter.AddChild(wideInner);
+        root.AddChild(narrowOuter);
+        root.AddChild(wideOuter);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".inner", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(150)))),
+            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(new RgbColor(0, 0, 255)))),
+            StyleRule.ForContainerWidth(".inner", Selector.Parse(".inner"), [
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(200)))
+            ], new ContainerWidthCondition(minWidth: 300)),
+            StyleRule.ForContainerWidth(".target", Selector.Parse(".target"), [
+                new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                    StyleValue<RgbColor>.From(new RgbColor(255, 0, 0)))
+            ], new ContainerWidthCondition(minWidth: 200))
+        ])]);
+
+        var resolver = new StyleResolver();
+        resolver.Update(root, 600, 200);
+        Assert.That(resolver.GetEffective(narrowTarget, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0, 255)),
+            "The 250px outer container must not replace the nearer 150px inner container when its condition fails.");
+        Assert.That(resolver.GetEffective(wideTarget, StyleProperties.Color), Is.EqualTo(new RgbColor(255, 0, 0)),
+            "The outer query changes the inner container to exactly 200px before its target is resolved.");
+
+        LogicalBounds viewport = new(0, 0, 600, 200);
+        root.PublishSharedLayout(BlockLayout.Calculate(root, viewport), viewport);
+        root.ResolveAllStyles = false;
+        wideTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        resolver.UpdateHosted(root, 600, 200, layoutViewportWidth: 600);
+        Assert.That(hiddenRead.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False,
+            "A newly hidden branch clears its previously stored descendant styles.");
+        Assert.That(resolver.ResolveHiddenStyle(root, hiddenRead, StyleProperties.Color,
+            new LogicalBounds(0, 0, 600, 200)).ValueUntyped, Is.EqualTo(new RgbColor(255, 0, 0)),
+            "A hidden read uses the completed width of its visible nearest container.");
+
+        wideOuter.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(250));
+        resolver.UpdateHosted(root, 600, 200, layoutViewportWidth: 600);
+        root.PublishSharedLayout(BlockLayout.Calculate(root, viewport), viewport);
+        Assert.That(resolver.ResolveHiddenStyle(root, hiddenRead, StyleProperties.Color,
+            new LogicalBounds(0, 0, 600, 200)).ValueUntyped, Is.EqualTo(new RgbColor(0, 0, 255)),
+            "A local width change updates the outer rule and the visible inner container before a hidden read.");
+
+        wideTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        resolver.UpdateHosted(root, 600, 200, layoutViewportWidth: 600);
+        Assert.That(resolver.GetEffective(hiddenRead, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0, 255)));
+    }
+
+    private static UiElement MakeContainer(string className, double? width = null)
+    {
+        var element = new UiElement();
+        element.AddClass(className);
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        if (width is double value)
+            element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(value));
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        element.LocalStyle.Set(LayoutProperties.ContainerType, LayoutContainerType.InlineSize);
+        return element;
+    }
+
+    private static UiElement MakeTarget()
+    {
+        var element = new UiElement();
+        element.AddClass("target");
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        return element;
+    }
+
+    private static StyleRule Rule(string selector, params object[] declarations) => new(selector, declarations);
+}
+
+[TestFixture]
 public sealed class CssCustomPropertyCoverageTests
 {
     [Test]
