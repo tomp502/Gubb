@@ -600,6 +600,103 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(percentageError.Message, Does.Contain("percentage height cannot depend on an auto-height natural column"));
     }
 
+    [Test]
+    public void AutoHeightColumnUsesWrappedRowNaturalHeightAcrossWidthChanges()
+    {
+        var root = new UiRoot();
+        var column = Flex(124);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(80));
+        root.AddChild(column);
+
+        var header = Flex(124);
+        header.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        header.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        header.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        header.LocalStyle.Set(LayoutProperties.ColumnGap, 4d);
+        header.LocalStyle.Set(LayoutProperties.RowGap, 6d);
+        var first = Block(width: 60, height: 20);
+        var second = Block(width: 60, height: 30);
+        column.AddChild(header);
+        header.AddChild(first);
+        header.AddChild(second);
+        var following = Block(height: 10);
+        column.AddChild(following);
+
+        var wide = Layout(root, 124, 200);
+        Assert.That(Box(wide, column).BorderBox.Height, Is.EqualTo(80));
+        Assert.That(Box(wide, header).BorderBox.Height, Is.EqualTo(30));
+        Assert.That(Box(wide, second).BorderBox.Y, Is.EqualTo(0));
+        Assert.That(Box(wide, following).BorderBox.Y, Is.EqualTo(30));
+
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(123));
+        var narrow = Layout(root, 124, 200);
+        Assert.That(Box(narrow, header).BorderBox.Height, Is.EqualTo(56));
+        Assert.That(Box(narrow, first).BorderBox.Y, Is.EqualTo(0));
+        Assert.That(Box(narrow, second).BorderBox.Y, Is.EqualTo(26));
+        Assert.That(Box(narrow, following).BorderBox.Y, Is.EqualTo(56));
+
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(124));
+        var wideAgain = Layout(root, 124, 200);
+        Assert.That(Box(wideAgain, header).BorderBox.Height, Is.EqualTo(30));
+        Assert.That(Box(wideAgain, following).BorderBox.Y, Is.EqualTo(30));
+
+        second.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var oneChild = Layout(root, 124, 200);
+        Assert.That(Box(oneChild, header).BorderBox.Height, Is.EqualTo(20));
+        Assert.That(oneChild.TryGetBounds(second, out _), Is.False);
+        Assert.That(Box(oneChild, following).BorderBox.Y, Is.EqualTo(20));
+
+        first.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var empty = Layout(root, 124, 200);
+        Assert.That(Box(empty, header).BorderBox.Height, Is.Zero);
+        Assert.That(Box(empty, column).BorderBox.Height, Is.EqualTo(80));
+        Assert.That(Box(empty, following).BorderBox.Y, Is.Zero);
+
+        first.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        header.LocalStyle.Set(LayoutProperties.PaddingTop, 2d);
+        header.LocalStyle.Set(LayoutProperties.PaddingBottom, 3d);
+        var padded = Layout(root, 124, 200);
+        Assert.That(Box(padded, header).BorderBox.Height, Is.EqualTo(25));
+        Assert.That(Box(padded, first).BorderBox.Y, Is.EqualTo(2));
+        Assert.That(Box(padded, following).BorderBox.Y, Is.EqualTo(25));
+    }
+
+    [Test]
+    public void NestedNaturalColumnUsesWrappedRowsNaturalHeight()
+    {
+        var root = new UiRoot();
+        var outer = Block(180);
+        outer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        outer.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        root.AddChild(outer);
+
+        var column = Block();
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+        outer.AddChild(column);
+
+        var tags = Block();
+        tags.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        tags.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        tags.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        tags.LocalStyle.Set(LayoutProperties.ColumnGap, 4d);
+        tags.LocalStyle.Set(LayoutProperties.RowGap, 3d);
+        tags.AddChild(Block(100, 20));
+        tags.AddChild(Block(100, 20));
+        column.AddChild(tags);
+
+        var narrow = Layout(root, 180, 200);
+        Assert.That(Box(narrow, tags).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 180, 43)));
+        Assert.That(Box(narrow, column).BorderBox.Height, Is.EqualTo(43));
+
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        var wide = Layout(root, 220, 200);
+        Assert.That(Box(wide, tags).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 220, 20)));
+        Assert.That(Box(wide, column).BorderBox.Height, Is.EqualTo(20));
+    }
+
     private static UiElement FixedRow(bool useHeight)
     {
         var row = Flex(120);

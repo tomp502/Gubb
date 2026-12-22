@@ -435,6 +435,74 @@ public sealed class LayoutTailCoverageTests
             "The completed-layout hit must resolve to the expected sibling branch.");
     }
 
+    [Test]
+    public void Layout_failure_names_the_actual_element_parent_owner_and_local_source()
+    {
+        var root = new UiRoot();
+        UiElement owner = Block();
+        owner.Id = "editor";
+        UiElement row = Block(100, 40);
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        var grid = Block(100);
+        grid.Id = "fields";
+        grid.AddClass("entry-list");
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.MinContent);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
+        grid.AddChild(Block(height: 10));
+        row.AddChild(grid);
+        owner.AddChild(row);
+        root.AddChild(owner);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
+            coordinator.Update(new LogicalBounds(0, 0, 100, 40)))!;
+
+        Assert.That(error.Message, Does.Contain("fields"));
+        Assert.That(error.Message, Does.Contain(".entry-list"));
+        Assert.That(error.Message, Does.Contain("min-width"));
+        Assert.That(error.Message, Does.Contain("Immediate parent: UiElementunnamed (display Flex)"));
+        Assert.That(error.Message, Does.Contain("Nearest named enclosing element: UiElement#editor"));
+        Assert.That(error.Message, Does.Contain("Style source: local style"));
+        Assert.That(LayoutDiagnostics.TryGetFailureDetails(error, out LayoutFailureDetails? details), Is.True);
+        Assert.That(details!.TreePath, Is.EqualTo(new[] { 0, 0, 0 }));
+        Assert.That(details.StyleSource?.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        var inlineRoot = new UiRoot();
+        UiElement namedOwner = Block();
+        namedOwner.Id = "form";
+        UiElement block = Block();
+        var label = new Label();
+        label.Id = "name";
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
+        block.AddChild(label);
+        namedOwner.AddChild(block);
+        inlineRoot.AddChild(namedOwner);
+        FlexRowLayoutException inlineError = Assert.Throws<FlexRowLayoutException>(() =>
+        {
+            using var inlineCoordinator = new ControlCoordinator(inlineRoot, static () => { });
+            inlineCoordinator.Update(new LogicalBounds(0, 0, 100, 40));
+        })!;
+        Assert.That(inlineError.Message, Does.Contain("control is forced to inline display"));
+        Assert.That(inlineError.Message, Does.Contain("#form"));
+        Assert.That(inlineError.Message, Does.Contain("local style"));
+
+        var paragraphRoot = new UiRoot();
+        UiElement paragraph = Block();
+        paragraph.Tag = "p";
+        paragraph.AddChild(new UiText("Details"));
+        paragraph.AddChild(new Label());
+        paragraphRoot.AddChild(paragraph);
+        FlexRowLayoutException paragraphError = Assert.Throws<FlexRowLayoutException>(() =>
+        {
+            using var paragraphCoordinator = new ControlCoordinator(paragraphRoot, static () => { });
+            paragraphCoordinator.Update(new LogicalBounds(0, 0, 100, 40));
+        })!;
+        Assert.That(paragraphError.Message, Does.Contain("cannot be inside an inline paragraph"));
+        Assert.That(paragraphError.Message, Does.Contain("UiElement<p>"));
+    }
+
     private static bool IsDescendantOrSelf(UiElement element, UiElement ancestor)
     {
         for (UiElement? current = element; current is not null; current = current.Parent)

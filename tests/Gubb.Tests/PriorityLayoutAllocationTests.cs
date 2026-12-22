@@ -84,6 +84,87 @@ public sealed class PriorityLayoutAllocationTests
     }
 
     [Test]
+    public void GridUsesNaturalRowsInsideAutoHeightColumnAndReflowsOnTrackChanges()
+    {
+        var root = new UiRoot();
+        var column = Block(100);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(80));
+        root.AddChild(column);
+
+        var grid = Block();
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
+        var first = Block(height: 20);
+        var second = Block(height: 40);
+        grid.AddChild(first);
+        grid.AddChild(second);
+        var following = Block(height: 10);
+        column.AddChild(grid);
+        column.AddChild(following);
+
+        var twoColumns = Layout(root, 100, 200);
+        Assert.That(Box(twoColumns, column).BorderBox.Height, Is.EqualTo(80));
+        Assert.That(Box(twoColumns, grid).BorderBox.Height, Is.EqualTo(40));
+        Assert.That(Box(twoColumns, first).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 50, 20)));
+        Assert.That(Box(twoColumns, second).BorderBox, Is.EqualTo(new LogicalBounds(50, 0, 50, 40)));
+        Assert.That(Box(twoColumns, following).BorderBox.Y, Is.EqualTo(40));
+
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
+        var oneColumn = Layout(root, 100, 200);
+        Assert.That(Box(oneColumn, grid).BorderBox.Height, Is.EqualTo(60));
+        Assert.That(Box(oneColumn, second).BorderBox.Y, Is.EqualTo(20));
+        Assert.That(Box(oneColumn, following).BorderBox.Y, Is.EqualTo(60));
+
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
+        var reflowed = Layout(root, 100, 200);
+        Assert.That(Box(reflowed, grid).BorderBox.Height, Is.EqualTo(40));
+        Assert.That(Box(reflowed, following).BorderBox.Y, Is.EqualTo(40));
+
+        grid.LocalStyle.Set(LayoutProperties.PaddingTop, 2d);
+        grid.LocalStyle.Set(LayoutProperties.PaddingBottom, 3d);
+        var padded = Layout(root, 100, 200);
+        Assert.That(Box(padded, grid).BorderBox.Height, Is.EqualTo(45));
+        Assert.That(Box(padded, first).BorderBox.Y, Is.EqualTo(2));
+        Assert.That(Box(padded, following).BorderBox.Y, Is.EqualTo(45));
+
+        column.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 200))!;
+        Assert.That(widthError.Message, Does.Contain("needs a stretch or definite numeric width"));
+        Assert.That(widthError.Message, Does.Contain("property 'width'"));
+        column.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Stretch);
+        Assert.That(Box(Layout(root, 100, 200), following).BorderBox.Y, Is.EqualTo(45));
+
+        first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(50));
+        FlexRowLayoutException percentageError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 200))!;
+        Assert.That(percentageError.Message, Does.Contain("percentage heights depend on the row being measured"));
+        first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        Assert.That(Box(Layout(root, 100, 200), following).BorderBox.Y, Is.EqualTo(45));
+    }
+
+    [Test]
+    public void GridWithNumericWidthAndMinimumRemainsAValidNoWrapFlexRowItem()
+    {
+        var root = new UiRoot();
+        var row = Block(100, 40);
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+        root.AddChild(row);
+
+        var grid = Block(100);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
+        grid.AddChild(Block(height: 10));
+        row.AddChild(grid);
+
+        Assert.That(Box(Layout(root, 100, 40), grid).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 40)));
+    }
+
+    [Test]
     public void GridExplicitFirstColumnProgressesPastFlattenedInt32Range()
     {
         const int columns = 100_000, items = 21_477;
