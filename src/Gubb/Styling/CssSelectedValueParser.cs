@@ -334,7 +334,7 @@ internal static class CssSelectedValueParser
             "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color" =>
                 CompiledValue.From((RgbColor?)(lower == "currentcolor" ? null : Color(value))),
             "gap" or "row-gap" or "column-gap" or "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
-            "margin-left" or "margin-right" or "margin-top" or "margin-bottom" => CompiledValue.From(Number(value, "px")),
+            "margin-left" or "margin-right" or "margin-top" or "margin-bottom" => ParseSpacing(property, value),
             "font-size" => CompiledValue.From(Number(value, "px", positive: true)),
             "font-weight" when lower is "normal" or "400" => CompiledValue.From("normal"),
             "font-weight" when lower is "bold" or "700" => CompiledValue.From("bold"),
@@ -411,6 +411,25 @@ internal static class CssSelectedValueParser
                 CompiledValue.From(ParseLength(property, value)),
             _ => throw new FormatException($"Unsupported or invalid CSS value '{value}' for '{property}'.")
         };
+    }
+
+    private static CompiledValue ParseSpacing(string property, string value)
+    {
+        bool margin = property is "margin-left" or "margin-right" or "margin-top" or "margin-bottom";
+        string trimmed = value.Trim();
+        string lower = trimmed.ToLowerInvariant();
+        if (lower == "auto")
+        {
+            if (!margin) throw new FormatException($"The '{property}' property does not accept auto.");
+            return CompiledValue.From(LayoutLength.Auto);
+        }
+        if (lower.EndsWith("rem", StringComparison.Ordinal))
+            return CompiledValue.From(LayoutLength.Spacing(LayoutLengthKind.Rem, Number(trimmed, "rem", signed: margin)));
+        if (lower.EndsWith("em", StringComparison.Ordinal))
+            return CompiledValue.From(LayoutLength.Spacing(LayoutLengthKind.Em, Number(trimmed, "em", signed: margin)));
+        if (margin && trimmed.StartsWith("-", StringComparison.Ordinal))
+            return CompiledValue.From(LayoutLength.Spacing(LayoutLengthKind.Pixels, Number(trimmed, "px", signed: true)));
+        return CompiledValue.From(Number(trimmed, "px", signed: margin));
     }
 
     private static string ParseBackgroundImage(string value)

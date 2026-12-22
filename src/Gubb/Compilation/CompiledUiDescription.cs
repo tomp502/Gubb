@@ -79,7 +79,9 @@ public enum CompiledStyleDeclarationKind : byte
     /// <summary>A longhand property resolved when loading the description.</summary>
     DeferredLonghand = 3,
     /// <summary>A shorthand expanded when loading the description.</summary>
-    DeferredShorthand = 4
+    DeferredShorthand = 4,
+    /// <summary>A LayoutLength value for an existing gap, padding or margin property.</summary>
+    TypedSpacing = 5
 }
 
 /// <summary>A CSS-like style declaration. The property key is resolved by the explicit registry.</summary>
@@ -533,6 +535,16 @@ public sealed class CompiledUiRegistry
                 ? definition.MakeDeclaration(declaration.Keyword, declaration.Value, declaration.Important)
                 : throw new InvalidDataException($"Unknown style property '{declaration.Key}'.");
 
+        if (declaration.DeclarationKind == CompiledStyleDeclarationKind.TypedSpacing)
+        {
+            if (declaration.Keyword != StyleKeyword.Value || declaration.Value.Kind != CompiledValueKind.LayoutLength ||
+                !Styles.TryGetValue(declaration.Key, out StyleDefinition? spacing) ||
+                spacing.Property is not StyleProperty<double> property || !LayoutProperties.IsSpacingProperty(property) ||
+                declaration.Value.Value is not LayoutLength length || !LayoutProperties.IsValidSpacingValue(property, length))
+                throw new InvalidDataException($"Invalid compiled spacing value for '{declaration.Key}'.");
+            return new SpacingDeclaration(property, length, declaration.Important);
+        }
+
         var authoredKind = declaration.DeclarationKind switch
         {
             CompiledStyleDeclarationKind.CustomProperty => AuthoredCssDeclarationKind.CustomProperty,
@@ -873,6 +885,9 @@ public sealed class CompiledUiRegistry
         if (!Enum.IsDefined(valueKind)) throw new ArgumentOutOfRangeException(nameof(valueKind));
         object? Decode(CompiledValue value)
         {
+            if (value.Kind == CompiledValueKind.LayoutLength && property is StyleProperty<double> spacing &&
+                LayoutProperties.IsSpacingProperty(spacing) && value.Value is LayoutLength length &&
+                LayoutProperties.IsValidSpacingValue(spacing, length)) return length;
             if (value.Kind != valueKind) throw new InvalidDataException($"Style property '{key}' requires {valueKind} values.");
             return decode(value);
         }

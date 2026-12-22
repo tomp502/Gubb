@@ -95,7 +95,7 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
     public static bool operator !=(LayoutInset left, LayoutInset right) => !left.Equals(right);
 }
 
-/// <summary>A finite, non-negative length or intrinsic sizing keyword used by layout properties.</summary>
+/// <summary>A layout length or intrinsic sizing keyword. Registered properties decide which units and values they accept.</summary>
     public readonly struct LayoutLength : IEquatable<LayoutLength>
 {
     private LayoutLength(LayoutLengthKind kind, double value = 0) => (Kind, Value) = (kind, value);
@@ -128,11 +128,17 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
         if (!double.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value), "A layout length must be finite and non-negative.");
         return new(kind, value);
     }
+    internal static LayoutLength Spacing(LayoutLengthKind kind, double value)
+    {
+        if (kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) || !double.IsFinite(value))
+            throw new ArgumentOutOfRangeException(nameof(value), "A spacing length must use pixels, em or rem and be finite.");
+        return new(kind, value);
+    }
     /// <summary>Gets the unit or intrinsic sizing keyword.</summary>
     public LayoutLengthKind Kind { get; }
     /// <summary>Gets whether this length uses <see cref="LayoutLengthKind.Auto"/>.</summary>
     public bool IsAuto => Kind == LayoutLengthKind.Auto;
-    /// <summary>Gets the numeric value; it is zero for keyword values.</summary>
+    /// <summary>Gets the numeric value; it is zero for keyword values and may be negative for a margin spacing declaration.</summary>
     public double Value { get; }
     /// <summary>Compares both the kind and numeric value.</summary>
     public bool Equals(LayoutLength other) => Kind == other.Kind && Value.Equals(other.Value);
@@ -581,7 +587,7 @@ public static class LayoutProperties
     /// <summary>Distributes flex lines along the cross axis when wrapping is enabled.</summary>
     public static StyleProperty<FlexAlignContent> AlignContent { get; } = Choice("align-content", FlexAlignContent.Stretch);
     /// <summary>The legacy scalar gap declaration, which contributes to both axes.</summary>
-    /// <remarks>Use <see cref="RowGap"/> or <see cref="ColumnGap"/> when the two axes need different spacing. The value is a non-negative logical-pixel length.</remarks>
+    /// <remarks>Its numeric value is a non-negative logical-pixel length. CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths. Use <see cref="RowGap"/> or <see cref="ColumnGap"/> when the two axes need different spacing.</remarks>
     public static StyleProperty<double> Gap { get; } = Number("gap");
     /// <summary>Sets the non-negative logical-pixel space between rows or flex lines.</summary>
     public static StyleProperty<double> RowGap { get; } = Number("row-gap");
@@ -611,21 +617,29 @@ public static class LayoutProperties
     /// <summary>Sets the maximum height using a logical length, percentage or <see cref="LayoutLength.None"/>.</summary>
     public static StyleProperty<LayoutLength> MaxHeight { get; } = Length("max-height", LayoutLength.None, false, false, true);
     /// <summary>Sets left padding in non-negative logical pixels, increasing the space between content and border.</summary>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
     public static StyleProperty<double> PaddingLeft { get; } = Number("padding-left");
     /// <summary>Sets right padding in non-negative logical pixels, increasing the space between content and border.</summary>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
     public static StyleProperty<double> PaddingRight { get; } = Number("padding-right");
     /// <summary>Sets top padding in non-negative logical pixels, increasing the space between content and border.</summary>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
     public static StyleProperty<double> PaddingTop { get; } = Number("padding-top");
     /// <summary>Sets bottom padding in non-negative logical pixels, increasing the space between content and border.</summary>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
     public static StyleProperty<double> PaddingBottom { get; } = Number("padding-bottom");
-    /// <summary>Sets left margin in non-negative logical pixels, spacing the border box from adjacent flow content.</summary>
-    public static StyleProperty<double> MarginLeft { get; } = Number("margin-left");
-    /// <summary>Sets right margin in non-negative logical pixels, spacing the border box from adjacent flow content.</summary>
-    public static StyleProperty<double> MarginRight { get; } = Number("margin-right");
-    /// <summary>Sets top margin in non-negative logical pixels, spacing the border box from adjacent flow content.</summary>
-    public static StyleProperty<double> MarginTop { get; } = Number("margin-top");
-    /// <summary>Sets bottom margin in non-negative logical pixels, spacing the border box from adjacent flow content.</summary>
-    public static StyleProperty<double> MarginBottom { get; } = Number("margin-bottom");
+    /// <summary>Sets left margin in logical pixels, spacing the border box from adjacent flow content.</summary>
+    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    public static StyleProperty<double> MarginLeft { get; } = Number("margin-left", allowNegative: true);
+    /// <summary>Sets right margin in logical pixels, spacing the border box from adjacent flow content.</summary>
+    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    public static StyleProperty<double> MarginRight { get; } = Number("margin-right", allowNegative: true);
+    /// <summary>Sets top margin in logical pixels, spacing the border box from adjacent flow content.</summary>
+    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    public static StyleProperty<double> MarginTop { get; } = Number("margin-top", allowNegative: true);
+    /// <summary>Sets bottom margin in logical pixels, spacing the border box from adjacent flow content.</summary>
+    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    public static StyleProperty<double> MarginBottom { get; } = Number("margin-bottom", allowNegative: true);
     /// <summary>Sets the left border width in logical pixels, or automatic width where supported.</summary>
     public static StyleProperty<LayoutLength> BorderLeftWidth { get; } = BorderWidth("border-left-width");
     /// <summary>Sets the right border width in logical pixels, or automatic width where supported.</summary>
@@ -653,13 +667,38 @@ public static class LayoutProperties
 
     private static StyleProperty<T> Choice<T>(string name, T initial) where T : struct, Enum =>
         new(name, initial, false, StyleEffect.Layout, value => Enum.IsDefined(value));
-    private static StyleProperty<double> Number(string name, double initial = 0) =>
-        new(name, initial, false, StyleEffect.Layout, value => double.IsFinite(value) && value >= 0);
+    internal static bool IsSpacingProperty(IStyleProperty property) =>
+        ReferenceEquals(property, Gap) || ReferenceEquals(property, RowGap) || ReferenceEquals(property, ColumnGap) ||
+        ReferenceEquals(property, PaddingLeft) || ReferenceEquals(property, PaddingRight) ||
+        ReferenceEquals(property, PaddingTop) || ReferenceEquals(property, PaddingBottom) ||
+        ReferenceEquals(property, MarginLeft) || ReferenceEquals(property, MarginRight) ||
+        ReferenceEquals(property, MarginTop) || ReferenceEquals(property, MarginBottom);
+
+    internal static bool IsMarginProperty(IStyleProperty property) =>
+        ReferenceEquals(property, MarginLeft) || ReferenceEquals(property, MarginRight) ||
+        ReferenceEquals(property, MarginTop) || ReferenceEquals(property, MarginBottom);
+
+    internal static bool IsValidSpacingValue(StyleProperty<double> property, LayoutLength value)
+    {
+        if (!IsSpacingProperty(property)) return false;
+        if (value.Kind == LayoutLengthKind.Auto) return IsMarginProperty(property);
+        if (value.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) || !double.IsFinite(value.Value))
+            return false;
+        return IsMarginProperty(property) || value.Value >= 0;
+    }
+
+    private static StyleProperty<double> Number(string name, double initial = 0, bool allowNegative = false) =>
+        new(name, initial, false, StyleEffect.Layout, value => double.IsFinite(value) && (allowNegative || value >= 0));
     private static StyleProperty<RgbColor?> Colour(string name) => new(name, null, false, StyleEffect.Paint);
     private static StyleProperty<LayoutLength> BorderWidth(string name) => new(name, LayoutLength.Auto, false, StyleEffect.Layout,
-        value => value.Kind is LayoutLengthKind.Auto or LayoutLengthKind.Pixels);
+        value => value.Kind == LayoutLengthKind.Auto || value.Kind == LayoutLengthKind.Pixels &&
+            double.IsFinite(value.Value) && value.Value >= 0);
+    private static bool IsNonNegativeNumericLength(LayoutLength value) =>
+        value.Kind is (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem) &&
+        double.IsFinite(value.Value) && value.Value >= 0;
     private static StyleProperty<LayoutInset> Inset(string name) => new(name, LayoutInset.Auto, false, StyleEffect.Layout, value => Enum.IsDefined(value.Kind) && double.IsFinite(value.Value));
     private static StyleProperty<LayoutLength> Length(string name, LayoutLength initial, bool intrinsic, bool auto, bool none) =>
-        new(name, initial, false, StyleEffect.Layout, value => value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
-            auto && value.IsAuto || none && value.Kind == LayoutLengthKind.None || intrinsic && value.Kind is LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent);
+        new(name, initial, false, StyleEffect.Layout, value => IsNonNegativeNumericLength(value) ||
+            auto && value.IsAuto || none && value.Kind == LayoutLengthKind.None ||
+            intrinsic && value.Kind is LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent);
 }

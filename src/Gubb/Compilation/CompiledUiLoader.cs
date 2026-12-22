@@ -731,9 +731,9 @@ public static class CompiledUiLoader
                 for (var declarationIndex = 0; declarationIndex < definition.InlineStyle.Count; declarationIndex++)
                 {
                     var declaration = definition.InlineStyle[declarationIndex];
-                    if (declaration.DeclarationKind == CompiledStyleDeclarationKind.Typed)
+                    if (declaration.DeclarationKind is CompiledStyleDeclarationKind.Typed or CompiledStyleDeclarationKind.TypedSpacing)
                     {
-                        var compiledDeclaration = (IStyleDeclaration)registry.Styles[declaration.Key].MakeDeclaration(declaration.Keyword, declaration.Value, declaration.Important);
+                        var compiledDeclaration = (IStyleDeclaration)registry.MakeDeclaration(declaration);
                         element.InlineStyle.AddTypedFromCompiled(compiledDeclaration);
                         expectedInline?.Add(compiledDeclaration);
                     }
@@ -792,8 +792,8 @@ public static class CompiledUiLoader
                 for (int declarationIndex = 0; declarationIndex < definition.InlineStyle.Count; declarationIndex++)
                 {
                     CompiledStyleValue declaration = definition.InlineStyle[declarationIndex];
-                    if (declaration.DeclarationKind == CompiledStyleDeclarationKind.Typed)
-                        bar.InlineStyle.AddTypedFromCompiled((IStyleDeclaration)registry.Styles[declaration.Key].MakeDeclaration(declaration.Keyword, declaration.Value, declaration.Important));
+                    if (declaration.DeclarationKind is CompiledStyleDeclarationKind.Typed or CompiledStyleDeclarationKind.TypedSpacing)
+                        bar.InlineStyle.AddTypedFromCompiled((IStyleDeclaration)registry.MakeDeclaration(declaration));
                     else
                         bar.InlineStyle.AddAuthoredFromCompiled((AuthoredCssDeclaration)registry.MakeDeclaration(declaration,
                             styleSources?.GetValueOrDefault(new(CompiledSourceRecordKind.InlineDeclaration, i, declarationIndex)),

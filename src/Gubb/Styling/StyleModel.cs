@@ -693,6 +693,46 @@ public sealed class StyleDeclaration<T> : IStyleDeclaration
     }
 }
 
+/// <summary>A length declaration for an existing numeric spacing property.</summary>
+public sealed class SpacingDeclaration : IStyleDeclaration
+{
+    /// <summary>Gets the existing spacing property whose winning value this declaration supplies.</summary>
+    public StyleProperty<double> Property { get; }
+    /// <summary>Gets the pixel, em, rem or margin-only auto value.</summary>
+    public LayoutLength Value { get; }
+    /// <summary>Gets whether this declaration has important cascade priority.</summary>
+    public bool Important { get; }
+    IStyleProperty IStyleDeclaration.PropertyUntyped => Property;
+    object? IStyleDeclaration.ValueUntyped => Value;
+    StyleKeyword IStyleDeclaration.Keyword => StyleKeyword.Value;
+
+    /// <summary>Creates a spacing length declaration without replacing the registered numeric property.</summary>
+    /// <param name="property">One of the registered gap, padding or margin properties.</param>
+    /// <param name="value">The length or an automatic margin.</param>
+    /// <param name="important">Whether the declaration has important cascade priority.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The property does not support the supplied length.</exception>
+    public SpacingDeclaration(StyleProperty<double> property, LayoutLength value, bool important = false)
+    {
+        Property = property ?? throw new ArgumentNullException(nameof(property));
+        if (!LayoutProperties.IsValidSpacingValue(property, value))
+            throw new ArgumentOutOfRangeException(nameof(value), $"Invalid spacing value for {property.Name}.");
+        Value = value;
+        Important = important;
+    }
+
+    /// <summary>Creates spacing from signed pixels, em or rem; negative values are valid for margins only.</summary>
+    /// <param name="property">One of the registered gap, padding or margin properties.</param>
+    /// <param name="unit">Pixels, em or rem.</param>
+    /// <param name="value">The finite length. It may be negative for a margin.</param>
+    /// <param name="important">Whether the declaration has important cascade priority.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The unit or value is invalid for the property.</exception>
+    public SpacingDeclaration(StyleProperty<double> property, LayoutLengthKind unit, double value, bool important = false)
+        : this(property, LayoutLength.Spacing(unit, value), important)
+    {
+    }
+}
+
 /// <summary>An immutable selector, optional viewport condition and ordered style declarations.</summary>
 public sealed class StyleRule
 {
@@ -945,6 +985,32 @@ public sealed class InlineStyle
         _changed?.Invoke();
     }
 
+    /// <summary>Sets or replaces a gap, padding or margin declaration using pixels, em, rem or margin-only auto.</summary>
+    /// <param name="property">One of the registered gap, padding or margin properties.</param>
+    /// <param name="value">The spacing length. Negative values are valid for margins only.</param>
+    /// <param name="important">Whether the declaration has important cascade priority.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The length is invalid for the property.</exception>
+    public void SetSpacing(StyleProperty<double> property, LayoutLength value, bool important = false)
+    {
+        _verify?.Invoke();
+        var declaration = new SpacingDeclaration(property, value, important);
+        SuppressShorthandTarget(property);
+        _declarations.RemoveAll(x => x is IStyleDeclaration old && ReferenceEquals(old.PropertyUntyped, property) ||
+            x is AuthoredCssDeclaration authored && authored.Kind == AuthoredCssDeclarationKind.DeferredLonghand &&
+            (authored.TargetProperty is { } target ? ReferenceEquals(target, property) : authored.Key == property.Name));
+        _declarations.Add(declaration);
+        _changed?.Invoke();
+    }
+
+    /// <summary>Sets spacing from signed pixels, em or rem; negative values are valid for margins only.</summary>
+    /// <param name="property">One of the registered gap, padding or margin properties.</param>
+    /// <param name="unit">Pixels, em or rem.</param>
+    /// <param name="value">The finite length. It may be negative for a margin.</param>
+    /// <param name="important">Whether the declaration has important cascade priority.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The unit or value is invalid for the property.</exception>
+    public void SetSpacing(StyleProperty<double> property, LayoutLengthKind unit, double value, bool important = false) =>
+        SetSpacing(property, LayoutLength.Spacing(unit, value), important);
+
     /// <summary>Removes this property's inline override, including an authored shorthand target when applicable.</summary>
     /// <param name="property">The registered property to clear.</param>
     /// <returns>True when an override or active shorthand contribution was removed.</returns>
@@ -998,8 +1064,26 @@ public sealed class LocalStyle
     public bool TryGet<T>(StyleProperty<T> property, out T value)
     {
         _verify?.Invoke();
-        if (_values.TryGetValue(property, out var entry)) { value = (T)entry.Value!; return true; }
+        if (_values.TryGetValue(property, out var entry))
+        {
+            if (property is StyleProperty<double> && entry.Value is LayoutLength)
+            {
+                value = default!;
+                return false;
+            }
+            value = (T)entry.Value!;
+            return true;
+        }
         value = default!; return false;
+    }
+    /// <summary>Gets a locally stored length for a gap, padding or margin property.</summary>
+    public bool TryGetSpacing(StyleProperty<double> property, out LayoutLength value)
+    {
+        _verify?.Invoke();
+        if (LayoutProperties.IsSpacingProperty(property) && _values.TryGetValue(property, out var entry) && entry.Value is LayoutLength length)
+        { value = length; return true; }
+        value = default;
+        return false;
     }
     internal bool TryGetUntyped(IStyleProperty property, out object? value)
     {
@@ -1026,6 +1110,28 @@ public sealed class LocalStyle
         SetValue(property, value, notify: true);
     }
 
+    /// <summary>Stores a local spacing length under its existing gap, padding or margin property.</summary>
+    /// <param name="property">One of the registered gap, padding or margin properties.</param>
+    /// <param name="value">The spacing length. Negative values are valid for margins only.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The length is invalid for the property.</exception>
+    public void SetSpacing(StyleProperty<double> property, LayoutLength value)
+    {
+        _verify?.Invoke();
+        ArgumentNullException.ThrowIfNull(property);
+        if (!LayoutProperties.IsValidSpacingValue(property, value))
+            throw new ArgumentOutOfRangeException(nameof(value), $"Invalid spacing value for {property.Name}.");
+        SetUntypedValue(property, value, notify: true);
+    }
+
+    /// <summary>Stores spacing from signed pixels, em or rem; negative values are valid for margins only.</summary>
+    /// <param name="property">One of the registered gap, padding or margin properties.</param>
+    /// <param name="unit">Pixels, em or rem.</param>
+    /// <param name="value">The finite length. It may be negative for a margin.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The unit or value is invalid for the property.</exception>
+    public void SetSpacing(StyleProperty<double> property, LayoutLengthKind unit, double value) =>
+        SetSpacing(property, LayoutLength.Spacing(unit, value));
+
     internal void SetLegacyLabelFontFamily(StyleProperty<string?> property, string value)
     {
         _verify?.Invoke();
@@ -1037,6 +1143,9 @@ public sealed class LocalStyle
     }
 
     private void SetValue<T>(StyleProperty<T> property, T value, bool notify)
+        => SetUntypedValue(property, value, notify);
+
+    private void SetUntypedValue(IStyleProperty property, object? value, bool notify)
     {
         long beforeRevision = _revision;
         long afterRevision = unchecked(beforeRevision + 1);

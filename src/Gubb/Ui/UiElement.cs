@@ -97,6 +97,7 @@ public class UiElement : UiNode
     private int _tableRowSpan = 1;
     private readonly HashSet<string> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<object, IEffectiveStyle> _effective = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<IStyleProperty> _automaticMargins = new(ReferenceEqualityComparer.Instance);
     private IStyleDeclaration[]? _installedFrameworkStyleDefaults;
     private bool _discoverFrameworkLayoutProperties;
     private EffectiveStyle<double>? _radiusPresentation;
@@ -1095,9 +1096,19 @@ public class UiElement : UiNode
         _effective[property] = value;
     }
 
+    internal bool IsMarginAuto(StyleProperty<double> property) => _automaticMargins.Contains(property);
+
+    internal bool SetMarginAuto(StyleProperty<double> property, bool isAuto)
+    {
+        if (!LayoutProperties.IsMarginProperty(property))
+            throw new ArgumentException("Only margin properties can be automatic.", nameof(property));
+        return isAuto ? _automaticMargins.Add(property) : _automaticMargins.Remove(property);
+    }
+
     internal override void ClearStoredStyleOutput()
     {
         _effective.Clear();
+        _automaticMargins.Clear();
     }
 
     internal bool TryGetBorderRadiusTarget(out EffectiveStyle<double> value)

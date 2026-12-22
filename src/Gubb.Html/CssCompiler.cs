@@ -126,7 +126,7 @@ internal sealed class CssCompiler
     internal void ValidateRetainedDeclarations(IEnumerable<CompiledStyleValue> inlineDeclarations)
     {
         var retainedDeclarations = inlineDeclarations.Concat(rules.SelectMany(rule => rule.Declarations))
-            .Where(declaration => declaration.DeclarationKind != CompiledStyleDeclarationKind.Typed).ToArray();
+            .Where(declaration => declaration.DeclarationKind is not (CompiledStyleDeclarationKind.Typed or CompiledStyleDeclarationKind.TypedSpacing)).ToArray();
         if (retainedDeclarations.Length > 4_096) Fail(0, "The document exceeds 4,096 retained custom or deferred CSS declarations.");
         if (retainedDeclarations.Where(declaration => declaration.DeclarationKind == CompiledStyleDeclarationKind.CustomProperty)
             .Select(declaration => declaration.Key).Distinct(StringComparer.Ordinal).Take(257).Count() > 256)
@@ -1587,7 +1587,8 @@ internal sealed class CssCompiler
                                 }
                                 catch (Exception ex) when ((ex is FormatException or ArgumentException) && ex is not HtmlCompilationException) { throw new CssDeclarationRejectionException(ex.Message); }
                             }
-                            stagedValues.Add(new(expandedKey, expandedKeyword, expandedTyped, important));
+                            stagedValues.Add(new(expandedKey, expandedKeyword, expandedTyped, important,
+                                TypedKindForSpacing(expandedKey, expandedTyped)));
                         }
                     }
                     else
@@ -1605,7 +1606,7 @@ internal sealed class CssCompiler
                             catch (Exception ex) when ((ex is FormatException or ArgumentException) && ex is not HtmlCompilationException) { throw new CssDeclarationRejectionException(ex.Message); }
                         }
                         else if (!IsResetSupportedStyleKey(key)) throw new CssDeclarationRejectionException($"Unsupported CSS property '{key}'.");
-                        stagedValues.Add(new(key, keyword, typed, important));
+                        stagedValues.Add(new(key, keyword, typed, important, TypedKindForSpacing(key, typed)));
                     }
 
                     result.AddRange(stagedValues);
@@ -2043,6 +2044,13 @@ internal sealed class CssCompiler
                 throw new FormatException("Expected a finite non-negative CSS number.");
             return factor;
         }
+
+    private static CompiledStyleDeclarationKind TypedKindForSpacing(string key, CompiledValue value) =>
+        value.Kind == CompiledValueKind.LayoutLength && key is
+            "gap" or "row-gap" or "column-gap" or "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
+            "margin-left" or "margin-right" or "margin-top" or "margin-bottom"
+            ? CompiledStyleDeclarationKind.TypedSpacing
+            : CompiledStyleDeclarationKind.Typed;
 
     private (int Line, int Column) SourcePosition(string text, int offset) =>
         SourcePosition(text, offset, sourceLineStarts);

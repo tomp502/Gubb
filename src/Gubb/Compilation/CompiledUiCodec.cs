@@ -769,7 +769,7 @@ public static class CompiledUiCodec
             {
                 if (declaration is null || !inlineKeys.Add(declaration.Key)) throw new InvalidDataException("An inline style property is repeated.");
                 ValidateStyleValue(declaration, registry);
-                if (declaration.DeclarationKind != CompiledStyleDeclarationKind.Typed)
+                if (declaration.DeclarationKind is not (CompiledStyleDeclarationKind.Typed or CompiledStyleDeclarationKind.TypedSpacing))
                 {
                     retainedAuthoredDeclarations++;
                     if (declaration.DeclarationKind == CompiledStyleDeclarationKind.CustomProperty) customPropertyNames.Add(declaration.Key);
@@ -875,7 +875,7 @@ public static class CompiledUiCodec
             foreach (var declaration in rule.Declarations)
             {
                 ValidateStyleValue(declaration, registry);
-                if (declaration.DeclarationKind != CompiledStyleDeclarationKind.Typed)
+                if (declaration.DeclarationKind is not (CompiledStyleDeclarationKind.Typed or CompiledStyleDeclarationKind.TypedSpacing))
                 {
                     retainedAuthoredDeclarations++;
                     if (declaration.DeclarationKind == CompiledStyleDeclarationKind.CustomProperty) customPropertyNames.Add(declaration.Key);
@@ -1362,6 +1362,17 @@ public static class CompiledUiCodec
             _ = definition.MakeDeclaration(declaration.Keyword, declaration.Value, declaration.Important);
             return;
         }
+        if (declaration.DeclarationKind == CompiledStyleDeclarationKind.TypedSpacing)
+        {
+            if (!registry.Styles.TryGetValue(declaration.Key, out var definition) ||
+                definition.Property is not StyleProperty<double> property || !LayoutProperties.IsSpacingProperty(property) ||
+                declaration.Keyword != StyleKeyword.Value || declaration.Value.Kind != CompiledValueKind.LayoutLength)
+                throw new InvalidDataException($"A compiled spacing value for '{declaration.Key}' is invalid.");
+            ValidateValue(declaration.Value, CompiledValueKind.LayoutLength, LayoutProperties.IsMarginProperty(property));
+            if (declaration.Value.Value is not LayoutLength length || !LayoutProperties.IsValidSpacingValue(property, length))
+                throw new InvalidDataException($"A compiled spacing value for '{declaration.Key}' is invalid.");
+            return;
+        }
         if (declaration.DeclarationKind == CompiledStyleDeclarationKind.CustomProperty)
         {
             if (!Gubb.Styling.CssAuthoredTokens.IsCustomPropertyName(declaration.Key)) throw new InvalidDataException("A custom property has an invalid case-sensitive name.");
@@ -1529,7 +1540,7 @@ public static class CompiledUiCodec
             throw new InvalidDataException("A style declaration has an unsupported keyword.");
     }
 
-    private static void ValidateValue(CompiledValue value, CompiledValueKind expected)
+    private static void ValidateValue(CompiledValue value, CompiledValueKind expected, bool allowNegativeLayoutLength = false)
     {
         if (value.Kind != expected) throw new InvalidDataException($"A value has kind {value.Kind}; expected {expected}.");
         switch (expected)
@@ -1544,7 +1555,7 @@ public static class CompiledUiCodec
             case CompiledValueKind.NullableRgbaColor when value.Value is null or RgbaColor: break;
             case CompiledValueKind.LayoutLength when value.Value is LayoutLength length && Enum.IsDefined(length.Kind) &&
                 (length.Kind is LayoutLengthKind.Auto or LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent or LayoutLengthKind.None ||
-                 double.IsFinite(length.Value) && length.Value >= 0): break;
+                 double.IsFinite(length.Value) && (allowNegativeLayoutLength || length.Value >= 0)): break;
             default: throw new InvalidDataException("A compiled value payload does not match its declared type.");
         }
     }
@@ -1557,6 +1568,9 @@ public static class CompiledUiCodec
         {
             if (declaration.DeclarationKind == CompiledStyleDeclarationKind.Typed)
                 WriteValue(stream, strings, registry.Styles[declaration.Key].Kind, declaration.Value);
+            else if (declaration.DeclarationKind == CompiledStyleDeclarationKind.TypedSpacing)
+                WriteValue(stream, strings, CompiledValueKind.LayoutLength, declaration.Value,
+                    LayoutProperties.IsMarginProperty(registry.Styles[declaration.Key].Property));
             else WriteIndex(stream, strings, (string)declaration.Value.Value!);
         }
     }
@@ -1574,14 +1588,22 @@ public static class CompiledUiCodec
                 if (!registry.Styles.TryGetValue(key, out var definition)) throw new InvalidDataException($"Unknown style property '{key}'.");
                 value = ReadValue(stream, strings, definition.Kind);
             }
+            else if (kind == CompiledStyleDeclarationKind.TypedSpacing)
+            {
+                if (!registry.Styles.TryGetValue(key, out var definition) || definition.Property is not StyleProperty<double> property ||
+                    !LayoutProperties.IsSpacingProperty(property))
+                    throw new InvalidDataException($"Unknown compiled spacing property '{key}'.");
+                value = ReadValue(stream, strings, CompiledValueKind.LayoutLength, LayoutProperties.IsMarginProperty(property));
+            }
             else value = CompiledValue.From(GetString(strings, ReadIndex(stream)));
         }
         return new(key, keyword, value, important, kind);
     }
 
-    private static void WriteValue(Stream stream, StringTable strings, CompiledValueKind kind, CompiledValue value)
+    private static void WriteValue(Stream stream, StringTable strings, CompiledValueKind kind, CompiledValue value,
+        bool allowNegativeLayoutLength = false)
     {
-        ValidateValue(value, kind);
+        ValidateValue(value, kind, allowNegativeLayoutLength);
         switch (kind)
         {
             case CompiledValueKind.String: WriteIndex(stream, strings, (string)value.Value!); break;
@@ -1614,7 +1636,8 @@ public static class CompiledUiCodec
         }
     }
 
-    private static CompiledValue ReadValue(Stream stream, string[] strings, CompiledValueKind kind) => kind switch
+    private static CompiledValue ReadValue(Stream stream, string[] strings, CompiledValueKind kind,
+        bool allowNegativeLayoutLength = false) => kind switch
     {
         CompiledValueKind.String => CompiledValue.From(GetString(strings, ReadIndex(stream))),
         CompiledValueKind.Boolean => ReadByte(stream) switch { 0 => CompiledValue.From(false), 1 => CompiledValue.From(true), _ => throw new InvalidDataException("Invalid Boolean value.") },
@@ -1626,13 +1649,13 @@ public static class CompiledUiCodec
         CompiledValueKind.LayoutLength => ReadByte(stream) switch
         {
             0 => CompiledValue.From(LayoutLength.Auto),
-            1 => ReadNumericLength(stream, percentage: false),
-            2 => ReadNumericLength(stream, percentage: true),
+            1 => ReadNumericLength(stream, percentage: false, allowNegative: allowNegativeLayoutLength),
+            2 => ReadNumericLength(stream, percentage: true, allowNegative: allowNegativeLayoutLength),
             3 => CompiledValue.From(LayoutLength.MinContent),
             4 => CompiledValue.From(LayoutLength.MaxContent),
             5 => CompiledValue.From(LayoutLength.None),
-            6 => ReadNumericLength(stream, percentage: false, em: true),
-            7 => ReadNumericLength(stream, percentage: false, rem: true),
+            6 => ReadNumericLength(stream, percentage: false, em: true, allowNegative: allowNegativeLayoutLength),
+            7 => ReadNumericLength(stream, percentage: false, rem: true, allowNegative: allowNegativeLayoutLength),
             _ => throw new InvalidDataException("Invalid layout length marker.")
         },
         _ => throw new InvalidDataException("Unknown compiled value kind.")
@@ -1650,10 +1673,16 @@ public static class CompiledUiCodec
         catch (ArgumentException error) { throw new InvalidDataException("A compiled decimal payload is invalid.", error); }
     }
 
-    private static CompiledValue ReadNumericLength(Stream stream, bool percentage, bool em = false, bool rem = false)
+    private static CompiledValue ReadNumericLength(Stream stream, bool percentage, bool em = false, bool rem = false,
+        bool allowNegative = false)
     {
         var value = BitConverter.Int64BitsToDouble(ReadInt64(stream));
-        if (!double.IsFinite(value) || value < 0) throw new InvalidDataException("A layout length must be finite and non-negative.");
+        if (!double.IsFinite(value) || !allowNegative && value < 0) throw new InvalidDataException("A layout length must be finite and in range.");
+        if (allowNegative)
+        {
+            if (percentage) throw new InvalidDataException("A spacing length cannot be a percentage.");
+            return CompiledValue.From(LayoutLength.Spacing(em ? LayoutLengthKind.Em : rem ? LayoutLengthKind.Rem : LayoutLengthKind.Pixels, value));
+        }
         return CompiledValue.From(percentage ? LayoutLength.Percentage(value) : em ? LayoutLength.Em(value) : rem ? LayoutLength.Rem(value) : LayoutLength.Pixels(value));
     }
 
