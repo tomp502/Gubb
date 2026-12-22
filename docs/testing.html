@@ -167,6 +167,57 @@ GubbTestInspectionElement updated = updatedSubtree.Single();
 if (updated.CaptionStatus == GubbTestCaptionStatus.Exact)
     Console.WriteLine($"{updated.Caption}: {updated.ClippedBounds}"); // Clicks: 1</code></pre>
 <p>Caption status distinguishes exact text, an empty caption, hidden content, omitted or suppressed text, and text over the host limit. Exact text is bounded. The returned tree is the same read that supplies its element identities and geometry. Object identities and bounds describe the current process and layout; inspect again before making a later decision. Older hosts can still return direct control state without caption metadata, in which case <code>CaptionStatus</code> is null.</p>
+<h2>Read values a control exposes</h2>
+<p>A control can contribute current integer and Boolean values to live inspection. Gubb does not walk the application model or call these getters during an ordinary tree read. A derived control adds the same typed binding descriptor it already uses and any unbound values it chooses to expose:</p>
+<pre><code class="language-csharp">protected override void DescribeInspection(ControlInspection inspection)
+{
+    base.DescribeInspection(inspection);
+    inspection.Add(ScoreProperty); // Current Score from this control instance
+    inspection.Add(nameof(Maximum), Maximum); // An ordinary unbound value
+}
+
+GubbTestControlDetails details = await window.ById("rating").ReadDetailsAsync(token);
+GubbTestInspectionLookup&lt;int&gt; score = details.GetInteger("Score");
+GubbTestInspectionLookup&lt;int&gt; maximum = details.GetInteger("Maximum");
+if (score.Status != GubbTestInspectionLookupStatus.Available || score.Value is not { } currentScore ||
+    maximum.Status != GubbTestInspectionLookupStatus.Available || maximum.Value is not { } currentMaximum)
+    throw new InvalidOperationException("The Rating control did not expose its current range.");</code></pre>
+<p><code>ScoreProperty</code> is a typed <code>UiBindingProperty&lt;RatingControl, int&gt;</code> for that same control. The inspection read uses its current getter; it does not subscribe, write or change the value. An unbound <code>Maximum</code> needs no dummy binding. Call <code>base.DescribeInspection</code> so values offered by the base control remain available.</p>
+<p>The returned <code>Target</code> pins the same control and attachment for later actions. If the control came from <code>InspectAsync</code>, <code>window.Target(element).ReadDetailsAsync(token)</code> reads that exact observed object; a replacement at the same ID is refused. Missing names, unavailable values and the wrong scalar type have different lookup statuses, so integer zero and Boolean false remain available values. A failed contribution fails this detail read without making the ordinary tree walk call it.</p>
+<p>The supplied <code>IndicatorButton</code> contributes its <code>IsOnProperty</code> Boolean from the same override. A consumer reads it with <code>details.GetBoolean("IsOn")</code>; false is still an available value. These values describe current control state, not a saved application record. A Rating control may show a temporary hover preview; only committed <code>Score</code> is returned. The application decides when to save it.</p>
+<h2>Click a named part of a control</h2>
+<p>Use the same control-local rectangles for painting, pointer selection and inspection. An equal-cell Rating divides the complete content width by <code>Maximum</code>. Its draw path and pointer calculation call the same helper; <code>DescribeInspection</code> publishes the full selectable cell rectangles, including padding around the star artwork:</p>
+<pre><code class="language-csharp">private IEnumerable&lt;(string Key, int Score, LogicalBounds Bounds)&gt; StarCells(double width, double height)
+{
+    double cellWidth = width / Maximum;
+    for (int index = 0; index &lt; Maximum; index++)
+        yield return ($"star-{index + 1}", index + 1,
+            new LogicalBounds(index * cellWidth, 0, cellWidth, height));
+}
+
+protected override void DescribeInspection(ControlInspection inspection)
+{
+    base.DescribeInspection(inspection);
+    inspection.Add(ScoreProperty);
+    inspection.Add(nameof(Maximum), Maximum);
+
+    if (inspection.ContentBounds is not { } content)
+        return;
+    foreach (var (key, _, bounds) in StarCells(content.Width, content.Height))
+        inspection.AddRegion(key, bounds);
+}</code></pre>
+<p>Pass each content-local cell rectangle directly to <code>drawing.DrawImage</code>; <code>CustomControlDrawing</code> applies the content-origin translation. The pointer path compares its content-local position against the same cells. <code>ContentBounds</code> is the full control-local logical content box and is null when there is no committed content placement. The rectangles are not cut to the visible fragment or renumbered when clipped.</p>
+<p>After discovery, click through the exact target returned with the detail read:</p>
+<pre><code class="language-csharp">GubbTestControlDetails rating = await window.ById("rating").ReadDetailsAsync(token);
+GubbTestControlDetailRegion star = rating.Regions.Single(region =&gt; region.Name == "star-3");
+if (star.ClippedBounds is not { Width: &gt; 0, Height: &gt; 0 })
+    throw new InvalidOperationException("The third star has no visible hit area.");
+
+await rating.Target.ClickRegionAsync(star.Name, token);
+GubbTestControlDetails changed = await rating.Target.ReadDetailsAsync(token);
+if (changed.GetInteger("Score") is not { Status: GubbTestInspectionLookupStatus.Available, Value: 3 })
+    throw new InvalidOperationException("The Rating did not commit the third star.");</code></pre>
+<p><code>LocalBounds</code> is the full rectangle in control-local logical units; <code>ClippedBounds</code> is its visible intersection in window logical units. The host checks the current control and key, then admits a point strictly inside the visible rectangle. A fully clipped, covered, unavailable or stale region fails without falling back to the control centre. In a focused input case, also click an off-centre star: three of five is the middle and would not prove region targeting.</p>
 <h2>Type into an editable ComboBox</h2>
 <p>Ask the ComboBox for its current editor instead of walking its children or assigning the TextBox an ID. The target pins both objects. Type through the TextBox, then resolve a fresh option from the same ComboBox before committing it:</p>
 <pre><code class="language-csharp">GubbTestComboBox combo = window.ById("combo-box-primary").AsComboBox();

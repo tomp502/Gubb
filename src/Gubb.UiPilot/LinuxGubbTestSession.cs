@@ -377,7 +377,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         TestingWaylandObservation baseline = before.Wayland!;
         var evidence = new GubbTestWaylandInput("unconfirmed", baseline.InputSequence, 0x110,
             ToEvent(motion), []);
-        Update(attempt, step => step with { Phase = "local Linux uinput click", LogicalHitX = hitX, LogicalHitY = hitY });
+        Update(attempt, step => step with { Phase = "local Linux uinput click", LogicalHitX = actualX, LogicalHitY = actualY });
         lock (InputGate)
         {
             VerifyCanSendInput(token);

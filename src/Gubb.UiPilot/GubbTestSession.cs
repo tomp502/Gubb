@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Gubb.Controls;
 using Gubb.UiPilot.Protocol;
 
 namespace Gubb.UiPilot;
@@ -595,6 +596,25 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         return StartActionAsync(new GubbTestStep("click inspected target", id is null ? null : clean(id)),
             (attempt, deadline) => ClickAsync(id, null, null, null, attempt, deadline),
             token, exactTarget: exactTarget);
+    }
+
+    internal Task ClickTargetRegionAsync(GubbTestTarget target, string key, CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        if (key.Length > ControlInspectionLimits.MaximumNameLength || key.IndexOf('\0') >= 0)
+            throw new ArgumentException("The region key is invalid or exceeds the supported length.", nameof(key));
+
+        string? id = exactTarget.Id;
+        return StartActionAsync(new GubbTestStep("click inspected control region", id is null ? null : clean(id))
+            {
+                RequestedRegionKey = clean(key),
+                ElementIdentity = exactTarget.Reference.Identity,
+                ElementAttachment = exactTarget.Reference.Attachment,
+                ElementWindowId = clean(exactTarget.Reference.WindowId)
+            },
+            (attempt, deadline) => ClickAsync(id, null, null, null, attempt, deadline),
+            token, exactTarget: exactTarget, requestedRegionKey: key);
     }
 
     private GubbTestExactTarget ValidateExactTarget(GubbTestTarget target)
@@ -1826,6 +1846,145 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         }, token, anchoredPopupRootIdentity);
     }
 
+    internal Task<GubbTestControlDetails> ReadControlDetailsAsync(string id, CancellationToken token) =>
+        ReadControlDetailsAsync(id, null, token);
+
+    internal Task<GubbTestControlDetails> ReadTargetControlDetailsAsync(GubbTestTarget target,
+        CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        return ReadControlDetailsAsync(exactTarget.Id, exactTarget, token);
+    }
+
+    private Task<GubbTestControlDetails> ReadControlDetailsAsync(string? id, GubbTestExactTarget? exactTarget,
+        CancellationToken token)
+    {
+        if (id is null && exactTarget is null)
+            throw new ArgumentException("Control details require an ID or an inspected target.", nameof(id));
+
+        return StartValueActionAsync(new GubbTestStep("read declared control details", id is null ? null : clean(id)),
+            async (attempt, deadline) =>
+            {
+                Update(attempt, step => step with { Phase = "observe declared control details" });
+                var request = new TestingRequest(id)
+                {
+                    ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+                };
+                while (true)
+                {
+                    TestingObservation observation = exactTarget is null
+                        ? await ObserveAsync(request, attempt, deadline, allowUnsupported: true,
+                            allowAmbiguous: true, allowStale: true, allowClosed: true,
+                            recordText: false).ConfigureAwait(false)
+                        : await ObserveTargetAsync(request, attempt, deadline, allowUnsupported: true,
+                            allowAmbiguous: true, allowStale: true, allowClosed: true,
+                            recordText: false).ConfigureAwait(false);
+                    if (observation.ControlInspectionProtocol != TestingProtocol.ControlInspectionProtocolName)
+                        throw new NotSupportedException("The application host does not support declared control inspection.");
+                    if (observation.Status == "not-ready")
+                    {
+                        if (observation.Element is not null || observation.ControlInspection is not null)
+                            throw new InvalidDataException("The host returned control details with a not-ready status.");
+                        Update(attempt, step => step with { Phase = "wait for declared control details" });
+                        await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                        continue;
+                    }
+                    return ProjectControlDetails(observation, id, exactTarget);
+                }
+            }, token, exactTarget: exactTarget);
+    }
+
+    private GubbTestControlDetails ProjectControlDetails(TestingObservation observation, string? requestedId,
+        GubbTestExactTarget? requestedTarget)
+    {
+        if (observation.Status == "closed")
+            throw new InvalidOperationException("The application window is closed; control details are unavailable.");
+        if (observation.ControlInspectionProtocol != TestingProtocol.ControlInspectionProtocolName)
+            throw new NotSupportedException("The application host does not support declared control inspection.");
+        if (observation.Status != "ok" || observation.Window is not { } window ||
+            observation.Element is not { } element || observation.ControlInspection is not { } details)
+            throw new InvalidOperationException(CleanControlStateDetail(observation.Detail) ??
+                $"Control detail observation returned '{clean(observation.Status)}'.");
+        if (element.Text is not null || element.TextSupported)
+            throw new InvalidDataException("The host returned text with declared control details.");
+        if (requestedId is not null && element.Id != requestedId)
+            throw new InvalidDataException("The host returned details for a different control ID.");
+        if (observation.ExactTargetProtocol != TestingProtocol.ExactTargetProtocolName ||
+            observation.ExactTarget is not { } reference || reference.WindowId != window.Id)
+            throw new InvalidDataException("The host returned details without a valid exact control reference.");
+        bool invalidIdentity = reference.RootIdentity <= 0 || reference.RootAttachment <= 0 ||
+            reference.Identity <= 0 || reference.Attachment <= 0 ||
+            reference.ParentIdentity is <= 0 || reference.NearestInstanceIdentity is <= 0;
+        if (invalidIdentity)
+            throw new InvalidDataException("The host returned details with invalid control identity values.");
+        if (requestedTarget is null)
+        {
+            if (reference.Scope != TestingProtocol.LiveInspectionWindowScopeName ||
+                reference.Marker is not null || reference.ComboBoxOwner is not null)
+                throw new InvalidDataException("The host returned an invalid reference for an exact-ID control read.");
+        }
+        else if (requestedTarget.Reference != reference)
+        {
+            throw new InvalidOperationException("The inspected control changed before its details were read.");
+        }
+        if (details.Status == "failed")
+            throw new InvalidOperationException(CleanControlStateDetail(details.Detail) ??
+                "The control could not provide its declared details.");
+        if (details.Status != "ok" || details.Values is null)
+            throw new InvalidDataException("The host returned an invalid declared control details result.");
+        if (details.Values.Count > ControlInspectionLimits.MaximumValues)
+            throw new InvalidDataException("The host returned too many declared control values.");
+        if (details.Regions is null || details.Regions.Count > ControlInspectionLimits.MaximumRegions)
+            throw new InvalidDataException("The host returned too many or missing declared control regions.");
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var values = new GubbTestControlDetailValue[details.Values.Count];
+        for (int index = 0; index < details.Values.Count; index++)
+        {
+            TestingControlInspectionValue? value = details.Values[index];
+            if (value is null || string.IsNullOrEmpty(value.Name) || value.Name.IndexOf('\0') >= 0 ||
+                value.Name.Length > ControlInspectionLimits.MaximumNameLength || !names.Add(value.Name))
+                throw new InvalidDataException("The host returned an invalid or duplicate declared control value name.");
+            if (value.Kind is not ("integer" or "boolean"))
+                throw new InvalidDataException("The host returned an unknown declared control value type.");
+
+            GubbTestInspectionValueStatus status = value.Status switch
+            {
+                "ok" => GubbTestInspectionValueStatus.Available,
+                "unavailable" => GubbTestInspectionValueStatus.Unavailable,
+                _ => throw new InvalidDataException("The host returned an unknown declared control value status.")
+            };
+            bool hasInteger = value.IntegerValue.HasValue;
+            bool hasBoolean = value.BooleanValue.HasValue;
+            if (status == GubbTestInspectionValueStatus.Unavailable && (hasInteger || hasBoolean) ||
+                status == GubbTestInspectionValueStatus.Available &&
+                (value.Kind == "integer" ? !hasInteger || hasBoolean : !hasBoolean || hasInteger))
+                throw new InvalidDataException("The host returned a declared control value inconsistent with its type and status.");
+            values[index] = new GubbTestControlDetailValue(value.Name, value.Kind, status,
+                value.IntegerValue, value.BooleanValue);
+        }
+
+        var regionNames = new HashSet<string>(StringComparer.Ordinal);
+        var regions = new GubbTestControlDetailRegion[details.Regions.Count];
+        for (int index = 0; index < details.Regions.Count; index++)
+        {
+            TestingControlInspectionRegion? region = details.Regions[index];
+            if (region is null || string.IsNullOrEmpty(region.Name) || region.Name.IndexOf('\0') >= 0 ||
+                region.Name.Length > ControlInspectionLimits.MaximumNameLength || !regionNames.Add(region.Name))
+                throw new InvalidDataException("The host returned an invalid or duplicate control region key.");
+            GubbTestBounds localBounds = ValidateBounds(region.LocalBounds, "local control region bounds") ??
+                throw new InvalidDataException("The host omitted local control region bounds.");
+            GubbTestBounds? clippedBounds = ValidateBounds(region.ClippedBounds, "clipped control region bounds");
+            regions[index] = new GubbTestControlDetailRegion(region.Name, localBounds, clippedBounds);
+        }
+
+        var exact = new GubbTestExactTarget(this, element.Id, reference);
+        return new GubbTestControlDetails(new GubbTestTarget(exact), Array.AsReadOnly(values))
+        {
+            Regions = Array.AsReadOnly(regions)
+        };
+    }
+
     internal Task<(GubbTestControlState State, string? Detail)> ReadControlStateWithDetailAsync(
         string id, CancellationToken token)
     {
@@ -2887,7 +3046,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     private Task StartActionAsync(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task> action,
-        CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null)
+        CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null,
+        string? requestedRegionKey = null)
     {
         lock (InputGate)
         {
@@ -2895,7 +3055,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (UserCloseRequested) throw new InvalidOperationException("The in-script normal close is terminal; no further tester action is allowed.");
             if (_active is { IsCompleted: false }) throw new InvalidOperationException("Await each Gubb.UiPilot action before starting the next.");
             _actionFailure?.Throw();
-            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity, exactTarget?.Reference);
+            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity, exactTarget?.Reference,
+                requestedRegionKey);
             _steps.Add(attempt);
             return _active = PerformActionAsync(attempt, action, token);
         }
@@ -3040,7 +3201,12 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 ? await ObserveAsync(request, attempt, token, allowStale: allowStale,
                     dialogToken: dialogToken).ConfigureAwait(false)
                 : await ObserveTargetAsync(request, attempt, token, allowStale: allowStale,
-                    allowAmbiguous: true, dialogToken: dialogToken).ConfigureAwait(false);
+                    allowUnsupported: attempt.RequestedRegionKey is not null,
+                    allowAmbiguous: true, allowBlocked: attempt.RequestedRegionKey is not null,
+                    allowUnavailable: attempt.RequestedRegionKey is not null,
+                    dialogToken: dialogToken).ConfigureAwait(false);
+            if (attempt.RequestedRegionKey is { } requestedRegionKey)
+                ThrowIfRegionResolutionRefused(found, requestedRegionKey);
             if (attempt.ExactTarget is not null && found.Status is ("stale" or "missing" or "ambiguous"))
                 throw new InvalidOperationException(CleanControlStateDetail(found.Detail) ??
                     "The inspected target changed or is ambiguous; no native input was sent.");
@@ -3094,6 +3260,28 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }
         return found;
+    }
+
+    private void ThrowIfRegionResolutionRefused(TestingObservation observation, string key)
+    {
+        string? detail = CleanControlStateDetail(observation.Detail);
+        switch (observation.Status)
+        {
+            case "missing":
+            case "ambiguous":
+            case "stale":
+                throw new InvalidOperationException(detail ??
+                    $"Control region '{clean(key)}' is {observation.Status}; no native input was sent.");
+            case "unavailable":
+                throw new InvalidOperationException(detail ??
+                    $"Control region '{clean(key)}' is not currently available; no native input was sent.");
+            case "unsupported":
+                throw new NotSupportedException(detail ??
+                    $"The selected control does not support region '{clean(key)}'.");
+            case "blocked":
+                throw new InvalidOperationException(detail ??
+                    $"Control region '{clean(key)}' is blocked; no native input was sent.");
+        }
     }
 
     private const int MaximumDataGridStaleDetailLength = 512;
@@ -3192,7 +3380,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         CancellationToken token, bool allowUnsupported = false, bool recordText = true,
         bool allowAmbiguous = false, bool allowOverflow = false, bool allowStale = false, string? dialogToken = null,
         bool allowBlocked = false, bool allowClosed = false, int? maximumErrorDetailLength = null,
-        bool allowVerifiedRetiredDialog = false, bool allowVerifiedRetiredPopup = false)
+        bool allowVerifiedRetiredDialog = false, bool allowVerifiedRetiredPopup = false,
+        bool allowUnavailable = false)
     {
         if (request.DialogPart is not null && dialogToken is null && request.DialogPart != "PromptAction" ||
             request.DialogPart == "PromptAction" && dialogToken is not null ||
@@ -3269,6 +3458,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             allowUnsupported && observation.Status == "unsupported" ||
             allowAmbiguous && observation.Status == "ambiguous" || allowOverflow && observation.Status == "overflow" ||
             allowStale && observation.Status == "stale" || allowBlocked && observation.Status == "blocked" ||
+            allowUnavailable && observation.Status == "unavailable" ||
             allowClosed && observation.Status == "closed" || allowVerifiedRetiredDialog && observation.Status == "retired")
             return observation;
         if (observation.Status == "retired-popup" && allowVerifiedRetiredPopup)
@@ -3286,28 +3476,42 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         bool allowAmbiguous = false, bool allowOverflow = false, bool allowStale = false,
         string? dialogToken = null, bool allowBlocked = false, bool allowClosed = false,
         int? maximumErrorDetailLength = null, bool allowVerifiedRetiredDialog = false,
-        bool allowVerifiedRetiredPopup = false, bool allowComboBoxEditorKeyboard = false)
+        bool allowVerifiedRetiredPopup = false, bool allowComboBoxEditorKeyboard = false,
+        bool allowUnavailable = false)
     {
+        if (attempt.RequestedRegionKey is not null && attempt.ExactTarget is null)
+            throw new InvalidOperationException("A region request requires an exact inspected control target.");
         if (attempt.ExactTarget is not { } exactTarget)
             return await ObserveAsync(request, attempt, token, allowUnsupported, recordText, allowAmbiguous,
                 allowOverflow, allowStale, dialogToken, allowBlocked, allowClosed, maximumErrorDetailLength,
-                allowVerifiedRetiredDialog, allowVerifiedRetiredPopup).ConfigureAwait(false);
+                allowVerifiedRetiredDialog, allowVerifiedRetiredPopup, allowUnavailable).ConfigureAwait(false);
 
         bool isComboBoxEditor = exactTarget.ComboBoxOwner is not null;
         TestingRequest exactRequest = request with
         {
             ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
             ExactTarget = exactTarget,
-            ComboBoxEditorProtocol = isComboBoxEditor ? TestingProtocol.ComboBoxEditorProtocolName : null
+            ComboBoxEditorProtocol = isComboBoxEditor ? TestingProtocol.ComboBoxEditorProtocolName : null,
+            ControlInspectionProtocol = attempt.RequestedRegionKey is null
+                ? request.ControlInspectionProtocol : TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = attempt.RequestedRegionKey
         };
         TestingObservation observation = await ObserveAsync(exactRequest, attempt, token, allowUnsupported,
             recordText, allowAmbiguous, allowOverflow, allowStale, dialogToken,
             allowBlocked || isComboBoxEditor && allowComboBoxEditorKeyboard, allowClosed,
-            maximumErrorDetailLength, allowVerifiedRetiredDialog, allowVerifiedRetiredPopup).ConfigureAwait(false);
+            maximumErrorDetailLength, allowVerifiedRetiredDialog, allowVerifiedRetiredPopup, allowUnavailable).ConfigureAwait(false);
         if (observation.ExactTargetProtocol != TestingProtocol.ExactTargetProtocolName)
             throw new NotSupportedException("The application host does not support exact inspected targets.");
         if ((observation.Status is "ok" or "blocked") && observation.ExactTarget != exactTarget)
             throw new InvalidDataException("The host did not echo the exact inspected target and marker.");
+        if (attempt.RequestedRegionKey is { } requestedRegionKey)
+        {
+            if (observation.ControlInspectionProtocol != TestingProtocol.ControlInspectionProtocolName)
+                throw new NotSupportedException("The application host does not support named control regions.");
+            if (!string.Equals(observation.ControlInspectionRegionKey, requestedRegionKey, StringComparison.Ordinal))
+                throw new InvalidDataException("The host did not echo the requested control region key.");
+            ValidateRegionClickObservation(observation, requestedRegionKey);
+        }
         if (isComboBoxEditor)
         {
             if (observation.ComboBoxEditorProtocol != TestingProtocol.ComboBoxEditorProtocolName)
@@ -3322,6 +3526,28 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 throw new InvalidOperationException("An active input owner or overlay blocked the ComboBox editor action.");
         }
         return observation;
+    }
+
+    private void ValidateRegionClickObservation(TestingObservation observation, string requestedKey)
+    {
+        if (observation.Status != "ok") return;
+        if (observation.ControlInspection is not { Status: "ok", Regions: { Count: 1 } } details)
+            throw new InvalidDataException("The host did not resolve exactly the requested control region.");
+        TestingControlInspectionRegion region = details.Regions[0];
+        if (region is null || region.Name != requestedKey)
+            throw new InvalidDataException("The host did not resolve exactly the requested control region.");
+
+        _ = ValidateBounds(region.LocalBounds, "local control region bounds") ??
+            throw new InvalidDataException("The host omitted local control region bounds.");
+        GubbTestBounds? visibleBounds = ValidateBounds(region.ClippedBounds, "visible control region bounds");
+        if (visibleBounds is not { Width: > 0, Height: > 0 } clip)
+            throw new InvalidOperationException($"Control region '{clean(requestedKey)}' has no visible area for input.");
+        if (observation.Element is not { HitX: double x, HitY: double y } ||
+            !double.IsFinite(x) || !double.IsFinite(y))
+            throw new InvalidDataException("The host did not admit a point for the requested control region.");
+        if (x <= clip.Left || x >= clip.Left + clip.Width ||
+            y <= clip.Top || y >= clip.Top + clip.Height)
+            throw new InvalidDataException("The admitted pointer point is outside the requested visible control region.");
     }
 
     private static void ValidateAnchoredPopupScope(TestingRequest request, TestingObservation observation)
@@ -3434,12 +3660,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected string? CleanNullable(string? text) => text is null ? null : clean(text);
 
     protected sealed class ActionAttempt(GubbTestStep step, long? anchoredPopupRootIdentity = null,
-        TestingExactTargetReference? exactTarget = null)
+        TestingExactTargetReference? exactTarget = null, string? requestedRegionKey = null)
     {
         internal GubbTestStep Step { get; set; } = step;
         internal string? LastObservationDetail { get; set; }
         internal long? AnchoredPopupRootIdentity { get; } = anchoredPopupRootIdentity;
         internal TestingExactTargetReference? ExactTarget { get; } = exactTarget;
+        internal string? RequestedRegionKey { get; } = requestedRegionKey;
     }
 }
 

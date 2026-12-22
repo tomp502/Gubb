@@ -188,6 +188,251 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Control_inspection_returns_the_current_element_and_reads_only_on_request()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var probe = new InspectableButton { Id = "inspectable" };
+        probe.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        probe.LocalStyle.Set(LayoutProperties.MarginLeft, 260d);
+        fixture.MainTarget.AddChild(probe);
+        fixture.Window.Paint();
+
+        TestingObservation ordinary = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("inspectable"), CancellationToken.None);
+        Assert.That(ordinary.Status, Is.EqualTo("ok"));
+        Assert.That(probe.ReadCount, Is.Zero);
+
+        TestingObservation observed = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("inspectable")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        Assert.That(observed.Status, Is.EqualTo("ok"));
+        Assert.That(observed.Window?.Id, Is.EqualTo("test-window"));
+        Assert.That(observed.Element?.Id, Is.EqualTo("inspectable"));
+        Assert.That(observed.ExactTarget?.WindowId, Is.EqualTo("test-window"));
+        Assert.That(observed.ControlInspection?.Status, Is.EqualTo("ok"));
+        Assert.That(probe.ReadCount, Is.EqualTo(1));
+
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(observed);
+        Assert.That(json.Length, Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+        TestingObservation roundTrip = JsonSerializer.Deserialize<TestingObservation>(json)!;
+        Assert.That(roundTrip.Element?.Left, Is.GreaterThan(0));
+        Assert.That(roundTrip.Element?.Width, Is.EqualTo(60).Within(0.001));
+        Assert.That(roundTrip.ControlInspection?.Values.Single().Name, Is.EqualTo("value"));
+    }
+
+    [Test]
+    public void Control_inspection_rejects_mixed_modes_and_reports_callback_detachment()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var probe = new InspectableButton { Id = "inspectable" };
+        probe.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        fixture.MainTarget.AddChild(probe);
+        fixture.Window.Paint();
+
+        TestingObservation invalid = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("inspectable")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+                X = 1
+            }, CancellationToken.None);
+        Assert.That(invalid.Status, Is.EqualTo("invalid"));
+
+        probe.DetachDuringInspection = true;
+        TestingObservation stale = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("inspectable")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        Assert.That(stale.Status, Is.EqualTo("stale"));
+        Assert.That(stale.Window?.Id, Is.EqualTo("test-window"));
+        Assert.That(stale.Element?.Id, Is.EqualTo("inspectable"));
+        Assert.That(stale.ExactTarget, Is.Not.Null);
+    }
+
+    [Test]
+    public void Control_inspection_region_reports_clipping_and_admits_only_a_live_interior_hit()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var probe = new InspectableButton { Id = "inspectable" };
+        probe.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        probe.LocalStyle.Set(LayoutProperties.MarginLeft, 255d);
+        probe.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        probe.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+        fixture.MainTarget.AddChild(probe);
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        fixture.Window.Paint();
+
+        TestingObservation ordinary = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("inspectable")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        TestingExactTargetReference pin = ordinary.ExactTarget!;
+        TestingControlInspectionRegion described = ordinary.ControlInspection!.Regions.Single(region => region.Name == "value-hit");
+        Assert.That(described.LocalBounds.Left, Is.EqualTo(60));
+        Assert.That(described.LocalBounds.Width, Is.EqualTo(30));
+        Assert.That(described.ClippedBounds, Is.Not.Null);
+        Assert.That(described.ClippedBounds!.Left, Is.EqualTo(316).Within(0.001));
+        Assert.That(described.ClippedBounds.Width, Is.EqualTo(4).Within(0.001));
+
+        TestingObservation admitted = fixture.Window.ObserveForTesting("test-window",
+            RegionRequest(pin, "value-hit", 318, 20), CancellationToken.None);
+        Assert.That(admitted.Status, Is.EqualTo("ok"));
+        Assert.That(admitted.ControlInspectionRegionKey, Is.EqualTo("value-hit"));
+        Assert.That(admitted.Element?.HitX, Is.EqualTo(318));
+        Assert.That(admitted.ControlInspection!.Values, Is.Empty);
+        Assert.That(admitted.ControlInspection.Regions.Single().ClippedBounds?.Width, Is.EqualTo(4).Within(0.001));
+
+        TestingObservation leadingEdge = fixture.Window.ObserveForTesting("test-window",
+            RegionRequest(pin, "value-hit", 316, 20), CancellationToken.None);
+        Assert.That(leadingEdge.Status, Is.EqualTo("unavailable"));
+        Assert.That(leadingEdge.Element?.HitX, Is.Null);
+
+        probe.IsEnabled = false;
+        fixture.Window.Paint();
+        TestingObservation disabled = fixture.Window.ObserveForTesting("test-window",
+            RegionRequest(pin, "value-hit", 317.5, 20), CancellationToken.None);
+        Assert.That(disabled.Status, Is.EqualTo("unavailable"));
+        Assert.That(disabled.ControlInspectionRegionKey, Is.EqualTo("value-hit"));
+
+        static TestingRequest RegionRequest(TestingExactTargetReference reference, string key, double x, double y) => new(null, x, y)
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference,
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = key
+        };
+    }
+
+    [Test]
+    public void Control_inspection_region_distinguishes_missing_duplicate_and_stale_targets()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var probe = new InspectableButton { Id = "inspectable" };
+        probe.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        probe.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        probe.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        fixture.MainTarget.AddChild(probe);
+        fixture.Window.Paint();
+
+        TestingObservation observed = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest("inspectable")
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        TestingExactTargetReference pin = observed.ExactTarget!;
+
+        TestingObservation missing = fixture.Window.ObserveForTesting("test-window",
+            RegionRequest(pin, "missing", null, null), CancellationToken.None);
+        Assert.That(missing.Status, Is.EqualTo("missing"));
+        Assert.That(missing.ExactTarget, Is.EqualTo(pin));
+
+        probe.DuplicateRegionDeclaration = true;
+        TestingObservation duplicate = fixture.Window.ObserveForTesting("test-window",
+            RegionRequest(pin, "value-hit", null, null), CancellationToken.None);
+        Assert.That(duplicate.Status, Is.EqualTo("ambiguous"));
+        Assert.That(duplicate.ControlInspectionRegionKey, Is.EqualTo("value-hit"));
+        Assert.That(duplicate.ExactTarget, Is.EqualTo(pin));
+
+        probe.DuplicateRegionDeclaration = false;
+        probe.DetachDuringInspection = true;
+        TestingObservation stale = fixture.Window.ObserveForTesting("test-window",
+            RegionRequest(pin, "value-hit", null, null), CancellationToken.None);
+        Assert.That(stale.Status, Is.EqualTo("stale"));
+        Assert.That(stale.ControlInspectionRegionKey, Is.EqualTo("value-hit"));
+        Assert.That(stale.ExactTarget, Is.EqualTo(pin));
+
+        static TestingRequest RegionRequest(TestingExactTargetReference reference, string key, double? x, double? y) => new(null, x, y)
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference,
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = key
+        };
+    }
+
+    [Test]
+    public void Rating_region_uses_resized_equal_cell_and_ordinary_pointer_activation()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        var scope = new UiInstance { Id = "rating-scope" };
+        scope.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        scope.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var rating = new RegionRating { Id = "rating" };
+        rating.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        rating.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        scope.AddChild(rating);
+        fixture.MainTarget.AddChild(scope);
+        fixture.Window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        fixture.Window.Paint();
+
+        TestingObservation tree = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionSubtreeScopeName,
+                TargetId: "rating-scope")
+        }, CancellationToken.None);
+        TestingLiveInspectionPage page = tree.LiveInspection!;
+        TestingLiveInspectionElement row = page.Elements.Single(element => element.Id == "rating");
+        TestingExactTargetReference pin = new("test-window", page.Scope, page.RootIdentity, page.RootAttachment,
+            row.Identity, row.Attachment, row.ParentIdentity, row.NearestInstanceIdentity);
+
+        TestingObservation initial = fixture.Window.ObserveForTesting("test-window",
+            new TestingRequest
+            {
+                ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+                ExactTarget = pin,
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+            }, CancellationToken.None);
+        TestingControlInspectionRegion initialFourth = initial.ControlInspection!.Regions.Single(region => region.Name == "star-4");
+        Assert.That(initialFourth.LocalBounds.Left, Is.EqualTo(192).Within(0.001));
+        Assert.That(initialFourth.LocalBounds.Width, Is.EqualTo(64).Within(0.001));
+
+        WindowGeometry resized = new(new LogicalBounds(0, 0, 200, 240), 1.25);
+        fixture.Native.SetGeometry(resized);
+        fixture.Window.OnGeometryChanged();
+        fixture.Window.Paint();
+
+        TestingRequest fourthStar = new(null, 150, 16)
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = pin,
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = "star-4"
+        };
+        TestingObservation edge = fixture.Window.ObserveForTesting("test-window",
+            fourthStar with { X = 120 }, CancellationToken.None);
+        Assert.That(edge.Status, Is.EqualTo("unavailable"));
+
+        TestingObservation selected = fixture.Window.ObserveForTesting("test-window", fourthStar,
+            CancellationToken.None);
+        Assert.That(selected.Status, Is.EqualTo("ok"));
+        Assert.That(selected.Element?.HitX, Is.EqualTo(150));
+        Assert.That(selected.ControlInspection!.Regions.Single().LocalBounds.Left, Is.EqualTo(120).Within(0.001));
+
+        double admittedX = selected.Element!.HitX!.Value;
+        double admittedY = selected.Element.HitY!.Value;
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(admittedX, admittedY,
+            new MenuPointerButton(MenuPointerButtonKind.Left)), Is.False);
+        fixture.Window.HandleInput(coordinator =>
+        {
+            Assert.That(coordinator.PointerPressed(admittedX, admittedY), Is.True);
+            coordinator.PointerReleased(admittedX, admittedY);
+        });
+        Assert.That(rating.Score, Is.EqualTo(4), "The admitted off-centre point must commit the requested cell through ordinary custom-control input.");
+    }
+
+    [Test]
     public void Live_inspection_pages_by_escaped_utf8_and_rejects_a_removed_continuation()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
@@ -6954,6 +7199,76 @@ public sealed class StatusBarTransitionClockTests
             => drew();
         public UiRetirementResult Retire() => new(UiRetirementState.Retired);
         public void Dispose() { }
+    }
+
+    private sealed class InspectableButton : Button
+    {
+        internal int ReadCount { get; private set; }
+        internal bool DetachDuringInspection { get; set; }
+
+        internal InspectableButton() : base("Inspect") { }
+
+        protected override void DescribeInspection(ControlInspection inspection)
+        {
+            base.DescribeInspection(inspection);
+            ReadCount++;
+            inspection.Add("value", ReadCount);
+            inspection.AddRegion("value-hit", new LogicalBounds(60, 10, 30, 20));
+            if (DuplicateRegionDeclaration)
+                inspection.AddRegion("value-hit", new LogicalBounds(60, 10, 30, 20));
+            if (DetachDuringInspection && Parent is { } parent)
+                parent.RemoveChild(this);
+        }
+
+        internal bool DuplicateRegionDeclaration { get; set; }
+    }
+
+    private sealed class RegionRating : CustomControl
+    {
+        internal int Score { get; private set; }
+        internal int Maximum { get; } = 5;
+
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+            new(0, 0, 32);
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            foreach (var (_, _, cell) in StarCells(input.ContentBounds.Width, input.ContentBounds.Height))
+                drawing.FillRectangle(cell, input.Styles.Color);
+        }
+
+        protected override void OnPointerActivated(CustomControlPointerPosition position)
+        {
+            Score = ValueAt(position.X, position.ContentWidth, position.ContentHeight);
+            InvalidatePaint();
+            base.OnPointerActivated(position);
+        }
+
+        protected override void DescribeInspection(ControlInspection inspection)
+        {
+            base.DescribeInspection(inspection);
+            inspection.Add("Score", Score);
+            if (inspection.ContentBounds is not { Width: > 0, Height: > 0 } content) return;
+
+            foreach (var (_, name, cell) in StarCells(content.Width, content.Height))
+                inspection.AddRegion(name, cell);
+        }
+
+        private IEnumerable<(int Value, string Name, LogicalBounds Bounds)> StarCells(double width, double height)
+        {
+            double cellWidth = width / Maximum;
+            for (int index = 0; index < Maximum; index++)
+                yield return (index + 1, $"star-{index + 1}", new LogicalBounds(index * cellWidth, 0,
+                    index == Maximum - 1 ? width - index * cellWidth : cellWidth, height));
+        }
+
+        private int ValueAt(double x, double width, double height)
+        {
+            foreach (var (value, _, bounds) in StarCells(width, height))
+                if (bounds.Contains(x, height / 2))
+                    return value;
+            return 0;
+        }
     }
 
     private sealed class GeometryChangingControl(Action onCapture) : Control

@@ -998,6 +998,14 @@ public sealed partial class GubbTestElement
     public Task<GubbTestControlState> ReadStateAsync(CancellationToken cancellationToken = default) =>
         _session.ReadControlStateAsync(_id, _dialogToken, _anchoredPopupRootIdentity, cancellationToken);
 
+    /// <summary>Reads the scalar values that this control explicitly exposes to live inspection.</summary>
+    /// <remarks>This is a separate, on-demand read. It does not expose application models or invoke values that the control has not declared.</remarks>
+    public Task<GubbTestControlDetails> ReadDetailsAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureOrdinaryElement();
+        return _session.ReadControlDetailsAsync(_id, cancellationToken);
+    }
+
     /// <summary>Reads committed pane geometry, exact divider identity and current capture for this SplitContainer.</summary>
     public async Task<GubbTestSplitContainerState> ReadSplitContainerStateAsync(CancellationToken cancellationToken = default)
     {
@@ -1761,6 +1769,13 @@ public sealed class GubbTestTarget
     public Task ClickAsync(CancellationToken cancellationToken = default) =>
         Session.ClickTargetAsync(this, cancellationToken);
 
+    /// <summary>Clicks a named visible rectangle exposed by this exact control.</summary>
+    /// <param name="key">The case-sensitive region key returned in its control details.</param>
+    /// <param name="cancellationToken">Cancels the bounded action.</param>
+    /// <remarks>The host resolves the current rectangle and admits a point inside its visible clipped area. It does not fall back to the centre of the control.</remarks>
+    public Task ClickRegionAsync(string key, CancellationToken cancellationToken = default) =>
+        Session.ClickTargetRegionAsync(this, key, cancellationToken);
+
     /// <summary>Waits for the current target to own keyboard focus.</summary>
     public Task ExpectFocusedAsync(CancellationToken cancellationToken = default) =>
         Session.ExpectTargetFocusedAsync(this, cancellationToken);
@@ -1769,10 +1784,87 @@ public sealed class GubbTestTarget
     public Task<GubbTestTextState> ReadTextStateAsync(CancellationToken cancellationToken = default) =>
         Session.ReadTargetTextStateAsync(this, cancellationToken);
 
+    /// <summary>Reads scalar values exposed by the exact inspected control.</summary>
+    /// <remarks>The host rechecks the same control identity and attachment. A replacement at the same ID is not read.</remarks>
+    public Task<GubbTestControlDetails> ReadDetailsAsync(CancellationToken cancellationToken = default) =>
+        Session.ReadTargetControlDetailsAsync(this, cancellationToken);
+
     /// <summary>Types printable text into the exact focused target.</summary>
     public Task TypeTextAsync(string text, CancellationToken cancellationToken = default) =>
         Session.TypeTargetTextAsync(this, text, cancellationToken);
 }
+
+/// <summary>Current scalar values explicitly exposed by one control.</summary>
+/// <param name="Target">The exact control reference returned with the values.</param>
+/// <param name="Values">The declared scalar values in the order supplied by the control.</param>
+public sealed record GubbTestControlDetails(GubbTestTarget Target,
+    IReadOnlyList<GubbTestControlDetailValue> Values)
+{
+    /// <summary>Named full local rectangles and their current visible window intersections.</summary>
+    public IReadOnlyList<GubbTestControlDetailRegion> Regions { get; init; } = Array.Empty<GubbTestControlDetailRegion>();
+
+    /// <summary>Looks up an integer by its declared name without confusing a missing value with zero.</summary>
+    public GubbTestInspectionLookup<int> GetInteger(string name) => Lookup<int>(name, "integer",
+        static value => value.IntegerValue);
+
+    /// <summary>Looks up a Boolean by its declared name without confusing a missing value with false.</summary>
+    public GubbTestInspectionLookup<bool> GetBoolean(string name) => Lookup<bool>(name, "boolean",
+        static value => value.BooleanValue);
+
+    private GubbTestInspectionLookup<T> Lookup<T>(string name, string kind, Func<GubbTestControlDetailValue, T?> select)
+        where T : struct
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(Values);
+        GubbTestControlDetailValue? value = Values.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.Ordinal));
+        if (value is null) return new(GubbTestInspectionLookupStatus.Missing);
+        if (value.Kind != kind) return new(GubbTestInspectionLookupStatus.WrongType);
+        if (value.Status == GubbTestInspectionValueStatus.Unavailable)
+            return new(GubbTestInspectionLookupStatus.Unavailable);
+        return select(value) is { } result
+            ? new(GubbTestInspectionLookupStatus.Available, result)
+            : throw new InvalidDataException("The inspected scalar value is missing its typed value.");
+    }
+}
+
+/// <summary>A named local rectangle declared by the control and its current visible intersection.</summary>
+/// <param name="Name">The case-sensitive region key.</param>
+/// <param name="LocalBounds">The complete rectangle in the control's local logical coordinates.</param>
+/// <param name="ClippedBounds">The rectangle intersected with the current visible bounds and window viewport, or null when the control has no committed placement.</param>
+public sealed record GubbTestControlDetailRegion(string Name, GubbTestBounds LocalBounds,
+    GubbTestBounds? ClippedBounds);
+
+/// <summary>A declared scalar value returned for one control.</summary>
+public sealed record GubbTestControlDetailValue(string Name, string Kind,
+    GubbTestInspectionValueStatus Status, int? IntegerValue = null, bool? BooleanValue = null);
+
+/// <summary>Whether a scalar lookup found a value of the requested type.</summary>
+public enum GubbTestInspectionLookupStatus
+{
+    /// <summary>The declared value is available.</summary>
+    Available,
+    /// <summary>The control did not declare this name.</summary>
+    Missing,
+    /// <summary>The control declared the name but could not supply its current value.</summary>
+    Unavailable,
+    /// <summary>The name is declared with another scalar type.</summary>
+    WrongType
+}
+
+/// <summary>The current availability of a declared scalar value.</summary>
+public enum GubbTestInspectionValueStatus
+{
+    /// <summary>The typed value is available.</summary>
+    Available,
+    /// <summary>The target does not currently supply this value.</summary>
+    Unavailable
+}
+
+/// <summary>The result of a typed scalar lookup.</summary>
+/// <typeparam name="T">The requested scalar type.</typeparam>
+public readonly record struct GubbTestInspectionLookup<T>(GubbTestInspectionLookupStatus Status, T? Value = null)
+    where T : struct;
 
 internal sealed record GubbTestExactTarget(GubbTestSession Session, string? Id,
     TestingExactTargetReference Reference)
@@ -2150,6 +2242,9 @@ public sealed record GubbTestStep(string Action, string? Locator)
     public string? Status { get; init; }
     /// <summary>Sanitised action failure detail when one occurred.</summary>
     public string? Error { get; init; }
+    /// <summary>The named hit region requested by this action, when applicable.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequestedRegionKey { get; init; }
     /// <summary>Exact text expected by an assertion, when applicable.</summary>
     public string? ExpectedText { get; init; }
     /// <summary>Last text or host detail observed by the action.</summary>

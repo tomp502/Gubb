@@ -50,6 +50,26 @@ public abstract class Control : UiElement
     internal virtual StyleDeclaration<double> FrameworkFontSizeDeclaration => FrameworkStyleDefaults.ControlFontSize;
     internal virtual bool SupportsFirstTextBaseline => false;
 
+    /// <summary>Declares values that an explicit inspection request may read from this control.</summary>
+    /// <remarks>This method runs only for an explicit selected-control read. Override it to add integer or Boolean values and rectangles in <see cref="ControlInspection.ContentBounds"/> coordinates; call the base implementation when overriding an inherited declaration.</remarks>
+    /// <param name="inspection">The short-lived collector for this selected control.</param>
+    protected virtual void DescribeInspection(ControlInspection inspection) { }
+
+    internal ControlInspectionSnapshot CaptureInspection(LogicalBounds? contentBounds = null)
+    {
+        VerifyOwnerThread();
+        var inspection = new ControlInspection(this, contentBounds);
+        try
+        {
+            DescribeInspection(inspection);
+            return inspection.Complete();
+        }
+        finally
+        {
+            inspection.Close();
+        }
+    }
+
     internal RgbaColor? GetUnresolvedFrameworkBackground()
     {
         IStyleDeclaration? declaration = GetFrameworkStateStyle(StyleProperties.BackgroundColor);

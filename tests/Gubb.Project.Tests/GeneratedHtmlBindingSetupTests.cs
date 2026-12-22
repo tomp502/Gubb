@@ -105,6 +105,7 @@ public sealed class GeneratedHtmlBindingSetupTests
             using System;
             using System.ComponentModel;
             using Gubb.Controls;
+            using Gubb.Drawing;
             using Gubb.Ui;
             namespace Samples
             {
@@ -123,7 +124,7 @@ public sealed class GeneratedHtmlBindingSetupTests
                         }
                     }
                 }
-                public sealed class ObservableRatingLike : UiElement
+                public sealed class ObservableRatingLike : CustomControl
                 {
                     private int _value;
                     private Action? _changed;
@@ -137,6 +138,7 @@ public sealed class GeneratedHtmlBindingSetupTests
                             _changed?.Invoke();
                         }
                     }
+                    public int Maximum => 20;
                     public int ListenerCount => _changed?.GetInvocationList().Length ?? 0;
                     public static UiBindingProperty<ObservableRatingLike, int> ValueProperty { get; } = new(
                         nameof(Value), target => target.Value, (target, value) => target.Value = value,
@@ -145,6 +147,18 @@ public sealed class GeneratedHtmlBindingSetupTests
                     {
                         _changed += changed;
                         return () => _changed -= changed;
+                    }
+
+                    protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+                        new(0, 0, 0);
+
+                    protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing) { }
+
+                    protected override void DescribeInspection(ControlInspection inspection)
+                    {
+                        base.DescribeInspection(inspection);
+                        inspection.Add(ValueProperty);
+                        inspection.Add(nameof(Maximum), Maximum);
                     }
                 }
             }
@@ -169,13 +183,22 @@ public sealed class GeneratedHtmlBindingSetupTests
             registry: CompiledUiRegistry.CreateDefault().RegisterComponent(registration));
         UiElement target = prepared.Instance.Find<UiElement>("rating")!;
         Assert.That(target.GetType(), Is.EqualTo(controlType));
+        var rating = (Control)target;
+        Assert.That(rating.CaptureInspection().Values.Select(value =>
+            (value.Name, value.Kind, value.Status, value.IntegerValue)),
+            Is.EqualTo(new[] { ("Value", "integer", "ok", (int?)0), ("Maximum", "integer", "ok", (int?)20) }));
 
         using (var attachment = (IDisposable)attachMethod.Invoke(null, [prepared.Instance, model])!)
         {
             Assert.That(controlType.GetProperty("Value")!.GetValue(target), Is.EqualTo(3));
             Assert.That(controlType.GetProperty("ListenerCount")!.GetValue(target), Is.EqualTo(1));
+            Assert.That(rating.CaptureInspection().Values.Single(value => value.Name == "Value").IntegerValue,
+                Is.EqualTo(3));
             controlType.GetProperty("Value")!.SetValue(target, 12);
             Assert.That(modelType.GetProperty("Count")!.GetValue(model), Is.EqualTo(12));
+            modelType.GetProperty("Count")!.SetValue(model, 17);
+            Assert.That(rating.CaptureInspection().Values.Single(value => value.Name == "Value").IntegerValue,
+                Is.EqualTo(17));
         }
 
         Assert.That(controlType.GetProperty("ListenerCount")!.GetValue(target), Is.Zero);
@@ -183,6 +206,8 @@ public sealed class GeneratedHtmlBindingSetupTests
         modelType.GetProperty("Count")!.SetValue(model, 30);
         Assert.That(controlType.GetProperty("Value")!.GetValue(target), Is.EqualTo(20));
         Assert.That(modelType.GetProperty("Count")!.GetValue(model), Is.EqualTo(30));
+        Assert.That(rating.CaptureInspection().Values.Single(value => value.Name == "Value").IntegerValue,
+            Is.EqualTo(20));
     }
 
     [Test]
@@ -248,15 +273,21 @@ public sealed class GeneratedHtmlBindingSetupTests
             using (var attachment = (IDisposable)attachMethod.Invoke(null, [prepared.Instance, model])!)
             {
                 Assert.That(indicator.IsOn, Is.True, "The generated helper copies the model value into the component.");
+                Assert.That(indicator.CaptureInspection().Values.Single(value => value.Name == "IsOn").BooleanValue,
+                    Is.True, "Inspection reads the current value through the component descriptor.");
                 indicator.IsOn = false;
                 Assert.That(modelType.GetProperty("IsOn")!.GetValue(model), Is.False,
                     "The component descriptor reports an edited value back to the model.");
+                Assert.That(indicator.CaptureInspection().Values.Single(value => value.Name == "IsOn").BooleanValue,
+                    Is.False);
                 modelType.GetProperty("IsOn")!.SetValue(model, true);
                 Assert.That(indicator.IsOn, Is.True, "A model edit updates the component through its descriptor.");
             }
 
             modelType.GetProperty("IsOn")!.SetValue(model, false);
             Assert.That(indicator.IsOn, Is.True, "Disposing the generated attachment removes its model listener.");
+            Assert.That(indicator.CaptureInspection().Values.Single(value => value.Name == "IsOn").BooleanValue,
+                Is.True, "Inspection still reads the current component value after binding is disposed.");
         }
     }
 

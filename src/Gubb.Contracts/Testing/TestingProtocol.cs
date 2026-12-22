@@ -44,6 +44,7 @@ internal static class TestingProtocol
     internal const string LiveInspectionSubtreeScopeName = "subtree";
     internal const string ExactTargetProtocolName = "gubb-exact-target-v1";
     internal const string ComboBoxEditorProtocolName = "gubb-combobox-editor-v1";
+    internal const string ControlInspectionProtocolName = "gubb-control-inspection-v1";
     internal const string ExactTargetSameRowRelation = "same-row";
     internal const string ExactTargetFollowingTextBoxRelation = "following-textbox-before-next-label";
     internal const string ExactTargetLabelTargetRelation = "label-target";
@@ -122,6 +123,12 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ComboBoxEditorOwnerId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ControlInspectionProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ControlInspectionRegionKey { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LiveInspectionProtocol { get; init; }
@@ -306,6 +313,15 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
     public bool? ComboBoxEditorKeyboardAdmitted { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ControlInspectionProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ControlInspectionRegionKey { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingControlInspection? ControlInspection { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LiveInspectionProtocol { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -464,6 +480,18 @@ internal sealed record TestingExactTargetReference(string WindowId, string Scope
 internal sealed record TestingExactTargetMarker(long Identity, long Attachment, string Caption, string Relation);
 
 internal sealed record TestingComboBoxOwnerReference(long Identity, long Attachment);
+
+internal sealed record TestingControlInspection(string Status,
+    IReadOnlyList<TestingControlInspectionValue> Values, string? Detail = null)
+{
+    public IReadOnlyList<TestingControlInspectionRegion> Regions { get; init; } = Array.Empty<TestingControlInspectionRegion>();
+}
+
+internal sealed record TestingControlInspectionValue(string Name, string Kind, string Status,
+    int? IntegerValue = null, bool? BooleanValue = null);
+
+internal sealed record TestingControlInspectionRegion(string Name, TestingBounds LocalBounds,
+    TestingBounds? ClippedBounds);
 
 internal sealed record TestingSurfaceScreenshot(int Width, int Height, string Format, int ByteLength,
     bool RoundedFrameCorners);

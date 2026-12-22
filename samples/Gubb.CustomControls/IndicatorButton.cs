@@ -44,6 +44,12 @@ public sealed class IndicatorButton : CustomControl
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
         "example.indicator-button", static () => new IndicatorButton(), DefaultStyleSheets);
 
+    protected override void DescribeInspection(ControlInspection inspection)
+    {
+        base.DescribeInspection(inspection);
+        inspection.Add(IsOnProperty);
+    }
+
     protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
         new(20, 20, 20);
 

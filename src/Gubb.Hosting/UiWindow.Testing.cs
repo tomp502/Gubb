@@ -173,6 +173,15 @@ public sealed partial class UiWindow
             observation.ComboBoxEditorProtocol is null)
             observation = observation with { ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName };
 
+        if (request.ControlInspectionProtocol == TestingProtocol.ControlInspectionProtocolName &&
+            (observation.ControlInspectionProtocol is null ||
+             observation.ControlInspectionRegionKey != request.ControlInspectionRegionKey))
+            observation = observation with
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+                ControlInspectionRegionKey = request.ControlInspectionRegionKey
+            };
+
         return request.ExactTargetProtocol == TestingProtocol.ExactTargetProtocolName &&
             observation.ExactTargetProtocol is null
             ? observation with
@@ -525,6 +534,16 @@ public sealed partial class UiWindow
                         ? TestingProtocol.ListBoxProtocolName : null,
                 Wayland = wayland
             };
+
+        if (request.ControlInspectionProtocol == TestingProtocol.ControlInspectionProtocolName)
+        {
+            if (popupScope is not null || resolvedDialogControl is not null)
+                return GubbTestHost.ControlInspectionReply("invalid", window, exactTarget: request.ExactTarget,
+                    detail: "Control inspection is available on the ordinary content window only.") with { Wayland = wayland };
+
+            return GubbTestHost.ObserveControlInspection(window, targetRoot, coordinator, viewport,
+                found, request, Environment.CurrentManagedThreadId, wayland);
+        }
 
         bool? comboEditorKeyboardAdmitted = null;
         if (request.ComboBoxEditorProtocol == TestingProtocol.ComboBoxEditorProtocolName &&

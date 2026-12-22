@@ -219,6 +219,11 @@ public static partial class GubbTestHost
     internal static long? FindNearestInstanceIdentity(UiElement element) => FindNearestInstance(element) is { } instance
         ? TestingIdentity(instance) : null;
 
+    internal static TestingExactTargetReference CreateExactTargetReference(string windowId, UiRoot root,
+        UiElement element) => new(windowId, TestingProtocol.LiveInspectionWindowScopeName,
+        TestingIdentity(root), root.AttachmentVersion, TestingIdentity(element), element.AttachmentVersion,
+        element.Parent is { } parent ? TestingIdentity(parent) : null, FindNearestInstanceIdentity(element));
+
     private static UiInstance? FindNearestInstance(UiElement element)
     {
         for (UiElement? current = element; current is not null; current = current.Parent)
@@ -239,11 +244,15 @@ public static partial class GubbTestHost
     }
 
     internal static string? ResolveExactTarget(UiRoot windowRoot, TestingWindow window,
+        TestingExactTargetReference exact, CancellationToken token, out UiElement? target, out string? detail) =>
+        ResolveExactTarget(windowRoot, window.Id, exact, token, out target, out detail);
+
+    internal static string? ResolveExactTarget(UiRoot windowRoot, string windowId,
         TestingExactTargetReference exact, CancellationToken token, out UiElement? target, out string? detail)
     {
         target = null;
         detail = null;
-        if (exact.WindowId != window.Id)
+        if (exact.WindowId != windowId)
         {
             detail = "The exact target belongs to a different window.";
             return "stale";
@@ -465,12 +474,14 @@ public static partial class GubbTestHost
     }
 
     internal static TestingHit? FindTestHitWithRevision(ControlCoordinator coordinator, Control control,
-        LogicalBounds clipped, TestingRequest request)
+        LogicalBounds clipped, TestingRequest request, Func<double, double, bool>? additionalHitCheck = null)
     {
         bool TryHit(double x, double y, out TestingHit hit)
         {
             hit = default;
-            if (!clipped.Contains(x, y) || !coordinator.TryGetActualHitPlacement(x, y, out Control? actual,
+            if (!clipped.Contains(x, y) || additionalHitCheck is not null && !additionalHitCheck(x, y))
+                return false;
+            if (!coordinator.TryGetActualHitPlacement(x, y, out Control? actual,
                     out _, out _, out long contentRevision, completedLayoutOnly: true) || !ReferenceEquals(control, actual))
                 return false;
             hit = new TestingHit(x, y, contentRevision);
@@ -692,6 +703,9 @@ public static partial class GubbTestHost
 
     internal static TestingObservation? ValidateRequestFields(TestingRequest request)
     {
+        if (request.ControlInspectionProtocol is not null || request.ControlInspectionRegionKey is not null)
+            return ValidateControlInspectionRequest(request);
+
         if (request.ComboBoxEditorProtocol is not null || request.ComboBoxEditorOwnerId is not null)
             return ValidateComboBoxEditorRequest(request);
 
@@ -1058,6 +1072,293 @@ public static partial class GubbTestHost
         return null;
     }
 
+    private static TestingObservation? ValidateControlInspectionRequest(TestingRequest request)
+    {
+        if (request.ControlInspectionProtocol != TestingProtocol.ControlInspectionProtocolName)
+            return ControlInspectionReply(request.ControlInspectionProtocol is null ? "invalid" : "unsupported",
+                regionKey: request.ControlInspectionRegionKey,
+                detail: request.ControlInspectionProtocol is null
+                    ? "A control inspection requires its protocol marker."
+                    : "The control inspection protocol is unsupported.");
+
+        bool hasExactTarget = request.ExactTargetProtocol is not null || request.ExactTarget is not null;
+        bool requestingRegion = request.ControlInspectionRegionKey is not null;
+        if (request.ControlInspectionRegionKey is { } regionKey &&
+            (regionKey.Length is 0 or > ControlInspectionLimits.MaximumNameLength || regionKey.IndexOf('\0') >= 0))
+            return ControlInspectionReply("invalid", exactTarget: request.ExactTarget,
+                regionKey: request.ControlInspectionRegionKey,
+                detail: "The inspection region key is invalid.");
+
+        if (hasExactTarget)
+        {
+            TestingRequest allowedExact = new(request.Id, request.X, request.Y)
+            {
+                ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+                ExactTarget = request.ExactTarget,
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+                ControlInspectionRegionKey = request.ControlInspectionRegionKey,
+                AfterInputSequence = requestingRegion ? request.AfterInputSequence : null
+            };
+            if (request.ExactTargetProtocol != TestingProtocol.ExactTargetProtocolName ||
+                request.ExactTarget is null || request != allowedExact ||
+                request.X.HasValue != request.Y.HasValue || request.AfterInputSequence is < 0 ||
+                !requestingRegion && (request.X.HasValue || request.AfterInputSequence.HasValue))
+                return ControlInspectionReply("invalid", exactTarget: request.ExactTarget,
+                    regionKey: request.ControlInspectionRegionKey,
+                    detail: "A control inspection exact-target request cannot include other observation modes.");
+
+            TestingObservation? exactError = ValidateExactTargetRequest(request);
+            return exactError is null ? null : exactError with
+            {
+                ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+                ControlInspectionRegionKey = request.ControlInspectionRegionKey
+            };
+        }
+
+        TestingRequest allowed = new(request.Id)
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+        };
+        if (request.Id is not { Length: > 0 and <= 256 } id || id.IndexOf('\0') >= 0 || request != allowed)
+            return ControlInspectionReply("invalid", regionKey: request.ControlInspectionRegionKey,
+                detail: "A control inspection requires one valid element ID or an exact target.");
+
+        return null;
+    }
+
+    internal static TestingObservation ControlInspectionReply(string status, TestingWindow? window = null,
+        TestingElement? element = null, TestingExactTargetReference? exactTarget = null,
+        TestingControlInspection? inspection = null, string? detail = null, string? regionKey = null) =>
+        new(status, window, element, detail)
+        {
+            ExactTargetProtocol = exactTarget is null ? null : TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = exactTarget,
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = regionKey,
+            ControlInspection = inspection
+        };
+
+    internal static TestingObservation ObserveControlInspection(TestingWindow window, UiRoot root,
+        ControlCoordinator coordinator, LogicalBounds viewport, UiElement target, TestingRequest request,
+        int ownerThreadId, TestingWaylandObservation? wayland)
+    {
+        TestingExactTargetReference currentReference = request.ExactTarget ??
+            CreateExactTargetReference(window.Id, root, target);
+        bool enabled = ControlEnabledState.IsEnabled(target);
+        bool visible = IsStoredVisibleForInspection(target);
+        TestingBounds? clippedBounds = null;
+        if (visible && coordinator.TryGetObservationPlacement(target, out LogicalBounds placed,
+            out LogicalBounds ancestorClip))
+            clippedBounds = ToTestingBounds(placed.Intersect(ancestorClip).Intersect(viewport));
+
+        var element = new TestingElement(request.Id, target.TestingControlKind, GetTestingScope(target),
+            enabled, visible, IsTestingElementFocused(target, coordinator), null, false,
+            null, null, clippedBounds?.Left, clippedBounds?.Top, clippedBounds?.Width, clippedBounds?.Height);
+
+        bool IsInsideTextEditor(UiElement candidate)
+        {
+            for (UiElement? current = candidate; current is not null; current = current.Parent)
+                if (current is TextBox or TextEditor or ComboBox)
+                    return true;
+            return false;
+        }
+
+        string? requestedRegionKey = request.ControlInspectionRegionKey;
+        TestingObservation Reply(string status, TestingControlInspection? inspection = null, string? detail = null) =>
+            ControlInspectionReply(status, window, element, currentReference, inspection, detail, requestedRegionKey) with { Wayland = wayland };
+
+        if (IsInsideTextEditor(target))
+        {
+            if (requestedRegionKey is not null)
+                return Reply("unsupported", detail: "Inspection regions are unavailable inside a text editor.");
+            return Reply("ok", new TestingControlInspection("failed", Array.Empty<TestingControlInspectionValue>(),
+                "Inspection values are unavailable inside a text editor."));
+        }
+
+        long identity = TestingIdentity(target);
+        long attachment = target.AttachmentVersion;
+        long rootIdentity = TestingIdentity(root);
+        long rootAttachment = root.AttachmentVersion;
+        ControlInspectionSnapshot snapshot;
+        string? failureDetail = null;
+        bool duplicateRegionName = false;
+        try
+        {
+            LogicalBounds? localContentBounds = null;
+            if (target is Control targetControl && coordinator.TryGetObservationPlacement(target,
+                out _, out _))
+            {
+                LogicalBounds placedContent = coordinator.GetContentBounds(targetControl);
+                localContentBounds = new LogicalBounds(0, 0, placedContent.Width, placedContent.Height);
+            }
+
+            snapshot = target is Control control
+                ? control.CaptureInspection(localContentBounds)
+                : new ControlInspectionSnapshot(Array.Empty<ControlInspectionValue>(), Array.Empty<ControlInspectionRegion>());
+        }
+        catch (ControlInspectionDeclarationException error)
+        {
+            snapshot = new ControlInspectionSnapshot(Array.Empty<ControlInspectionValue>(), Array.Empty<ControlInspectionRegion>());
+            failureDetail = error.Message;
+            duplicateRegionName = error.DuplicateRegionName;
+        }
+        catch (Exception)
+        {
+            snapshot = new ControlInspectionSnapshot(Array.Empty<ControlInspectionValue>(), Array.Empty<ControlInspectionRegion>());
+            failureDetail = "The selected control's inspection contribution failed.";
+        }
+
+        if (target.IsDisposed || target.IsDetaching || target.AttachmentVersion != attachment ||
+            TestingIdentity(target) != identity || target.OwnerThreadId != ownerThreadId ||
+            TestingIdentity(root) != rootIdentity || root.AttachmentVersion != rootAttachment ||
+            !coordinator.HasCompletedObservationLayout ||
+            !IsWithinRoot(target, root) || request.Id is not null &&
+            !string.Equals(request.Id, target.Id, StringComparison.Ordinal))
+            return Reply("stale", detail: "The selected control changed or detached during its inspection.");
+
+        long? currentParentIdentity = target.Parent is { } currentParent ? TestingIdentity(currentParent) : null;
+        long? currentNearestInstanceIdentity = FindNearestInstanceIdentity(target);
+        if (request.ExactTarget is not null && (currentParentIdentity != request.ExactTarget.ParentIdentity ||
+            currentNearestInstanceIdentity != request.ExactTarget.NearestInstanceIdentity))
+            return Reply("stale", detail: "The selected control moved during its inspection.");
+
+        if (requestedRegionKey is not null && duplicateRegionName)
+            return Reply("ambiguous", detail: "The selected control declared this inspection region more than once.");
+
+        if (failureDetail is not null && requestedRegionKey is not null)
+            return Reply("unavailable", detail: failureDetail);
+
+        if (failureDetail is not null)
+            return Reply("ok", new TestingControlInspection("failed", Array.Empty<TestingControlInspectionValue>(), failureDetail));
+
+        if (requestedRegionKey is not null)
+            return ObserveControlInspectionRegion(window, root, coordinator, viewport, target, request,
+                currentReference, element, snapshot, ownerThreadId, wayland);
+
+        TestingControlInspectionValue[] values = snapshot.Values.Select(value => new TestingControlInspectionValue(
+            value.Name, value.Kind, value.Status, value.IntegerValue, value.BooleanValue)).ToArray();
+        TestingControlInspectionRegion[] regions = CreateInspectionRegions(snapshot, target, coordinator, viewport);
+        TestingControlInspection inspection = new("ok", Array.AsReadOnly(values)) { Regions = Array.AsReadOnly(regions) };
+        TestingObservation reply = Reply("ok", inspection);
+        if (JsonSerializer.SerializeToUtf8Bytes(reply).Length <= TestingProtocol.MaximumPayload)
+            return reply;
+
+        return Reply("ok", new TestingControlInspection("failed", Array.Empty<TestingControlInspectionValue>(),
+            "The selected control's inspection values exceed the protocol message limit."));
+
+        static bool IsWithinRoot(UiElement element, UiRoot root)
+        {
+            for (UiNode? current = element; current is not null; current = current.Parent)
+                if (ReferenceEquals(current, root)) return true;
+            return false;
+        }
+    }
+
+    private static TestingObservation ObserveControlInspectionRegion(TestingWindow window, UiRoot root,
+        ControlCoordinator coordinator, LogicalBounds viewport, UiElement target, TestingRequest request,
+        TestingExactTargetReference exact, TestingElement element, ControlInspectionSnapshot snapshot,
+        int ownerThreadId, TestingWaylandObservation? wayland)
+    {
+        string regionKey = request.ControlInspectionRegionKey!;
+        TestingObservation Reply(string status, string? detail = null, TestingElement? currentElement = null,
+            TestingControlInspection? inspection = null) =>
+            ControlInspectionReply(status, window, currentElement ?? element, exact, inspection, detail, regionKey) with
+            { Wayland = wayland };
+
+        if (target is not Control control)
+            return Reply("unsupported", "The selected element does not own control inspection regions.");
+        ControlInspectionRegion? selectedRegion = snapshot.Regions.SingleOrDefault(region => region.Name == regionKey);
+        if (selectedRegion is null)
+            return Reply("missing", "The selected control did not declare this inspection region.");
+        ControlInspectionRegion region = selectedRegion;
+        if (!coordinator.HasCompletedObservationLayout)
+            return Reply("unavailable", "The selected control has no current committed placement.");
+
+        if (!TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
+            out LogicalBounds content, out LogicalBounds visibleRegion))
+            return Reply("unavailable", "The selected control has no current committed region placement.");
+        LogicalBounds localRegion = region.Bounds;
+        if (!ControlEnabledState.IsEnabled(control) || !IsStoredVisibleForInspection(target) ||
+            window.InputBlocked || !coordinator.TryGetDisplayPlacement(control, out _, out LogicalBounds hitClip,
+                completedLayoutOnly: true))
+            return Reply("unavailable", "The selected inspection region is not currently available for input.");
+
+        visibleRegion = visibleRegion.Intersect(hitClip);
+        if (visibleRegion.Width <= 0 || visibleRegion.Height <= 0)
+            return Reply("unavailable", "The selected inspection region is outside the current visible area.");
+
+        bool IsInsideDeclaredRegion(double x, double y) =>
+            IsStrictlyInside(x - content.X, y - content.Y, localRegion) && IsStrictlyInside(x, y, visibleRegion);
+        TestingHit? hit = GubbTestHost.FindTestHitWithRevision(coordinator, control, visibleRegion, request,
+            IsInsideDeclaredRegion);
+        if (hit is not { } admitted ||
+            !coordinator.IsCurrentActualHit(control, admitted.X, admitted.Y, admitted.ContentRevision))
+            return Reply("unavailable", "The requested point is not inside the current inspection region hit target.");
+
+        if (control.IsDisposed || control.IsDetaching || control.AttachmentVersion != exact.Attachment ||
+            TestingIdentity(control) != exact.Identity || control.OwnerThreadId != ownerThreadId ||
+            !coordinator.HasCompletedObservationLayout || !IsWithinRoot(control, root) ||
+            (control.Parent is { } currentParent ? TestingIdentity(currentParent) : null) != exact.ParentIdentity ||
+            FindNearestInstanceIdentity(control) != exact.NearestInstanceIdentity ||
+            !coordinator.TryGetDisplayPlacement(control, out _, out LogicalBounds currentClip, completedLayoutOnly: true) ||
+            !currentClip.Contains(admitted.X, admitted.Y) ||
+            !coordinator.IsCurrentActualHit(control, admitted.X, admitted.Y, admitted.ContentRevision))
+            return Reply("stale", "The selected region changed before its hit point could be admitted.");
+
+        var regionReply = new TestingControlInspection("ok", Array.Empty<TestingControlInspectionValue>())
+        {
+            Regions =
+            [
+                new TestingControlInspectionRegion(region.Name, ToTestingBounds(localRegion),
+                    ToTestingBounds(visibleRegion))
+            ]
+        };
+        TestingElement hitElement = element with { HitX = admitted.X, HitY = admitted.Y };
+        return Reply("ok", currentElement: hitElement, inspection: regionReply);
+
+        static bool IsStrictlyInside(double x, double y, LogicalBounds bounds) =>
+            bounds.Width > 0 && bounds.Height > 0 && x > bounds.X && x < bounds.Right &&
+            y > bounds.Y && y < bounds.Bottom;
+
+        static bool IsWithinRoot(UiElement candidate, UiRoot candidateRoot)
+        {
+            for (UiNode? current = candidate; current is not null; current = current.Parent)
+                if (ReferenceEquals(current, candidateRoot)) return true;
+            return false;
+        }
+    }
+
+    private static TestingControlInspectionRegion[] CreateInspectionRegions(ControlInspectionSnapshot snapshot,
+        UiElement target, ControlCoordinator coordinator, LogicalBounds viewport)
+    {
+        if (target is not Control control)
+            return snapshot.Regions.Select(region => new TestingControlInspectionRegion(region.Name,
+                ToTestingBounds(region.Bounds), null)).ToArray();
+
+        return snapshot.Regions.Select(region =>
+        {
+            bool hasPlacement = TryGetInspectionRegionGeometry(control, region, coordinator, viewport,
+                out _, out LogicalBounds clipped);
+            return new TestingControlInspectionRegion(region.Name, ToTestingBounds(region.Bounds),
+                hasPlacement ? ToTestingBounds(clipped) : null);
+        }).ToArray();
+    }
+
+    private static bool TryGetInspectionRegionGeometry(Control control, ControlInspectionRegion region,
+        ControlCoordinator coordinator, LogicalBounds viewport, out LogicalBounds content,
+        out LogicalBounds clippedRegion)
+    {
+        content = clippedRegion = default;
+        if (!coordinator.TryGetObservationPlacement(control, out _, out LogicalBounds ancestorClip))
+            return false;
+
+        content = coordinator.GetContentBounds(control);
+        LogicalBounds windowRegion = new(content.X + region.Bounds.X, content.Y + region.Bounds.Y,
+            region.Bounds.Width, region.Bounds.Height);
+        clippedRegion = windowRegion.Intersect(content).Intersect(ancestorClip).Intersect(viewport);
+        return true;
+    }
+
     private static TestingObservation? ValidateComboBoxEditorRequest(TestingRequest request)
     {
         if (request.ComboBoxEditorProtocol != TestingProtocol.ComboBoxEditorProtocolName)
@@ -1155,6 +1456,8 @@ public static partial class GubbTestHost
         TestingRequest permitted = new(request.Id, request.X, request.Y)
         {
             ComboBoxEditorProtocol = request.ComboBoxEditorProtocol,
+            ControlInspectionProtocol = request.ControlInspectionProtocol,
+            ControlInspectionRegionKey = request.ControlInspectionRegionKey,
             TextStateProtocol = request.TextStateProtocol,
             ControlStateProtocol = request.ControlStateProtocol,
             TextEditorScrollProtocol = request.TextEditorScrollProtocol,
@@ -1389,7 +1692,8 @@ public static partial class GubbTestHost
                 while (!token.IsCancellationRequested)
                 {
                     TestingRequest request = await TestingProtocol.ReadAsync<TestingRequest>(pipe, token).ConfigureAwait(false);
-                    if (request.ComboBoxEditorProtocol is not null || request.ComboBoxEditorOwnerId is not null)
+                    if (request.ComboBoxEditorProtocol is not null || request.ComboBoxEditorOwnerId is not null ||
+                        request.ControlInspectionProtocol is not null || request.ControlInspectionRegionKey is not null)
                     {
                         if (ValidateRequestFields(request) is { } comboEditorError)
                         {
@@ -1411,6 +1715,14 @@ public static partial class GubbTestHost
                     if (request.ComboBoxEditorProtocol == TestingProtocol.ComboBoxEditorProtocolName &&
                         observation.ComboBoxEditorProtocol is null)
                         observation = observation with { ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName };
+                    if (request.ControlInspectionProtocol == TestingProtocol.ControlInspectionProtocolName &&
+                        (observation.ControlInspectionProtocol is null ||
+                         observation.ControlInspectionRegionKey != request.ControlInspectionRegionKey))
+                        observation = observation with
+                        {
+                            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+                            ControlInspectionRegionKey = request.ControlInspectionRegionKey
+                        };
                     if (request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName)
                         observation = observation with { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
                     if (request.TextStateProtocol == TestingProtocol.TextStateProtocolName)
@@ -1559,6 +1871,7 @@ public static partial class GubbTestHost
                 try
                 {
                     if (request.LiveInspectionProtocol is not null || request.LiveInspection is not null ||
+                        request.ControlInspectionProtocol is not null || request.ControlInspectionRegionKey is not null ||
                         request.ComboBoxEditorProtocol is not null || request.ComboBoxEditorOwnerId is not null ||
                         request.ExactTargetProtocol is not null || request.ExactTarget is not null)
                     {

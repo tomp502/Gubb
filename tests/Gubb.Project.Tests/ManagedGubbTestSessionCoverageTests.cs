@@ -641,6 +641,302 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     }
 
     [Test]
+    public async Task DeclaredControlDetailsReturnTypedZeroFalseAndExactCurrentTarget()
+    {
+        var session = new ScriptedSession(ControlDetailsObservation("target",
+            new TestingControlInspection("ok",
+            [
+                new TestingControlInspectionValue("Score", "integer", "ok", IntegerValue: 0),
+                new TestingControlInspectionValue("Maximum", "integer", "ok", IntegerValue: 5),
+                new TestingControlInspectionValue("IsOn", "boolean", "ok", BooleanValue: false)
+            ])));
+
+        GubbTestControlDetails details = await new GubbTestWindow(session).ById("target")
+            .ReadDetailsAsync(NoCancellation);
+
+        Assert.That(details.GetInteger("Score"), Is.EqualTo(
+            new GubbTestInspectionLookup<int>(GubbTestInspectionLookupStatus.Available, 0)));
+        Assert.That(details.GetInteger("Maximum").Value, Is.EqualTo(5));
+        Assert.That(details.GetBoolean("IsOn").Value, Is.False);
+        Assert.That(details.GetInteger("IsOn").Status, Is.EqualTo(GubbTestInspectionLookupStatus.WrongType));
+        Assert.That(details.GetInteger("Missing").Status, Is.EqualTo(GubbTestInspectionLookupStatus.Missing));
+        Assert.That(details.Target.ExactTarget.Reference.Identity, Is.EqualTo(74));
+        Assert.That(session.Requests.Single().ControlInspectionProtocol,
+            Is.EqualTo(TestingProtocol.ControlInspectionProtocolName));
+        Assert.That(session.Requests.Single().Id, Is.EqualTo("target"));
+        AssertNoGeometryInput(session);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task DeclaredControlDetailsKeepUnavailableSeparateAndRejectMalformedReplies()
+    {
+        var unavailable = new ScriptedSession(ControlDetailsObservation("target", new TestingControlInspection("ok",
+        [
+            new TestingControlInspectionValue("Score", "integer", "unavailable")
+        ])));
+        GubbTestControlDetails details = await new GubbTestWindow(unavailable).ById("target")
+            .ReadDetailsAsync(NoCancellation);
+        Assert.That(details.GetInteger("Score").Status, Is.EqualTo(GubbTestInspectionLookupStatus.Unavailable));
+
+        var failed = new ScriptedSession(ControlDetailsObservation("target", new TestingControlInspection("failed", [],
+            "The control could not provide details.")));
+        InvalidOperationException failure = (await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await new GubbTestWindow(failed).ById("target").ReadDetailsAsync(NoCancellation)))!;
+        Assert.That(failure.Message, Does.Contain("could not provide details"));
+
+        var duplicate = new ScriptedSession(ControlDetailsObservation("target", new TestingControlInspection("ok",
+        [
+            new TestingControlInspectionValue("Score", "integer", "ok", IntegerValue: 0),
+            new TestingControlInspectionValue("Score", "integer", "ok", IntegerValue: 1)
+        ])));
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(duplicate).ById("target").ReadDetailsAsync(NoCancellation));
+
+        var wrongKindValue = new ScriptedSession(ControlDetailsObservation("target", new TestingControlInspection("ok",
+        [
+            new TestingControlInspectionValue("Score", "integer", "ok", BooleanValue: false)
+        ])));
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(wrongKindValue).ById("target").ReadDetailsAsync(NoCancellation));
+
+        var nullName = new ScriptedSession(ControlDetailsObservation("target", new TestingControlInspection("ok",
+        [
+            new TestingControlInspectionValue("Score\0Alias", "integer", "ok", IntegerValue: 0)
+        ])));
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(nullName).ById("target").ReadDetailsAsync(NoCancellation));
+
+        var olderHost = new ScriptedSession(ControlDetailsObservation("target", new TestingControlInspection("ok", [])) with
+        {
+            ControlInspectionProtocol = null
+        });
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await new GubbTestWindow(olderHost).ById("target").ReadDetailsAsync(NoCancellation));
+    }
+
+    [Test]
+    public async Task DeclaredControlDetailsWaitForACompleteCurrentObservation()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var session = new ScriptedSession(new TestingObservation("not-ready", window)
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName
+        }, ControlDetailsObservation("target", new TestingControlInspection("ok",
+        [
+            new TestingControlInspectionValue("Score", "integer", "ok", IntegerValue: 4)
+        ])));
+
+        GubbTestControlDetails details = await new GubbTestWindow(session).ById("target")
+            .ReadDetailsAsync(NoCancellation);
+
+        Assert.That(details.GetInteger("Score").Value, Is.EqualTo(4));
+        Assert.That(session.Requests, Has.Count.EqualTo(2));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task DeclaredControlRegionsReturnFullAndClippedBoundsAndClickOnlyTheRequestedRegion()
+    {
+        TestingExactTargetReference target = new("owner", "window", 73, 2, 74, 3, 73, null);
+        var region = new TestingControlInspectionRegion("star-3",
+            new TestingBounds(48, 0, 24, 28), new TestingBounds(48, 0, 12, 28));
+        var details = ControlDetailsObservation("rating", new TestingControlInspection("ok",
+            [new TestingControlInspectionValue("Score", "integer", "ok", IntegerValue: 2)])
+        {
+            Regions = [region]
+        }) with
+        {
+            ExactTarget = target
+        };
+        var click = new TestingObservation("ok", Window("owner", 41, "Owner"),
+            new TestingElement("rating", "RatingControl", null, true, true, false, null, false,
+                54, 14, 0, 0, 120, 28))
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = "star-3",
+            ControlInspection = new TestingControlInspection("ok", []) { Regions = [region] },
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = target
+        };
+        var session = new ScriptedSession(details, click) { ResolveClickRequests = true };
+
+        GubbTestControlDetails observed = await new GubbTestWindow(session).ById("rating")
+            .ReadDetailsAsync(NoCancellation);
+        Assert.That(observed.Regions.Single(), Is.EqualTo(new GubbTestControlDetailRegion("star-3",
+            new GubbTestBounds(48, 0, 24, 28), new GubbTestBounds(48, 0, 12, 28))));
+        await observed.Target.ClickRegionAsync("star-3", NoCancellation);
+
+        TestingRequest clickRequest = session.Requests.Last();
+        Assert.That(clickRequest.Id, Is.EqualTo("rating"));
+        Assert.That(clickRequest.ControlInspectionProtocol,
+            Is.EqualTo(TestingProtocol.ControlInspectionProtocolName));
+        Assert.That(clickRequest.ExactTarget, Is.EqualTo(target));
+        Assert.That(clickRequest.ControlInspectionRegionKey, Is.EqualTo("star-3"));
+        Assert.That(session.Steps().Last().RequestedRegionKey, Is.EqualTo("star-3"));
+        Assert.That((session.Steps().Last().LogicalHitX, session.Steps().Last().LogicalHitY), Is.EqualTo((54d, 14d)));
+        Assert.That(session.Steps().Last().AttemptedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [TestCase("missing")]
+    [TestCase("ambiguous")]
+    [TestCase("stale")]
+    [TestCase("unavailable")]
+    [TestCase("unsupported")]
+    [TestCase("blocked")]
+    public async Task RegionClickRefusalsDoNotFallBackToTheControl(string status)
+    {
+        TestingExactTargetReference target = new("owner", "window", 73, 2, 74, 3, 73, null);
+        var details = ControlDetailsObservation("rating", new TestingControlInspection("ok", [])) with
+        {
+            ExactTarget = target
+        };
+        var refusal = new TestingObservation(status, Window("owner", 41, "Owner"))
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = "star-3",
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = target
+        };
+        var session = new ScriptedSession(details, refusal) { ResolveClickRequests = true };
+        GubbTestControlDetails observed = await new GubbTestWindow(session).ById("rating")
+            .ReadDetailsAsync(NoCancellation);
+
+        if (status == "unsupported")
+            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+                await observed.Target.ClickRegionAsync("star-3", NoCancellation));
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await observed.Target.ClickRegionAsync("star-3", NoCancellation));
+        Assert.That(session.Steps().Last().AttemptedInputEvents, Is.Zero);
+    }
+
+    [Test]
+    public async Task RegionClickRejectsOldHostAndPointsOutsideItsVisibleRectangle()
+    {
+        TestingExactTargetReference target = new("owner", "window", 73, 2, 74, 3, 73, null);
+        var details = ControlDetailsObservation("rating", new TestingControlInspection("ok", [])) with
+        {
+            ExactTarget = target
+        };
+        var oldHost = new ScriptedSession(details, new TestingObservation("ok", Window("owner", 41, "Owner"),
+            new TestingElement("rating", "RatingControl", null, true, true, false, null, false,
+                54, 14, 0, 0, 120, 28))
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = target
+        }) { ResolveClickRequests = true };
+        GubbTestControlDetails oldDetails = await new GubbTestWindow(oldHost).ById("rating")
+            .ReadDetailsAsync(NoCancellation);
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await oldDetails.Target.ClickRegionAsync("star-3", NoCancellation));
+
+        var outside = new ScriptedSession(details, new TestingObservation("ok", Window("owner", 41, "Owner"),
+            new TestingElement("rating", "RatingControl", null, true, true, false, null, false,
+                61, 14, 0, 0, 120, 28))
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = "star-3",
+            ControlInspection = new TestingControlInspection("ok", [])
+            {
+                Regions = [new TestingControlInspectionRegion("star-3", new TestingBounds(48, 0, 24, 28),
+                    new TestingBounds(48, 0, 12, 28))]
+            },
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = target
+        }) { ResolveClickRequests = true };
+        GubbTestControlDetails outsideDetails = await new GubbTestWindow(outside).ById("rating")
+            .ReadDetailsAsync(NoCancellation);
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await outsideDetails.Target.ClickRegionAsync("star-3", NoCancellation));
+        Assert.That(outside.Steps().Last().AttemptedInputEvents, Is.Zero);
+
+        var clippedOut = new ScriptedSession(details, new TestingObservation("ok", Window("owner", 41, "Owner"),
+            new TestingElement("rating", "RatingControl", null, true, true, false, null, false,
+                54, 14, 0, 0, 120, 28))
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspectionRegionKey = "star-3",
+            ControlInspection = new TestingControlInspection("ok", [])
+            {
+                Regions = [new TestingControlInspectionRegion("star-3", new TestingBounds(48, 0, 24, 28),
+                    new TestingBounds(48, 0, 0, 28))]
+            },
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = target
+        }) { ResolveClickRequests = true };
+        GubbTestControlDetails clippedDetails = await new GubbTestWindow(clippedOut).ById("rating")
+            .ReadDetailsAsync(NoCancellation);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await clippedDetails.Target.ClickRegionAsync("star-3", NoCancellation));
+        Assert.That(clippedOut.Steps().Last().AttemptedInputEvents, Is.Zero);
+    }
+
+    [Test]
+    public async Task ExactTargetDetailsRefuseAReplacementAtTheSameId()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        TestingLiveInspectionElement root = new(73, 2, null, null, null, "UiRoot", true, true, false,
+            "omitted", null, null, null);
+        TestingLiveInspectionElement control = new(74, 3, 73, null, "target", "IndicatorButton", true, true, false,
+            "omitted", null, null, null);
+        var session = new ScriptedSession(new TestingObservation("ok", window)
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionPage("window", 73, 2, [root, control], false)
+        }, new TestingObservation("stale", window)
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = new TestingExactTargetReference("owner", "window", 73, 2, 74, 3, 73, null)
+        });
+        GubbTestWindow tester = new(session);
+        IReadOnlyList<GubbTestInspectionElement> elements = await tester.InspectAsync(cancellationToken: NoCancellation);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await tester.Target(elements[1]).ReadDetailsAsync(NoCancellation));
+        Assert.That(session.Requests.Last().ExactTarget, Is.EqualTo(
+            new TestingExactTargetReference("owner", "window", 73, 2, 74, 3, 73, null)));
+        Assert.Throws<InvalidOperationException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task ExactTargetDetailsKeepTheObservedSubtreeScopeAndRequestItsID()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var element = new TestingLiveInspectionElement(74, 3, 73, null, "target", "IndicatorButton", true, true, false,
+            "omitted", null, null, null);
+        var reference = new TestingExactTargetReference("owner", "subtree", 74, 3, 74, 3, 73, null);
+        var session = new ScriptedSession(new TestingObservation("ok", window)
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionPage("subtree", 74, 3, [element], false)
+        }, new TestingObservation("ok", window,
+            new TestingElement("target", "IndicatorButton", null, true, true, false, null, false,
+                null, null, 10, 10, 80, 24))
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspection = new TestingControlInspection("ok",
+                [new TestingControlInspectionValue("IsOn", "boolean", "ok", BooleanValue: true)]),
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        });
+        GubbTestWindow tester = new(session);
+        IReadOnlyList<GubbTestInspectionElement> subtree = await tester.InspectAsync("target", NoCancellation);
+
+        GubbTestControlDetails details = await tester.Target(subtree.Single()).ReadDetailsAsync(NoCancellation);
+
+        Assert.That(details.GetBoolean("IsOn").Value, Is.True);
+        Assert.That(session.Requests.Last().Id, Is.EqualTo("target"));
+        Assert.That(session.Requests.Last().ExactTarget, Is.EqualTo(reference));
+        Assert.That(session.Requests.Last().ExactTarget?.Scope, Is.EqualTo("subtree"));
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
     public async Task LiveInspectionReturnsCurrentTreeAndRequestsBoundedPagesWithoutInput()
     {
         TestingWindow window = Window("owner", 41, "Owner");
@@ -1448,6 +1744,21 @@ internal sealed class ManagedGubbTestSessionCoverageTests
                 pointerCandidateEligible, bounds, clip)
         };
 
+    private static TestingObservation ControlDetailsObservation(string id, TestingControlInspection details,
+        string status = "ok") =>
+        new(status, Window("owner", 41, "Owner"),
+            status == "ok"
+                ? new TestingElement(id, "IndicatorButton", null, true, true, false, null, false,
+                    null, null, 10, 10, 80, 24)
+                : null)
+        {
+            ControlInspectionProtocol = TestingProtocol.ControlInspectionProtocolName,
+            ControlInspection = details,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = new TestingExactTargetReference("owner", "window", 73, 2,
+                74, 3, 73, null)
+        };
+
     private static TestingObservation CalendarDateObservation(string kind, bool popupOpen, string? selectedDate,
         string? displayMonth, string? calendarSelectedDate = null, string? candidateDate = null,
         bool? admission = null, long mappingRevision = 8) =>
@@ -1810,6 +2121,7 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         internal List<TestingRequest> Requests { get; } = [];
         internal List<(string? Id, string? DialogToken, string? DialogPart, string? DialogLabel)> ClickCalls { get; } = [];
         internal bool CaptureClicks { get; set; }
+        internal bool ResolveClickRequests { get; set; }
         internal List<string> RetiredTokens { get; } = [];
         internal (string Id, long Handle)? ExpectedWindowIdentity { get; init; }
         internal nint ReadDialogHandle(string token) => base.DialogHandle(token);
@@ -1855,8 +2167,25 @@ internal sealed class ManagedGubbTestSessionCoverageTests
                 ClickCalls.Add((id, dialogToken, dialogPart, dialogLabel));
                 return Task.CompletedTask;
             }
+            if (ResolveClickRequests)
+                return ResolveRegionClickAsync(id, dialogToken, dialogPart, dialogLabel, attempt, token);
             if (dialogToken is not null) _ = ReadDialogHandle(dialogToken);
             throw Unsupported();
+        }
+
+        private async Task ResolveRegionClickAsync(string? id, string? dialogToken, string? dialogPart,
+            string? dialogLabel, ActionAttempt attempt, CancellationToken token)
+        {
+            TestingObservation observation = await ResolveClickAsync(id, attempt, token, dialogToken,
+                dialogPart, dialogLabel).ConfigureAwait(false);
+            if (observation is not { Status: "ok", Element: { HitX: not null, HitY: not null } element })
+                throw new InvalidOperationException("The fixture did not receive an admitted region hit.");
+            Update(attempt, step => step with
+            {
+                LogicalHitX = element.HitX,
+                LogicalHitY = element.HitY
+            });
+            ClickCalls.Add((id, dialogToken, dialogPart, dialogLabel));
         }
         protected override Task WheelDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
             GubbTestDataGridWheelAxis axis, int detents, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
