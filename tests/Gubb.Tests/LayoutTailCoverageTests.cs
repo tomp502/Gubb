@@ -442,6 +442,7 @@ public sealed class LayoutTailCoverageTests
         UiElement owner = Block();
         owner.Id = "editor";
         UiElement row = Block(100, 40);
+        row.AddClass("record-tags-list");
         row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         row.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
         var grid = Block(100);
@@ -465,7 +466,7 @@ public sealed class LayoutTailCoverageTests
         Assert.That(error.Message, Does.Contain("fields"));
         Assert.That(error.Message, Does.Contain(".entry-list"));
         Assert.That(error.Message, Does.Contain("min-width"));
-        Assert.That(error.Message, Does.Contain("Immediate parent: UiElementunnamed (display Flex)"));
+        Assert.That(error.Message, Does.Contain("Immediate parent: UiElement.record-tags-list (display Flex)"));
         Assert.That(error.Message, Does.Contain("Nearest named enclosing element: UiElement#editor"));
         Assert.That(error.Message, Does.Contain("Style source: local style"));
         Assert.That(LayoutDiagnostics.TryGetFailureDetails(error, out LayoutFailureDetails? details), Is.True);

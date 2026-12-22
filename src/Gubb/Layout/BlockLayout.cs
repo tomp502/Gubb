@@ -106,7 +106,7 @@ internal sealed class FlexRowLayoutException : NotSupportedException
         private static string Describe(UiElement element)
         {
             string name = element.Id is { Length: > 0 } id ? $"#{id}" :
-                element.Tag is { Length: > 0 } tag ? $"<{tag}>" : "unnamed";
+                element.Tag is { Length: > 0 } tag ? $"<{tag}>" : string.Empty;
             string classes = element.Classes.Count == 0 ? string.Empty : $".{string.Join('.', element.Classes)}";
             return $"{element.GetType().Name}{name}{classes}";
         }
