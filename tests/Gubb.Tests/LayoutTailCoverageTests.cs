@@ -491,6 +491,29 @@ public sealed class LayoutTailCoverageTests
         Assert.That(inlineError.Message, Does.Contain("#form"));
         Assert.That(inlineError.Message, Does.Contain("local style"));
 
+        var nestedRoot = new UiRoot();
+        UiElement outer = Block(180);
+        outer.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        outer.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        UiElement naturalColumn = Block();
+        naturalColumn.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        naturalColumn.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        naturalColumn.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+        var naturalGrid = Block();
+        naturalGrid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        naturalGrid.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.FlexStart);
+        naturalGrid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
+        naturalColumn.AddChild(naturalGrid);
+        outer.AddChild(naturalColumn);
+        nestedRoot.AddChild(outer);
+        FlexRowLayoutException nestedGridError = Assert.Throws<FlexRowLayoutException>(() =>
+        {
+            using var nestedCoordinator = new ControlCoordinator(nestedRoot, static () => { });
+            nestedCoordinator.Update(new LogicalBounds(0, 0, 180, 100));
+        })!;
+        Assert.That(nestedGridError.Message, Does.Contain("stretch or definite numeric width"));
+        Assert.That(nestedGridError.Message, Does.Contain("property 'width'"));
+
         var paragraphRoot = new UiRoot();
         UiElement paragraph = Block();
         paragraph.Tag = "p";

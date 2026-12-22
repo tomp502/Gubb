@@ -3180,7 +3180,7 @@ public static class BlockLayout
                 bool allocatedGridColumnItem = gridFlexItem && naturalGridInColumn;
                 if (gridFlexItem && !allocatedGridRowItem && !allocatedGridColumnItem)
                 {
-                    if (contentHeightColumn && AutoHeightColumnContainerError(child, element, container.Width) is { } columnError)
+                    if (contentHeightColumn && autoHeightColumnError is { } columnError)
                         throw Error(child, columnError.Property, columnError.Message);
                     if (row && !wrap)
                     {
@@ -3542,9 +3542,6 @@ public static class BlockLayout
                 widthIsResolved;
         }
 
-        private bool CanMeasureAutoHeightContainer(UiElement child, UiElement parent, double? availableWidth = null)
-            => AutoHeightColumnContainerError(child, parent, availableWidth) is null;
-
         private (string Property, string Message)? AutoHeightColumnContainerError(
             UiElement child, UiElement parent, double? availableWidth = null)
         {
@@ -3581,12 +3578,6 @@ public static class BlockLayout
             Get(child, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
             Get(child, LayoutProperties.Wrap) == FlexWrap.Wrap;
 
-        private bool CanMeasureAutoHeightWrappedRow(UiElement child, UiElement parent) =>
-            IsAutoHeightWrappedRow(child) && CanMeasureAutoHeightContainer(child, parent);
-
-        private bool CanMeasureAutoHeightGrid(UiElement child, UiElement parent) =>
-            child.StoredDisplay == LayoutDisplay.Grid && CanMeasureAutoHeightContainer(child, parent);
-
         private bool HasKnownColumnWidthShape(UiElement child, UiElement parent)
         {
             LayoutLength width = Get(child, LayoutProperties.Width);
@@ -3620,11 +3611,16 @@ public static class BlockLayout
                         throw Error(child, "overflow-x", "Auto-scroll descendants are unsupported in a natural-height static column.");
                     if (Get(child, LayoutProperties.OverflowY) == OverflowMode.Auto)
                         throw Error(child, "overflow-y", "Auto-scroll descendants are unsupported in a natural-height static column.");
-                    bool directMeasurableWrappedRow = element == column && CanMeasureAutoHeightWrappedRow(child, column);
-                    bool directMeasurableGrid = element == column && CanMeasureAutoHeightGrid(child, column);
-                    if (element == column && IsAutoHeightWrappedRow(child) &&
-                        AutoHeightColumnContainerError(child, column) is { Property: "width" } widthError)
-                        throw Error(child, widthError.Property, widthError.Message);
+                    bool directAutoHeightItem = element == column &&
+                        (display == LayoutDisplay.Grid || IsAutoHeightWrappedRow(child));
+                    var autoHeightItemError = directAutoHeightItem
+                        ? AutoHeightColumnContainerError(child, column)
+                        : null;
+                    if (autoHeightItemError is { } invalidAutoHeightItem)
+                        throw Error(child, invalidAutoHeightItem.Property, invalidAutoHeightItem.Message);
+                    bool admittedAutoHeightItem = directAutoHeightItem && autoHeightItemError is null;
+                    bool directMeasurableWrappedRow = admittedAutoHeightItem && display == LayoutDisplay.Flex;
+                    bool directMeasurableGrid = admittedAutoHeightItem && display == LayoutDisplay.Grid;
                     bool fixedAllocatedRow = element == column && display == LayoutDisplay.Flex &&
                         Get(child, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
                         Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
