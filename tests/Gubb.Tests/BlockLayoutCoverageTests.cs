@@ -11,6 +11,83 @@ namespace Gubb.Tests;
 public sealed class BlockLayoutCoverageTests
 {
     [Test]
+    public void Unstyled_controls_use_block_flow_measurement_and_keep_explicit_inline_reset()
+    {
+        var root = new UiRoot();
+        UiElement parent = Block();
+        var label = new Label { Text = "alpha beta gamma delta" };
+        var custom = new MeasuredControl();
+        UiElement following = Block(height: 10);
+        PreparedTextLayout PrepareText(string text, string? family, double fontSize, double availableWidth,
+            FontWeight weight = FontWeight.Normal)
+        {
+            int lineCount = Math.Max(1, (int)Math.Ceiling(text.Length * 10d / availableWidth));
+            PreparedTextLine[] lines = Enumerable.Range(0, lineCount)
+                .Select(index => new PreparedTextLine(8 + index * 10, Array.Empty<PreparedGlyph>(), 10))
+                .ToArray();
+            return new PreparedTextLayout(fontSize, availableWidth, lineCount * 10, lines);
+        }
+
+        parent.AddChild(label);
+        parent.AddChild(custom);
+        parent.AddChild(following);
+        root.AddChild(parent);
+
+        BlockLayoutResult wide = Layout(root, 200, MeasureWords, PrepareText);
+
+        AssertDisplayBlock(label);
+        AssertDisplayBlock(custom);
+        Assert.That(Box(wide, label).BorderBox.Width, Is.EqualTo(200));
+        Assert.That(Box(wide, custom).BorderBox.Width, Is.EqualTo(200));
+        Assert.That(Box(wide, following).BorderBox.Y,
+            Is.EqualTo(Box(wide, label).BorderBox.Height + Box(wide, custom).BorderBox.Height));
+        double wideLabelHeight = Box(wide, label).BorderBox.Height;
+
+        custom.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(72));
+        BlockLayoutResult compact = Layout(root, 200, MeasureWords, PrepareText);
+        Assert.That(Box(compact, custom).BorderBox.Width, Is.EqualTo(72));
+        Assert.That(custom.MeasuredHeightWidths, Does.Contain(72));
+        Assert.That(Box(compact, following).BorderBox.Y,
+            Is.EqualTo(Box(compact, label).BorderBox.Height + Box(compact, custom).BorderBox.Height));
+
+        Assert.That(custom.LocalStyle.Clear(LayoutProperties.Width), Is.True);
+        BlockLayoutResult narrow = Layout(root, 100, MeasureWords, PrepareText);
+        Assert.That(Box(narrow, label).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(narrow, label).BorderBox.Height, Is.GreaterThan(wideLabelHeight));
+        Assert.That(Box(narrow, custom).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(custom.MeasuredHeightWidths, Does.Contain(100));
+        Assert.That(Box(narrow, following).BorderBox.Y,
+            Is.EqualTo(Box(narrow, label).BorderBox.Height + Box(narrow, custom).BorderBox.Height));
+
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        BlockLayoutResult hidden = Layout(root, 100, MeasureWords, PrepareText);
+        Assert.That(hidden.TryGetBounds(label, out _), Is.False);
+        Assert.That(Box(hidden, custom).BorderBox.Y, Is.Zero);
+        Assert.That(Box(hidden, following).BorderBox.Y, Is.EqualTo(Box(hidden, custom).BorderBox.Height));
+
+        Assert.That(label.LocalStyle.Clear(LayoutProperties.Display), Is.True);
+        BlockLayoutResult revealed = Layout(root, 100, MeasureWords, PrepareText);
+        Assert.That(Box(revealed, custom).BorderBox.Y, Is.EqualTo(Box(revealed, label).BorderBox.Height));
+
+        var inlineRoot = new UiRoot();
+        UiElement inlineParent = Block(100);
+        var inlineLabel = new Label { Id = "inline-label", Text = "Inline reset" };
+        inlineParent.AddChild(inlineLabel);
+        inlineRoot.AddChild(inlineParent);
+        inlineRoot.SetStyleSheets([new StyleSheet([
+            new StyleRule("#inline-label", new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display,
+                StyleValue<LayoutDisplay>.Initial))
+        ])]);
+        new StyleResolver().Update(inlineRoot);
+
+        Assert.That(inlineLabel.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> inlineDisplay), Is.True);
+        Assert.That(inlineDisplay.Value, Is.EqualTo(LayoutDisplay.Inline));
+        Assert.That(inlineDisplay.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.Throws<FlexRowLayoutException>(() => BlockLayout.Calculate(inlineRoot,
+            new LogicalBounds(0, 0, 100, 100), null, null, MeasureWords));
+    }
+
+    [Test]
     public void Measured_empty_derived_block_advances_following_content_and_parent_height()
     {
         var root = new UiRoot();
@@ -746,6 +823,13 @@ public sealed class BlockLayoutCoverageTests
         return BlockLayout.Calculate(root, new LogicalBounds(0, 0, width, 200), null, null, measure);
     }
 
+    private static BlockLayoutResult Layout(UiRoot root, double width, TextContentMeasurer measure,
+        PlainTextPreparer prepareText)
+    {
+        new StyleResolver().Update(root);
+        return BlockLayout.Calculate(root, new LogicalBounds(0, 0, width, 200), prepareText, null, measure);
+    }
+
     private static BlockLayoutResult Layout(UiRoot root, double width, double height)
     {
         new StyleResolver().Update(root);
@@ -826,9 +910,33 @@ public sealed class BlockLayoutCoverageTests
 
     private static UiElement CellAt(UiElement row, int index) => (UiElement)row.Children[index];
 
+    private static void AssertDisplayBlock(UiElement element)
+    {
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(LayoutDisplay.Block));
+        Assert.That(display.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+    }
+
     private sealed class MeasuredEmptyBlock : UiElement
     {
         protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
             new(0, 0, 24);
+    }
+
+    private sealed class MeasuredControl : CustomControl
+    {
+        internal List<double> MeasuredHeightWidths { get; } = [];
+
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input)
+        {
+            if (input.Request is CustomContentMeasurementRequest.Height or CustomContentMeasurementRequest.Both)
+                MeasuredHeightWidths.Add(input.AvailableWidth);
+
+            return new(24, 120, input.AvailableWidth < 140 ? 30 : 18);
+        }
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+        }
     }
 }

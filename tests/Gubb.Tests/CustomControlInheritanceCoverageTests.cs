@@ -197,7 +197,6 @@ public sealed class CustomControlInheritanceCoverageTests
         composite.LocalStyle.Set(LayoutProperties.PaddingLeft, 8d);
         composite.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(12, 34, 56, 255));
         var child = new Button("Child");
-        child.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         child.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
         composite.AddChild(child);
         root.AddChild(composite);
@@ -214,6 +213,9 @@ public sealed class CustomControlInheritanceCoverageTests
         Assert.That(composite.LastInput.IsEnabled, Is.False);
         Assert.That(root.TryGetLayoutBounds(child, out LayoutBox childBox), Is.True);
         Assert.That(childBox.BorderBox.Height, Is.EqualTo(20));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(LayoutDisplay.Block));
+        Assert.That(display.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
         Assert.That(frame.DrawOrder.Any(item => item.Decoration?.Background ==
             new RgbaColor(12, 34, 56, 255)), Is.True,
             "The composite's CSS background is captured separately from its replaceable content drawing.");

@@ -1304,6 +1304,10 @@ public sealed class StyleResolver
         bool ownerAnsweredState = AddFrameworkOwnerContributions(element, discovery, winners.Typed);
         AddFrameworkDefaults(element, winners.Typed, includeElementStateDefaults: !ownerAnsweredState);
         AddRuleCandidates(element, winners, frameworkRules, StyleOrigin.Framework);
+        if (element is Control && !winners.Typed.ContainsKey(LayoutProperties.Display) &&
+            !winners.Deferred.ContainsKey(LayoutProperties.Display))
+            winners.Typed.TryAdd(LayoutProperties.Display,
+                MakeFrameworkCandidate(FrameworkStyleDefaults.BlockDisplay));
         AddRuleCandidates(element, winners, themeRules, StyleOrigin.Theme);
         AddRuleCandidates(element, winners, authorRules, StyleOrigin.Author);
         var inlineDeclarations = element.InlineStyle.Declarations;
