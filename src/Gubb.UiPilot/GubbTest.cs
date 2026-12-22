@@ -415,6 +415,7 @@ public sealed class GubbTestWindow
     private readonly string? _dialogToken;
 
     internal GubbTestWindow(GubbTestSession session, string? dialogToken = null) => (_session, _dialogToken) = (session, dialogToken);
+    internal GubbTestSession Session => _session;
 
     internal GubbTestWindowInfo? WindowInfo => _session.WindowInfo;
 
@@ -425,6 +426,54 @@ public sealed class GubbTestWindow
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         return new GubbTestElement(_session, id, _dialogToken);
+    }
+
+    /// <summary>Reads the current window tree, or the current subtree rooted at one exact runtime ID.</summary>
+    /// <param name="rootId">Optional exact runtime ID for a smaller subtree.</param>
+    /// <param name="cancellationToken">Cancels the bounded read.</param>
+    /// <returns>Current element observations in tree order. The read does not send input.</returns>
+    /// <remarks>Element identities describe the current process and attachment only. They are not stable across launches.</remarks>
+    public Task<IReadOnlyList<GubbTestInspectionElement>> InspectAsync(string? rootId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_dialogToken is not null)
+            throw new NotSupportedException("Live inspection is available on the ordinary window only.");
+        if (rootId is not null) ArgumentException.ThrowIfNullOrEmpty(rootId);
+        return _session.InspectAsync(this, rootId, cancellationToken);
+    }
+
+    /// <summary>Creates a safe action target from one element in an inspection made by this window.</summary>
+    /// <param name="element">The exact element returned by this window's inspection.</param>
+    /// <returns>A target whose actions recheck the inspected object before using input.</returns>
+    public GubbTestTarget Target(GubbTestInspectionElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        if (!ReferenceEquals(element.Origin.Window, this) || !ReferenceEquals(element.Origin.Session, _session))
+            throw new InvalidOperationException("The inspected element belongs to another window or UiPilot session.");
+        return new GubbTestTarget(GubbTestExactTarget.FromInspection(element, null, null));
+    }
+
+    /// <summary>Creates a safe action target identified by another element from the same inspection.</summary>
+    /// <param name="element">The exact element to act on.</param>
+    /// <param name="marker">The caller-selected element that identifies or labels the target.</param>
+    /// <param name="relation">The concrete relationship the host must recheck.</param>
+    /// <returns>A target whose actions recheck both inspected objects and their relationship.</returns>
+    public GubbTestTarget Target(GubbTestInspectionElement element, GubbTestInspectionElement marker,
+        GubbTestTargetRelation relation)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(marker);
+        if (!Enum.IsDefined(relation)) throw new ArgumentOutOfRangeException(nameof(relation));
+        if (!ReferenceEquals(element.Origin, marker.Origin) || !ReferenceEquals(element.Origin.Window, this) ||
+            !ReferenceEquals(element.Origin.Session, _session))
+            throw new InvalidOperationException("The target and marker must come from one inspection made by this window and UiPilot session.");
+        if (marker.Kind != "Label" || marker.CaptionStatus != GubbTestCaptionStatus.Exact ||
+            marker.Caption is null)
+            throw new InvalidOperationException("An identifying marker must be an observed Label with exact caption text.");
+        if (relation == GubbTestTargetRelation.LabelTarget &&
+            (marker.AssociatedTargetIdentity != element.Identity || marker.AssociatedTargetAttachment != element.Attachment))
+            throw new InvalidOperationException("The observed Label.Target association does not name the selected target.");
+        return new GubbTestTarget(GubbTestExactTarget.FromInspection(element, marker, relation));
     }
 
     /// <summary>Captures the currently open anchored popup so later actions remain tied to that opening.</summary>
@@ -1028,18 +1077,11 @@ public sealed class GubbTestComboBox
     private readonly string _id;
     internal GubbTestComboBox(GubbTestSession session, string id) => (_session, _id) = (session, id);
 
-    internal Task TypeSuggestionPrefixAsync(string editorId, char prefix, string expectedSuggestion,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(editorId);
-        ArgumentException.ThrowIfNullOrEmpty(expectedSuggestion);
-        if (prefix is < '\u0020' or > '\u007E')
-            throw new ArgumentOutOfRangeException(nameof(prefix), "A suggestion prefix must be one printable ASCII character.");
-        if (expectedSuggestion.Length > 512 || expectedSuggestion.IndexOf('\0') >= 0 ||
-            !expectedSuggestion.StartsWith(prefix.ToString(), StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The expected suggestion must be a bounded label that starts with the typed prefix.", nameof(expectedSuggestion));
-        return _session.TypeComboBoxSuggestionPrefixAsync(_id, editorId, prefix, expectedSuggestion, cancellationToken);
-    }
+    /// <summary>Resolves the current editable TextBox owned by this ComboBox.</summary>
+    /// <param name="cancellationToken">Cancels the bounded owner/editor observation.</param>
+    /// <returns>A target pinned to this ComboBox and its current editor.</returns>
+    public Task<GubbTestTarget> GetEditorAsync(CancellationToken cancellationToken = default) =>
+        _session.GetComboBoxEditorTargetAsync(_id, cancellationToken);
 
     /// <summary>Clicks the current exact ComboBox disclosure after native hit revalidation.</summary>
     public Task OpenAsync(CancellationToken cancellationToken = default) =>
@@ -1596,10 +1638,166 @@ public sealed record GubbTestControlState(GubbTestControlStateStatus Status, str
     long? Identity = null, long? Attachment = null, long? WindowRevision = null,
     string? WindowId = null, GubbTestBounds? Bounds = null, GubbTestBounds? ClipBounds = null)
 {
+    /// <summary>Exact displayed caption, including an empty string when the host reports an empty caption.</summary>
+    public string? Caption { get; init; }
+    /// <summary>How the host reported the displayed caption. Null means an older host did not send caption fields.</summary>
+    public GubbTestCaptionStatus? CaptionStatus { get; init; }
     /// <summary>Typed values for the supported control kind, when supplied by the host.</summary>
     public GubbTestControlValue? Value { get; init; }
     /// <summary>Committed divider, pane and capture facts for a SplitContainer.</summary>
     public GubbTestSplitContainerState? SplitContainer { get; init; }
+}
+
+/// <summary>Describes whether a current displayed caption was included in a control observation.</summary>
+public enum GubbTestCaptionStatus
+{
+    /// <summary>The exact, non-empty displayed caption is available.</summary>
+    Exact,
+    /// <summary>The host supports captions for this element, and its displayed caption is empty.</summary>
+    Empty,
+    /// <summary>The element belongs to a hidden branch and no caption is returned.</summary>
+    Hidden,
+    /// <summary>The host omitted caption text for this element.</summary>
+    Omitted,
+    /// <summary>The host intentionally withheld the caption.</summary>
+    Suppressed,
+    /// <summary>The displayed caption exceeds the host's bounded text limit.</summary>
+    OverLimit
+}
+
+/// <summary>A read-only observation of one element in a live Gubb window.</summary>
+/// <remarks>Identities are current-process observations, not stable identifiers across launches. An observation does not authorise input.</remarks>
+public sealed class GubbTestInspectionElement
+{
+    internal GubbTestInspectionElement(GubbTestInspectionOrigin origin, long identity, long attachment,
+        long? parentIdentity, long? nearestInstanceIdentity,
+        long? associatedTargetIdentity, long? associatedTargetAttachment,
+        string? id, string kind, bool enabled, bool visible, bool focused, string? caption,
+        GubbTestCaptionStatus captionStatus, GubbTestBounds? bounds, GubbTestBounds? clippedBounds)
+    {
+        Origin = origin;
+        Identity = identity;
+        Attachment = attachment;
+        ParentIdentity = parentIdentity;
+        NearestInstanceIdentity = nearestInstanceIdentity;
+        AssociatedTargetIdentity = associatedTargetIdentity;
+        AssociatedTargetAttachment = associatedTargetAttachment;
+        Id = id;
+        Kind = kind;
+        Enabled = enabled;
+        Visible = visible;
+        Focused = focused;
+        Caption = caption;
+        CaptionStatus = captionStatus;
+        Bounds = bounds;
+        ClippedBounds = clippedBounds;
+    }
+
+    /// <summary>The exact runtime ID, or null for an unnamed element.</summary>
+    public string? Id { get; }
+    /// <summary>The framework-reported element kind.</summary>
+    public string Kind { get; }
+    /// <summary>Identity of this element object within the current process.</summary>
+    public long Identity { get; }
+    /// <summary>Attachment revision for this identity.</summary>
+    public long Attachment { get; }
+    /// <summary>Parent identity in the inspected tree, when present.</summary>
+    public long? ParentIdentity { get; }
+    /// <summary>Nearest containing UiInstance identity, when present.</summary>
+    public long? NearestInstanceIdentity { get; }
+    /// <summary>Identity of the current control selected by a Label.Target association, when present.</summary>
+    public long? AssociatedTargetIdentity { get; }
+    /// <summary>Attachment revision for the control selected by Label.Target, when present.</summary>
+    public long? AssociatedTargetAttachment { get; }
+    /// <summary>Whether the element accepts its ordinary enabled interaction.</summary>
+    public bool Enabled { get; }
+    /// <summary>Whether the element is visible in the completed tree.</summary>
+    public bool Visible { get; }
+    /// <summary>Whether the element currently owns keyboard focus.</summary>
+    public bool Focused { get; }
+    /// <summary>The exact displayed caption when available; no diagnostic shortening is applied.</summary>
+    public string? Caption { get; }
+    /// <summary>Whether caption text is available, empty, omitted, suppressed or over the host limit.</summary>
+    public GubbTestCaptionStatus CaptionStatus { get; }
+    /// <summary>Committed logical bounds before clipping, when the element has placement.</summary>
+    public GubbTestBounds? Bounds { get; }
+    /// <summary>Committed logical bounds intersected with ancestor clipping and the window viewport.</summary>
+    public GubbTestBounds? ClippedBounds { get; }
+
+    internal GubbTestInspectionOrigin Origin { get; }
+}
+
+internal sealed class GubbTestInspectionOrigin(GubbTestWindow window, string windowId,
+    string scope, long rootIdentity, long rootAttachment)
+{
+    internal GubbTestWindow Window { get; } = window;
+    internal GubbTestSession Session => Window.Session;
+    internal string WindowId { get; } = windowId;
+    internal string Scope { get; } = scope;
+    internal long RootIdentity { get; } = rootIdentity;
+    internal long RootAttachment { get; } = rootAttachment;
+}
+
+/// <summary>The explicit observed relationship used to identify an action target.</summary>
+public enum GubbTestTargetRelation
+{
+    /// <summary>The marker and action are children of the same observed row.</summary>
+    SameRow,
+    /// <summary>The target is the TextBox after the marker, before the next Label under that parent.</summary>
+    FollowingTextBoxBeforeNextLabel,
+    /// <summary>The marker Label currently names this exact target through its Target property.</summary>
+    LabelTarget
+}
+
+/// <summary>A current inspected element whose identity is rechecked before UiPilot acts on it.</summary>
+public sealed class GubbTestTarget
+{
+    internal GubbTestTarget(GubbTestExactTarget exactTarget) => ExactTarget = exactTarget;
+
+    internal GubbTestExactTarget ExactTarget { get; }
+    private GubbTestSession Session => ExactTarget.Session;
+
+    /// <summary>Clicks the current target after rechecking its inspected identity and relationship.</summary>
+    public Task ClickAsync(CancellationToken cancellationToken = default) =>
+        Session.ClickTargetAsync(this, cancellationToken);
+
+    /// <summary>Waits for the current target to own keyboard focus.</summary>
+    public Task ExpectFocusedAsync(CancellationToken cancellationToken = default) =>
+        Session.ExpectTargetFocusedAsync(this, cancellationToken);
+
+    /// <summary>Reads text from the exact current target.</summary>
+    public Task<GubbTestTextState> ReadTextStateAsync(CancellationToken cancellationToken = default) =>
+        Session.ReadTargetTextStateAsync(this, cancellationToken);
+
+    /// <summary>Types printable text into the exact focused target.</summary>
+    public Task TypeTextAsync(string text, CancellationToken cancellationToken = default) =>
+        Session.TypeTargetTextAsync(this, text, cancellationToken);
+}
+
+internal sealed record GubbTestExactTarget(GubbTestSession Session, string? Id,
+    TestingExactTargetReference Reference)
+{
+    internal static GubbTestExactTarget FromInspection(GubbTestInspectionElement element,
+        GubbTestInspectionElement? marker, GubbTestTargetRelation? relation)
+    {
+        GubbTestInspectionOrigin origin = element.Origin;
+        TestingExactTargetMarker? exactMarker = marker is null
+            ? null
+            : new TestingExactTargetMarker(marker.Identity, marker.Attachment, marker.Caption!, relation switch
+            {
+                GubbTestTargetRelation.SameRow => TestingProtocol.ExactTargetSameRowRelation,
+                GubbTestTargetRelation.FollowingTextBoxBeforeNextLabel => TestingProtocol.ExactTargetFollowingTextBoxRelation,
+                GubbTestTargetRelation.LabelTarget => TestingProtocol.ExactTargetLabelTargetRelation,
+                _ => throw new InvalidOperationException("The target marker relation is missing.")
+            });
+        TestingExactTargetReference reference = new(origin.WindowId, origin.Scope,
+            origin.RootIdentity, origin.RootAttachment, element.Identity, element.Attachment,
+            element.ParentIdentity, element.NearestInstanceIdentity, exactMarker);
+        return new GubbTestExactTarget(origin.Session, element.Id, reference);
+    }
+
+    internal static GubbTestExactTarget FromComboBox(GubbTestSession session, string? editorId,
+        TestingExactTargetReference reference) => new(session, editorId, reference);
 }
 
 /// <summary>Committed geometry and live capture facts for an exact SplitContainer.</summary>

@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Threading;
 using Gubb.Assets;
 using Gubb.Controls;
@@ -65,6 +66,388 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(changes, Has.Count.EqualTo(2));
         Assert.That(changes[0], Is.EqualTo(new RgbColor(128, 64, 32)));
         Assert.That(changes[1], Is.EqualTo(picker.SelectedColour));
+    }
+
+    [Test]
+    public void Live_inspection_reads_safe_captions_and_skips_hidden_and_editor_text()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var count = new Label { Id = "count", Text = "Count: 8" };
+        count.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        count.LocalStyle.Set(LayoutProperties.MarginLeft, 250d);
+        count.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        count.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        fixture.MainTarget.AddChild(count);
+
+        var remove = new Button("Remove\titem\nDetails") { Id = "remove", IsEnabled = false };
+        remove.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        remove.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        remove.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        fixture.MainTarget.AddChild(remove);
+
+        var empty = new Label { Id = "empty", Text = string.Empty };
+        fixture.MainTarget.AddChild(empty);
+
+        var overLimit = new Button(new string('x', TestingProtocol.MaximumControlValueTextLength + 1))
+        {
+            Id = "over-limit"
+        };
+        overLimit.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        overLimit.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        overLimit.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        fixture.MainTarget.AddChild(overLimit);
+
+        var hidden = new UiElement { Id = "hidden" };
+        hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        hidden.AddChild(new Label { Id = "hidden-text", Text = "Do not disclose" });
+        fixture.MainTarget.AddChild(hidden);
+
+        var password = new TextBox { Id = "password", IsPassword = true };
+        password.Text = "private value";
+        fixture.MainTarget.AddChild(password);
+
+        var firstScope = new UiInstance { Id = "first" };
+        firstScope.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        firstScope.AddChild(new Label { Id = "duplicate", Text = "First copy" });
+        fixture.MainTarget.AddChild(firstScope);
+        var secondScope = new UiInstance { Id = "second" };
+        secondScope.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        secondScope.AddChild(new Label { Id = "duplicate", Text = "Second copy" });
+        fixture.MainTarget.AddChild(secondScope);
+        fixture.Window.Paint();
+
+        TestingRequest request = LiveInspectionRequest(new TestingLiveInspectionRequest(
+            TestingProtocol.LiveInspectionWindowScopeName));
+        TestingObservation observed = fixture.Window.ObserveForTesting("test-window", request, CancellationToken.None);
+        Assert.That(observed.Status, Is.EqualTo("ok"));
+        Assert.That(observed.LiveInspectionProtocol, Is.EqualTo(TestingProtocol.LiveInspectionProtocolName));
+        TestingLiveInspectionPage page = observed.LiveInspection!;
+        TestingLiveInspectionElement countRow = page.Elements.Single(element => element.Id == "count");
+        Assert.That(countRow.CaptionStatus, Is.EqualTo("exact"));
+        Assert.That(countRow.Caption, Is.EqualTo("Count: 8"));
+        Assert.That(countRow.LogicalBounds, Is.Not.Null);
+        Assert.That(countRow.ClippedBounds, Is.Not.Null);
+        byte[] inspectionJson = JsonSerializer.SerializeToUtf8Bytes(observed);
+        TestingObservation roundTrip = JsonSerializer.Deserialize<TestingObservation>(inspectionJson)!;
+        TestingLiveInspectionElement roundTripCount = roundTrip.LiveInspection!.Elements.Single(element => element.Id == "count");
+        Assert.That(roundTripCount.LogicalBounds!.Left, Is.EqualTo(250).Within(0.001));
+        Assert.That(roundTripCount.LogicalBounds.Width, Is.EqualTo(100).Within(0.001));
+        Assert.That(roundTripCount.ClippedBounds!.Width, Is.LessThan(roundTripCount.LogicalBounds.Width));
+
+        TestingLiveInspectionElement removeRow = page.Elements.Single(element => element.Id == "remove");
+        Assert.That(removeRow.Enabled, Is.False);
+        Assert.That(removeRow.CaptionStatus, Is.EqualTo("exact"));
+        Assert.That(removeRow.Caption, Is.EqualTo("Remove item"));
+        TestingLiveInspectionElement emptyRow = page.Elements.Single(element => element.Id == "empty");
+        Assert.That(emptyRow.CaptionStatus, Is.EqualTo("empty"));
+        Assert.That(emptyRow.Caption, Is.Empty);
+        TestingLiveInspectionElement overLimitRow = page.Elements.Single(element => element.Id == "over-limit");
+        Assert.That(overLimitRow.CaptionStatus, Is.EqualTo("over-limit"));
+        Assert.That(overLimitRow.Caption, Is.Null);
+        TestingLiveInspectionElement hiddenRow = page.Elements.Single(element => element.Id == "hidden");
+        Assert.That(hiddenRow.Visible, Is.False);
+        Assert.That(hiddenRow.CaptionStatus, Is.EqualTo("hidden"));
+        Assert.That(page.Elements.Any(element => element.Id == "hidden-text"), Is.False);
+        TestingLiveInspectionElement passwordRow = page.Elements.Single(element => element.Id == "password");
+        Assert.That(passwordRow.CaptionStatus, Is.EqualTo("omitted"));
+        Assert.That(passwordRow.Caption, Is.Null);
+        Assert.That(page.Elements.Where(element => element.Id == "duplicate").Select(element => element.Identity)
+            .Distinct().ToArray(), Has.Length.EqualTo(2));
+
+        TestingObservation byUniqueId = fixture.Window.ObserveForTesting("test-window",
+            LiveInspectionRequest(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionSubtreeScopeName,
+                TargetId: "count")), CancellationToken.None);
+        Assert.That(byUniqueId.Status, Is.EqualTo("ok"));
+        Assert.That(byUniqueId.LiveInspection!.Scope, Is.EqualTo(TestingProtocol.LiveInspectionSubtreeScopeName));
+        Assert.That(byUniqueId.LiveInspection.Elements.Select(element => element.Id), Is.EqualTo(new[] { "count" }));
+
+        TestingObservation duplicate = fixture.Window.ObserveForTesting("test-window",
+            LiveInspectionRequest(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionSubtreeScopeName,
+                TargetId: "duplicate")), CancellationToken.None);
+        Assert.That(duplicate.Status, Is.EqualTo("ambiguous"));
+
+        TestingObservation direct = fixture.Window.ObserveForTesting("test-window", new TestingRequest("count")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+        }, CancellationToken.None);
+        Assert.That(direct.ControlState!.CaptionStatus, Is.EqualTo("exact"));
+        Assert.That(direct.ControlState.Caption, Is.EqualTo(count.Text));
+
+        TestingObservation directOverLimit = fixture.Window.ObserveForTesting("test-window", new TestingRequest("over-limit")
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+        }, CancellationToken.None);
+        Assert.That(directOverLimit.ControlState!.CaptionStatus, Is.EqualTo("over-limit"));
+        Assert.That(directOverLimit.ControlState.Caption, Is.Null);
+
+        static TestingRequest LiveInspectionRequest(TestingLiveInspectionRequest live) => new()
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = live
+        };
+    }
+
+    [Test]
+    public void Live_inspection_pages_by_escaped_utf8_and_rejects_a_removed_continuation()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var labels = new List<Label>();
+        for (int index = 0; index < 14; index++)
+        {
+            var label = new Label { Id = $"large-{index}", Text = new string('\\', 4096) };
+            fixture.MainTarget.AddChild(label);
+            labels.Add(label);
+        }
+        fixture.Window.Paint();
+
+        TestingObservation first = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)
+        }, CancellationToken.None);
+        Assert.That(first.Status, Is.EqualTo("ok"));
+        TestingLiveInspectionPage firstPage = first.LiveInspection!;
+        Assert.That(firstPage.HasMore, Is.True);
+        Assert.That(firstPage.Elements, Is.Not.Empty);
+        Assert.That(JsonSerializer.SerializeToUtf8Bytes(first).Length, Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+        TestingLiveInspectionPage page = firstPage;
+        while (page.HasMore)
+        {
+            TestingObservation next = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+            {
+                LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+                LiveInspection = new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName,
+                    page.RootIdentity, page.RootAttachment, ContinuationIdentity: page.ContinuationIdentity,
+                    ContinuationAttachment: page.ContinuationAttachment)
+            }, CancellationToken.None);
+            Assert.That(next.Status, Is.EqualTo("ok"));
+            Assert.That(JsonSerializer.SerializeToUtf8Bytes(next).Length, Is.LessThanOrEqualTo(TestingProtocol.MaximumPayload));
+            page = next.LiveInspection!;
+        }
+
+        TestingLiveInspectionElement continuation = firstPage.Elements[^1];
+        Label removed = labels.Single(label => GubbTestHost.TestingIdentity(label) == continuation.Identity);
+        Assert.That(ReferenceEquals(removed.Parent, fixture.MainTarget), Is.True);
+        fixture.MainTarget.RemoveChild(removed);
+        fixture.Window.Paint();
+
+        TestingObservation stale = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName,
+                firstPage.RootIdentity, firstPage.RootAttachment, ContinuationIdentity: continuation.Identity,
+                ContinuationAttachment: continuation.Attachment)
+        }, CancellationToken.None);
+        Assert.That(stale.Status, Is.EqualTo("stale"));
+        Assert.That(stale.LiveInspectionProtocol, Is.EqualTo(TestingProtocol.LiveInspectionProtocolName));
+    }
+
+    [Test]
+    public void Exact_inspection_target_pins_repeated_row_action_and_rejects_changed_caption_or_owner()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var firstOwner = new UiInstance { Id = "tag-editor" };
+        firstOwner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var secondOwner = new UiInstance { Id = "other-editor" };
+        secondOwner.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var row = new UiElement { Tag = "div" };
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var lunch = new Label { Text = "lunch" };
+        var firstRemove = new Button("Remove") { IsEnabled = false };
+        var secondRemove = new Button("Remove");
+        var clippedRemove = new Button("Remove");
+        clippedRemove.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        clippedRemove.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        clippedRemove.LocalStyle.Set(LayoutProperties.MarginLeft, 500d);
+        row.AddChild(lunch);
+        row.AddChild(firstRemove);
+        row.AddChild(secondRemove);
+        row.AddChild(clippedRemove);
+        firstOwner.AddChild(row);
+        fixture.MainTarget.AddChild(firstOwner);
+        fixture.MainTarget.AddChild(secondOwner);
+        fixture.Window.Paint();
+
+        TestingLiveInspectionPage page = fixture.Window.ObserveForTesting("test-window", LiveInspectionRequest(
+            new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)), CancellationToken.None)
+            .LiveInspection!;
+        TestingLiveInspectionElement target = page.Elements.Single(element =>
+            element.Identity == GubbTestHost.TestingIdentity(secondRemove));
+        TestingLiveInspectionElement marker = page.Elements.Single(element =>
+            element.Identity == GubbTestHost.TestingIdentity(lunch));
+        TestingExactTargetReference reference = Exact(target, marker, TestingProtocol.ExactTargetSameRowRelation);
+
+        TestingObservation selected = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
+        Assert.That(selected.Status, Is.EqualTo("ok"));
+        Assert.That(selected.ExactTargetProtocol, Is.EqualTo(TestingProtocol.ExactTargetProtocolName));
+        Assert.That(selected.ExactTarget, Is.EqualTo(reference));
+        Assert.That(selected.Element!.Id, Is.Null);
+        Assert.That(selected.Element.Kind, Is.EqualTo("Button"));
+        TestingObservation wrongId = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference) with
+        {
+            Id = "a-different-element"
+        }, CancellationToken.None);
+        Assert.That(wrongId.Status, Is.EqualTo("stale"));
+
+        TestingLiveInspectionElement disabledTarget = page.Elements.Single(element =>
+            element.Identity == GubbTestHost.TestingIdentity(firstRemove));
+        TestingExactTargetReference disabledReference = Exact(disabledTarget, marker, TestingProtocol.ExactTargetSameRowRelation);
+        TestingObservation disabled = fixture.Window.ObserveForTesting("test-window", ExactRequest(disabledReference) with
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+        }, CancellationToken.None);
+        Assert.That(disabled.Status, Is.EqualTo("ok"));
+        Assert.That(disabled.ControlState!.Enabled, Is.False);
+        Assert.That(disabled.ControlState.PointerCandidateEligible, Is.False);
+
+        TestingLiveInspectionElement clippedTarget = page.Elements.Single(element =>
+            element.Identity == GubbTestHost.TestingIdentity(clippedRemove));
+        TestingObservation clipped = fixture.Window.ObserveForTesting("test-window",
+            ExactRequest(Exact(clippedTarget, marker, TestingProtocol.ExactTargetSameRowRelation)) with
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+            }, CancellationToken.None);
+        Assert.That(clipped.Status, Is.EqualTo("ok"));
+        Assert.That(clipped.ControlState!.ClipBounds, Is.Not.Null);
+        Assert.That(clipped.ControlState.ClipBounds!.Width, Is.EqualTo(0));
+        Assert.That(clipped.ControlState.PointerCandidateEligible, Is.False);
+
+        lunch.Text = "lunch updated";
+        fixture.Window.Paint();
+        TestingObservation changedCaption = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
+        Assert.That(changedCaption.Status, Is.EqualTo("stale"));
+        Assert.That(changedCaption.ExactTarget, Is.EqualTo(reference));
+
+        lunch.Text = "lunch";
+        row.RemoveChild(secondRemove);
+        row.AddChild(new Button("Remove"));
+        fixture.Window.Paint();
+        TestingObservation replacedTarget = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
+        Assert.That(replacedTarget.Status, Is.EqualTo("stale"));
+        Assert.That(replacedTarget.ExactTarget, Is.EqualTo(reference));
+
+        firstOwner.RemoveChild(row);
+        secondOwner.AddChild(row);
+        fixture.Window.Paint();
+        TestingObservation changedOwner = fixture.Window.ObserveForTesting("test-window", ExactRequest(reference), CancellationToken.None);
+        Assert.That(changedOwner.Status, Is.EqualTo("stale"));
+        Assert.That(changedOwner.ExactTarget, Is.EqualTo(reference));
+
+        static TestingRequest LiveInspectionRequest(TestingLiveInspectionRequest request) => new()
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = request
+        };
+
+        static TestingRequest ExactRequest(TestingExactTargetReference reference) => new()
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        };
+
+        TestingExactTargetReference Exact(TestingLiveInspectionElement target, TestingLiveInspectionElement marker,
+            string relation) => new("test-window", page.Scope, page.RootIdentity, page.RootAttachment,
+                target.Identity, target.Attachment, target.ParentIdentity, target.NearestInstanceIdentity,
+                new TestingExactTargetMarker(marker.Identity, marker.Attachment, marker.Caption!, relation));
+    }
+
+    [Test]
+    public void Exact_inspection_target_reads_the_observed_following_text_box_and_associated_label_target()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var firstAddress = new UiInstance { Id = "first-address" };
+        firstAddress.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var firstTownLabel = new Label { Text = "Town" };
+        var firstTown = new TextBox { Text = "North" };
+        firstAddress.AddChild(new Label { Text = "Street" });
+        firstAddress.AddChild(new TextBox { Text = "One Road" });
+        firstAddress.AddChild(firstTownLabel);
+        firstAddress.AddChild(firstTown);
+        var nextAddressLabel = new Label { Text = "Region" };
+        firstAddress.AddChild(nextAddressLabel);
+
+        var secondAddress = new UiInstance { Id = "second-address" };
+        secondAddress.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var secondTownLabel = new Label { Text = "Town" };
+        var secondTown = new TextBox { Text = "South" };
+        secondAddress.AddChild(new Label { Text = "Street" });
+        secondAddress.AddChild(new TextBox { Text = "Two Road" });
+        secondAddress.AddChild(secondTownLabel);
+        secondAddress.AddChild(secondTown);
+
+        var associatedLabel = new Label { Text = "Area", Target = secondTown };
+        secondAddress.AddChild(associatedLabel);
+        fixture.MainTarget.AddChild(firstAddress);
+        fixture.MainTarget.AddChild(secondAddress);
+        fixture.Window.Paint();
+
+        TestingLiveInspectionPage page = fixture.Window.ObserveForTesting("test-window", LiveInspectionRequest(),
+            CancellationToken.None).LiveInspection!;
+        TestingLiveInspectionElement townLabel = Element(page, firstTownLabel);
+        TestingLiveInspectionElement townTarget = Element(page, firstTown);
+        TestingExactTargetReference townReference = Exact(townTarget, townLabel,
+            TestingProtocol.ExactTargetFollowingTextBoxRelation);
+        TestingObservation town = fixture.Window.ObserveForTesting("test-window", ExactRequest(townReference) with
+        {
+            TextStateProtocol = TestingProtocol.TextStateProtocolName
+        }, CancellationToken.None);
+        Assert.That(town.Status, Is.EqualTo("ok"));
+        Assert.That(town.Element!.Id, Is.Null);
+        Assert.That(town.TextState!.Text, Is.EqualTo("North"));
+        Assert.That(town.ExactTarget, Is.EqualTo(townReference));
+
+        var extraTown = new TextBox { Text = "Ambiguous" };
+        firstAddress.RemoveChild(nextAddressLabel);
+        firstAddress.AddChild(extraTown);
+        firstAddress.AddChild(nextAddressLabel);
+        fixture.Window.Paint();
+        TestingObservation ambiguousFollowingTextBox = fixture.Window.ObserveForTesting("test-window",
+            ExactRequest(townReference) with { TextStateProtocol = TestingProtocol.TextStateProtocolName },
+            CancellationToken.None);
+        Assert.That(ambiguousFollowingTextBox.Status, Is.EqualTo("stale"));
+        firstAddress.RemoveChild(extraTown);
+        fixture.Window.Paint();
+
+        TestingLiveInspectionElement secondTownLabelNode = Element(page, secondTownLabel);
+        TestingLiveInspectionElement secondTownNode = Element(page, secondTown);
+        TestingExactTargetReference secondTownReference = Exact(secondTownNode, secondTownLabelNode,
+            TestingProtocol.ExactTargetFollowingTextBoxRelation);
+        TestingObservation secondTownState = fixture.Window.ObserveForTesting("test-window",
+            ExactRequest(secondTownReference) with { TextStateProtocol = TestingProtocol.TextStateProtocolName },
+            CancellationToken.None);
+        Assert.That(secondTownState.TextState!.Text, Is.EqualTo("South"));
+        Assert.That(secondTownState.ExactTarget, Is.EqualTo(secondTownReference));
+
+        TestingLiveInspectionElement associatedLabelNode = Element(page, associatedLabel);
+        TestingLiveInspectionElement associatedTargetNode = Element(page, secondTown);
+        Assert.That(associatedLabelNode.AssociatedTargetIdentity, Is.EqualTo(associatedTargetNode.Identity));
+        Assert.That(associatedLabelNode.AssociatedTargetAttachment, Is.EqualTo(associatedTargetNode.Attachment));
+        TestingExactTargetReference associatedReference = Exact(associatedTargetNode, associatedLabelNode,
+            TestingProtocol.ExactTargetLabelTargetRelation);
+        TestingObservation associatedTarget = fixture.Window.ObserveForTesting("test-window",
+            ExactRequest(associatedReference), CancellationToken.None);
+        Assert.That(associatedTarget.Status, Is.EqualTo("ok"));
+        Assert.That(associatedTarget.ExactTarget, Is.EqualTo(associatedReference));
+
+        static TestingRequest LiveInspectionRequest() => new()
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)
+        };
+
+        static TestingRequest ExactRequest(TestingExactTargetReference reference) => new()
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        };
+
+        static TestingLiveInspectionElement Element(TestingLiveInspectionPage page, UiElement element) =>
+            page.Elements.Single(item => item.Identity == GubbTestHost.TestingIdentity(element));
+
+        TestingExactTargetReference Exact(TestingLiveInspectionElement target, TestingLiveInspectionElement marker,
+            string relation) => new("test-window", page.Scope, page.RootIdentity, page.RootAttachment,
+                target.Identity, target.Attachment, target.ParentIdentity, target.NearestInstanceIdentity,
+                new TestingExactTargetMarker(marker.Identity, marker.Attachment, marker.Caption!, relation));
     }
 
     [Test]
@@ -975,6 +1358,120 @@ public sealed class StatusBarTransitionClockTests
         }, CancellationToken.None);
         Assert.That(stale.ComboBoxPopup?.Action?.Admitted, Is.False,
             "A target from a different popup generation is refused even while the owner remains attached.");
+    }
+
+    [Test]
+    public void UiPilot_combo_editor_reference_tracks_its_owner_and_only_admits_the_current_focused_editor()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var first = new ComboBox(["Alpha"], text: "", suggestionsEnabled: true) { Id = "first-choice" };
+        var second = new ComboBox(["Beta"], text: "", suggestionsEnabled: true) { Id = "second-choice" };
+        first.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        first.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        second.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        second.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        fixture.Root.AddChild(first);
+        fixture.Root.AddChild(second);
+        fixture.Window.Paint();
+
+        TestingObservation ownerLookup = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ComboBoxEditorOwnerId = "first-choice"
+        }, CancellationToken.None);
+        Assert.That(ownerLookup.Status, Is.EqualTo("ok"));
+        Assert.That(ownerLookup.ComboBoxEditorProtocol, Is.EqualTo(TestingProtocol.ComboBoxEditorProtocolName));
+        Assert.That(ownerLookup.ComboBoxEditorOwnerId, Is.EqualTo("first-choice"));
+        Assert.That(ownerLookup.Element?.Kind, Is.EqualTo("TextBox"));
+        Assert.That(ownerLookup.Element?.Id, Is.Null, "The editor pin does not invent a public editor ID.");
+        TestingExactTargetReference reference = ownerLookup.ExactTarget!;
+        Assert.That(reference.ComboBoxOwner?.Identity, Is.EqualTo(GubbTestHost.TestingIdentity(first)));
+        Assert.That(reference.Identity, Is.EqualTo(GubbTestHost.TestingIdentity(first.Editor)));
+
+        TestingObservation current = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        }, CancellationToken.None);
+        Assert.That(current.Status, Is.EqualTo("ok"));
+        Assert.That(current.ComboBoxEditorProtocol, Is.EqualTo(TestingProtocol.ComboBoxEditorProtocolName));
+        Assert.That(current.ComboBoxEditorKeyboardAdmitted, Is.False,
+            "An editor without the focused owner's current suggestion session cannot use its keyboard exception.");
+        fixture.Window.HandleInput(coordinator =>
+        {
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.SetKeyboardTarget(first.Editor), Is.True);
+        });
+        fixture.Window.HandleInput(coordinator => coordinator.InputText("Al"));
+        Assert.That(fixture.Window.IsAccessibilityDropDownExpanded(first), Is.True,
+            "The real editor input route opens suggestions for this ComboBox.");
+        fixture.Window.Paint();
+        TestingObservation continued = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        }, CancellationToken.None);
+        Assert.That(continued.Window?.InputBlocked, Is.True,
+            "Suggestions still block ordinary window input.");
+        Assert.That(continued.ComboBoxEditorKeyboardAdmitted, Is.True,
+            "The same focused and writable editor may continue typing through its own suggestions popup.");
+
+        TestingObservation typed = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference,
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+        }, CancellationToken.None);
+        Assert.That(typed.Status, Is.EqualTo("ok"));
+        Assert.That(typed.ControlState?.Focused, Is.True);
+        Assert.That(typed.Window?.InputBlocked, Is.True);
+        Assert.That(typed.ComboBoxEditorKeyboardAdmitted, Is.True,
+            "Typed ControlState observations retain the editor-specific admission alongside the window blocker.");
+
+        first.Editor.IsReadOnly = true;
+        fixture.Window.Paint();
+        TestingObservation readOnly = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        }, CancellationToken.None);
+        Assert.That(readOnly.Status, Is.EqualTo("ok"));
+        Assert.That(readOnly.ComboBoxEditorKeyboardAdmitted, Is.False,
+            "A read-only editor is not admitted for typing even when the owner pin is current.");
+
+        first.Editor.IsReadOnly = false;
+        fixture.Window.Paint();
+        if (fixture.Window.IsAccessibilityDropDownExpanded(first))
+            fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None);
+        Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(second, expanded: true), Is.True);
+        fixture.Window.Paint();
+        TestingObservation foreignPopup = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        }, CancellationToken.None);
+        Assert.That(foreignPopup.ComboBoxEditorKeyboardAdmitted, Is.False,
+            "An open popup owned by a different ComboBox does not admit keyboard input to this editor.");
+
+        first.Dispose();
+        var replacement = new ComboBox(["Gamma"], text: "", suggestionsEnabled: true) { Id = "first-choice" };
+        replacement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        replacement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        fixture.Root.AddChild(replacement);
+        fixture.Window.Paint();
+        TestingObservation replaced = fixture.Window.ObserveForTesting("test-window", new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = reference
+        }, CancellationToken.None);
+        Assert.That(replaced.Status, Is.EqualTo("stale"),
+            "Reusing the public ID for a new owner does not revive the old editor reference.");
     }
 
     [TestCase(200d)]

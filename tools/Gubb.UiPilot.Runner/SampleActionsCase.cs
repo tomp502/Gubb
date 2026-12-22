@@ -184,6 +184,69 @@ internal static class SampleActionsCase
         await RequireTeamAsync(team, "Research", 2, token);
     }
 
+    internal static async Task RunTagRetirementAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement tagEntry = window.ById("tag-entry");
+        await tagEntry.ClickAsync(token);
+        await tagEntry.TypeTextAsync("Casey", token);
+        await window.ById("add-tag").ClickAsync(token);
+        await window.ById("tag-caption-4").ExpectTextAsync("Casey", token);
+
+        IReadOnlyList<GubbTestInspectionElement> currentTags = await window.InspectAsync("tag-editor", token);
+        GubbTestInspectionElement morganLabel = currentTags.Single(element =>
+            element.Kind == "Label" && element.CaptionStatus == GubbTestCaptionStatus.Exact &&
+            element.Caption == "Morgan from design systems");
+        GubbTestInspectionElement morganRemove = currentTags.Single(element =>
+            element.Kind == "Button" && element.CaptionStatus == GubbTestCaptionStatus.Exact &&
+            element.Caption == "Remove" && element.ParentIdentity == morganLabel.ParentIdentity);
+        GubbTestTarget morganRemoveTarget = window.Target(morganRemove, morganLabel, GubbTestTargetRelation.SameRow);
+        await morganRemoveTarget.ClickAsync(token);
+
+        IReadOnlyList<GubbTestInspectionElement> tagsAfterRemoval = await window.InspectAsync("tag-editor", token);
+        Require(!tagsAfterRemoval.Any(element => element.Kind == "Label" &&
+            element.CaptionStatus == GubbTestCaptionStatus.Exact && element.Caption == "Morgan from design systems"),
+            "Removing Morgan did not retire its label from the live tag tree.");
+        Require(!tagsAfterRemoval.Any(element =>
+            element.Identity == morganRemove.Identity && element.Attachment == morganRemove.Attachment),
+            "Removing Morgan did not retire its Remove action from the live tag tree.");
+        string[] retainedTagCaptions = ["Avery from the platform team", "Riley from customer research", "Casey"];
+        string[] currentTagCaptions = tagsAfterRemoval
+            .Where(element => element.Kind == "Label" && element.CaptionStatus == GubbTestCaptionStatus.Exact)
+            .Select(element => element.Caption!)
+            .ToArray();
+        Require(retainedTagCaptions.All(currentTagCaptions.Contains),
+            "Removing Morgan changed another tag or lost the newly added Casey tag.");
+
+        await morganRemoveTarget.ClickAsync(token);
+        throw new InvalidOperationException("Clicking the retired Morgan Remove action unexpectedly succeeded.");
+    }
+
+    internal static bool IsExpectedStaleTagAction(Exception error, GubbTestReceipt receipt)
+    {
+        const string staleTargetError = "The exact inspected target is no longer present in its recorded scope.";
+        GubbTestStep[] finalSteps = receipt.Steps.TakeLast(3).ToArray();
+        if (finalSteps.Length != 3)
+            return false;
+
+        GubbTestStep successfulClick = finalSteps[0];
+        GubbTestStep liveInspection = finalSteps[1];
+        GubbTestStep staleClick = finalSteps[2];
+        if (error is not InvalidOperationException || error.Message != staleTargetError ||
+            receipt.Outcome != "failed" || receipt.Phase != "script" || receipt.Error != staleTargetError ||
+            receipt.ForcedTermination || receipt.ChildExitCode != 0 || receipt.CleanupErrors.Count != 0)
+            return false;
+
+        if (successfulClick is not { Action: "click inspected target", Phase: "complete", Status: "ok",
+                InsertedInputEvents: > 0 } ||
+            liveInspection is not { Action: "inspect live window", Locator: "tag-editor", Phase: "complete", Status: "ok" })
+            return false;
+
+        return staleClick is { Action: "click inspected target", Phase: "locate click target", Status: "stale",
+                   AttemptedInputEvents: 0, InsertedInputEvents: 0 } &&
+            successfulClick.Locator == staleClick.Locator;
+    }
+
     private static async Task SelectTeamOptionAsync(GubbTestComboBox team, string item, int selectedIndex,
         CancellationToken token)
     {

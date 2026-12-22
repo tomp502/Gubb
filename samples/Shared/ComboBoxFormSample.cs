@@ -43,10 +43,6 @@ internal sealed class ComboBoxFormSample : IDisposable
         }, registry);
         try
         {
-            ComboBox primary = _prepared.Instance.Find<ComboBox>("combo-box-primary")
-                ?? throw new InvalidOperationException("The primary ComboBox is missing.");
-            TextBox primaryEditor = primary.Children.OfType<TextBox>().Single();
-            primaryEditor.Id = "combo-box-primary-editor";
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
         }

@@ -1323,14 +1323,15 @@ if (args.Contains("--style-form", StringComparer.Ordinal))
 
 if (args.Contains("--button-semantics", StringComparer.Ordinal))
 {
-    if (args is not ["--button-semantics"])
+    bool inspectionProof = args is ["--button-semantics", "--inspection-proof"];
+    if (args is not ["--button-semantics"] and not ["--button-semantics", "--inspection-proof"])
     {
-        Console.Error.WriteLine("Use --button-semantics by itself.");
+        Console.Error.WriteLine("Use --button-semantics [--inspection-proof].");
         return 2;
     }
     try
     {
-        var sample = new ButtonSemanticsFormSample();
+        var sample = new ButtonSemanticsFormSample(inspectionProof);
         Console.WriteLine("Inspect the target, set or clear its semantic name, change its caption, toggle enabled and invoke. Hold Space on the target and press F6 to check held-input refusal.");
         return HostedPlayground.RunManual(sample.Root, _ => sample.Placements, frame: UiFrameMode.GubbDrawn, opened: window =>
         {

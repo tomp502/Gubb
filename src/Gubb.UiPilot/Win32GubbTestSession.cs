@@ -633,7 +633,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         }
     }
 
-    protected override Task ClickAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+    protected override Task ClickAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null) =>
@@ -657,7 +657,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             explicitMovementDuration: duration).ConfigureAwait(false);
     }
 
-    private async Task ClickCoreAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+    private async Task ClickCoreAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null, GubbTestPromptAction? expectedPrompt = null,
@@ -1596,7 +1596,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         return admission;
     }
 
-    private static TestingRequest TextEditorDriverRequest(string id, double? x = null, double? y = null,
+    private static TestingRequest TextEditorDriverRequest(string? id, double? x = null, double? y = null,
         TestingTextEditorScrollContinuation? continuation = null,
         TestingTextEditorSelectionContinuation? selectionContinuation = null) =>
         new(id, x, y)
@@ -1894,7 +1894,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     private readonly record struct LatinKeyAdmission(TestingWindow Window, GubbTestDataGridState State,
         GubbTestDataGridCell Cell, TestingKeyboardFacts KeyboardFacts);
 
-    private async Task<ClickAdmission> PrepareClickAdmissionAsync(string id, string? dialogToken, string? dialogPart,
+    private async Task<ClickAdmission> PrepareClickAdmissionAsync(string? id, string? dialogToken, string? dialogPart,
         string? dialogLabel, ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null, bool ensureForeground = true,
@@ -1917,6 +1917,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         nint ownerWindow = dialogToken is null ? 0 : WindowHandle;
         bool traceOrdinaryPointerRouteRequested = dialogToken is null && dialogPart is null && dialogLabel is null &&
             dataGridCell is null && expectedPrompt is null && !requireMenuHeader &&
+            id is not null && attempt.ExactTarget is null && ordinaryPointerRouteTraceElementId is not null &&
             string.Equals(ordinaryPointerRouteTraceElementId, id, StringComparison.Ordinal);
         TestingObservation found = await ResolveClickAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
             dataGridCell, listBoxRow, armWin32HeaderPointerRouteTrace: requireMenuHeader || traceOrdinaryPointerRouteRequested,
@@ -1989,14 +1990,15 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         while (true)
         {
             Win32TestDesktop.VerifyForeground(targetWindow, processId, ownerWindow);
-            TestingRequest exactRequest = ElementRequest(id, dialogPart, dialogLabel, target.DialogPartIdentity,
-                expectedPrompt?.ActionId) with
-            {
-                X = point.LogicalX, Y = point.LogicalY,
-                Win32HeaderPointerRouteTraceProtocol = requireMenuHeader || traceOrdinaryPointerRoute
-                    ? TestingProtocol.Win32HeaderPointerRouteTraceProtocolName : null,
-                Win32HeaderPointerRouteTraceAction = requireMenuHeader || traceOrdinaryPointerRoute ? "read" : null
-            };
+            TestingRequest exactRequest = attempt.ExactTarget is not null
+                ? new TestingRequest(id, point.LogicalX, point.LogicalY)
+                : ElementRequest(id!, dialogPart, dialogLabel, target.DialogPartIdentity, expectedPrompt?.ActionId) with
+                {
+                    X = point.LogicalX, Y = point.LogicalY,
+                    Win32HeaderPointerRouteTraceProtocol = requireMenuHeader || traceOrdinaryPointerRoute
+                        ? TestingProtocol.Win32HeaderPointerRouteTraceProtocolName : null,
+                    Win32HeaderPointerRouteTraceAction = requireMenuHeader || traceOrdinaryPointerRoute ? "read" : null
+                };
             if (dataGridCell is not null)
                 exactRequest = exactRequest with
                 {
@@ -2013,7 +2015,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                     ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
                     ListBoxTarget = listBoxRow.Target with { X = point.LogicalX, Y = point.LogicalY }
                 };
-            TestingObservation exact = await ObserveAsync(exactRequest, attempt, token,
+            TestingObservation exact = await ObserveTargetAsync(exactRequest, attempt, token,
                 dialogToken: dialogToken).ConfigureAwait(false);
             if (listBoxRow is not null && exact.Status is "stale" or "missing")
                 throw new InvalidOperationException($"The exact ListBox occurrence became {exact.Status}; no click was sent.");
@@ -3257,9 +3259,10 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         }
     }
 
-    protected override async Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+    protected override async Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,
         string? dialogLabel, ActionAttempt attempt, CancellationToken token)
     {
+        bool allowComboBoxEditorKeyboard = attempt.ExactTarget?.ComboBoxOwner is not null;
         if (dialogToken is not null)
             _ = await ObserveAsync(new TestingRequest(), attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
         nint targetWindow = TargetWindow(dialogToken);
@@ -3286,23 +3289,31 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             bool ordinaryTextBoxContinuation = dialogToken is null && dialogPart is null &&
                 initialTarget?.Kind == "TextBox" && offset > 0;
             TestingRequest request = ordinaryEditorContinuation
-                ? TextEditorDriverRequest(id)
+                ? TextEditorDriverRequest(id!)
                 : ordinaryTextBoxContinuation
                     ? new TestingRequest(id) { ControlStateProtocol = TestingProtocol.ControlStateProtocolName }
-                    : ElementRequest(id, dialogPart, dialogLabel, partIdentity);
-            TestingObservation observation = await ObserveAsync(request, attempt, token, recordText: false,
-                dialogToken: dialogToken).ConfigureAwait(false);
+                    : attempt.ExactTarget is not null
+                        ? new TestingRequest(id)
+                        : ElementRequest(id!, dialogPart, dialogLabel, partIdentity);
+            TestingObservation observation = await ObserveTargetAsync(request, attempt, token, recordText: false,
+                dialogToken: dialogToken,
+                allowComboBoxEditorKeyboard: allowComboBoxEditorKeyboard).ConfigureAwait(false);
             if (observation.Status == "not-ready")
             {
-                bool exactInitialLayoutTransient = offset == 0 && initialTarget is null &&
-                    dialogToken is null && dialogPart is null && dialogLabel is null &&
+                bool ordinaryInitialLayoutTransient = attempt.ExactTarget is null && offset == 0 &&
+                    initialTarget is null && dialogToken is null && dialogPart is null && dialogLabel is null &&
                     observation == new TestingObservation("not-ready", Detail: "Waiting for completed window layout.")
                     {
                         AnchoredPopupRootIdentity = attempt.AnchoredPopupRootIdentity
                     };
+                bool exactInitialLayoutTransient = attempt.ExactTarget is { } exactTarget && offset == 0 &&
+                    initialTarget is null && dialogToken is null && dialogPart is null && dialogLabel is null &&
+                    observation.Detail == "Waiting for completed window layout." &&
+                    observation.ExactTargetProtocol == TestingProtocol.ExactTargetProtocolName &&
+                    observation.ExactTarget == exactTarget;
                 bool exactEditorLayoutTransient = ordinaryEditorContinuation &&
                     observation.Detail == "Waiting for completed window layout.";
-                if (exactInitialLayoutTransient)
+                if (ordinaryInitialLayoutTransient || exactInitialLayoutTransient)
                 {
                     await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                     continue;
@@ -3355,12 +3366,14 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;
             }
+            bool comboBoxKeyboardAdmitted = allowComboBoxEditorKeyboard &&
+                observation.ComboBoxEditorKeyboardAdmitted == true;
             if (observation is not
                 {
                     Status: "ok",
-                    Window: { InputBlocked: false, KeyboardFocused: true },
+                    Window: { KeyboardFocused: true } observedWindow,
                     Element: { Enabled: true, Visible: true, Focused: true } target
-                })
+                } || observedWindow.InputBlocked && !comboBoxKeyboardAdmitted)
                 throw new InvalidOperationException("Typing requires the requested visible, enabled text control to retain keyboard focus and have an unblocked window route.");
             if (target.Kind is not ("TextBox" or "TextEditor"))
                 throw new InvalidOperationException("Typing is supported only for a focused TextBox or TextEditor.");
@@ -3382,19 +3395,22 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             {
                 TestingObservation stateObservation = ordinaryTextBoxContinuation
                     ? observation
-                    : await ObserveAsync(new TestingRequest(id)
+                    : await ObserveTargetAsync(new TestingRequest(id)
                     {
                         ControlStateProtocol = TestingProtocol.ControlStateProtocolName
-                    }, attempt, token, recordText: false).ConfigureAwait(false);
+                    }, attempt, token, recordText: false,
+                        allowComboBoxEditorKeyboard: allowComboBoxEditorKeyboard).ConfigureAwait(false);
                 if (stateObservation.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
                     stateObservation is not
                     {
                         Status: "ok",
-                        Window: { Host: "Win32", Handle: not 0, InputBlocked: false, KeyboardFocused: true } stateWindow,
+                        Window: { Host: "Win32", Handle: not 0, KeyboardFocused: true } stateWindow,
                         Element: { Id: var stateId, Kind: "TextBox", Enabled: true, Visible: true, Focused: true } stateElement,
                         ControlState: { } state
-                    } || stateId != id || state.Identity <= 0 || state.Attachment <= 0 ||
-                    !state.Enabled || !state.Visible || !state.Focused ||
+                    } || stateWindow.InputBlocked && !(allowComboBoxEditorKeyboard &&
+                        stateObservation.ComboBoxEditorKeyboardAdmitted == true) ||
+                    stateId != id || state.Identity <= 0 || state.Attachment <= 0 ||
+                    !state.Enabled || !state.Visible || !state.Focused || state.TextReadOnly != false ||
                     state.WindowId != stateWindow.Id || state.WindowRevision != stateWindow.Revision ||
                     stateWindow.Handle != targetWindow.ToInt64() || initialWindow is not { } firstWindow ||
                     stateWindow.Id != firstWindow.Id || !SameGeometry(firstWindow, stateWindow) ||
@@ -3414,7 +3430,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             {
                 TestingObservation editorObservation = ordinaryEditorContinuation
                     ? observation
-                    : await ObserveAsync(TextEditorDriverRequest(id), attempt, token, recordText: false).ConfigureAwait(false);
+                    : await ObserveTargetAsync(TextEditorDriverRequest(id), attempt, token, recordText: false).ConfigureAwait(false);
                 if (editorObservation is not
                     {
                         Status: "ok",
@@ -3440,7 +3456,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
 
             if (offset < text.Length)
             {
-                int count = Math.Min(TextBatchCharacters, text.Length - offset);
+                int count = allowComboBoxEditorKeyboard ? 1 : Math.Min(TextBatchCharacters, text.Length - offset);
                 Update(attempt, step => step with { Phase = "native text input batch" });
                 lock (InputGate)
                 {

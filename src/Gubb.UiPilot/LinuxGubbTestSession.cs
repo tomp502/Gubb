@@ -274,13 +274,15 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         _ownerWindowId ??= window.Id;
     }
 
-    protected override async Task ClickAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+    protected override async Task ClickAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null)
     {
         if (dataGridCell is not null)
         {
+            if (id is null)
+                throw new InvalidOperationException("A DataGrid cell action requires its named grid.");
             await ClickDataGridCellAsync(id, dataGridCell, attempt, token).ConfigureAwait(false);
             return;
         }
@@ -289,6 +291,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             if (dialogToken is not null || expectedMenuRegistrationId is not { } registration ||
                 expectedMenuAttachment is not { } attachment)
                 throw new InvalidOperationException("The Wayland menu header has no current registered owner identity.");
+            if (id is null)
+                throw new InvalidOperationException("A menu header action requires its named menu.");
             await ClickMenuHeaderAsync(id, registration, attachment, attempt, token).ConfigureAwait(false);
             return;
         }
@@ -340,7 +344,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         return owner.InputBlocked && !owner.KeyboardFocused && !wayland.KeyboardEntered;
     }
 
-    private async Task ClickCoreAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+    private async Task ClickCoreAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token, GubbTestPromptAction? expectedPrompt = null,
         bool allowOwnerHandoff = false)
     {
@@ -393,7 +397,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     }
 
     private async Task<(TestingObservation Observation, double ActualX, double ActualY, TestingWaylandInputReceipt Motion)> ConfirmPointerTargetAsync(
-        string id, TestingElement selectedElement, double x, double y, TestingWindow window, TestingWaylandObservation wayland,
+        string? id, TestingElement selectedElement, double x, double y, TestingWindow window, TestingWaylandObservation wayland,
         ActionAttempt attempt, CancellationToken token, int inputX, int inputY, string? dialogToken,
         string? dialogPart, string? dialogLabel, GubbTestPromptAction? expectedPrompt = null)
     {
@@ -424,13 +428,15 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         {
             if (selectedElement.DialogPartIdentity is not { Length: > 0 } partIdentity)
                 throw new InvalidDataException("The selected dialog part has no stable identity for its exact hit recheck.");
-            exactRequest = ElementRequest(id, dialogPart, dialogLabel, partIdentity, expectedPrompt?.ActionId) with
-            {
-                X = actualX,
-                Y = actualY
-            };
+            exactRequest = attempt.ExactTarget is not null
+                ? new TestingRequest(id, actualX, actualY)
+                : ElementRequest(id!, dialogPart, dialogLabel, partIdentity, expectedPrompt?.ActionId) with
+                {
+                    X = actualX,
+                    Y = actualY
+                };
         }
-        TestingObservation exact = await ObserveAsync(exactRequest with { AfterInputSequence = observed.InputSequence },
+        TestingObservation exact = await ObserveTargetAsync(exactRequest with { AfterInputSequence = observed.InputSequence },
             attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
         if (ReadBatch(exact, observed.InputSequence).Length != 0)
             throw new InvalidOperationException("The Wayland pointer moved during the exact local hit recheck.");
@@ -811,7 +817,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token,
         string? dialogToken = null, string? dialogPart = null, string? dialogLabel = null, string? dialogPartIdentity = null,
         string? textTargetKind = null, TestingControlState? expectedControlState = null,
-        TestingTextEditorInputFocusState? expectedEditorFocus = null)
+        TestingTextEditorInputFocusState? expectedEditorFocus = null, bool allowComboBoxEditorKeyboard = false)
     {
         while (true)
         {
@@ -825,17 +831,24 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 TextEditorScrollProtocol = textTargetKind == "TextEditor"
                     ? TestingProtocol.TextEditorScrollDriverProtocolName : null
             };
-            TestingObservation observation = await ObserveAsync(request, attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
+            bool hasElementTarget = id is not null || dialogPart is not null || attempt.ExactTarget is not null;
+            TestingObservation observation = hasElementTarget
+                ? await ObserveTargetAsync(request, attempt, token, dialogToken: dialogToken,
+                    allowComboBoxEditorKeyboard: allowComboBoxEditorKeyboard).ConfigureAwait(false)
+                : await ObserveAsync(request, attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
             if (observation.Status == "ok" && observation.Wayland?.Keyboard is null)
                 throw new NotSupportedException("The application host does not expose the active Wayland keymap for guarded input.");
-            if (observation.Status == "ok" && observation.Window?.InputBlocked == true)
+            bool comboBoxKeyboardAdmitted = allowComboBoxEditorKeyboard &&
+                observation.ComboBoxEditorKeyboardAdmitted == true;
+            if (observation.Status == "ok" && observation.Window?.InputBlocked == true && !comboBoxKeyboardAdmitted)
                 throw new InvalidOperationException("An input owner blocks the authenticated Wayland keyboard target.");
-            if (observation is { Status: "ok", Window: { KeyboardFocused: true, InputBlocked: false },
-                    Wayland: { KeyboardEntered: true, Keyboard: { } keyboard } })
+            if (observation is { Status: "ok", Window: { KeyboardFocused: true } window,
+                    Wayland: { KeyboardEntered: true, Keyboard: { } keyboard } } &&
+                (!window.InputBlocked || comboBoxKeyboardAdmitted))
             {
                 if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
                     throw new InvalidOperationException("The Wayland keyboard has a held modifier; no key was sent.");
-                if (id is not null)
+                if (id is not null || attempt.ExactTarget is not null)
                 {
                     if (observation.Element is not { Enabled: true, Visible: true, Focused: true } element)
                         throw new InvalidOperationException($"The exact text target '{CleanNullable(id)}' is not the focused enabled control.");
@@ -1091,6 +1104,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         {
             bool waitingForAdmittedPointerPair = kind == "pointer-button" && allowBlockedAtAdmission &&
                 events.Count < expectedEvents.Count;
+            bool waitingForAdmittedPopupKey = kind == "keyboard-key" && allowBlockedAfterInput &&
+                allowBlockedAtAdmission && events.Count == 0;
             TestingObservation observed = await ObserveAsync(new TestingRequest
                 { AfterInputSequence = cursor }, attempt, token, dialogToken: dialogToken,
                 allowBlocked: allowBlockedAfterInput || waitingForAdmittedPointerPair || allowOwnerHandoff,
@@ -1113,6 +1128,15 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 if (observed.Window is not { Host: "Wayland", Handle: 0 } ||
                     observed.Wayland is not { } blockedWayland || blockedWayland.SurfaceId != before.SurfaceId)
                     throw new InvalidOperationException("The authenticated Wayland window changed while awaiting its admitted pointer release.");
+                VerifySameSurfaceIdentity(blockedWayland);
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+            else if (observed.Status == "blocked" && waitingForAdmittedPopupKey)
+            {
+                if (observed.Window is not { Host: "Wayland", Handle: 0 } ||
+                    observed.Wayland is not { } blockedWayland || blockedWayland.SurfaceId != before.SurfaceId)
+                    throw new InvalidOperationException("The authenticated Wayland window changed while confirming the admitted ComboBox editor key.");
                 VerifySameSurfaceIdentity(blockedWayland);
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;
@@ -1158,6 +1182,11 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 cumulativeEvents?.Add(receivedEvent);
                 GubbTestWaylandEvent[] retainedEvents = cumulativeEvents?.ToArray() ?? events.ToArray();
                 Update(attempt, step => step with { WaylandInput = receiptEvidence with { Events = retainedEvents } });
+            }
+            if (observed.Status == "blocked" && waitingForAdmittedPopupKey && events.Count < expectedEvents.Count)
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
             }
             if (observed.Status == "not-ready")
             {
@@ -1212,13 +1241,13 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             bool blocked = window.InputBlocked;
             bool pointerPairInProgress = kind == "pointer-button" && events.Count > 0 && events.Count <= expectedEvents.Count;
             bool allowedKeyboardPairStarted = kind == "keyboard-key" && allowBlockedAfterInput && events.Count > 0;
-            bool waitingForAdmittedPopupKey = kind == "keyboard-key" && allowBlockedAfterInput &&
-                allowBlockedAtAdmission && events.Count == 0;
             if (blocked && !pointerPairInProgress && !waitingForAdmittedPointerPair && !allowedKeyboardPairStarted &&
                 !waitingForAdmittedPopupKey)
                 throw new InvalidOperationException("An input blocker appeared outside the confirmed pointer-button or explicitly allowed typed-key sequence.");
             if (events.Count == expectedEvents.Count && (!blocked || allowBlockedAfterInput))
             {
+                bool hasFocusedTarget = expectedFocusedElementId is not null ||
+                    kind == "keyboard-key" && attempt.ExactTarget is not null;
                 while (true)
                 {
                     TestingRequest request = expectedFocusedDialogPart is null
@@ -1226,10 +1255,26 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                         : ElementRequest(expectedFocusedElementId!, expectedFocusedDialogPart,
                             expectedFocusedDialogLabel, expectedFocusedDialogPartIdentity);
                     request = request with { AfterInputSequence = cursor };
-                    TestingObservation final = await ObserveAsync(request, attempt, token, dialogToken: dialogToken, allowBlocked: allowBlockedAfterInput,
-                        allowVerifiedRetiredDialog: allowRetiredAfterInput,
-                        allowVerifiedRetiredPopup: dialogToken is null && expectedFocusedElementId is null &&
-                            attempt.AnchoredPopupRootIdentity is > 0).ConfigureAwait(false);
+                    bool allowVerifiedRetiredPopup = dialogToken is null && expectedFocusedElementId is null &&
+                        attempt.AnchoredPopupRootIdentity is > 0;
+                    TestingObservation final;
+                    if (hasFocusedTarget)
+                    {
+                        final = await ObserveTargetAsync(request, attempt, token, dialogToken: dialogToken,
+                            allowBlocked: allowBlockedAfterInput,
+                            allowComboBoxEditorKeyboard: kind == "keyboard-key" && hasFocusedTarget &&
+                                allowBlockedAfterInput &&
+                                attempt.ExactTarget?.ComboBoxOwner is not null,
+                            allowVerifiedRetiredDialog: allowRetiredAfterInput,
+                            allowVerifiedRetiredPopup: allowVerifiedRetiredPopup).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        final = await ObserveAsync(request, attempt, token, dialogToken: dialogToken,
+                            allowBlocked: allowBlockedAfterInput,
+                            allowVerifiedRetiredDialog: allowRetiredAfterInput,
+                            allowVerifiedRetiredPopup: allowVerifiedRetiredPopup).ConfigureAwait(false);
+                    }
                     TestingWaylandInputReceipt[] finalBatch;
                     if (final.Wayland?.Input is { Status: "ok" }) finalBatch = ReadBatch(final, cursor);
                     else if (final.Wayland?.Input is { } finalInput)
@@ -1260,14 +1305,19 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                     }
                     if (finalBatch.Length != 0)
                         throw new InvalidOperationException("Wayland input changed during the final local target recheck.");
-                    bool targetFocusChanged = expectedFocusedElementId is not null &&
+                    bool targetFocusChanged = hasFocusedTarget &&
                         !IsFocusedElement(final.Element, expectedFocusedElementId);
+                    bool comboBoxKeyboardAdmitted = kind == "keyboard-key" && hasFocusedTarget &&
+                        attempt.ExactTarget?.ComboBoxOwner is not null &&
+                        final.ComboBoxEditorKeyboardAdmitted == true;
+                    bool blockedWindowAdmitted = allowBlockedAfterInput &&
+                        (attempt.ExactTarget?.ComboBoxOwner is null || comboBoxKeyboardAdmitted);
                     bool finalRetiredPopup = final.Status == "retired-popup" &&
                         attempt.AnchoredPopupRootIdentity is > 0 && expectedFocusedElementId is null &&
                         events.Count == expectedEvents.Count;
                     if (final.Status != "ok" && !finalRetiredPopup || final.Window is not { } finalWindow ||
                         final.Wayland is not { } finalWayland ||
-                        finalWindow.Id != _windowId || finalWindow.InputBlocked && !allowBlockedAfterInput ||
+                        finalWindow.Id != _windowId || finalWindow.InputBlocked && !blockedWindowAdmitted ||
                         kind == "keyboard-key" && (finalWindow.KeyboardFocused != true || finalWayland.KeyboardEntered != true) ||
                         kind == "pointer-button" && finalWayland.PointerEntered != true ||
                         targetFocusChanged)
@@ -1419,13 +1469,15 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             .ConfigureAwait(false);
     }
 
-    protected override async Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+    protected override async Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,
         string? dialogLabel, ActionAttempt attempt, CancellationToken token)
     {
         if (dialogToken is null && (dialogPart is not null || dialogLabel is not null))
             throw new InvalidOperationException("A generated file-picker part requires its scoped dialog token.");
 
-        TestingObservation initial = await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel)
+        bool allowComboBoxEditorKeyboard = attempt.ExactTarget?.ComboBoxOwner is not null;
+        TestingObservation initial = await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
+            allowComboBoxEditorKeyboard: allowComboBoxEditorKeyboard)
             .ConfigureAwait(false);
         if (initial.Element?.Kind is not ("TextBox" or "TextEditor"))
             throw new InvalidOperationException("Typing is supported only for a focused TextBox or TextEditor.");
@@ -1441,7 +1493,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         if (targetKind is not null)
         {
             firstInput = await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken: dialogToken,
-                textTargetKind: targetKind)
+                textTargetKind: targetKind, allowComboBoxEditorKeyboard: allowComboBoxEditorKeyboard)
                 .ConfigureAwait(false);
         }
 
@@ -1458,21 +1510,26 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             TestingObservation before = index == 0
                 ? firstInput
                 : await ObserveKeyboardReadyAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
-                    partIdentity, targetKind, expectedControlState, expectedEditorFocus).ConfigureAwait(false);
+                    partIdentity, targetKind, expectedControlState, expectedEditorFocus,
+                    allowComboBoxEditorKeyboard).ConfigureAwait(false);
 
             TestingWaylandObservation wayland = before.Wayland!;
             KeyStroke current = ResolveText(text[index].ToString(), wayland.Keyboard!)[0];
             if (current != strokes[index])
                 throw new InvalidOperationException("The active Wayland keymap changed during text input; no further character was sent.");
             await SendKeyStrokeAsync(wayland, current, id, confirmedEvents, "local Linux uinput text",
-                attempt, token, dialogToken, dialogPart, dialogLabel, partIdentity).ConfigureAwait(false);
+                attempt, token, dialogToken, dialogPart, dialogLabel, partIdentity,
+                allowBlockedAfterInput: allowComboBoxEditorKeyboard,
+                allowBlockedAtAdmission: allowComboBoxEditorKeyboard && before.Window?.InputBlocked == true &&
+                    before.ComboBoxEditorKeyboardAdmitted == true).ConfigureAwait(false);
         }
     }
 
     private async Task SendKeyStrokeAsync(TestingWaylandObservation wayland, KeyStroke stroke,
         string? expectedFocusedElementId, List<GubbTestWaylandEvent> confirmedEvents, string phase,
         ActionAttempt attempt, CancellationToken token, string? dialogToken = null, string? dialogPart = null,
-        string? dialogLabel = null, string? dialogPartIdentity = null, bool allowBlockedAfterInput = false)
+        string? dialogLabel = null, string? dialogPartIdentity = null, bool allowBlockedAfterInput = false,
+        bool allowBlockedAtAdmission = false)
     {
         uint[] codes = stroke.Shift
             ? [ResolveModifierCode(wayland.Keyboard!, 0xFFE1), stroke.Code]
@@ -1499,71 +1556,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             expectedFocusedDialogPart: dialogPart,
             expectedFocusedDialogLabel: dialogLabel,
             allowBlockedAfterInput: allowBlockedAfterInput,
+            allowBlockedAtAdmission: allowBlockedAtAdmission,
             expectedFocusedDialogPartIdentity: dialogPartIdentity).ConfigureAwait(false);
-    }
-
-    protected override async Task TypeComboBoxSuggestionPrefixCoreAsync(string comboBoxId, string editorId,
-        char prefix, string expectedSuggestion, ActionAttempt attempt, CancellationToken token)
-    {
-        TestingObservation owner = await ObserveAsync(new TestingRequest(comboBoxId)
-        {
-            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
-            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
-        }, attempt, token, recordText: false).ConfigureAwait(false);
-        if (owner.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || owner.Status != "ok" ||
-            owner.Window is not { Host: "Wayland", Handle: 0, InputBlocked: false } ownerWindow ||
-            owner.ControlState is not { } ownerState)
-            throw new InvalidOperationException("The exact Wayland ComboBox owner was not current before typing its suggestion prefix.");
-        if (owner.Element is not { Kind: "ComboBox", Enabled: true, Visible: true } ||
-            ownerState.WindowId != ownerWindow.Id || ownerState.Identity <= 0 || ownerState.Attachment <= 0 ||
-            !ownerState.Enabled || !ownerState.Visible)
-            throw new InvalidOperationException("The exact Wayland ComboBox owner had no current enabled attachment.");
-
-        TestingObservation editor = await ObserveKeyboardReadyAsync(editorId, attempt, token,
-            textTargetKind: "TextBox").ConfigureAwait(false);
-        if (editor.Window is not { Host: "Wayland", Handle: 0, InputBlocked: false } editorWindow ||
-            editorWindow.Id != ownerWindow.Id || editor.Element is not { Kind: "TextBox", Focused: true } ||
-            editor.ControlState is not { Identity: > 0, Attachment: > 0 } editorState ||
-            editorState.WindowId != ownerWindow.Id)
-            throw new InvalidOperationException("The named ComboBox editor was not focused on the authenticated Wayland window.");
-
-        TestingObservation currentOwner = await ObserveAsync(new TestingRequest(comboBoxId)
-        {
-            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
-            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
-        }, attempt, token, recordText: false).ConfigureAwait(false);
-        if (currentOwner.ControlStateProtocol != TestingProtocol.ControlStateProtocolName ||
-            currentOwner.Status != "ok" || currentOwner.Window is not
-                { Host: "Wayland", Handle: 0, InputBlocked: false, KeyboardFocused: true } currentOwnerWindow ||
-            currentOwner.Wayland is not { KeyboardEntered: true } ||
-            currentOwner.ControlState is not { } currentOwnerState)
-            throw new InvalidOperationException("The exact Wayland ComboBox owner changed before its suggestion prefix was sent.");
-        if (currentOwner.Element is not { Kind: "ComboBox", Enabled: true, Visible: true } ||
-            currentOwnerWindow.Id != ownerWindow.Id || currentOwnerState.Identity != ownerState.Identity ||
-            currentOwnerState.Attachment != ownerState.Attachment || currentOwnerState.WindowId != ownerWindow.Id ||
-            !currentOwnerState.Enabled || !currentOwnerState.Visible)
-            throw new InvalidOperationException("The exact Wayland ComboBox owner changed before its suggestion prefix was sent.");
-
-        TestingWaylandObservation currentWayland = currentOwner.Wayland!;
-        if (currentWayland.Keyboard is not { Shift: false, Control: false, Alt: false, Super: false, LevelThree: false } keyboard)
-            throw new InvalidOperationException("The Wayland keyboard changed or has a held modifier before the suggestion prefix was sent.");
-
-        KeyStroke stroke = ResolveText(prefix.ToString(), keyboard)[0];
-        var confirmedEvents = new List<GubbTestWaylandEvent>();
-        await SendKeyStrokeAsync(currentWayland, stroke, editorId, confirmedEvents,
-            "local Linux ComboBox suggestion prefix", attempt, token, allowBlockedAfterInput: true)
-            .ConfigureAwait(false);
-
-        TestingObservation popup = await ObserveComboBoxPopupAsync(comboBoxId, null, null, attempt, token,
-            expectedSuggestion).ConfigureAwait(false);
-        if (popup.ComboBoxPopupProtocol != TestingProtocol.ComboBoxPopupV1 ||
-            popup.Status != "ok" || popup.Window is not { } popupWindow ||
-            popup.ComboBoxPopup is not { OwnerIdentity: var popupOwner, OwnerAttachment: var popupAttachment,
-                PopupGeneration: > 0, Rows.Count: 1 } suggestionPopup)
-            throw new InvalidOperationException("Typing the suggestion prefix did not open suggestions for the same current ComboBox owner and Wayland window.");
-        if (popupWindow.Id != ownerWindow.Id || popupOwner != ownerState.Identity ||
-            popupAttachment != ownerState.Attachment || suggestionPopup.Rows[0].Label != expectedSuggestion)
-            throw new InvalidOperationException("Typing the suggestion prefix did not open the requested row for the same ComboBox owner and Wayland window.");
     }
 
     private static (uint Modifier, uint Key) ResolveChord(GubbTestChord chord, TestingWaylandKeyboardState keyboard)
@@ -1641,8 +1635,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         return strokes;
     }
 
-    private static bool IsFocusedElement(TestingElement? element, string id) =>
-        element is { Enabled: true, Visible: true, Focused: true } && element.Id == id;
+    private static bool IsFocusedElement(TestingElement? element, string? id) =>
+        element is { Enabled: true, Visible: true, Focused: true } && (id is null || element.Id == id);
 
     private readonly record struct KeyStroke(uint Code, bool Shift);
     protected override Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel, int detents,

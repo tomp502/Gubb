@@ -2325,14 +2325,14 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         (control ? UiKeyModifiers.Control : UiKeyModifiers.None) |
                         (alt ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
                         (super ? UiKeyModifiers.Super : UiKeyModifiers.None);
-                    popupWindow.RoutePopupText(popupCharacter.ToString(), repeat, modifiers,
+                    bool popupConsumed = popupWindow.RoutePopupText(popupCharacter.ToString(), repeat, modifiers,
                         (coordinator, text, textRepeat, textControl, textAlt, textSuper, stillCurrent) =>
                         {
                             if (text.Length == 1)
                                 HandleNativeTextCharacter(coordinator, text[0], textRepeat,
                                     textControl, textAlt, textSuper, stillCurrent);
                         });
-                    return 0;
+                    if (popupConsumed || !popupWindow.CanContinueSuggestionsEditorInput) return 0;
                 }
                 if (_created && _window.OrdinaryWindow is { CanRouteOrdinaryKeyInput: false })
                 { DiscardPendingTextSurrogate(); return 0; }

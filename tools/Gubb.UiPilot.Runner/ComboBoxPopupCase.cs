@@ -112,15 +112,16 @@ internal static class ComboBoxPopupCase
             if (northTerminal is not { SelectedIndex: 1, SelectedItem: "North terminal" })
                 throw new InvalidDataException("The dependent ComboBox did not commit North terminal.");
 
-            GubbTestElement primaryEditor = window.ById("combo-box-primary-editor");
+            GubbTestTarget primaryEditor = await combo.GetEditorAsync(cancellation);
             await primaryEditor.ClickAsync(cancellation);
             await primaryEditor.ExpectFocusedAsync(cancellation);
             await window.PressChordAsync(GubbTestChord.ControlA, cancellation);
-            await combo.TypeSuggestionPrefixAsync("combo-box-primary-editor", 'B', "Beta", cancellation);
+            await primaryEditor.TypeTextAsync("B", cancellation);
+            await selection.ExpectTextAsync("Text: \"B\"; SelectedIndex: -1", cancellation);
 
             GubbTestTextState bDraft = await primaryEditor.ReadTextStateAsync(cancellation);
             if (bDraft is not { Text: "B" })
-                throw new InvalidDataException("Typing B did not leave B in the real ComboBox editor.");
+                throw new InvalidDataException("Typing B did not leave the literal draft in the real ComboBox editor.");
 
             GubbTestComboBoxOption betaSuggestion = await combo.ReadOptionAsync("Beta", cancellation);
             GubbTestComboBoxOption bravoSuggestion = await combo.ReadOptionAsync("Bravo", cancellation);
@@ -140,28 +141,32 @@ internal static class ComboBoxPopupCase
             await primaryEditor.ClickAsync(cancellation);
             await primaryEditor.ExpectFocusedAsync(cancellation);
             await window.PressChordAsync(GubbTestChord.ControlA, cancellation);
-            await combo.TypeSuggestionPrefixAsync("combo-box-primary-editor", 'A', "Alpha", cancellation);
+            await primaryEditor.TypeTextAsync("Al", cancellation);
+            await selection.ExpectTextAsync("Text: \"Al\"; SelectedIndex: -1", cancellation);
+
+            GubbTestTextState alDraft = await primaryEditor.ReadTextStateAsync(cancellation);
+            if (alDraft is not { Text: "Al" })
+                throw new InvalidDataException("Typing Al did not leave the literal draft in the real ComboBox editor.");
 
             GubbTestComboBoxOption alphaSuggestion = await combo.ReadOptionAsync("Alpha", cancellation);
             GubbTestComboBoxOption alpineSuggestion = await combo.ReadOptionAsync("Alpine", cancellation);
-            GubbTestComboBoxOption amberSuggestion = await combo.ReadOptionAsync("Amber", cancellation);
-            if (alphaSuggestion.Index != 0 || alpineSuggestion.Index != 1 || amberSuggestion.Index != 2)
-                throw new InvalidDataException("The A suggestions did not retain their original item indices.");
+            if (alphaSuggestion.Index != 0 || alpineSuggestion.Index != 1)
+                throw new InvalidDataException("The Al suggestions did not retain their original item indices.");
 
             GubbTestComboBoxActionResult dismissedSuggestions = await combo.PressAsync(
                 alphaSuggestion, GubbTestKey.Escape, cancellation);
             if (dismissedSuggestions is not { InputSent: true, Status: "pressed" })
-                throw new InvalidOperationException("Escape did not dismiss the current A suggestions.");
+                throw new InvalidOperationException("Escape did not dismiss the current Al suggestions.");
 
             await primaryEditor.ExpectFocusedAsync(cancellation);
             GubbTestTextState retainedDraft = await primaryEditor.ReadTextStateAsync(cancellation);
-            if (retainedDraft is not { Text: "A" })
-                throw new InvalidDataException("Escape did not retain A in the real ComboBox editor.");
+            if (retainedDraft is not { Text: "Al" })
+                throw new InvalidDataException("Escape did not retain the literal Al draft in the real ComboBox editor.");
 
-            await selection.ExpectTextAsync("Text: \"A\"; SelectedIndex: -1", cancellation);
+            await selection.ExpectTextAsync("Text: \"Al\"; SelectedIndex: -1", cancellation);
             GubbTestComboBoxSelection afterDismissal = await combo.ReadSelectionAsync(cancellation);
             if (afterDismissal is not { SelectedIndex: -1, SelectedItem: null })
-                throw new InvalidDataException("Escape changed the uncommitted A draft into a committed item.");
+                throw new InvalidDataException("Escape changed the uncommitted Al draft into a committed item.");
 
         }, new GubbTestOptions { Arguments = ["--combo-box"], AllowInitialCaptionClick = true }, token);
 

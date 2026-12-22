@@ -269,7 +269,9 @@ internal sealed partial class LinuxGubbTestSession
     private static TextEditorPointerAdmission RequireWaylandTextEditorPoint(TestingObservation observation,
         TextEditorPointerAdmission expected, double x, double y)
     {
-        TextEditorPointerAdmission actual = RequireWaylandTextEditorPoint(observation, expected.Element.Id,
+        string editorId = expected.Element.Id ??
+            throw new InvalidOperationException("The private TextEditor pointer route requires its named editor.");
+        TextEditorPointerAdmission actual = RequireWaylandTextEditorPoint(observation, editorId,
             x, y, editorRelative: false);
         if (actual.Window.Id != expected.Window.Id || actual.Wayland.SurfaceId != expected.Wayland.SurfaceId ||
             actual.Element.Id != expected.Element.Id || actual.Identity != expected.Identity ||

@@ -159,12 +159,28 @@ public sealed partial class UiWindow
         string? resolvedPromptActionId = null, bool allowTestingPromptAction = false)
     {
         VerifyOwnerThread();
-        if (request.AnchoredPopupRootIdentity is null)
-            return ObserveForTestingCore(windowId, request, token, resolvedDialogControl,
+        TestingObservation observation = request.AnchoredPopupRootIdentity is null
+            ? ObserveForTestingCore(windowId, request, token, resolvedDialogControl,
                 resolvedDialogPartIdentity, resolvedDialogPartSelected, allowPickerOverwritePromptAction,
-                resolvedPromptActionId, allowTestingPromptAction, null);
+                resolvedPromptActionId, allowTestingPromptAction, null)
+            : ObserveAnchoredPopupForTesting(windowId, request, token);
 
-        return ObserveAnchoredPopupForTesting(windowId, request, token);
+        if (request.LiveInspectionProtocol == TestingProtocol.LiveInspectionProtocolName &&
+            observation.LiveInspectionProtocol is null)
+            return observation with { LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName };
+
+        if (request.ComboBoxEditorProtocol == TestingProtocol.ComboBoxEditorProtocolName &&
+            observation.ComboBoxEditorProtocol is null)
+            observation = observation with { ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName };
+
+        return request.ExactTargetProtocol == TestingProtocol.ExactTargetProtocolName &&
+            observation.ExactTargetProtocol is null
+            ? observation with
+            {
+                ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+                ExactTarget = request.ExactTarget
+            }
+            : observation;
     }
 
     private TestingObservation ObserveAnchoredPopupForTesting(string windowId, TestingRequest request,
@@ -380,15 +396,76 @@ public sealed partial class UiWindow
         LogicalBounds viewport = popupScope is null
             ? windowViewport
             : windowViewport.Intersect(popupScope.Bounds);
+        if (request.LiveInspection is { } liveInspection)
+        {
+            if (popupScope is not null || resolvedDialogControl is not null)
+                return GubbTestHost.LiveInspectionReply("invalid", window,
+                    "Live inspection supports the ordinary content window only.");
+
+            return GubbTestHost.ObserveLiveInspection(window, _content.Root, coordinator,
+                windowViewport, liveInspection, token, wayland);
+        }
+        UiRoot targetRoot = popupScope is null ? _content.Root : popupScope.Controls!.Root;
+        UiElement? exactTarget = null;
+        if (request.ExactTarget is { } exactReference)
+        {
+            if (popupScope is not null || resolvedDialogControl is not null)
+                return GubbTestHost.ExactTargetReply("invalid", window,
+                    "Exact targets are available on the ordinary content window only.", exactReference);
+
+            string? exactFailure = GubbTestHost.ResolveExactTarget(targetRoot, window, exactReference, token,
+                out exactTarget, out string? exactDetail);
+            if (exactFailure is not null)
+                return GubbTestHost.ExactTargetReply(exactFailure, window, exactDetail, exactReference) with
+                {
+                    Wayland = wayland
+                };
+
+            if (request.Id is not null && !string.Equals(request.Id, exactTarget!.Id, StringComparison.Ordinal))
+                return GubbTestHost.ExactTargetReply("stale", window,
+                    "The exact target's current ID differs from the ID in the request.", exactReference);
+        }
+        if (request.ComboBoxEditorOwnerId is { } comboOwnerId)
+        {
+            if (popupScope is not null || resolvedDialogControl is not null)
+                return GubbTestHost.ComboBoxEditorReply("invalid", window,
+                    "ComboBox editor discovery is available on the ordinary content window only.");
+
+            string? ownerFailure = GubbTestHost.FindTestingTarget(targetRoot, null, comboOwnerId, token,
+                out UiElement? ownerElement, out string? ownerDetail);
+            if (ownerFailure is not null || ownerElement is not ComboBox)
+                return GubbTestHost.ComboBoxEditorReply(ownerFailure ?? "missing", window,
+                    ownerDetail ?? "The requested ID is not a current attached ComboBox with its owned editor.");
+
+            ComboBox ownerCombo = (ComboBox)ownerElement;
+            if (ownerCombo.IsDisposed || ownerCombo.IsDetaching || ownerCombo.Parent is null ||
+                ownerCombo.Editor.IsDisposed || !ownerCombo.OwnsInputPart(ownerCombo.Editor))
+                return GubbTestHost.ComboBoxEditorReply("stale", window,
+                    "The requested ComboBox no longer owns an attached editor.");
+
+            TextBox ownerEditor = ownerCombo.Editor;
+            TestingExactTargetReference editorReference = new(windowId,
+                TestingProtocol.LiveInspectionWindowScopeName, GubbTestHost.TestingIdentity(targetRoot),
+                targetRoot.AttachmentVersion, GubbTestHost.TestingIdentity(ownerEditor), ownerEditor.AttachmentVersion,
+                GubbTestHost.TestingIdentity(ownerCombo), GubbTestHost.FindNearestInstanceIdentity(ownerEditor),
+                ComboBoxOwner: new TestingComboBoxOwnerReference(GubbTestHost.TestingIdentity(ownerCombo), ownerCombo.AttachmentVersion));
+            bool keyboardAdmitted = IsComboBoxEditorKeyboardAdmitted(ownerCombo, ownerEditor, coordinator, facts, surfaceVisible);
+            var editorElement = new TestingElement(ownerEditor.Id, ownerEditor.TestingControlKind,
+                GubbTestHost.GetTestingScope(ownerEditor), ControlEnabledState.IsEnabled(ownerEditor),
+                GubbTestHost.IsVisibleForTesting(ownerEditor), GubbTestHost.IsTestingElementFocused(ownerEditor, coordinator),
+                null, false, null, null, null, null, null, null);
+            return GubbTestHost.ComboBoxEditorReply("ok", window, exactTarget: editorReference,
+                keyboardAdmitted: keyboardAdmitted, ownerId: comboOwnerId, element: editorElement) with { Wayland = wayland };
+        }
         if (request.Win32CaptionButtonProtocol is not null)
             return ObserveWin32CaptionButton(window, request.Win32CaptionButton!.Value, geometry,
                 native, coordinator, facts, surfaceVisible, inputBlocked, wayland);
         if (request.MenuProtocol is not null)
             return GubbTestHost.Connection.ObserveMenu(this, window, request, coordinator, facts,
                 surfaceVisible, wayland);
-        if (request.Id is null) return new TestingObservation("ok", window) { Wayland = wayland };
+        if (request.Id is null && exactTarget is null) return new TestingObservation("ok", window) { Wayland = wayland };
 
-        UiElement? found = resolvedDialogControl;
+        UiElement? found = exactTarget ?? resolvedDialogControl;
         if (resolvedDialogControl is not null &&
             (request.Id is null || resolvedDialogControl.IsDisposed || !resolvedDialogControl.IsAttached))
             return new TestingObservation("missing", window, Detail: "The resolved dialog control is no longer attached.")
@@ -399,9 +476,11 @@ public sealed partial class UiWindow
                     ? TestingProtocol.ListBoxProtocolName : null,
                 Wayland = wayland
             };
-        UiRoot targetRoot = popupScope is null ? _content.Root : popupScope.Controls!.Root;
-        string? targetFailure = GubbTestHost.FindTestingTarget(targetRoot, resolvedDialogControl,
-            request.Id, token, out found, out string? targetDetail);
+        string? targetDetail = null;
+        string? targetFailure = exactTarget is not null
+            ? null
+            : GubbTestHost.FindTestingTarget(targetRoot, resolvedDialogControl,
+                request.Id!, token, out found, out targetDetail);
         if (targetFailure == "error") return new TestingObservation("error", window, Detail: targetDetail)
         {
             CalendarDateProtocol = request.CalendarDateProtocol == TestingProtocol.CalendarDateProtocolName
@@ -447,6 +526,22 @@ public sealed partial class UiWindow
                 Wayland = wayland
             };
 
+        bool? comboEditorKeyboardAdmitted = null;
+        if (request.ComboBoxEditorProtocol == TestingProtocol.ComboBoxEditorProtocolName &&
+            request.ExactTarget?.ComboBoxOwner is { } comboOwner)
+        {
+            if (exactTarget is not TextBox pinnedEditor || pinnedEditor.Parent is not ComboBox pinnedOwner ||
+                !ReferenceEquals(pinnedOwner.Editor, pinnedEditor) || !pinnedOwner.OwnsInputPart(pinnedEditor) ||
+                GubbTestHost.TestingIdentity(pinnedOwner) != comboOwner.Identity ||
+                pinnedOwner.AttachmentVersion != comboOwner.Attachment)
+                return GubbTestHost.ComboBoxEditorReply("stale", window,
+                    "The observed TextBox is no longer the same ComboBox's owned editor.", request.ExactTarget) with
+                { Wayland = wayland };
+
+            comboEditorKeyboardAdmitted = IsComboBoxEditorKeyboardAdmitted(pinnedOwner, pinnedEditor,
+                coordinator, facts, surfaceVisible);
+        }
+
         if (request.CalendarDateProtocol is not null)
             return GubbTestHost.Connection.ObserveCalendarDate(this, window, found, request,
                 coordinator, viewport, resolvedDialogControl is not null, wayland);
@@ -456,8 +551,15 @@ public sealed partial class UiWindow
                 return new TestingObservation("invalid", window,
                     Detail: "Control-state observation supports ordinary window controls, not scoped dialogs.")
                 { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
-            return GubbTestHost.Connection.ObserveControlState(this, window, found, request,
+            TestingObservation controlState = GubbTestHost.Connection.ObserveControlState(this, window, found, request,
                 coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+            return comboEditorKeyboardAdmitted.HasValue
+                ? controlState with
+                {
+                    ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+                    ComboBoxEditorKeyboardAdmitted = comboEditorKeyboardAdmitted
+                }
+                : controlState;
         }
         bool requestingTextState = request.TextStateProtocol is not null;
         bool requestingTabState = request.TabStateProtocol is not null;
@@ -542,10 +644,29 @@ public sealed partial class UiWindow
         TestingTextEditorInputFocusState? inputFocus =
             request.TextEditorScrollProtocol == TestingProtocol.TextEditorScrollDriverProtocolName && found is TextEditor inputEditor
                 ? CaptureTextEditorInputFocus(inputEditor, coordinator) : null;
-        return GubbTestHost.Connection.DispatchTypedObservation(this, window, observedElement, found, request,
+        TestingObservation dispatched = GubbTestHost.Connection.DispatchTypedObservation(this, window, observedElement, found, request,
             coordinator, viewport, facts, surfaceVisible, inputBlocked, resolvedDialogControl is not null,
             scrollContinuationAdmitted, selectionContinuationAdmitted, inputFocus,
             _native as IUiTestingKeyboardFactsWindow, wayland);
+        if (comboEditorKeyboardAdmitted.HasValue)
+            dispatched = dispatched with
+            {
+                ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+                ComboBoxEditorKeyboardAdmitted = comboEditorKeyboardAdmitted
+            };
+        return dispatched;
+    }
+
+    private bool IsComboBoxEditorKeyboardAdmitted(ComboBox combo, TextBox editor,
+        ControlCoordinator coordinator, UiNativeInputFacts facts, bool surfaceVisible)
+    {
+        if (!combo.OwnsInputPart(editor) || !combo.IsEnabled || editor.IsReadOnly || editor.IsPassword ||
+            !GubbTestHost.IsTestingElementFocused(editor, coordinator) ||
+            _dropDownSession is not { IsOpen: true } session || !ReferenceEquals(session.Owner, combo) ||
+            !CanContinueSuggestionsEditorInput)
+            return false;
+
+        return CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible);
     }
 
     private TestingObservation ObserveWin32HeaderPointerRouteTrace(string windowId, TestingRequest request, CancellationToken token,

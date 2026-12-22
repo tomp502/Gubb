@@ -614,6 +614,280 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     }
 
     [Test]
+    public async Task DirectControlStateProjectsCaptionAndKeepsOlderHostUnknown()
+    {
+        var exactSession = new ScriptedSession(ControlObservation("ok") with
+        {
+            ControlState = ControlObservation("ok").ControlState! with
+            {
+                CaptionStatus = "exact",
+                Caption = "Save"
+            }
+        });
+        GubbTestControlState exact = await exactSession.ReadControlStateAsync("target", null, NoCancellation);
+        Assert.That((exact.CaptionStatus, exact.Caption), Is.EqualTo((GubbTestCaptionStatus.Exact, "Save")));
+
+        var oldSession = new ScriptedSession(ControlObservation("ok"));
+        GubbTestControlState old = await oldSession.ReadControlStateAsync("target", null, NoCancellation);
+        Assert.That(old.CaptionStatus, Is.Null);
+        Assert.That(old.Caption, Is.Null);
+
+        var malformed = new ScriptedSession(ControlObservation("ok") with
+        {
+            ControlState = ControlObservation("ok").ControlState! with { CaptionStatus = "exact", Caption = null }
+        });
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await malformed.ReadControlStateAsync("target", null, NoCancellation));
+    }
+
+    [Test]
+    public async Task LiveInspectionReturnsCurrentTreeAndRequestsBoundedPagesWithoutInput()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var page = new TestingLiveInspectionPage("window", 73, 2,
+            [
+                new TestingLiveInspectionElement(73, 2, null, null, null, "UiRoot", true, true, false,
+                    "empty", string.Empty, new TestingBounds(0, 0, 200, 100),
+                    new TestingBounds(0, 0, 200, 100)),
+                new TestingLiveInspectionElement(74, 3, 73, null, "save", "Button", true, true, false,
+                    "exact", "Save", new TestingBounds(10, 10, 80, 24),
+                    new TestingBounds(10, 10, 80, 24))
+            ], false);
+        var session = new ScriptedSession(new TestingObservation("ok", window)
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = page
+        });
+
+        IReadOnlyList<GubbTestInspectionElement> elements = await new GubbTestWindow(session)
+            .InspectAsync(cancellationToken: NoCancellation);
+
+        Assert.That(elements, Has.Count.EqualTo(2));
+        Assert.That((elements[0].Kind, elements[0].CaptionStatus, elements[0].Caption),
+            Is.EqualTo(("UiRoot", GubbTestCaptionStatus.Empty, string.Empty)));
+        Assert.That((elements[1].Id, elements[1].ParentIdentity, elements[1].Caption, elements[1].Bounds),
+            Is.EqualTo(("save", 73L, "Save", new GubbTestBounds(10, 10, 80, 24))));
+        Assert.That(session.Requests.Single().LiveInspection?.Scope, Is.EqualTo("window"));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task LiveInspectionRejectsAnUnobservedParentAndAChangedContinuation()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        TestingLiveInspectionElement root = new(73, 2, null, null, null, "UiRoot", true, true, false,
+            "omitted", null, null, null);
+        TestingLiveInspectionPage wrongParent = new("window", 73, 2,
+            [root, new TestingLiveInspectionElement(74, 3, 99, null, "save", "Button", true, true, false,
+                "omitted", null, null, null)], false);
+        var badParentSession = new ScriptedSession(new TestingObservation("ok", window)
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = wrongParent
+        });
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(badParentSession).InspectAsync(cancellationToken: NoCancellation));
+
+        TestingLiveInspectionPage vanishedContinuation = new("window", 73, 2, [], true, 74, 3);
+        var staleSession = new ScriptedSession(new TestingObservation("ok", window)
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionPage("window", 73, 2, [root with { Kind = "UiRoot" }], true, 73, 2)
+        }, new TestingObservation("ok", window)
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = vanishedContinuation
+        });
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await new GubbTestWindow(staleSession).InspectAsync(cancellationToken: NoCancellation));
+
+        var wrongSubtree = new ScriptedSession(new TestingObservation("ok", window)
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = new TestingLiveInspectionPage("subtree", 73, 2,
+                [root with { Id = "other" }], false)
+        });
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(wrongSubtree).InspectAsync("wanted", NoCancellation));
+    }
+
+    [Test]
+    public async Task ExactTargetReadsAnonymousAssociatedFieldFromItsInspectedLabel()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var label = new TestingLiveInspectionElement(74, 3, 73, null, null, "Label", true, true, false,
+            "exact", "Town", null, null)
+        {
+            AssociatedTargetIdentity = 75,
+            AssociatedTargetAttachment = 4
+        };
+        var field = new TestingLiveInspectionElement(75, 4, 73, null, null, "TextBox", true, true, true,
+            "omitted", null, new TestingBounds(20, 10, 160, 24), new TestingBounds(20, 10, 160, 24));
+        var exactReference = new TestingExactTargetReference("owner", "window", 73, 2,
+            75, 4, 73, null, new TestingExactTargetMarker(74, 3, "Town", TestingProtocol.ExactTargetLabelTargetRelation));
+        var session = new ScriptedSession(
+            new TestingObservation("ok", window)
+            {
+                LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+                LiveInspection = new TestingLiveInspectionPage("window", 73, 2,
+                    [
+                        new TestingLiveInspectionElement(73, 2, null, null, null, "UiRoot", true, true, false,
+                            "omitted", null, null, null), label, field
+                    ], false)
+            },
+            new TestingObservation("ok", window)
+            {
+                ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+                ExactTarget = exactReference,
+                TextStateProtocol = TestingProtocol.TextStateProtocolName,
+                TextState = new TestingTextState("TextBox", false, false)
+                {
+                    Text = "York", TextLength = 4, CaretIndex = 4, SelectionStart = 4, SelectionLength = 0
+                }
+            });
+        GubbTestWindow tester = new(session);
+        IReadOnlyList<GubbTestInspectionElement> tree = await tester.InspectAsync(cancellationToken: NoCancellation);
+        GubbTestTarget target = tester.Target(tree[2], tree[1], GubbTestTargetRelation.LabelTarget);
+        var foreignSession = new ScriptedSession();
+        Assert.Throws<InvalidOperationException>(() =>
+            new GubbTestWindow(foreignSession).Target(tree[2]));
+        Assert.That(foreignSession.Requests, Is.Empty);
+
+        GubbTestTextState state = await target.ReadTextStateAsync(NoCancellation);
+
+        Assert.That(state.Text, Is.EqualTo("York"));
+        TestingRequest request = session.Requests[1];
+        Assert.That(request.Id, Is.Null);
+        Assert.That(request.ExactTargetProtocol, Is.EqualTo(TestingProtocol.ExactTargetProtocolName));
+        Assert.That(request.ExactTarget, Is.EqualTo(exactReference));
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task ComboBoxEditorTargetPinsItsOwnerAndReadsTheExactCurrentEditor()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        TestingExactTargetReference exact = ComboBoxEditorTargetReference();
+        var session = new ScriptedSession(ComboBoxEditorLookup(window, exact), new TestingObservation("ok",
+            window with { InputBlocked = true },
+            new TestingElement(null, "TextBox", null, true, true, true, null, false,
+                null, null, null, null, null, null))
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = exact,
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ComboBoxEditorKeyboardAdmitted = true,
+            TextStateProtocol = TestingProtocol.TextStateProtocolName,
+            TextState = new TestingTextState("TextBox", false, false)
+            {
+                Text = "York", TextLength = 4, CaretIndex = 4, SelectionStart = 4, SelectionLength = 0
+            }
+        });
+
+        GubbTestTarget editor = await new GubbTestWindow(session).ById("combo").AsComboBox()
+            .GetEditorAsync(NoCancellation);
+        GubbTestTextState state = await editor.ReadTextStateAsync(NoCancellation);
+
+        Assert.That(state.Text, Is.EqualTo("York"));
+        Assert.That(session.Requests[0].Id, Is.Null);
+        Assert.That(session.Requests[0].ComboBoxEditorOwnerId, Is.EqualTo("combo"));
+        Assert.That(session.Requests[0].ComboBoxEditorProtocol, Is.EqualTo(TestingProtocol.ComboBoxEditorProtocolName));
+        Assert.That(session.Requests[1].Id, Is.Null);
+        Assert.That(session.Requests[1].ComboBoxEditorProtocol, Is.EqualTo(TestingProtocol.ComboBoxEditorProtocolName));
+        Assert.That(session.Requests[1].ExactTarget, Is.EqualTo(exact));
+        AssertNoGeometryInput(session);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task ComboBoxEditorTargetRefusesAnOldHostAndWrongOwnerEcho()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var oldHost = new ScriptedSession(new TestingObservation("unsupported", window));
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await new GubbTestWindow(oldHost).ById("combo").AsComboBox().GetEditorAsync(NoCancellation));
+        AssertNoGeometryInput(oldHost);
+
+        var wrongOwner = new ScriptedSession(ComboBoxEditorLookup(window, ComboBoxEditorTargetReference(), "other"));
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(wrongOwner).ById("combo").AsComboBox().GetEditorAsync(NoCancellation));
+        AssertNoGeometryInput(wrongOwner);
+    }
+
+    [Test]
+    public async Task ComboBoxEditorTargetRefusesAChangedPinInsteadOfUsingAName()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        TestingExactTargetReference exact = ComboBoxEditorTargetReference();
+        var changedEditor = new ScriptedSession(ComboBoxEditorLookup(window, exact), new TestingObservation("ok", window,
+            new TestingElement(null, "TextBox", null, true, true, true, null, false,
+                null, null, null, null, null, null))
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = exact with { Identity = 103, Attachment = 5 },
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ComboBoxEditorKeyboardAdmitted = true,
+            TextStateProtocol = TestingProtocol.TextStateProtocolName,
+            TextState = new TestingTextState("TextBox", false, false)
+            {
+                Text = "York", TextLength = 4, CaretIndex = 4, SelectionStart = 4, SelectionLength = 0
+            }
+        });
+        GubbTestTarget target = await new GubbTestWindow(changedEditor).ById("combo").AsComboBox()
+            .GetEditorAsync(NoCancellation);
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await target.ReadTextStateAsync(NoCancellation));
+        Assert.That(changedEditor.Requests[1].Id, Is.Null);
+        Assert.That(changedEditor.Requests[1].ExactTarget, Is.EqualTo(exact));
+        AssertNoGeometryInput(changedEditor);
+    }
+
+    [Test]
+    public async Task ComboBoxEditorKeyboardExceptionDoesNotAllowAnotherInputOwner()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        TestingExactTargetReference exact = ComboBoxEditorTargetReference();
+        var blocked = new ScriptedSession(ComboBoxEditorLookup(window, exact), new TestingObservation("ok",
+            window with { InputBlocked = true },
+            new TestingElement(null, "TextBox", null, true, true, true, null, false, null, null, null, null, null, null))
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = exact,
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ComboBoxEditorKeyboardAdmitted = false,
+            TextStateProtocol = TestingProtocol.TextStateProtocolName,
+            TextState = new TestingTextState("TextBox", false, false)
+            {
+                Text = "York", TextLength = 4, CaretIndex = 4, SelectionStart = 4, SelectionLength = 0
+            }
+        });
+        GubbTestTarget blockedTarget = await new GubbTestWindow(blocked).ById("combo").AsComboBox()
+            .GetEditorAsync(NoCancellation);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await blockedTarget.ReadTextStateAsync(NoCancellation));
+        AssertNoGeometryInput(blocked);
+    }
+
+    private static TestingExactTargetReference ComboBoxEditorTargetReference() =>
+        new("owner", TestingProtocol.LiveInspectionWindowScopeName, 101, 1, 102, 2, 201, null,
+            ComboBoxOwner: new TestingComboBoxOwnerReference(201, 3));
+
+    private static TestingObservation ComboBoxEditorLookup(TestingWindow window,
+        TestingExactTargetReference exact, string? ownerId = "combo") =>
+        new("ok", window, new TestingElement(null, "TextBox", null, true, true, false, null, false,
+            null, null, null, null, null, null))
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = exact,
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ComboBoxEditorOwnerId = ownerId,
+            ComboBoxEditorKeyboardAdmitted = false
+        };
+
+    [Test]
     public async Task TypedSliderValueParsesThroughPublicExactIdReader()
     {
         var session = new ScriptedSession(ValueControlObservation("Slider", enabled: true, focused: true,
@@ -914,6 +1188,133 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         }
         Assert.That(GubbTestHost.Connection.RejectControlStateDialogMix(new TestingRequest("target")
             { ControlStateProtocol = TestingProtocol.ControlStateProtocolName }), Is.Null);
+    }
+
+    [Test]
+    public void LiveInspectionRequestValidationRequiresOneVersionedScopeAndMatchingReferences()
+    {
+        static TestingRequest Live(TestingLiveInspectionRequest request) => new()
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+            LiveInspection = request
+        };
+
+        Assert.That(GubbTestHost.ValidateRequestFields(Live(new TestingLiveInspectionRequest(
+            TestingProtocol.LiveInspectionWindowScopeName))), Is.Null);
+        Assert.That(GubbTestHost.ValidateRequestFields(Live(new TestingLiveInspectionRequest(
+            TestingProtocol.LiveInspectionSubtreeScopeName, TargetId: "count"))), Is.Null);
+        Assert.That(GubbTestHost.ValidateRequestFields(Live(new TestingLiveInspectionRequest(
+            TestingProtocol.LiveInspectionSubtreeScopeName, RootIdentity: 8, RootAttachment: 3))), Is.Null);
+        Assert.That(GubbTestHost.ValidateRequestFields(Live(new TestingLiveInspectionRequest(
+            TestingProtocol.LiveInspectionWindowScopeName, RootIdentity: 2, RootAttachment: 4,
+            ContinuationIdentity: 7, ContinuationAttachment: 5))), Is.Null);
+
+        TestingObservation missing = GubbTestHost.ValidateRequestFields(new TestingRequest
+        {
+            LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName
+        })!;
+        Assert.That(missing.Status, Is.EqualTo("invalid"));
+        TestingObservation unsupported = GubbTestHost.ValidateRequestFields(new TestingRequest
+        {
+            LiveInspectionProtocol = "future-inspection-v2",
+            LiveInspection = new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)
+        })!;
+        Assert.That(unsupported.Status, Is.EqualTo("unsupported"));
+
+        foreach (TestingRequest invalid in new[]
+        {
+            Live(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName, RootIdentity: 2)),
+            Live(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionSubtreeScopeName, TargetId: "")),
+            Live(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionSubtreeScopeName,
+                RootIdentity: 2, RootAttachment: 4, TargetId: "count")),
+            Live(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName,
+                ContinuationIdentity: 7, ContinuationAttachment: 5)),
+            Live(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionSubtreeScopeName,
+                RootIdentity: 2, RootAttachment: 4, ContinuationIdentity: 7)),
+            Live(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)) with { X = 12 },
+            Live(new TestingLiveInspectionRequest(TestingProtocol.LiveInspectionWindowScopeName)) with
+                { DialogToken = new string('0', 32) }
+        })
+            Assert.That(GubbTestHost.ValidateRequestFields(invalid)?.Status, Is.EqualTo("invalid"));
+    }
+
+    [Test]
+    public void ExactTargetRequestValidationKeepsTheObservedReferenceAndOnlyPermittedModes()
+    {
+        var exact = new TestingExactTargetReference("test-window", TestingProtocol.LiveInspectionWindowScopeName,
+            1, 2, 3, 4, 5, 6,
+            new TestingExactTargetMarker(7, 8, "Town", TestingProtocol.ExactTargetFollowingTextBoxRelation));
+        static TestingRequest Exact(TestingExactTargetReference target) => new()
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = target
+        };
+
+        Assert.That(GubbTestHost.ValidateRequestFields(Exact(exact)), Is.Null);
+        Assert.That(GubbTestHost.ValidateRequestFields(Exact(exact) with
+        {
+            TextStateProtocol = TestingProtocol.TextStateProtocolName,
+            AfterInputSequence = 5,
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName
+        }), Is.Null);
+        Assert.That(GubbTestHost.ValidateRequestFields(Exact(exact) with
+        {
+            TextEditorScrollProtocol = TestingProtocol.TextEditorScrollDriverProtocolName
+        }), Is.Null);
+
+        foreach (TestingRequest invalid in new[]
+        {
+            Exact(exact) with { ExactTargetProtocol = null },
+            Exact(exact) with { DialogToken = new string('0', 32) },
+            Exact(exact) with { LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName },
+            Exact(exact) with { X = 2, Y = 3, TextStateProtocol = TestingProtocol.TextStateProtocolName },
+            Exact(exact with { Marker = new TestingExactTargetMarker(7, 8, "Town", "nearest-label") }),
+            Exact(exact with { Marker = new TestingExactTargetMarker(7, 8, null!, TestingProtocol.ExactTargetFollowingTextBoxRelation) })
+        })
+            Assert.That(GubbTestHost.ValidateRequestFields(invalid)?.Status, Is.EqualTo("invalid"));
+
+        TestingObservation unsupported = GubbTestHost.ValidateRequestFields(Exact(exact) with
+        {
+            ExactTargetProtocol = "gubb-exact-target-v2"
+        })!;
+        Assert.That(unsupported.Status, Is.EqualTo("unsupported"));
+        Assert.That(unsupported.ExactTargetProtocol, Is.Null);
+    }
+
+    [Test]
+    public void ComboBoxEditorReferenceRequiresOneOwnerLookupOrOnePinnedEditorTarget()
+    {
+        var lookup = new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ComboBoxEditorOwnerId = "choice"
+        };
+        Assert.That(GubbTestHost.ValidateRequestFields(lookup), Is.Null);
+        Assert.That(GubbTestHost.ValidateRequestFields(lookup with { X = 1, Y = 2 })?.Status, Is.EqualTo("invalid"));
+        Assert.That(GubbTestHost.ValidateRequestFields(lookup with { ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName })?.Status,
+            Is.EqualTo("invalid"));
+        Assert.That(GubbTestHost.ValidateRequestFields(lookup with { ComboBoxEditorProtocol = "future-combo-editor" })?.Status,
+            Is.EqualTo("unsupported"));
+
+        var editor = new TestingExactTargetReference("test-window", TestingProtocol.LiveInspectionWindowScopeName,
+            1, 2, 3, 4, 5, 6, ComboBoxOwner: new TestingComboBoxOwnerReference(7, 8));
+        var pinned = new TestingRequest
+        {
+            ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = editor
+        };
+        Assert.That(GubbTestHost.ValidateRequestFields(pinned), Is.Null);
+        Assert.That(GubbTestHost.ValidateRequestFields(pinned with
+        {
+            ExactTarget = editor with { ComboBoxOwner = null }
+        })?.Status, Is.EqualTo("invalid"));
+        Assert.That(GubbTestHost.ValidateRequestFields(new TestingRequest
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = editor
+        })?.Status, Is.EqualTo("invalid"),
+            "A ComboBox owner pin is accepted only when the matching editor protocol is present.");
     }
 
     [Test]
@@ -1407,7 +1808,7 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         }
 
         internal List<TestingRequest> Requests { get; } = [];
-        internal List<(string Id, string? DialogToken, string? DialogPart, string? DialogLabel)> ClickCalls { get; } = [];
+        internal List<(string? Id, string? DialogToken, string? DialogPart, string? DialogLabel)> ClickCalls { get; } = [];
         internal bool CaptureClicks { get; set; }
         internal List<string> RetiredTokens { get; } = [];
         internal (string Id, long Handle)? ExpectedWindowIdentity { get; init; }
@@ -1444,7 +1845,7 @@ internal sealed class ManagedGubbTestSessionCoverageTests
             ActionAttempt attempt, CancellationToken token) => Task.FromResult(new GubbTestWindowGeometry(
                 window.Id, window.Handle, 73, window.Host, window.Renderer, window.Frame, window.Scale,
                 window.ContentWidth, window.ContentHeight, window.PixelWidth, window.PixelHeight, window.Revision));
-        protected override Task ClickAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+        protected override Task ClickAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
             ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
             long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
             GubbTestDataGridCellLocator? dataGridCell = null)
@@ -1467,7 +1868,7 @@ internal sealed class ManagedGubbTestSessionCoverageTests
             ActionAttempt attempt, CancellationToken token) => throw Unsupported();
         protected override Task PressChordAsync(GubbTestChord chord, string? dialogToken,
             ActionAttempt attempt, CancellationToken token) => throw Unsupported();
-        protected override Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+        protected override Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,
             string? dialogLabel, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
         protected override Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel,
             int detents, ActionAttempt attempt, CancellationToken token) => throw Unsupported();

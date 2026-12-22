@@ -23,10 +23,22 @@ internal sealed class ButtonSemanticsFormSample
     internal Button Target => _target;
     internal IReadOnlyList<ControlPlacement> Placements { get; }
 
-    internal ButtonSemanticsFormSample()
+    internal ButtonSemanticsFormSample(bool inspectionProof = false)
     {
         _description.FontSize = 14;
-        foreach (ControlPlacement placement in CreatePlacements()) Root.AddChild(placement.Control);
+        List<ControlPlacement> placements = CreatePlacements().ToList();
+        foreach (ControlPlacement placement in placements) Root.AddChild(placement.Control);
+        if (inspectionProof)
+        {
+            (UiInstance first, IReadOnlyList<ControlPlacement> firstPlacements) =
+                CreateAddressEditor("address-editor-first", "Cambridge", 275);
+            (UiInstance second, IReadOnlyList<ControlPlacement> secondPlacements) =
+                CreateAddressEditor("address-editor-second", "Oxford", 390);
+            Root.AddChild(first);
+            Root.AddChild(second);
+            placements.AddRange(firstPlacements);
+            placements.AddRange(secondPlacements);
+        }
         _target.Click += (_, _) => { _clicks++; _count.Text = $"Clicks: {_clicks}"; };
         _inspect.Click += (_, _) => Inspect();
         _override.Click += (_, _) => { _target.SetSemanticNameOverride("Application supplied name"); Inspect(); };
@@ -34,7 +46,7 @@ internal sealed class ButtonSemanticsFormSample
         _caption.Click += (_, _) => { _alternateCaption = !_alternateCaption; _target.Caption = _alternateCaption ? "Alternate target" : "Activate target"; Inspect(); };
         _enabled.Click += (_, _) => { _target.IsEnabled = !_target.IsEnabled; Inspect(); };
         _invoke.Click += (_, _) => { bool accepted = InvokeTarget(); _description.Text = accepted ? "Invoke accepted." : "Invoke refused."; };
-        Placements = CreatePlacements();
+        Placements = Array.AsReadOnly(placements.ToArray());
     }
 
     private IReadOnlyList<ControlPlacement> CreatePlacements() => Array.AsReadOnly(new ControlPlacement[]
@@ -49,6 +61,27 @@ internal sealed class ButtonSemanticsFormSample
             new(_enabled, new LogicalBounds(584, 164, 144, 36)),
             new(_invoke, new LogicalBounds(24, 212, 112, 36)),
         });
+
+    private static (UiInstance Instance, IReadOnlyList<ControlPlacement> Placements) CreateAddressEditor(
+        string id, string town, double top)
+    {
+        var instance = new UiInstance { Id = id };
+        var streetLabel = new Label { Text = "Street" };
+        var streetField = new TextBox { Text = "1 Example Road" };
+        var townLabel = new Label { Text = "Town" };
+        var townField = new TextBox { Text = town };
+        instance.AddChild(streetLabel);
+        instance.AddChild(streetField);
+        instance.AddChild(townLabel);
+        instance.AddChild(townField);
+        return (instance, Array.AsReadOnly(new[]
+        {
+            new ControlPlacement(streetLabel, new LogicalBounds(24, top, 80, 32)),
+            new ControlPlacement(streetField, new LogicalBounds(110, top, 220, 32)),
+            new ControlPlacement(townLabel, new LogicalBounds(24, top + 40, 80, 32)),
+            new ControlPlacement(townField, new LogicalBounds(110, top + 40, 220, 32)),
+        }));
+    }
 
     internal void Attach(UiWindow window) => _window = window;
     internal void Detach() => _window = null;

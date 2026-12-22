@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Gubb.Controls;
 
 namespace Gubb.UiPilot.Protocol;
 
@@ -38,6 +39,14 @@ internal static class TestingProtocol
     internal const string MenuV2 = "gubb-menu-v2";
     internal const string DialogRetirementProtocolName = "gubb-dialog-retirement-v1";
     internal const string SurfaceScreenshotProtocolName = "gubb-wayland-surface-screenshot-v1";
+    internal const string LiveInspectionProtocolName = "gubb-live-inspection-v1";
+    internal const string LiveInspectionWindowScopeName = "window";
+    internal const string LiveInspectionSubtreeScopeName = "subtree";
+    internal const string ExactTargetProtocolName = "gubb-exact-target-v1";
+    internal const string ComboBoxEditorProtocolName = "gubb-combobox-editor-v1";
+    internal const string ExactTargetSameRowRelation = "same-row";
+    internal const string ExactTargetFollowingTextBoxRelation = "following-textbox-before-next-label";
+    internal const string ExactTargetLabelTargetRelation = "label-target";
     internal const int MaximumSurfaceScreenshotBytes = 64 * 1024 * 1024;
     internal const string ComboBoxPopupV1 = "gubb-combobox-popup-v1";
     internal const string PipeEnvironment = "GUBB_TEST_PIPE";
@@ -55,7 +64,7 @@ internal static class TestingProtocol
         _ => null
     };
 
-    private const int MaximumPayload = 64 * 1024;
+    internal const int MaximumPayload = 64 * 1024;
 
     internal static async ValueTask<T> ReadAsync<T>(Stream stream, CancellationToken token)
     {
@@ -102,6 +111,24 @@ internal sealed record TestingHello(int Version, string Session, string Secret);
 
 internal sealed record TestingRequest(string? Id = null, double? X = null, double? Y = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExactTargetProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingExactTargetReference? ExactTarget { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComboBoxEditorProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComboBoxEditorOwnerId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LiveInspectionProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingLiveInspectionRequest? LiveInspection { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? AnchoredPopupRootIdentity { get; init; }
 
@@ -264,6 +291,27 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
     TestingElement? Element = null, string? Detail = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExactTargetProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingExactTargetReference? ExactTarget { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComboBoxEditorProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComboBoxEditorOwnerId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ComboBoxEditorKeyboardAdmitted { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LiveInspectionProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingLiveInspectionPage? LiveInspection { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? AnchoredPopupRootIdentity { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -390,6 +438,33 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
     public string? Win32HeaderPointerRouteTraceProtocol { get; init; }
 }
 
+internal sealed record TestingLiveInspectionRequest(string Scope, long? RootIdentity = null,
+    long? RootAttachment = null, string? TargetId = null, long? ContinuationIdentity = null,
+    long? ContinuationAttachment = null);
+
+internal sealed record TestingLiveInspectionPage(string Scope, long RootIdentity, long RootAttachment,
+    IReadOnlyList<TestingLiveInspectionElement> Elements, bool HasMore,
+    long? ContinuationIdentity = null, long? ContinuationAttachment = null);
+
+internal sealed record TestingLiveInspectionElement(long Identity, long Attachment, long? ParentIdentity,
+    long? NearestInstanceIdentity, string? Id, string Kind, bool Enabled, bool Visible, bool Focused,
+    string CaptionStatus, string? Caption, TestingBounds? LogicalBounds, TestingBounds? ClippedBounds)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? AssociatedTargetIdentity { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? AssociatedTargetAttachment { get; init; }
+}
+
+internal sealed record TestingExactTargetReference(string WindowId, string Scope, long RootIdentity,
+    long RootAttachment, long Identity, long Attachment, long? ParentIdentity, long? NearestInstanceIdentity,
+    TestingExactTargetMarker? Marker = null, TestingComboBoxOwnerReference? ComboBoxOwner = null);
+
+internal sealed record TestingExactTargetMarker(long Identity, long Attachment, string Caption, string Relation);
+
+internal sealed record TestingComboBoxOwnerReference(long Identity, long Attachment);
+
 internal sealed record TestingSurfaceScreenshot(int Width, int Height, string Format, int ByteLength,
     bool RoundedFrameCorners);
 
@@ -431,7 +506,7 @@ internal sealed record TestingWindow(string Id, long Handle, string Host, string
     public bool InputBlocked { get; init; }
 }
 
-internal sealed record TestingElement(string Id, string Kind, string? Scope, bool Enabled, bool Visible,
+internal sealed record TestingElement(string? Id, string Kind, string? Scope, bool Enabled, bool Visible,
     bool Focused, string? Text, bool TextSupported, double? HitX, double? HitY, double? Left, double? Top,
     double? Width, double? Height)
 {
@@ -465,6 +540,12 @@ internal sealed record TestingControlState(long Identity, long Attachment, long 
     string WindowId, bool Enabled, bool Visible, bool Focused, bool PointerCandidateEligible,
     TestingBounds? Bounds, TestingBounds? ClipBounds)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CaptionStatus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Caption { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? TextReadOnly { get; init; }
 

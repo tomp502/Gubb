@@ -588,6 +588,24 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task ClickAsync(string id, CancellationToken token) => ClickAsync(id, null, token);
 
+    internal Task ClickTargetAsync(GubbTestTarget target, CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        string? id = exactTarget.Id;
+        return StartActionAsync(new GubbTestStep("click inspected target", id is null ? null : clean(id)),
+            (attempt, deadline) => ClickAsync(id, null, null, null, attempt, deadline),
+            token, exactTarget: exactTarget);
+    }
+
+    private GubbTestExactTarget ValidateExactTarget(GubbTestTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        GubbTestExactTarget exactTarget = target.ExactTarget;
+        if (!ReferenceEquals(exactTarget.Session, this))
+            throw new InvalidOperationException("The inspected target belongs to another UiPilot session.");
+        return exactTarget;
+    }
+
     internal Task ClickAsync(string id, string? dialogToken, CancellationToken token) =>
         ClickAsync(id, dialogToken, null, null, token);
 
@@ -717,6 +735,12 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task TypeTextAsync(string id, string text, CancellationToken token) => TypeTextAsync(id, text, null, token);
 
+    internal Task TypeTargetTextAsync(GubbTestTarget target, string text, CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        return TypeTextAsync(exactTarget.Id, text, null, null, null, null, token, exactTarget);
+    }
+
     internal Task TypeTextAsync(string id, string text, string? dialogToken, CancellationToken token) =>
         TypeTextAsync(id, text, dialogToken, null, null, token);
 
@@ -724,10 +748,15 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         string? dialogLabel, CancellationToken token) =>
         TypeTextAsync(id, text, dialogToken, dialogPart, dialogLabel, anchoredPopupRootIdentity: null, token);
 
-    internal Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+    internal Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,
         string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token)
+        => TypeTextAsync(id, text, dialogToken, dialogPart, dialogLabel, anchoredPopupRootIdentity, token, null);
+
+    private Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,
+        string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token,
+        GubbTestExactTarget? exactTarget)
     {
-        ArgumentException.ThrowIfNullOrEmpty(id);
+        if (string.IsNullOrEmpty(id) && exactTarget is null) throw new ArgumentException("A control ID is required.", nameof(id));
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaximumTypedCharacters)
             throw new ArgumentOutOfRangeException(nameof(text), $"Typed text is limited to {MaximumTypedCharacters} characters.");
@@ -737,9 +766,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (value is not (>= '\u0020' and <= '\u007E') and not (>= '\u00A0' and <= '\u00FF'))
                 throw new ArgumentException("Typed text accepts printable ASCII and Latin-1 characters only.", nameof(text));
         }
-        return StartActionAsync(new GubbTestStep("type text", clean(id)),
+        return StartActionAsync(new GubbTestStep("type text", id is null ? null : clean(id)),
             (attempt, deadline) => TypeTextAsync(id, text, dialogToken, dialogPart, dialogLabel, attempt, deadline),
-            token, anchoredPopupRootIdentity);
+            token, anchoredPopupRootIdentity, exactTarget);
     }
 
     internal Task ExpectTextAsync(string id, string expected, CancellationToken token) => ExpectTextAsync(id, expected, null, token);
@@ -769,6 +798,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 {
                     TextEditorScrollProtocol = TestingProtocol.TextEditorScrollProtocolName
                 }, attempt, deadline, allowUnsupported: true, recordText: false).ConfigureAwait(false);
+
                 if (observation.Status == "missing") throw new InvalidOperationException($"No live control has ID '{clean(id)}'.");
                 if (observation.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollProtocolName)
                     throw new NotSupportedException("The application host does not support the private TextEditor scroll observation.");
@@ -825,7 +855,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 {
                     TextEditorHighlightingProtocol = TestingProtocol.TextEditorHighlightingProtocolName,
                     TextEditorHighlightingPositions = requested
-                }, attempt, deadline, allowUnsupported: true, recordText: false).ConfigureAwait(false);
+                }, attempt, deadline, allowUnsupported: true, allowAmbiguous: true, allowOverflow: true,
+                    allowStale: true, allowClosed: true, recordText: false).ConfigureAwait(false);
                 if (observation.Status == "missing") throw new InvalidOperationException($"No live control has ID '{clean(id)}'.");
                 if (observation.Status == "not-ready")
                 {
@@ -1012,12 +1043,42 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         StartActionAsync(new GubbTestStep($"private ComboBox popup key {key}", clean(id)),
             (attempt, deadline) => PressComboBoxPopupKeyCoreAsync(id, ownerIdentity, ownerAttachment, popupGeneration, key, attempt, deadline), token);
 
-    internal Task TypeComboBoxSuggestionPrefixAsync(string comboBoxId, string editorId, char prefix,
-        string expectedSuggestion,
-        CancellationToken token) =>
-        StartActionAsync(new GubbTestStep("type ComboBox suggestion prefix", clean(comboBoxId)),
-            (attempt, deadline) => TypeComboBoxSuggestionPrefixCoreAsync(comboBoxId, editorId, prefix,
-                expectedSuggestion, attempt, deadline), token);
+    internal Task<GubbTestTarget> GetComboBoxEditorTargetAsync(string ownerId, CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("resolve ComboBox editor", clean(ownerId)), async (attempt, deadline) =>
+        {
+            TestingRequest request = new()
+            {
+                ComboBoxEditorProtocol = TestingProtocol.ComboBoxEditorProtocolName,
+                ComboBoxEditorOwnerId = ownerId
+            };
+            TestingObservation observation;
+            while (true)
+            {
+                observation = await ObserveAsync(request, attempt, deadline,
+                    allowUnsupported: true, recordText: false).ConfigureAwait(false);
+                if (observation.ComboBoxEditorProtocol != TestingProtocol.ComboBoxEditorProtocolName)
+                    throw new NotSupportedException("The application host does not support exact ComboBox editor targets.");
+                if (observation.Status != "not-ready") break;
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
+
+            if (observation.Status != "ok" || observation.Window is not { } window ||
+                observation.Element is not { Kind: "TextBox", Enabled: true, Visible: true } editor ||
+                observation.ExactTarget is not
+                { ComboBoxOwner: { Identity: > 0, Attachment: > 0 } comboOwner } reference)
+                throw new InvalidOperationException($"The current editable ComboBox editor could not be resolved: {clean(observation.Status)}. " +
+                    (CleanNullable(observation.Detail) ?? "The host did not return a current owner/editor reference."));
+            if (observation.ExactTargetProtocol != TestingProtocol.ExactTargetProtocolName ||
+                reference.WindowId != window.Id || reference.Scope != TestingProtocol.LiveInspectionWindowScopeName ||
+                reference.RootIdentity <= 0 || reference.RootAttachment <= 0 || reference.Identity <= 0 ||
+                reference.Attachment <= 0 || reference.ParentIdentity != comboOwner.Identity ||
+                reference.Marker is not null)
+                throw new InvalidDataException("The host returned an invalid exact ComboBox editor reference.");
+            if (observation.ComboBoxEditorOwnerId != ownerId)
+                throw new InvalidDataException("The host resolved a different ComboBox owner ID.");
+
+            return new GubbTestTarget(GubbTestExactTarget.FromComboBox(this, editor.Id, reference));
+        }, token);
 
     internal Task ClickComboBoxDisclosureAsync(string id, CancellationToken token) =>
         StartActionAsync(new GubbTestStep("private ComboBox disclosure click", clean(id)),
@@ -1073,11 +1134,6 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         GubbTestKey key, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("The private ComboBox popup input case is available only on Win32.");
 
-    protected virtual Task TypeComboBoxSuggestionPrefixCoreAsync(string comboBoxId, string editorId, char prefix,
-        string expectedSuggestion,
-        ActionAttempt attempt, CancellationToken token) =>
-        TypeTextAsync(editorId, prefix.ToString(), null, null, null, attempt, token);
-
     protected virtual Task ClickComboBoxDisclosureCoreAsync(string id, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("The private ComboBox disclosure case is available only on Win32.");
 
@@ -1102,19 +1158,32 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal Task<GubbTestTextState> ReadTextStateAsync(string id, string? dialogToken, string? dialogPart,
         string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token) =>
-        StartValueActionAsync(new GubbTestStep("read text state", clean(id)), async (attempt, deadline) =>
+        ReadTextStateAsync(id, dialogToken, dialogPart, dialogLabel, anchoredPopupRootIdentity, token, null);
+
+    private Task<GubbTestTextState> ReadTextStateAsync(string? id, string? dialogToken, string? dialogPart,
+        string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token,
+        GubbTestExactTarget? exactTarget) =>
+        StartValueActionAsync(new GubbTestStep("read text state", id is null ? null : clean(id)), async (attempt, deadline) =>
         {
             Update(attempt, step => step with { Phase = "observe text state" });
             while (true)
             {
-                TestingRequest request = ElementRequest(id, dialogPart, dialogLabel) with
+                TestingRequest request = (exactTarget is null
+                    ? ElementRequest(id!, dialogPart, dialogLabel)
+                    : new TestingRequest(id)) with
                 {
                     TextStateProtocol = TestingProtocol.TextStateProtocolName
                 };
-                TestingObservation observation = await ObserveAsync(request, attempt, deadline,
-                    allowUnsupported: true, recordText: false, dialogToken: dialogToken).ConfigureAwait(false);
+                TestingObservation observation = exactTarget is null
+                    ? await ObserveAsync(request, attempt, deadline, allowUnsupported: true,
+                        recordText: false, dialogToken: dialogToken).ConfigureAwait(false)
+                    : await ObserveTargetAsync(request, attempt, deadline,
+                        allowUnsupported: true, recordText: false,
+                        allowComboBoxEditorKeyboard: exactTarget.Reference.ComboBoxOwner is not null).ConfigureAwait(false);
                 if (observation.Status == "missing")
-                    throw new InvalidOperationException($"No live control has ID '{clean(id)}'.");
+                    throw new InvalidOperationException(id is null
+                        ? "The inspected target is no longer live."
+                        : $"No live control has ID '{clean(id)}'.");
                 if (observation.TextStateProtocol != TestingProtocol.TextStateProtocolName)
                     throw new NotSupportedException("The application host does not support text-state observation protocol 'gubb-text-state-v1'.");
                 if (observation.Status == "not-ready")
@@ -1131,7 +1200,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                         throw new InvalidDataException("The host omitted the generated dialog part."));
                 return ToPublicTextState(state);
             }
-        }, token, anchoredPopupRootIdentity);
+        }, token, anchoredPopupRootIdentity, exactTarget);
 
     internal Task<GubbTestTabState> ReadTabStateAsync(string id, CancellationToken token) => ReadTabStateAsync(id, null, token);
 
@@ -1545,6 +1614,206 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task<GubbTestControlState> ReadControlStateAsync(string id, string? dialogToken, CancellationToken token) =>
         ReadControlStateAsync(id, dialogToken, null, token);
 
+    internal Task<GubbTestTextState> ReadTargetTextStateAsync(GubbTestTarget target, CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        return ReadTextStateAsync(exactTarget.Id, null, null, null, null, token, exactTarget);
+    }
+
+    internal Task ExpectTargetFocusedAsync(GubbTestTarget target, CancellationToken token)
+    {
+        GubbTestExactTarget exactTarget = ValidateExactTarget(target);
+        string? id = exactTarget.Id;
+        return StartActionAsync(new GubbTestStep("expect inspected target focus", id is null ? null : clean(id)),
+            (attempt, deadline) => ExpectFocusedAsync(id, null, null, null, attempt, deadline),
+            token, exactTarget: exactTarget);
+    }
+
+    internal Task<IReadOnlyList<GubbTestInspectionElement>> InspectAsync(GubbTestWindow window, string? rootId,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        const int maximumElements = 16_384;
+        string scope = rootId is null ? "window" : "subtree";
+        string locator = rootId ?? "window";
+        return StartValueActionAsync(new GubbTestStep("inspect live window", clean(locator)), async (attempt, deadline) =>
+        {
+            var elements = new List<GubbTestInspectionElement>();
+            var identities = new HashSet<long>();
+            long? rootIdentity = null;
+            long? rootAttachment = null;
+            long? continuationIdentity = null;
+            long? continuationAttachment = null;
+            TestingWindow? originalWindow = null;
+            GubbTestInspectionOrigin? origin = null;
+
+            while (true)
+            {
+                Update(attempt, step => step with { Phase = "read live inspection page" });
+                TestingObservation observation = await ObserveAsync(new TestingRequest
+                {
+                    LiveInspectionProtocol = TestingProtocol.LiveInspectionProtocolName,
+                    LiveInspection = new TestingLiveInspectionRequest(scope, rootIdentity, rootAttachment,
+                        TargetId: rootIdentity.HasValue ? null : rootId,
+                        ContinuationIdentity: continuationIdentity,
+                        ContinuationAttachment: continuationAttachment)
+                }, attempt, deadline, allowUnsupported: true, allowAmbiguous: true, allowOverflow: true,
+                    allowStale: true, allowClosed: true, recordText: false).ConfigureAwait(false);
+
+                if (observation.Status == "closed")
+                    throw new InvalidOperationException("The application window is closed; live inspection is unavailable.");
+                if (observation.LiveInspectionProtocol != TestingProtocol.LiveInspectionProtocolName)
+                    throw new NotSupportedException($"Live inspection requires a host that supports '{TestingProtocol.LiveInspectionProtocolName}'.");
+                if (observation.Status == "not-ready")
+                {
+                    if (observation.LiveInspection is not null || observation.Element is not null)
+                        throw new InvalidDataException("The host returned live inspection records with a not-ready status.");
+                    await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                    continue;
+                }
+                if (observation.Status == "unsupported")
+                    throw new NotSupportedException(CleanControlStateDetail(observation.Detail) ??
+                        $"The host does not support '{TestingProtocol.LiveInspectionProtocolName}'.");
+                if (observation.Status == "missing")
+                    throw new InvalidOperationException($"Inspection root ID '{clean(rootId ?? string.Empty)}' is missing.");
+                if (observation.Status == "ambiguous")
+                    throw new InvalidOperationException(CleanControlStateDetail(observation.Detail) ??
+                        $"Inspection root ID '{clean(rootId ?? string.Empty)}' is ambiguous.");
+                if (observation.Status == "stale")
+                    throw new InvalidOperationException(CleanControlStateDetail(observation.Detail) ??
+                        "The live inspection root or continuation is stale.");
+                if (observation.Status == "overflow")
+                    throw new InvalidOperationException(CleanControlStateDetail(observation.Detail) ??
+                        "The live inspection exceeded the host's bounded tree limit.");
+                if (observation.Status != "ok" || observation.Window is not { } currentWindow ||
+                    observation.Element is not null || observation.LiveInspection is not { } page)
+                    throw new InvalidDataException("The host accepted live inspection without returning a bounded page.");
+
+                if (originalWindow is null)
+                {
+                    originalWindow = currentWindow;
+                    rootIdentity = page.RootIdentity;
+                    rootAttachment = page.RootAttachment;
+                    origin = new GubbTestInspectionOrigin(window, currentWindow.Id, scope,
+                        page.RootIdentity, page.RootAttachment);
+                }
+                else if (currentWindow.Id != originalWindow.Id || currentWindow.Handle != originalWindow.Handle ||
+                    page.RootIdentity != rootIdentity || page.RootAttachment != rootAttachment)
+                {
+                    throw new InvalidOperationException("The live inspection window or root changed before all pages were read.");
+                }
+
+                if (page.Scope != scope || page.RootIdentity <= 0 || page.RootAttachment <= 0 || page.Elements is null)
+                    throw new InvalidDataException("The host returned an invalid live inspection page or scope.");
+                if (page.Elements.Count == 0)
+                    throw new InvalidOperationException("The live inspection continuation became stale before its next page was read.");
+                GubbTestInspectionOrigin inspectionOrigin = origin ??
+                    throw new InvalidDataException("The host returned a live inspection page without an inspection origin.");
+                if (elements.Count == 0 && page.Elements[0].Identity != page.RootIdentity)
+                    throw new InvalidDataException("The first live inspection page does not start with its exact root.");
+                if (elements.Count == 0 && page.Elements[0].Attachment != page.RootAttachment)
+                    throw new InvalidDataException("The first live inspection page does not start with its exact root attachment.");
+                if (elements.Count == 0 && rootId is not null && page.Elements[0].Id != rootId)
+                    throw new InvalidDataException("The first live inspection page does not match the exact requested subtree ID.");
+
+                foreach (TestingLiveInspectionElement item in page.Elements)
+                {
+                    if (elements.Count >= maximumElements)
+                        throw new InvalidDataException("The host returned more than 16,384 live inspection elements.");
+                    if (item.Identity <= 0 || item.Attachment <= 0 || identities.Contains(item.Identity) ||
+                        item.ParentIdentity is <= 0 || item.NearestInstanceIdentity is <= 0 ||
+                        string.IsNullOrEmpty(item.Kind) || item.Kind.Length > 128)
+                        throw new InvalidDataException("The host returned invalid or duplicate live inspection identity data.");
+                    if (elements.Count > 0 && (item.ParentIdentity is not { } parentIdentity || !identities.Contains(parentIdentity)))
+                        throw new InvalidDataException("The host returned a live inspection element without its observed parent.");
+
+                    (GubbTestCaptionStatus captionStatus, string? caption) = ValidateLiveCaption(item.CaptionStatus, item.Caption);
+                    GubbTestBounds? bounds = ProjectLiveInspectionBounds(item.LogicalBounds, "committed bounds");
+                    GubbTestBounds? clippedBounds = ProjectLiveInspectionBounds(item.ClippedBounds, "clipped bounds");
+                    if ((bounds is null) != (clippedBounds is null))
+                        throw new InvalidDataException("The host returned incomplete live inspection geometry.");
+                    ValidateLiveInspectionClip(bounds, clippedBounds);
+                    if (captionStatus == GubbTestCaptionStatus.Hidden && item.Visible)
+                        throw new InvalidDataException("The host returned a hidden caption status for a visible element.");
+                    identities.Add(item.Identity);
+                    elements.Add(new GubbTestInspectionElement(inspectionOrigin, item.Identity, item.Attachment,
+                        item.ParentIdentity, item.NearestInstanceIdentity, item.AssociatedTargetIdentity,
+                        item.AssociatedTargetAttachment, item.Id, item.Kind, item.Enabled, item.Visible,
+                        item.Focused, caption, captionStatus, bounds, clippedBounds));
+                }
+
+                if (!page.HasMore)
+                {
+                    if (page.ContinuationIdentity is not null || page.ContinuationAttachment is not null)
+                        throw new InvalidDataException("The final live inspection page unexpectedly included a continuation.");
+                    return (IReadOnlyList<GubbTestInspectionElement>)Array.AsReadOnly(elements.ToArray());
+                }
+
+                if (page.ContinuationIdentity is not { } nextIdentity ||
+                    page.ContinuationAttachment is not { } nextAttachment ||
+                    nextIdentity <= 0 || nextAttachment <= 0 || page.Elements[^1].Identity != nextIdentity ||
+                    page.Elements[^1].Attachment != nextAttachment ||
+                    nextIdentity == continuationIdentity && nextAttachment == continuationAttachment)
+                    throw new InvalidDataException("The live inspection page did not advance its continuation.");
+
+                continuationIdentity = nextIdentity;
+                continuationAttachment = nextAttachment;
+            }
+        }, token);
+    }
+
+    private static (GubbTestCaptionStatus Status, string? Caption) ValidateLiveCaption(string status, string? caption)
+    {
+        GubbTestCaptionStatus projected = status switch
+        {
+            "exact" => GubbTestCaptionStatus.Exact,
+            "empty" => GubbTestCaptionStatus.Empty,
+            "hidden" => GubbTestCaptionStatus.Hidden,
+            "omitted" => GubbTestCaptionStatus.Omitted,
+            "suppressed" => GubbTestCaptionStatus.Suppressed,
+            "over-limit" => GubbTestCaptionStatus.OverLimit,
+            _ => throw new InvalidDataException("The host returned an unknown live caption status.")
+        };
+        bool valid = projected switch
+        {
+            GubbTestCaptionStatus.Exact => caption is { Length: > 0 and <= TestingProtocol.MaximumTextStateLength },
+            GubbTestCaptionStatus.Empty => caption == string.Empty,
+            _ => caption is null
+        };
+        if (!valid) throw new InvalidDataException("The host returned caption text inconsistent with its live caption status.");
+        return (projected, caption);
+    }
+
+    private static (GubbTestCaptionStatus? Status, string? Caption) ValidateDirectCaption(string? status,
+        string? caption, bool visible)
+    {
+        if (status is null)
+        {
+            if (caption is not null)
+                throw new InvalidDataException("The host returned a direct caption without caption status metadata.");
+            return (null, null);
+        }
+
+        (GubbTestCaptionStatus projected, string? exactCaption) = ValidateLiveCaption(status, caption);
+        if (projected == GubbTestCaptionStatus.Hidden && visible)
+            throw new InvalidDataException("The host returned a hidden caption status for a visible control.");
+        return (projected, exactCaption);
+    }
+
+    private static GubbTestBounds? ProjectLiveInspectionBounds(TestingBounds? bounds, string name)
+    {
+        if (bounds is not { } value) return null;
+        return ValidateBounds(value, name);
+    }
+
+    private static void ValidateLiveInspectionClip(GubbTestBounds? bounds, GubbTestBounds? clippedBounds)
+    {
+        if (bounds is not { } placed || clippedBounds is not { } clipped) return;
+        if ((clipped.Width > 0 && (clipped.Left < placed.Left || clipped.Left + clipped.Width > placed.Left + placed.Width)) ||
+            (clipped.Height > 0 && (clipped.Top < placed.Top || clipped.Top + clipped.Height > placed.Top + placed.Height)))
+            throw new InvalidDataException("The host returned clipped live inspection bounds outside the committed bounds.");
+    }
+
     internal Task<GubbTestControlState> ReadControlStateAsync(string id, string? dialogToken,
         long? anchoredPopupRootIdentity, CancellationToken token)
     {
@@ -1905,6 +2174,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         if (bounds is null != (clip is null)) throw new InvalidDataException("The host returned incomplete control geometry.");
         if (state.PointerCandidateEligible && (!state.Enabled || !state.Visible || clip is not { Width: > 0, Height: > 0 }))
             throw new InvalidDataException("The host returned a pointer candidate for a disabled, hidden or fully clipped control.");
+        (GubbTestCaptionStatus? captionStatus, string? caption) =
+            ValidateDirectCaption(state.CaptionStatus, state.Caption, state.Visible);
         if (bounds is { } placed && clip is { } visible &&
             (visible.Width > 0 && (visible.Left < placed.Left || visible.Left + visible.Width > placed.Left + placed.Width) ||
              visible.Height > 0 && (visible.Top < placed.Top || visible.Top + visible.Height > placed.Top + placed.Height)))
@@ -1921,7 +2192,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         });
         GubbTestControlState projected = new(GubbTestControlStateStatus.Present, clean(element.Kind), state.Enabled,
             state.Visible, state.Focused, state.PointerCandidateEligible, state.Identity, state.Attachment,
-            state.WindowRevision, clean(state.WindowId), bounds, clip) { Value = value, SplitContainer = splitContainer };
+            state.WindowRevision, clean(state.WindowId), bounds, clip)
+        {
+            Caption = caption,
+            CaptionStatus = captionStatus,
+            Value = value,
+            SplitContainer = splitContainer
+        };
         return (projected, CleanControlStateDetail(observation.Detail));
     }
 
@@ -2287,18 +2564,28 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             (attempt, deadline) => ExpectFocusedAsync(id, dialogToken, dialogPart, dialogLabel, attempt, deadline),
             token, anchoredPopupRootIdentity);
 
-    private async Task ExpectFocusedAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+    private async Task ExpectFocusedAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token)
     {
         Update(attempt, step => step with { Phase = "observe keyboard focus" });
         string? identity = null;
         while (true)
         {
-            TestingRequest request = ElementRequest(id, dialogPart, dialogLabel) with { DialogPartIdentity = identity };
-            TestingObservation latest = await ObserveAsync(request, attempt, token,
-                dialogToken: dialogToken).ConfigureAwait(false);
+            TestingRequest request = (attempt.ExactTarget is null
+                ? ElementRequest(id!, dialogPart, dialogLabel)
+                : new TestingRequest(id)) with { DialogPartIdentity = identity };
+            TestingObservation latest = attempt.ExactTarget is null
+                ? await ObserveAsync(request, attempt, token, dialogToken: dialogToken).ConfigureAwait(false)
+                : await ObserveTargetAsync(request, attempt, token,
+                    allowAmbiguous: true, allowStale: true, recordText: false,
+                    allowComboBoxEditorKeyboard: attempt.ExactTarget?.ComboBoxOwner is not null).ConfigureAwait(false);
+            if (attempt.ExactTarget is not null && latest.Status is ("missing" or "ambiguous" or "stale"))
+                throw new InvalidOperationException(CleanControlStateDetail(latest.Detail) ??
+                    "The inspected target changed before it received focus.");
             if (dialogPart is not null && latest.Status == "missing")
                 throw new InvalidOperationException($"No dialog part matches '{dialogPart}'.");
+            if (attempt.ExactTarget is not null && latest.Status == "ok" && latest.Element is null)
+                throw new InvalidDataException("The host accepted exact-target focus observation without returning the current target.");
             if (latest is { Status: "ok", Element: { } element })
             {
                 identity = CheckPartIdentity(dialogPart, identity, element);
@@ -2309,7 +2596,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     private Task<T> StartValueActionAsync<T>(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task<T>> action,
-        CancellationToken token, long? anchoredPopupRootIdentity = null)
+        CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null)
     {
         lock (InputGate)
         {
@@ -2317,7 +2604,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (UserCloseRequested) throw new InvalidOperationException("The in-script normal close is terminal; no further tester action is allowed.");
             if (_active is { IsCompleted: false }) throw new InvalidOperationException("Await each Gubb.UiPilot action before starting the next.");
             _actionFailure?.Throw();
-            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity);
+            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity, exactTarget?.Reference);
             _steps.Add(attempt);
             Task<T> task = StartResultActionAsync(attempt, action, token);
             _active = task;
@@ -2600,7 +2887,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     private Task StartActionAsync(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task> action,
-        CancellationToken token, long? anchoredPopupRootIdentity = null)
+        CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null)
     {
         lock (InputGate)
         {
@@ -2608,7 +2895,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (UserCloseRequested) throw new InvalidOperationException("The in-script normal close is terminal; no further tester action is allowed.");
             if (_active is { IsCompleted: false }) throw new InvalidOperationException("Await each Gubb.UiPilot action before starting the next.");
             _actionFailure?.Throw();
-            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity);
+            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity, exactTarget?.Reference);
             _steps.Add(attempt);
             return _active = PerformActionAsync(attempt, action, token);
         }
@@ -2659,7 +2946,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         }
     }
 
-    protected abstract Task ClickAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+    protected abstract Task ClickAsync(string? id, string? dialogToken, string? dialogPart, string? dialogLabel,
         ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null);
@@ -2696,7 +2983,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Verified SplitContainer divider input is currently supported only on Win32.");
     protected abstract Task PressChordAsync(GubbTestChord chord, string? dialogToken, ActionAttempt attempt, CancellationToken token);
-    protected abstract Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+    protected abstract Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,
         string? dialogLabel, ActionAttempt attempt, CancellationToken token);
     protected abstract Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel,
         int detents, ActionAttempt attempt, CancellationToken token);
@@ -2711,7 +2998,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected abstract Task<TestingObservation> ExchangeAsync(TestingRequest request, CancellationToken token);
     protected abstract void ObserveWindow(TestingRequest request, TestingObservation observation);
 
-    protected async Task<TestingObservation> ResolveClickAsync(string id, ActionAttempt attempt, CancellationToken token,
+    protected async Task<TestingObservation> ResolveClickAsync(string? id, ActionAttempt attempt, CancellationToken token,
         string? dialogToken = null, string? dialogPart = null, string? dialogLabel = null,
         GubbTestDataGridCellLocator? dataGridCell = null, GubbTestListBoxRowLocator? listBoxRow = null,
         bool armWin32HeaderPointerRouteTrace = false,
@@ -2722,7 +3009,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         string? identity = expectedPrompt?.Identity;
         while (true)
         {
-            TestingRequest request = ElementRequest(id, dialogPart, dialogLabel, identity, expectedPrompt?.ActionId);
+            TestingRequest request = (attempt.ExactTarget is null
+                ? ElementRequest(id!, dialogPart, dialogLabel, identity, expectedPrompt?.ActionId)
+                : new TestingRequest(id)) with { DialogPartIdentity = identity };
             if (armWin32HeaderPointerRouteTrace)
                 request = request with
                 {
@@ -2745,8 +3034,16 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     ListBoxProtocol = TestingProtocol.ListBoxProtocolName,
                     ListBoxTarget = listBoxRow.Target
                 };
-            found = await ObserveAsync(request, attempt, token,
-                allowStale: dataGridCell is not null || listBoxRow is not null || dialogPart == "PromptAction", dialogToken: dialogToken).ConfigureAwait(false);
+            bool allowStale = dataGridCell is not null || listBoxRow is not null || dialogPart == "PromptAction" ||
+                attempt.ExactTarget is not null;
+            found = attempt.ExactTarget is null
+                ? await ObserveAsync(request, attempt, token, allowStale: allowStale,
+                    dialogToken: dialogToken).ConfigureAwait(false)
+                : await ObserveTargetAsync(request, attempt, token, allowStale: allowStale,
+                    allowAmbiguous: true, dialogToken: dialogToken).ConfigureAwait(false);
+            if (attempt.ExactTarget is not null && found.Status is ("stale" or "missing" or "ambiguous"))
+                throw new InvalidOperationException(CleanControlStateDetail(found.Detail) ??
+                    "The inspected target changed or is ambiguous; no native input was sent.");
             if (listBoxRow is not null && found.Status is "stale" or "missing")
                 throw new InvalidOperationException($"The exact ListBox occurrence is {found.Status}; no native input was sent.");
             if (listBoxRow is not null && found.Status != "not-ready" &&
@@ -2773,7 +3070,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     cellAction.RowIdentity != dataGridCell.RowIdentity || cellAction.Column != dataGridCell.Column ||
                     cellAction.Header != dataGridCell.Header)
                     throw new InvalidDataException("The host omitted or changed the exact DataGrid action identity.");
-                if (cellAction.Admitted) ValidateDataGridAction(id, dataGridCell, found, cellAction);
+                if (cellAction.Admitted) ValidateDataGridAction(id ?? throw new InvalidDataException(
+                    "A DataGrid cell request requires its exact grid ID."), dataGridCell, found, cellAction);
                 else if (found.Status == "ok")
                     throw new InvalidOperationException("The resolved DataGrid cell is not currently visible and hittable; no native input was sent.");
             }
@@ -2983,6 +3281,49 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         throw new InvalidOperationException($"Observation returned '{clean(observation.Status)}'. {detail}");
     }
 
+    protected async Task<TestingObservation> ObserveTargetAsync(TestingRequest request, ActionAttempt attempt,
+        CancellationToken token, bool allowUnsupported = false, bool recordText = true,
+        bool allowAmbiguous = false, bool allowOverflow = false, bool allowStale = false,
+        string? dialogToken = null, bool allowBlocked = false, bool allowClosed = false,
+        int? maximumErrorDetailLength = null, bool allowVerifiedRetiredDialog = false,
+        bool allowVerifiedRetiredPopup = false, bool allowComboBoxEditorKeyboard = false)
+    {
+        if (attempt.ExactTarget is not { } exactTarget)
+            return await ObserveAsync(request, attempt, token, allowUnsupported, recordText, allowAmbiguous,
+                allowOverflow, allowStale, dialogToken, allowBlocked, allowClosed, maximumErrorDetailLength,
+                allowVerifiedRetiredDialog, allowVerifiedRetiredPopup).ConfigureAwait(false);
+
+        bool isComboBoxEditor = exactTarget.ComboBoxOwner is not null;
+        TestingRequest exactRequest = request with
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName,
+            ExactTarget = exactTarget,
+            ComboBoxEditorProtocol = isComboBoxEditor ? TestingProtocol.ComboBoxEditorProtocolName : null
+        };
+        TestingObservation observation = await ObserveAsync(exactRequest, attempt, token, allowUnsupported,
+            recordText, allowAmbiguous, allowOverflow, allowStale, dialogToken,
+            allowBlocked || isComboBoxEditor && allowComboBoxEditorKeyboard, allowClosed,
+            maximumErrorDetailLength, allowVerifiedRetiredDialog, allowVerifiedRetiredPopup).ConfigureAwait(false);
+        if (observation.ExactTargetProtocol != TestingProtocol.ExactTargetProtocolName)
+            throw new NotSupportedException("The application host does not support exact inspected targets.");
+        if ((observation.Status is "ok" or "blocked") && observation.ExactTarget != exactTarget)
+            throw new InvalidDataException("The host did not echo the exact inspected target and marker.");
+        if (isComboBoxEditor)
+        {
+            if (observation.ComboBoxEditorProtocol != TestingProtocol.ComboBoxEditorProtocolName)
+                throw new NotSupportedException("The application host does not support exact ComboBox editor actions.");
+            if (observation.Status == "ok" && observation.ComboBoxEditorKeyboardAdmitted is null)
+                throw new InvalidDataException("The host omitted the current ComboBox editor keyboard admission.");
+            if (allowComboBoxEditorKeyboard && observation.Window is { InputBlocked: true } &&
+                observation.ComboBoxEditorKeyboardAdmitted != true)
+                throw new InvalidOperationException("The ComboBox editor does not own the current keyboard input; no input was sent.");
+            if (observation.Status == "blocked" &&
+                (!allowComboBoxEditorKeyboard || observation.ComboBoxEditorKeyboardAdmitted != true))
+                throw new InvalidOperationException("An active input owner or overlay blocked the ComboBox editor action.");
+        }
+        return observation;
+    }
+
     private static void ValidateAnchoredPopupScope(TestingRequest request, TestingObservation observation)
     {
         long? requestedRoot = request.AnchoredPopupRootIdentity;
@@ -3092,11 +3433,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected string? CleanNullable(string? text) => text is null ? null : clean(text);
 
-    protected sealed class ActionAttempt(GubbTestStep step, long? anchoredPopupRootIdentity = null)
+    protected sealed class ActionAttempt(GubbTestStep step, long? anchoredPopupRootIdentity = null,
+        TestingExactTargetReference? exactTarget = null)
     {
         internal GubbTestStep Step { get; set; } = step;
         internal string? LastObservationDetail { get; set; }
         internal long? AnchoredPopupRootIdentity { get; } = anchoredPopupRootIdentity;
+        internal TestingExactTargetReference? ExactTarget { get; } = exactTarget;
     }
 }
 

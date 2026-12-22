@@ -139,6 +139,88 @@ static async Task CheckButtonAsync(string executable, CancellationToken cancella
 <p>That check proves the launched sample exposed the expected control, accepted a click, and published the changed label. It does not prove appearance, accessibility, every keyboard route or behaviour outside the assertions. Extend a case only with IDs and actions that the application already supports.</p>
 <p>In the call above, <code>cancellationToken</code> cancels the run. Pass the callback’s <code>token</code> to each action. Once the script returns, <code>RunAsync</code> requests normal closure and waits for the child. Check the receipt for the exit status, forced termination or cleanup errors before treating closure as successful.</p>
 <figure><img src="assets/23-playground-button-semantics.png" alt="the Win32 Button Semantics sample showing Clicks: 1 after one click"><figcaption>the Win32 Button Semantics sample showing Clicks: 1 after one click</figcaption></figure>
+<h2>Inspect the current control tree</h2>
+<p><code>GubbTestWindow.InspectAsync</code> reads the current window tree in bounded pages. Pass an exact runtime ID to read only that control’s subtree. The result includes current object and attachment identities, parent links, visibility, focus, committed bounds and clipped bounds. It sends no input and does not turn an observed element into permission to act on it.</p>
+<pre><code class="language-csharp">IReadOnlyList&lt;GubbTestInspectionElement&gt; current = await window.InspectAsync(cancellationToken: token);
+foreach (GubbTestInspectionElement visibleLabel in current.Where(element =&gt;
+    element.Kind == "Label" &amp;&amp; element.Visible &amp;&amp; element.CaptionStatus == GubbTestCaptionStatus.Exact))
+    Console.WriteLine($"{visibleLabel.Id}: {visibleLabel.Caption}");
+
+GubbTestInspectionElement label = current.Single(element =&gt;
+    element.Id == "button-semantics-click-count" &amp;&amp; element.Kind == "Label");
+if (label.CaptionStatus == GubbTestCaptionStatus.Exact)
+    Console.WriteLine(label.Caption); // Current count, without assuming its wording
+if (label.Id is not { } countId)
+    throw new InvalidOperationException("The selected count Label has no runtime ID.");
+GubbTestElement count = window.ById(countId);
+
+GubbTestControlState direct = await count.ReadStateAsync(token);
+if (direct.CaptionStatus == GubbTestCaptionStatus.Exact)
+    Console.WriteLine(direct.Caption); // Exact caption through the known-ID route
+
+await window.ById("button-semantics-target").ClickAsync(token);
+await count.ExpectTextAsync("Clicks: 1", token);
+
+IReadOnlyList&lt;GubbTestInspectionElement&gt; updatedSubtree =
+    await window.InspectAsync("button-semantics-click-count", token);
+GubbTestInspectionElement updated = updatedSubtree.Single();
+if (updated.CaptionStatus == GubbTestCaptionStatus.Exact)
+    Console.WriteLine($"{updated.Caption}: {updated.ClippedBounds}"); // Clicks: 1</code></pre>
+<p>Caption status distinguishes exact text, an empty caption, hidden content, omitted or suppressed text, and text over the host limit. Exact text is bounded. The returned tree is the same read that supplies its element identities and geometry. Object identities and bounds describe the current process and layout; inspect again before making a later decision. Older hosts can still return direct control state without caption metadata, in which case <code>CaptionStatus</code> is null.</p>
+<h2>Type into an editable ComboBox</h2>
+<p>Ask the ComboBox for its current editor instead of walking its children or assigning the TextBox an ID. The target pins both objects. Type through the TextBox, then resolve a fresh option from the same ComboBox before committing it:</p>
+<pre><code class="language-csharp">GubbTestComboBox combo = window.ById("combo-box-primary").AsComboBox();
+GubbTestTarget editor = await combo.GetEditorAsync(token);
+await editor.ClickAsync(token);
+await editor.ExpectFocusedAsync(token);
+await window.PressChordAsync(GubbTestChord.ControlA, token);
+await editor.TypeTextAsync("Br", token);
+
+GubbTestTextState draft = await editor.ReadTextStateAsync(token);
+if (draft.Text != "Br")
+    throw new InvalidDataException("The editor did not retain the typed prefix.");
+GubbTestComboBoxOption bravo = await combo.ReadOptionAsync("Bravo", token);
+GubbTestComboBoxActionResult selected = await combo.ClickAsync(bravo, token);
+if (selected is not { InputSent: true, Status: "clicked" })
+    throw new InvalidOperationException("The current Bravo suggestion was not selected.");</code></pre>
+<p><code>GetEditorAsync</code> uses a host protocol added for this query, so older hosts refuse clearly. Typing uses the existing editor input route. A popup blocks input unless the host confirms that the still-current editor belongs to the same ComboBox and may receive keyboard input.</p>
+<h2>Act on an inspected field or row action</h2>
+<p>Give each <code>TagEditor</code> instance a known ID such as <code>tags</code>. The app can then find the “lunch” Label and its Remove Button by their current caption and shared row parent, even when several rows have a Remove action:</p>
+<pre><code class="language-csharp">IReadOnlyList&lt;GubbTestInspectionElement&gt; tags = await window.InspectAsync("tags", token);
+GubbTestInspectionElement lunch = tags.Single(element =&gt;
+    element.Kind == "Label" &amp;&amp; element.CaptionStatus == GubbTestCaptionStatus.Exact &amp;&amp;
+    element.Caption == "lunch");
+GubbTestInspectionElement remove = tags.Single(element =&gt;
+    element.Kind == "Button" &amp;&amp; element.Caption == "Remove" &amp;&amp;
+    element.ParentIdentity == lunch.ParentIdentity);
+await window.Target(remove, lunch, GubbTestTargetRelation.SameRow).ClickAsync(token);
+
+// Removing a tag can dispose and rebuild the row. Inspect the fresh tree.
+IReadOnlyList&lt;GubbTestInspectionElement&gt; after = await window.InspectAsync("tags", token);
+if (after.Any(element =&gt; element.Kind == "Label" &amp;&amp; element.Caption == "lunch"))
+    throw new InvalidOperationException("The tag is still present.");</code></pre>
+<p>For an address editor whose Town Label and TextBox have no IDs, select both from that editor’s subtree and use <code>FollowingTextBoxBeforeNextLabel</code> only when the field is the TextBox after the Town Label and before the next Label under the same parent. Then call <code>ExpectFocusedAsync</code> and type through that target. If the segment does not match, stop instead of choosing the first TextBox. When a Label has an explicit <code>Target</code> association, use <code>LabelTarget</code>; the host checks that the association still names the same attachment. A marker and target must come from one inspection, and the host rechecks their relationship before input. Removal success is verified from a fresh read because the old button may no longer exist.</p>
+<pre><code class="language-csharp">IReadOnlyList&lt;GubbTestInspectionElement&gt; address =
+    await window.InspectAsync("address-editor", token);
+GubbTestInspectionElement townLabel = address.Single(element =&gt;
+    element.Kind == "Label" &amp;&amp; element.Caption == "Town");
+GubbTestInspectionElement[] siblings = address
+    .Where(element =&gt; element.ParentIdentity == townLabel.ParentIdentity)
+    .ToArray();
+GubbTestInspectionElement townField = siblings
+    .SkipWhile(element =&gt; element.Identity != townLabel.Identity ||
+        element.Attachment != townLabel.Attachment)
+    .Skip(1)
+    .TakeWhile(element =&gt; element.Kind != "Label")
+    .Single(element =&gt; element.Kind == "TextBox");
+GubbTestTarget town = window.Target(townField, townLabel,
+    GubbTestTargetRelation.FollowingTextBoxBeforeNextLabel);
+await town.ClickAsync(token);
+await town.ExpectFocusedAsync(token);
+await town.TypeTextAsync("York", token);
+GubbTestTextState townDraft = await town.ReadTextStateAsync(token);
+if (townDraft.Text != "York")
+    throw new InvalidDataException("The Town field did not retain the typed value.");</code></pre>
 <h2>Decide whether input went through</h2>
 <ul>
 <li><strong>Not ready.</strong> The host may still be completing layout. Let <code>ExpectTextAsync</code> wait for the value up to its deadline.</li>
