@@ -452,7 +452,10 @@ public sealed class LayoutTailCoverageTests
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
         grid.AddChild(Block(height: 10));
         row.AddChild(grid);
-        owner.AddChild(row);
+        UiElement anonymousWrapper = Block();
+        anonymousWrapper.Tag = "div";
+        anonymousWrapper.AddChild(row);
+        owner.AddChild(anonymousWrapper);
         root.AddChild(owner);
 
         using var coordinator = new ControlCoordinator(root, static () => { });
@@ -466,7 +469,7 @@ public sealed class LayoutTailCoverageTests
         Assert.That(error.Message, Does.Contain("Nearest named enclosing element: UiElement#editor"));
         Assert.That(error.Message, Does.Contain("Style source: local style"));
         Assert.That(LayoutDiagnostics.TryGetFailureDetails(error, out LayoutFailureDetails? details), Is.True);
-        Assert.That(details!.TreePath, Is.EqualTo(new[] { 0, 0, 0 }));
+        Assert.That(details!.TreePath, Is.EqualTo(new[] { 0, 0, 0, 0 }));
         Assert.That(details.StyleSource?.Origin, Is.EqualTo(StyleOrigin.Local));
 
         var inlineRoot = new UiRoot();

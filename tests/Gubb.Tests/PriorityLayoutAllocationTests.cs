@@ -97,6 +97,7 @@ public sealed class PriorityLayoutAllocationTests
         grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
             new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
+        grid.LocalStyle.Set(LayoutProperties.RowGap, 5d);
         var first = Block(height: 20);
         var second = Block(height: 40);
         grid.AddChild(first);
@@ -114,9 +115,9 @@ public sealed class PriorityLayoutAllocationTests
 
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(100)));
         var oneColumn = Layout(root, 100, 200);
-        Assert.That(Box(oneColumn, grid).BorderBox.Height, Is.EqualTo(60));
-        Assert.That(Box(oneColumn, second).BorderBox.Y, Is.EqualTo(20));
-        Assert.That(Box(oneColumn, following).BorderBox.Y, Is.EqualTo(60));
+        Assert.That(Box(oneColumn, grid).BorderBox.Height, Is.EqualTo(65));
+        Assert.That(Box(oneColumn, second).BorderBox.Y, Is.EqualTo(25));
+        Assert.That(Box(oneColumn, following).BorderBox.Y, Is.EqualTo(65));
 
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
             new GridTrackList(GridTrack.Pixels(50), GridTrack.Pixels(50)));
@@ -162,6 +163,11 @@ public sealed class PriorityLayoutAllocationTests
         row.AddChild(grid);
 
         Assert.That(Box(Layout(root, 100, 40), grid).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 40)));
+
+        row.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        FlexRowLayoutException wrappingError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 100, 40))!;
+        Assert.That(wrappingError.Message, Does.Contain("A wrapping flex row cannot contain a Grid item"));
+        Assert.That(wrappingError.Message, Does.Contain("property 'flex-wrap'"));
     }
 
     [Test]

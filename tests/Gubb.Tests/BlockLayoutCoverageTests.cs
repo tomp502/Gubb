@@ -629,6 +629,18 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(wide, second).BorderBox.Y, Is.EqualTo(0));
         Assert.That(Box(wide, following).BorderBox.Y, Is.EqualTo(30));
 
+        header.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.FlexStart);
+        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 124, 200))!;
+        Assert.That(widthError.Message, Does.Contain("stretch or definite numeric width"));
+        Assert.That(widthError.Message, Does.Contain("property 'width'"));
+        header.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.Stretch);
+
+        header.LocalStyle.Set(LayoutProperties.MaxHeight, LayoutLength.Pixels(20));
+        var capped = Layout(root, 124, 200);
+        Assert.That(Box(capped, header).BorderBox.Height, Is.EqualTo(20));
+        Assert.That(Box(capped, following).BorderBox.Y, Is.EqualTo(20));
+        header.LocalStyle.Set(LayoutProperties.MaxHeight, LayoutLength.None);
+
         column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(123));
         var narrow = Layout(root, 124, 200);
         Assert.That(Box(narrow, header).BorderBox.Height, Is.EqualTo(56));
@@ -695,6 +707,11 @@ public sealed class BlockLayoutCoverageTests
         var wide = Layout(root, 220, 200);
         Assert.That(Box(wide, tags).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 220, 20)));
         Assert.That(Box(wide, column).BorderBox.Height, Is.EqualTo(20));
+
+        tags.LocalStyle.Set(LayoutProperties.AlignSelf, FlexAlignSelf.FlexStart);
+        FlexRowLayoutException widthError = Assert.Throws<FlexRowLayoutException>(() => Layout(root, 220, 200))!;
+        Assert.That(widthError.Message, Does.Contain("stretch or definite numeric width"));
+        Assert.That(widthError.Message, Does.Contain("property 'width'"));
     }
 
     private static UiElement FixedRow(bool useHeight)
