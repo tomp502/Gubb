@@ -45,9 +45,15 @@ internal static class SampleActionsCase
     }
 
     internal static async Task RunSearchFieldAsync(GubbTestApp app, CancellationToken token,
-        bool viewportEditor = false)
+        bool viewportEditor = false, bool componentLayout = false)
     {
         GubbTestWindow window = app.MainWindow;
+        if (componentLayout)
+        {
+            await RunComponentLayoutAsync(window, token);
+            return;
+        }
+
         await window.ById("indicator").ClickAsync(token);
         await window.ById("indicator-state").ExpectTextAsync("Indicator is on", token);
 
@@ -61,6 +67,140 @@ internal static class SampleActionsCase
 
         await window.ById("indicator").ClickAsync(token);
         await window.ById("indicator-state").ExpectTextAsync("Indicator is off", token);
+    }
+
+    private static async Task RunComponentLayoutAsync(GubbTestWindow window, CancellationToken token)
+    {
+        GubbTestWindowGeometry initialGeometry = await window.ReadGeometryAsync(token);
+        Require(initialGeometry.ContentWidth > 650,
+            $"The component form did not start above its 650-unit one-column breakpoint ({initialGeometry.ContentWidth:0.##}).");
+
+        GubbTestBounds wideHeader = await ReadBoundsAsync(window, "header", token);
+        GubbTestBounds wideHeading = await ReadBoundsAsync(window, "heading", token);
+        GubbTestBounds wideHeaderNote = await ReadBoundsAsync(window, "header-note", token);
+        GubbTestBounds wideGrid = await ReadBoundsAsync(window, "sample-grid", token);
+        GubbTestBounds wideSettings = await ReadBoundsAsync(window, "settings", token);
+        GubbTestBounds wideDetails = await ReadBoundsAsync(window, "details", token);
+        Require(wideHeaderNote.Left > wideHeading.Left && wideHeaderNote.Top < wideHeading.Top + wideHeading.Height,
+            "The component header did not place its heading and description on the same wide row.");
+        Require(wideDetails.Left > wideSettings.Left && Math.Abs(wideDetails.Top - wideSettings.Top) <= 1,
+            "The component grid did not place settings and details in two wide columns.");
+        Require(Math.Abs(wideSettings.Width - 190) <= 1,
+            $"The wide settings column was not 190 logical units ({wideSettings.Width:0.##}).");
+        Require(wideGrid.Top >= wideHeader.Top + wideHeader.Height,
+            "The component grid was not below the complete heading and description.");
+
+        GubbTestComboBox team = window.ById("team").AsComboBox();
+        await RequireTeamAsync(team, "Design", -1, token);
+        await SelectTeamOptionAsync(team, "Research", 2, token);
+
+        GubbTestElement indicator = window.ById("indicator");
+        GubbTestBounds indicatorBoundsBefore = await ReadBoundsAsync(window, "indicator", token);
+        GubbTestControlState indicatorBefore = await indicator.ReadStateAsync(token);
+        Require(indicatorBefore.Status == GubbTestControlStateStatus.Present &&
+            indicatorBefore.Bounds == indicatorBoundsBefore,
+            "The component indicator did not expose its visible committed placement.");
+        // The custom control exposes its placement and identity, but not its IsOn value, to this host.
+        await indicator.ClickAsync(token);
+        GubbTestBounds indicatorBoundsAfter = await ReadBoundsAsync(window, "indicator", token);
+        GubbTestControlState indicatorAfter = await indicator.ReadStateAsync(token);
+        Require(indicatorAfter.Status == GubbTestControlStateStatus.Present &&
+            indicatorAfter.Identity == indicatorBefore.Identity && indicatorAfter.Bounds == indicatorBoundsAfter &&
+            indicatorBoundsAfter == indicatorBoundsBefore,
+            "The component indicator click changed its live control identity or committed placement.");
+
+        GubbTestWindowGeometry narrowGeometry = await window.ResizeRightEdgeAsync(600, token);
+        Require(narrowGeometry.ContentWidth is > 520 and <= 650,
+            $"The component form did not reach a narrow width at its one-column breakpoint ({narrowGeometry.ContentWidth:0.##}).");
+
+        GubbTestBounds narrowHeader = await ReadBoundsAsync(window, "header", token);
+        GubbTestBounds narrowHeading = await ReadBoundsAsync(window, "heading", token);
+        GubbTestBounds narrowHeaderNote = await ReadBoundsAsync(window, "header-note", token);
+        GubbTestBounds narrowGrid = await ReadBoundsAsync(window, "sample-grid", token);
+        GubbTestBounds narrowSettings = await ReadBoundsAsync(window, "settings", token);
+        GubbTestBounds narrowDetails = await ReadBoundsAsync(window, "details", token);
+        Require(narrowHeader.Height > wideHeader.Height && narrowHeaderNote.Top >= narrowHeading.Top + narrowHeading.Height,
+            "The narrow component header did not put its description on a later visible line.");
+        Require(narrowGrid.Top >= narrowHeader.Top + narrowHeader.Height &&
+            Math.Abs(narrowDetails.Left - narrowSettings.Left) <= 1 &&
+            narrowDetails.Top >= narrowSettings.Top + narrowSettings.Height,
+            "The narrow component grid did not place the details column below settings and the header.");
+        await RequireTeamAsync(team, "Research", 2, token);
+
+        GubbTestElement tagEntry = window.ById("tag-entry");
+        await tagEntry.ClickAsync(token);
+        await tagEntry.TypeTextAsync("Casey", token);
+        await tagEntry.ExpectTextAsync("Casey", token);
+        await window.ById("add-tag").ClickAsync(token);
+        await tagEntry.ExpectTextAsync(string.Empty, token);
+        await window.ById("tag-caption-4").ExpectTextAsync("Casey", token);
+
+        GubbTestBounds newTag = await ReadBoundsAsync(window, "tag-4", token);
+        GubbTestBounds firstTag = await ReadBoundsAsync(window, "tag-1", token);
+        GubbTestBounds newTagCaption = await ReadBoundsAsync(window, "tag-caption-4", token);
+        GubbTestBounds newTagRemove = await ReadBoundsAsync(window, "remove-tag-4", token);
+        bool tagWrapsBelowFirst = newTag.Top >= firstTag.Top + firstTag.Height;
+        bool captionFitsTag = newTagCaption.Top >= newTag.Top &&
+            newTagCaption.Top + newTagCaption.Height <= newTag.Top + newTag.Height;
+        bool removeFitsTag = newTagRemove.Top >= newTag.Top &&
+            newTagRemove.Top + newTagRemove.Height <= newTag.Top + newTag.Height;
+        bool removeFitsTagWidth = newTagRemove.Left + newTagRemove.Width <= newTag.Left + newTag.Width;
+        Require(tagWrapsBelowFirst && captionFitsTag && removeFitsTag && removeFitsTagWidth,
+            "The new Casey tag did not wrap below the first group with both controls inside its bounds.");
+
+        await window.ById("remove-tag-4").ClickAsync(token);
+        await RequireAbsentAsync(window, "tag-4", token);
+        await window.ById("tag-caption-1").ExpectTextAsync("Avery", token);
+        await window.ById("tag-caption-2").ExpectTextAsync("Morgan", token);
+        await window.ById("tag-caption-3").ExpectTextAsync("Riley", token);
+
+        GubbTestWindowGeometry restoredGeometry = await window.ResizeRightEdgeAsync(initialGeometry.ContentWidth, token);
+        Require(restoredGeometry.ContentWidth > 650,
+            $"The component form did not return above its two-column breakpoint ({restoredGeometry.ContentWidth:0.##}).");
+        GubbTestBounds restoredSettings = await ReadBoundsAsync(window, "settings", token);
+        GubbTestBounds restoredDetails = await ReadBoundsAsync(window, "details", token);
+        Require(restoredDetails.Left > restoredSettings.Left && Math.Abs(restoredDetails.Top - restoredSettings.Top) <= 1,
+            "The component grid did not return to two columns after widening.");
+        await RequireTeamAsync(team, "Research", 2, token);
+    }
+
+    private static async Task SelectTeamOptionAsync(GubbTestComboBox team, string item, int selectedIndex,
+        CancellationToken token)
+    {
+        await team.OpenAsync(token);
+        GubbTestComboBoxOption option = await team.ReadOptionAsync(item, token);
+        if (option.Index != selectedIndex || option.Label != item)
+            throw new InvalidDataException($"Editable team option '{item}' did not have index {selectedIndex}.");
+        GubbTestComboBoxActionResult action = await team.ClickAsync(option, token);
+        Require(action is { InputSent: true, Status: "clicked" },
+            $"Editable team option '{item}' was not committed by its admitted click.");
+        await RequireTeamAsync(team, item, selectedIndex, token);
+    }
+
+    private static async Task RequireTeamAsync(GubbTestComboBox team, string text, int selectedIndex,
+        CancellationToken token)
+    {
+        GubbTestComboBoxSelection selection = await team.ReadSelectionAsync(token);
+        Require(selection.SelectedIndex == selectedIndex &&
+            selection.SelectedItem == (selectedIndex < 0 ? null : text),
+            $"The editable team ComboBox did not report '{text}' with selection {selectedIndex}.");
+    }
+
+    private static async Task<GubbTestBounds> ReadBoundsAsync(GubbTestWindow window, string id,
+        CancellationToken token)
+    {
+        GubbTestControlState state = await window.ById(id).ReadStateAsync(token);
+        if (state.Status != GubbTestControlStateStatus.Present || state.Bounds is not { Width: > 0, Height: > 0 } bounds ||
+            state.ClipBounds is not { Width: > 0, Height: > 0 })
+            throw new InvalidDataException($"Component element '{id}' did not expose visible committed bounds.");
+        return bounds;
+    }
+
+    private static async Task RequireAbsentAsync(GubbTestWindow window, string id, CancellationToken token)
+    {
+        GubbTestControlState state = await window.ById(id).ReadStateAsync(token);
+        Require(state.Status == GubbTestControlStateStatus.Missing,
+            $"Removed component element '{id}' remained in the live form.");
     }
 
     private static async Task RunViewportEditorAsync(GubbTestWindow window, CancellationToken token)
