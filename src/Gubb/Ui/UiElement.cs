@@ -978,6 +978,15 @@ public class UiElement : UiNode
         NotifyChanged(UiChangeKind.Style);
         return true;
     }
+
+    internal void SetInteractionClass(string className, bool enabled)
+    {
+        VerifyOwnerThread();
+        ValidateClassToken(className);
+
+        bool changed = enabled ? _classes.Add(className) : _classes.Remove(className);
+        if (changed) NotifyChanged(UiChangeKind.State | UiChangeKind.Style);
+    }
     /// <summary>Replaces the element's selector classes with the supplied set.</summary>
     /// <param name="classNames">Class tokens to copy. Each token must be non-empty and contain no whitespace.</param>
     /// <exception cref="ArgumentNullException"><paramref name="classNames"/> is <see langword="null"/>.</exception>

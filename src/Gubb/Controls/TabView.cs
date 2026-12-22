@@ -33,6 +33,7 @@ public sealed class TabViewSelectionChangedEventArgs(UiElement? oldPage, UiEleme
 /// <remarks>Each page is placed in a generated container. Switching pages hides inactive containers without detaching their pages; removing a page detaches it but does not dispose it. Use members on the owning UI thread. A page moved through a <see cref="TabViewDockLink"/> remains the same <see cref="UiElement"/> object.</remarks>
 public partial class TabView : UiElement
 {
+    private const string CloseHoverHeaderClass = "tab-close-hover";
     internal override string TestingControlKind => "TabView";
     private sealed record HeaderRevealOffset(TabView Owner, UiElement Viewport, long OwnerAttachment,
         long ViewportAttachment, UiElement Page, Button Header, long HeaderAttachment, Button? CloseButton,
@@ -1120,31 +1121,66 @@ public partial class TabView : UiElement
         if (!selected && HasVisibleCloseButtonForPage(index) && _headersByPage is not null &&
             IsUnstyledSharedJoin(_headersByPage[index], closeButton))
             left = new CapturedBorderEdge(0, null);
-        CapturedBorderEdge top = decoration.Top, right = decoration.Right;
-        if (selected && !closeButton.IsHovered && !closeButton.IsActive && !closeButton.IsFocused &&
-            TryGetSelectedHeaderParts(out _, out Button? focusedHeader, out Button? selectedClose) &&
-            focusedHeader is { IsFocused: true } && ReferenceEquals(selectedClose, closeButton))
-        {
-            RgbColor foreground = DrawingStyleCapture.GetEffective(focusedHeader, StyleProperties.Color);
-            CapturedBorderEdge headerTop = DrawingStyleCapture.CaptureEdge(focusedHeader, foreground,
-                LayoutProperties.BorderTopWidth, LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
-            CapturedBorderEdge headerRight = DrawingStyleCapture.CaptureEdge(focusedHeader, foreground,
-                LayoutProperties.BorderRightWidth, LayoutProperties.BorderRightStyle, LayoutProperties.BorderRightColor);
-            if (!DrawingStyleCapture.IsAuthored(closeButton, LayoutProperties.BorderTopColor))
-                top = top with { Width = Math.Max(top.Width, headerTop.Width), Colour = headerTop.Colour };
-            if (!DrawingStyleCapture.IsAuthored(closeButton, LayoutProperties.BorderRightColor))
-                right = right with { Width = Math.Max(right.Width, headerRight.Width), Colour = headerRight.Colour };
-        }
         double radius = decoration.Radius;
         return decoration with
         {
-            Top = top,
-            Right = right,
             Left = selected ? new CapturedBorderEdge(0, null) : left,
             Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
             RoundedCorners = radius > 0 ? GradientPainter.RoundedCorners.TopRight : GradientPainter.RoundedCorners.All,
             TabHeaderContour = true
         };
+    }
+
+    internal void UpdateCloseHoverHeader(Button closeButton, bool hovered)
+    {
+        if (!TryGetCloseButtonOwner(closeButton, out TabView owner, out int index) ||
+            !ReferenceEquals(owner, this) || owner._headersByPage is not { } headers ||
+            owner._closeButtonsByPage is not { } closes || (uint)index >= (uint)headers.Length ||
+            (uint)index >= (uint)closes.Length || !ReferenceEquals(closes[index], closeButton))
+            return;
+
+        Button header = headers[index];
+        bool keepTitleHovered = hovered && closeButton.IsEnabled && header.IsEnabled &&
+            owner.HasVisibleCloseButtonForPage(index);
+        header.SetInteractionClass(CloseHoverHeaderClass, keepTitleHovered);
+    }
+
+    internal bool TryGetJoinedTitleFocusOutline(Button part, out Button? title, out Button? closeButton,
+        out OutlineStyle? outline, out double offset)
+    {
+        title = null;
+        closeButton = null;
+        outline = null;
+        offset = 0;
+        int index;
+        if (TryGetOwnedHeaderIndex(part, out TabView headerOwner, out index) && ReferenceEquals(headerOwner, this))
+        {
+            title = part;
+            if (_closeButtonsByPage is not { } closes || (uint)index >= (uint)closes.Length) return false;
+            closeButton = closes[index];
+        }
+        else if (TryGetCloseButtonOwner(part, out TabView closeOwner, out index) && ReferenceEquals(closeOwner, this))
+        {
+            closeButton = part;
+            if (_headersByPage is not { } headers || (uint)index >= (uint)headers.Length) return false;
+            title = headers[index];
+        }
+        else return false;
+
+        if (title is null || closeButton is null) return false;
+        if (!title.IsFocused || closeButton.IsFocused || !title.CanDrawFocusOutline) return false;
+        if (!HasVisibleCloseButtonForPage(index)) return false;
+        if (!title.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> titleOutline)) return false;
+        if (titleOutline.Source.Origin != StyleOrigin.Theme) return false;
+        if (title.ResolveFocusOutline(titleOutline.Value, titleOutline.Source) is not { Width: > 0 } resolvedOutline)
+            return false;
+        if (!title.TryGetEffectiveStyle(StyleProperties.OutlineOffset, out EffectiveStyle<double> titleOffset)) return false;
+        if (titleOffset.Source.Origin != StyleOrigin.Theme || titleOffset.Value >= 0)
+            return false;
+
+        outline = resolvedOutline;
+        offset = titleOffset.Value;
+        return true;
     }
 
     private static bool IsUnstyledSharedJoin(Button header, Button closeButton)
@@ -3326,6 +3362,7 @@ public partial class TabView : UiElement
                 ], deferredStyleNodes, () =>
                 {
                     _pages = sourcePages; _wrappers = sourceWrappers; _headersByPage = sourceHeaders; _closeButtonsByPage = sourceCloseButtons;
+                    header.RemoveClass(CloseHoverHeaderClass);
                     _selectedIndex = sourceSelected; _committedSelectedPage = nextSourcePage;
                     _selectionRevision = sourceSelectionRevision; _structureRevision = sourceStructureRevision;
                     _selectionRequestIdentity = sourceRequestIdentity; _pendingHeaderReveal = null;
@@ -3427,6 +3464,7 @@ public partial class TabView : UiElement
         {
             CapturePageRemovalFocusBeforeMutation(page, _headersByPage![index], closeButton);
             PublishStructure(pages, wrappers, headers, closeButtons, selected);
+            header.RemoveClass(CloseHoverHeaderClass);
             committedSelectionRevision = _selectionRevision;
             committedStructureRevision = _structureRevision;
             try { if (!wrapper.IsDisposed) wrapper.RemoveChild(page); } catch (Exception error) { (errors ??= []).Add(error); }
@@ -3565,6 +3603,8 @@ public partial class TabView : UiElement
             if (i == selected) headers[i].AddClass("tab-selected"); else headers[i].RemoveClass("tab-selected");
             if (!Current()) return;
             closeButtons[i].IsTabStop = showCloseButtons;
+            if (!Current()) return;
+            if (!showCloseButtons) headers[i].SetInteractionClass(CloseHoverHeaderClass, enabled: false);
             if (!Current()) return;
             closeButtons[i].LocalStyle.Set(LayoutProperties.Display, showCloseButtons ? LayoutDisplay.Block : LayoutDisplay.None);
             if (!Current()) return;
@@ -3791,7 +3831,7 @@ public partial class TabView : UiElement
 
     private Button CreateCloseButton()
     {
-        var button = new Button("×") { IsTabStop = false };
+        var button = new TabCloseButton();
         button.UseButtonArtworkSlot = true;
         button.AddClass(Button.ButtonArtworkRoleClassName);
         button.SetFrameworkThemeFace(false);
@@ -3802,6 +3842,25 @@ public partial class TabView : UiElement
             if (TryGetCloseButtonOwner(button, out TabView owner, out _)) owner.RequestPageClose(button);
         };
         return button;
+    }
+
+    private sealed class TabCloseButton : Button
+    {
+        internal TabCloseButton() : base("×") { IsTabStop = false; }
+
+        protected internal override void OnHoverChanged(bool hovered)
+        {
+            if (TryGetCloseButtonOwner(this, out TabView owner, out _))
+                owner.UpdateCloseHoverHeader(this, hovered);
+            base.OnHoverChanged(hovered);
+        }
+
+        internal override void OnEnabledChanged(bool previous, bool current)
+        {
+            if (TryGetCloseButtonOwner(this, out TabView owner, out _))
+                owner.UpdateCloseHoverHeader(this, IsHovered);
+            base.OnEnabledChanged(previous, current);
+        }
     }
 
     private void RequestNewTab(Button button)

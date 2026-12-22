@@ -17,6 +17,8 @@ internal sealed class ContextMenuFormSample : IDisposable
     private int _count;
     private int _actionMode;
     private bool _checkedChoice = true;
+    private readonly bool _shortInitial;
+    private readonly bool _compactMenuHeaders;
     private readonly bool _ownsRoot;
     private readonly bool _includeEditorViews;
     private readonly Button? _fileHeader;
@@ -34,7 +36,17 @@ internal sealed class ContextMenuFormSample : IDisposable
     internal Button Restore => _restore;
     internal Label Status => _status;
     internal IReadOnlyList<ControlPlacement> InitialPlacements { get; }
-    internal IReadOnlyList<UiMenuItem> Actions => Array.AsReadOnly<UiMenuItem>([
+    internal IReadOnlyList<UiMenuItem> Actions => CreateActions(includeEditCommands: false);
+
+    private IReadOnlyList<UiMenuItem> FileItems() => CreateActions(_shortInitial);
+
+    private IReadOnlyList<UiMenuItem> CreateActions(bool includeEditCommands)
+    {
+        IReadOnlyList<UiMenuItem> editGroup = includeEditCommands
+            ? Array.AsReadOnly<UiMenuItem>([new UiMenuSeparator(), .. EditItems()])
+            : Array.Empty<UiMenuItem>();
+
+        return Array.AsReadOnly<UiMenuItem>([
         MenuAction("Update status", () => SetStatus($"Menu action invoked {++_count} time(s)."), first: true) with { IsChecked = _checkedChoice, IsCheckable = true },
         new UiMenuSeparator() with { Label = "ignored", Enabled = true },
         new UiSubmenu("Status and count", _actionMode != 2, Array.AsReadOnly<UiMenuItem>([
@@ -86,17 +98,21 @@ internal sealed class ContextMenuFormSample : IDisposable
         MenuAction("Add ten to action count", () => { _count += 10; SetStatus($"Menu action count is {_count}."); }),
         MenuAction("Show action availability mode", ShowActionMode),
         MenuAction("Restore target", RestoreTarget),
+        .. editGroup,
         MenuAction("Show menu navigation help", () => SetStatus("Use Up and Down to select an action, then Enter to run it.")),
         MenuAction("Remove target", RemoveTarget),
         MenuAction("Close window", () => CloseRequested?.Invoke()),
         new UiMenuSeparator()
-    ]);
+        ]);
+    }
     internal event Action? CloseRequested;
 
     internal ContextMenuFormSample(UiRoot? root = null, bool includeMenuBar = false, bool shortInitial = false,
-        bool includeEditorViews = true)
+        bool includeEditorViews = true, bool compactMenuHeaders = false)
     {
         _ownsRoot = root is null;
+        _shortInitial = shortInitial;
+        _compactMenuHeaders = compactMenuHeaders;
         _includeEditorViews = includeEditorViews;
         Root = root ?? new UiRoot();
         _targetContainer = Root;
@@ -143,8 +159,6 @@ internal sealed class ContextMenuFormSample : IDisposable
     }
 
     private bool TargetAvailable => ReferenceEquals(_target.Parent, _targetContainer);
-
-    private IReadOnlyList<UiMenuItem> FileItems() => Actions;
 
     private IReadOnlyList<UiMenuItem> EditItems() => Array.AsReadOnly<UiMenuItem>([
         ClipboardAction("Copy first editor", _firstEditor, TextClipboardCommand.Copy),
@@ -225,11 +239,20 @@ internal sealed class ContextMenuFormSample : IDisposable
         double editorWidth = Math.Max(0, Math.Min(600, viewport.Width - 32));
         double buttonWidth = Math.Min(150, width);
         double buttonY = Math.Min(90, Math.Max(0, viewport.Height - 92));
-        double topOffset = _fileHeader is null ? 0 : 32;
+        double topOffset = _fileHeader is null ? 0 : _compactMenuHeaders ? 24 : 32;
         var placements = new List<ControlPlacement>();
-        if (_fileHeader is not null) placements.Add(new(_fileHeader, new LogicalBounds(8, 2, 56, 28)));
-        if (_editHeader is not null) placements.Add(new(_editHeader, new LogicalBounds(68, 2, 56, 28)));
-        if (_viewHeader is not null) placements.Add(new(_viewHeader, new LogicalBounds(128, 2, 56, 28)));
+        if (_fileHeader is not null)
+            placements.Add(new(_fileHeader, _compactMenuHeaders
+                ? new LogicalBounds(2, 2, 32, 20)
+                : new LogicalBounds(8, 2, 56, 28)));
+        if (_editHeader is not null)
+            placements.Add(new(_editHeader, _compactMenuHeaders
+                ? new LogicalBounds(34, 2, 34, 20)
+                : new LogicalBounds(68, 2, 56, 28)));
+        if (_viewHeader is not null)
+            placements.Add(new(_viewHeader, _compactMenuHeaders
+                ? new LogicalBounds(68, 2, 42, 20)
+                : new LogicalBounds(128, 2, 56, 28)));
         placements.Add(new(_status, new LogicalBounds(16, 18 + topOffset, width, 34)));
         if (!Root.IsDisposed && ReferenceEquals(_target.Parent, Root))
             placements.Add(new(_target, new LogicalBounds(16, buttonY + topOffset, buttonWidth, 40)));

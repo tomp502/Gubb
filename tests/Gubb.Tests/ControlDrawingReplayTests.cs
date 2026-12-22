@@ -2662,6 +2662,14 @@ public sealed class ControlDrawingReplayTests
         Assert.That(closeTop.Value, Is.EqualTo(selection));
         Assert.That(coordinator.TryGetDisplayPlacement(inactive, out LogicalBounds inactiveBounds, out _), Is.True);
         Assert.That(coordinator.TryGetDisplayPlacement(inactiveCloseButton, out LogicalBounds inactiveCloseBounds, out _), Is.True);
+        RgbColor authoredCloseText = new(12, 34, 56);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(
+            ".tab-header.tab-close-hover + .tab-close-button",
+            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authoredCloseText)))])]);
+        coordinator.Update(viewport);
+        Assert.That(inactiveCloseButton.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbColor> idleCloseText), Is.True);
+        Assert.That(idleCloseText.Value, Is.Not.EqualTo(authoredCloseText));
 
         using (ControlFrame frame = coordinator.Capture())
         {
@@ -2678,6 +2686,7 @@ public sealed class ControlDrawingReplayTests
             inactiveBounds.Y + inactiveBounds.Height / 2);
         coordinator.Update(viewport);
         Assert.That(inactive.IsHovered, Is.True);
+        AssertJoinedFace(inactive, inactiveCloseButton, "title hover");
         Assert.That(inactive.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
             out EffectiveStyle<RgbColor?> hoveredTitleTop), Is.True);
         Assert.That(hoveredTitleTop.Value, Is.EqualTo(new RgbColor(97, 156, 232)));
@@ -2685,11 +2694,82 @@ public sealed class ControlDrawingReplayTests
             out EffectiveStyle<RgbColor?> hoveredCloseTop), Is.True);
         Assert.That(hoveredCloseTop.Value, Is.EqualTo(hoveredTitleTop.Value));
 
+        Assert.That(coordinator.PointerPressed(inactiveBounds.X + inactiveBounds.Width / 2,
+            inactiveBounds.Y + inactiveBounds.Height / 2), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(inactive.IsActive, Is.True);
+        AssertJoinedFace(inactive, inactiveCloseButton, "title press");
+        coordinator.PointerReleased(inactiveBounds.X + inactiveBounds.Width / 2,
+            inactiveBounds.Y + inactiveBounds.Height / 2);
+        tabs.SelectedIndex = 0;
+        coordinator.Update(viewport);
+
+        coordinator.PointerMoved(inactiveCloseBounds.X + inactiveCloseBounds.Width / 2,
+            inactiveCloseBounds.Y + inactiveCloseBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(inactiveCloseButton.IsHovered, Is.True);
+        Assert.That(inactive.HasClass("tab-close-hover"), Is.True);
+        Assert.That(inactiveCloseButton.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbColor> reverseCloseText), Is.True);
+        Assert.That(reverseCloseText.Value, Is.EqualTo(authoredCloseText),
+            "The paired authored selector resolves when only the interaction class changes.");
+        inactiveCloseButton.IsEnabled = false;
+        coordinator.Update(viewport);
+        Assert.That(inactive.HasClass("tab-close-hover"), Is.False);
+        inactiveCloseButton.IsEnabled = true;
+        coordinator.Update(viewport);
+        Assert.That(inactiveCloseButton.IsHovered, Is.True);
+        Assert.That(inactive.HasClass("tab-close-hover"), Is.True,
+            "Re-enabling the close under a stationary pointer restores only its paired title state.");
+        inactiveCloseButton.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        coordinator.Update(viewport);
+        Assert.That(inactive.HasClass("tab-close-hover"), Is.False);
+        inactiveCloseButton.LocalStyle.Clear(StyleProperties.Visibility);
+        coordinator.Update(viewport);
+        Assert.That(tabs.SelectedIndex, Is.Zero, "Moving onto × does not select or close a page.");
+        Assert.That(tabs.PageCount, Is.EqualTo(2));
+        using (ControlFrame reverseHoverFrame = coordinator.Capture())
+        {
+            CapturedBoxDecoration reverseTitle = reverseHoverFrame.DrawOrder.Single(control =>
+                control.Bounds == inactiveBounds && control.Decoration is not null).Decoration!;
+            CapturedBoxDecoration reverseClose = reverseHoverFrame.DrawOrder.Single(control =>
+                control.Bounds == inactiveCloseBounds && control.Decoration is not null).Decoration!;
+            Assert.That(reverseTitle.Background, Is.EqualTo(dark
+                ? new RgbaColor(57, 67, 82, 255)
+                : new RgbaColor(220, 232, 248, 255)));
+            Assert.That(reverseClose.Background, Is.EqualTo(new RgbaColor(196, 43, 28, 255)));
+            Assert.That(reverseClose.Top, Is.EqualTo(reverseTitle.Top));
+            Assert.That(reverseClose.Bottom, Is.EqualTo(reverseTitle.Bottom));
+            Assert.That(reverseTitle.Left.Width, Is.GreaterThan(0));
+            Assert.That(reverseClose.Right.Width, Is.GreaterThan(0));
+        }
+        Assert.That(inactiveCloseButton.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> reverseHoveredCloseFace), Is.True);
+        Assert.That(reverseHoveredCloseFace.Value, Is.EqualTo(new RgbaColor(196, 43, 28, 255)));
+
+        inactiveCloseButton.IsEnabled = false;
+        coordinator.PointerMoved(inactiveBounds.X + inactiveBounds.Width / 2,
+            inactiveBounds.Y + inactiveBounds.Height / 2);
+        coordinator.Update(viewport);
+        AssertDisabledCloseFace("title hover");
+        Assert.That(coordinator.PointerPressed(inactiveBounds.X + inactiveBounds.Width / 2,
+            inactiveBounds.Y + inactiveBounds.Height / 2), Is.True);
+        coordinator.Update(viewport);
+        AssertDisabledCloseFace("title press");
+        coordinator.PointerReleased(viewport.Right + 20, viewport.Bottom + 20);
+        inactiveCloseButton.IsEnabled = true;
+        coordinator.Update(viewport);
+
         Assert.That(coordinator.TryGetDisplayPlacement(selected, out LogicalBounds selectedBounds, out _), Is.True);
         coordinator.PointerMoved(selectedBounds.X + selectedBounds.Width / 2,
             selectedBounds.Y + selectedBounds.Height / 2);
         coordinator.Update(viewport);
+        Assert.That(inactive.HasClass("tab-close-hover"), Is.False);
         Assert.That(selected.IsHovered, Is.True);
+        Assert.That(inactiveCloseButton.TryGetEffectiveStyle(StyleProperties.Color,
+            out EffectiveStyle<RgbColor> returnedCloseText), Is.True);
+        Assert.That(returnedCloseText.Value, Is.Not.EqualTo(authoredCloseText),
+            "Leaving the close part removes its paired authored selector.");
         AssertSelectedCloseKeepsOrangeRim(coordinator, selectedClose, selection);
 
         Assert.That(coordinator.PointerPressed(selectedBounds.X + selectedBounds.Width / 2,
@@ -2701,10 +2781,31 @@ public sealed class ControlDrawingReplayTests
             selectedBounds.Y + selectedBounds.Height / 2);
 
         Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out LogicalBounds selectedCloseBounds, out _), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(selected));
+        Assert.That(selected.IsFocused, Is.True);
+        Assert.That(selected.TryGetEffectiveStyle(StyleProperties.Outline,
+            out EffectiveStyle<OutlineStyle?> selectedOutline), Is.True);
+        Assert.That(selectedOutline.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        using (ControlFrame focusedFrame = coordinator.Capture())
+        {
+            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            CapturedControl[] titleOutline = focusedFrame.DrawOrder.Where(control =>
+                control.Drawing is RectangleDrawing rectangle && rectangle.Colour == focusColour).ToArray();
+            Assert.That(titleOutline, Has.Length.EqualTo(4),
+                "The focused title and visible close face share one four-edge inset outline.");
+            Assert.That(titleOutline.Min(control => control.Bounds.X), Is.LessThan(selectedCloseBounds.X));
+            Assert.That(titleOutline.Max(control => control.Bounds.Right), Is.GreaterThan(selectedCloseBounds.X));
+        }
+
         coordinator.PointerMoved(selectedCloseBounds.X + selectedCloseBounds.Width / 2,
             selectedCloseBounds.Y + selectedCloseBounds.Height / 2);
         coordinator.Update(viewport);
         Assert.That(selectedClose.IsHovered, Is.True);
+        Assert.That(selected.HasClass("tab-close-hover"), Is.True,
+            "Hovering the close face keeps the paired title in its joined state.");
         Assert.That(selectedClose.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
             out EffectiveStyle<RgbaColor?> hoveredCloseFace), Is.True);
         Assert.That(hoveredCloseFace.Value, Is.EqualTo(new RgbaColor(196, 43, 28, 255)));
@@ -2714,6 +2815,13 @@ public sealed class ControlDrawingReplayTests
         Assert.That(selectedClose.TryGetEffectiveStyle(LayoutProperties.BorderRightColor,
             out EffectiveStyle<RgbColor?> hoveredSelectedRight), Is.True);
         Assert.That(hoveredSelectedRight.Value, Is.EqualTo(selection));
+
+        coordinator.PointerMoved(selectedBounds.X + selectedBounds.Width / 2,
+            selectedBounds.Y + selectedBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(selectedClose.IsHovered, Is.False);
+        Assert.That(selected.HasClass("tab-close-hover"), Is.False,
+            "Leaving the close face clears the paired title state before ordinary title hover applies.");
 
         selectedClose.IsEnabled = false;
         coordinator.Update(viewport);
@@ -2750,6 +2858,44 @@ public sealed class ControlDrawingReplayTests
             Assert.That(closeDecoration.Right.Colour, Is.EqualTo(expected));
         }
 
+        void AssertJoinedFace(Button title, Button close, string state)
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(title, out LogicalBounds titleBounds, out _), Is.True);
+            Assert.That(coordinator.TryGetDisplayPlacement(close, out LogicalBounds closeBounds, out _), Is.True);
+            using ControlFrame frame = coordinator.Capture();
+            CapturedBoxDecoration titleDecoration = frame.DrawOrder.Single(control =>
+                control.Bounds == titleBounds && control.Decoration is not null).Decoration!;
+            CapturedBoxDecoration closeDecoration = frame.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(closeDecoration.Background, Is.EqualTo(titleDecoration.Background),
+                $"The title and close face colours agree during {state}.");
+            Assert.That(closeDecoration.BackgroundImage, Is.EqualTo(titleDecoration.BackgroundImage),
+                $"The title and close gradients agree during {state}.");
+            Assert.That(closeDecoration.Top, Is.EqualTo(titleDecoration.Top),
+                $"The top border stays continuous during {state}.");
+            Assert.That(closeDecoration.Bottom, Is.EqualTo(titleDecoration.Bottom),
+                $"The bottom border stays continuous during {state}.");
+            Assert.That(titleDecoration.Left.Width, Is.GreaterThan(0),
+                $"The title keeps its outside left edge during {state}.");
+            Assert.That(closeDecoration.Right.Width, Is.GreaterThan(0),
+                $"The close keeps its outside right edge during {state}.");
+        }
+
+        void AssertDisabledCloseFace(string state)
+        {
+            using ControlFrame frame = coordinator.Capture();
+            CapturedBoxDecoration close = frame.DrawOrder.Single(control =>
+                control.Bounds == inactiveCloseBounds && control.Decoration is not null).Decoration!;
+            Assert.That(close.Background, Is.EqualTo(dark
+                ? new RgbaColor(37, 42, 49, 255)
+                : new RgbaColor(240, 242, 245, 255)),
+                $"The disabled × keeps its theme face beside a {state} title.");
+            Assert.That(close.Top.Colour, Is.EqualTo(dark
+                ? new RgbColor(67, 74, 85)
+                : new RgbColor(223, 227, 233)),
+                $"The disabled × keeps its theme edge beside a {state} title.");
+        }
+
         root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-tab-header-row > .tab-header",
             new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth,
                 StyleValue<LayoutLength>.From(LayoutLength.Pixels(3))))])]);
@@ -2763,8 +2909,16 @@ public sealed class ControlDrawingReplayTests
                 "An application-authored inward edge remains visible as requested.");
         }
 
+        selectedClose.IsEnabled = true;
+        coordinator.PointerMoved(selectedCloseBounds.X + selectedCloseBounds.Width / 2,
+            selectedCloseBounds.Y + selectedCloseBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(selected.HasClass("tab-close-hover"), Is.True);
+
         root.SetStyleSheets([]);
         tabs.ShowCloseButtons = false;
+        Assert.That(selected.HasClass("tab-close-hover"), Is.False,
+            "Hiding the close buttons clears the paired presentation class immediately.");
         coordinator.PointerMoved(viewport.Right + 20, viewport.Bottom + 20);
         coordinator.Update(viewport);
         Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);
@@ -2808,15 +2962,113 @@ public sealed class ControlDrawingReplayTests
         Assert.That(coordinator.TryGetDisplayPlacement(inactive, out LogicalBounds headerBounds, out _), Is.True);
         Assert.That(coordinator.TryGetDisplayPlacement(close, out LogicalBounds closeBounds, out _), Is.True);
 
-        using ControlFrame frame = coordinator.Capture();
-        CapturedBoxDecoration header = frame.DrawOrder.Single(control =>
-            control.Bounds == headerBounds && control.Decoration is not null).Decoration!;
-        CapturedBoxDecoration closeButton = frame.DrawOrder.Single(control =>
-            control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
-        Assert.That(header.Right.Width, Is.GreaterThan(0));
-        Assert.That(closeButton.Left.Width, Is.GreaterThan(0));
-        Assert.That(header.Right.Colour, Is.Not.EqualTo(closeButton.Left.Colour),
-            "The existing legacy theme uses different inward edge colours for its divider.");
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            CapturedBoxDecoration header = frame.DrawOrder.Single(control =>
+                control.Bounds == headerBounds && control.Decoration is not null).Decoration!;
+            CapturedBoxDecoration closeButton = frame.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(header.Right.Width, Is.GreaterThan(0));
+            Assert.That(closeButton.Left.Width, Is.GreaterThan(0));
+            Assert.That(header.Right.Colour, Is.Not.EqualTo(closeButton.Left.Colour),
+                "The existing legacy theme uses different inward edge colours for its divider.");
+        }
+
+        coordinator.PointerMoved(headerBounds.X + headerBounds.Width / 2,
+            headerBounds.Y + headerBounds.Height / 2);
+        coordinator.Update(viewport);
+        AssertLegacyTitleAndCloseFaces("title hover");
+        Assert.That(coordinator.PointerPressed(headerBounds.X + headerBounds.Width / 2,
+            headerBounds.Y + headerBounds.Height / 2), Is.True);
+        coordinator.Update(viewport);
+        AssertLegacyTitleAndCloseFaces("title press");
+        coordinator.PointerReleased(headerBounds.X + headerBounds.Width / 2,
+            headerBounds.Y + headerBounds.Height / 2);
+        tabs.SelectedIndex = 0;
+        coordinator.Update(viewport);
+
+        coordinator.PointerMoved(closeBounds.X + closeBounds.Width / 2,
+            closeBounds.Y + closeBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(inactive.HasClass("tab-close-hover"), Is.True);
+        using (ControlFrame reverseHover = coordinator.Capture())
+        {
+            CapturedBoxDecoration titleDecoration = reverseHover.DrawOrder.Single(control =>
+                control.Bounds == headerBounds && control.Decoration is not null).Decoration!;
+            CapturedBoxDecoration closeDecoration = reverseHover.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(titleDecoration.BackgroundImage, Is.Not.Null);
+            Assert.That(closeDecoration.Background, Is.EqualTo(windows7
+                ? new RgbaColor(232, 17, 35, 255)
+                : new RgbaColor(200, 66, 58, 255)));
+            Assert.That(closeDecoration.Top, Is.EqualTo(titleDecoration.Top));
+            Assert.That(closeDecoration.Bottom, Is.EqualTo(titleDecoration.Bottom));
+            Assert.That(titleDecoration.Left.Width, Is.GreaterThan(0));
+            Assert.That(closeDecoration.Right.Width, Is.GreaterThan(0));
+        }
+        Assert.That(coordinator.PointerPressed(closeBounds.X + closeBounds.Width / 2,
+            closeBounds.Y + closeBounds.Height / 2), Is.True);
+        coordinator.Update(viewport);
+        using (ControlFrame closePress = coordinator.Capture())
+        {
+            CapturedBoxDecoration closeDecoration = closePress.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(closeDecoration.Background, Is.EqualTo(windows7
+                ? new RgbaColor(197, 15, 31, 255)
+                : new RgbaColor(146, 90, 94, 255)));
+        }
+        close.IsEnabled = false;
+        coordinator.PointerMoved(headerBounds.X + headerBounds.Width / 2,
+            headerBounds.Y + headerBounds.Height / 2);
+        coordinator.Update(viewport);
+        AssertDisabledCloseFace("title hover");
+        Assert.That(coordinator.PointerPressed(headerBounds.X + headerBounds.Width / 2,
+            headerBounds.Y + headerBounds.Height / 2), Is.True);
+        coordinator.Update(viewport);
+        AssertDisabledCloseFace("title press");
+        coordinator.PointerReleased(viewport.Right + 20, viewport.Bottom + 20);
+        close.IsEnabled = true;
+        coordinator.Update(viewport);
+        coordinator.PointerReleased(viewport.Right + 20, viewport.Bottom + 20);
+        coordinator.Update(viewport);
+        Assert.That(tabs.SelectedIndex, Is.Zero);
+        Assert.That(tabs.PageCount, Is.EqualTo(2));
+
+        void AssertLegacyTitleAndCloseFaces(string state)
+        {
+            using ControlFrame captured = coordinator.Capture();
+            CapturedBoxDecoration title = captured.DrawOrder.Single(control =>
+                control.Bounds == headerBounds && control.Decoration is not null).Decoration!;
+            CapturedBoxDecoration closeFace = captured.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(closeFace.BackgroundImage, Is.EqualTo(title.BackgroundImage),
+                $"The Windows gradient continues through × during {state}.");
+            Assert.That(closeFace.Background, Is.EqualTo(title.Background),
+                $"The title and × base colours agree during {state}.");
+            Assert.That(closeFace.Top, Is.EqualTo(title.Top),
+                $"The top rim remains joined during {state}.");
+            Assert.That(closeFace.Bottom, Is.EqualTo(title.Bottom),
+                $"The bottom rim remains joined during {state}.");
+            Assert.That(title.Left.Width, Is.GreaterThan(0),
+                $"The title keeps its outside left edge during {state}.");
+            Assert.That(closeFace.Right.Width, Is.GreaterThan(0),
+                $"The close keeps its outside right edge during {state}.");
+        }
+
+        void AssertDisabledCloseFace(string state)
+        {
+            using ControlFrame frame = coordinator.Capture();
+            CapturedBoxDecoration closeFace = frame.DrawOrder.Single(control =>
+                control.Bounds == closeBounds && control.Decoration is not null).Decoration!;
+            Assert.That(closeFace.Background, Is.EqualTo(windows7
+                ? new RgbaColor(240, 240, 240, 255)
+                : new RgbaColor(236, 233, 216, 255)),
+                $"The disabled × keeps its theme face beside a {state} title.");
+            Assert.That(closeFace.Top.Colour, Is.EqualTo(windows7
+                ? new RgbColor(208, 208, 208)
+                : new RgbColor(172, 168, 153)),
+                $"The disabled × keeps its theme edge beside a {state} title.");
+        }
     }
 
     [Test]
@@ -4315,6 +4567,8 @@ public sealed class ControlDrawingReplayTests
             var idleOpaquePixels = idleGlyphPixels.Chunk(4).Where(pixel => pixel[3] != 0).ToArray();
             Assert.That(idleOpaquePixels, Is.Not.Empty);
             RgbColor idleTint = selected ? RgbColor.White : Windows7 ? new RgbColor(30, 30, 30) : new RgbColor(0, 0, 0);
+            RgbColor stockRim = Windows7 ? new RgbColor(174, 186, 197) : new RgbColor(172, 168, 153);
+            RgbColor idleCloseLeft = Windows7 ? new RgbColor(253, 253, 253) : new RgbColor(236, 233, 216);
             Assert.That(idleOpaquePixels.All(pixel => pixel[0] == idleTint.R && pixel[1] == idleTint.G && pixel[2] == idleTint.B), Is.True);
             if (selected)
             {
@@ -4346,18 +4600,18 @@ public sealed class ControlDrawingReplayTests
             Assert.That(hoverDecoration.Background, Is.EqualTo((RgbaColor?)(Windows7 ? new RgbaColor(232, 17, 35, 255) : new RgbaColor(200, 66, 58, 255))));
             if (selected)
             {
-                Assert.That(hoverDecoration.Top.Colour, Is.EqualTo(Windows7 ? new RgbColor(232, 17, 35) : new RgbColor(200, 66, 58)));
+                Assert.That(hoverDecoration.Top.Colour, Is.EqualTo(stockRim));
                 Assert.That(hoverDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
-                Assert.That(hoverDecoration.Right.Colour, Is.EqualTo(Windows7 ? new RgbColor(232, 17, 35) : new RgbColor(200, 66, 58)));
+                Assert.That(hoverDecoration.Right.Colour, Is.EqualTo(stockRim));
                 Assert.That(hoverDecoration.Bottom, Is.EqualTo(new CapturedBorderEdge(0, null)));
             }
             else
             {
-                RgbColor hoverEdge = Windows7 ? new RgbColor(232, 17, 35) : new RgbColor(200, 66, 58);
-                Assert.That(hoverDecoration.Top.Colour, Is.EqualTo(hoverEdge));
-                Assert.That(hoverDecoration.Left.Colour, Is.EqualTo(hoverEdge));
-                Assert.That(hoverDecoration.Right.Colour, Is.EqualTo(hoverEdge));
-                Assert.That(hoverDecoration.Bottom.Colour, Is.EqualTo(hoverEdge));
+                RgbColor pairedHoverRim = Windows7 ? new RgbColor(126, 180, 234) : new RgbColor(255, 189, 105);
+                Assert.That(hoverDecoration.Top.Colour, Is.EqualTo(pairedHoverRim));
+                Assert.That(hoverDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
+                Assert.That(hoverDecoration.Right.Colour, Is.EqualTo(pairedHoverRim));
+                Assert.That(hoverDecoration.Bottom.Colour, Is.EqualTo(pairedHoverRim));
             }
 
             close.SetInteractionState(hovered: false, active: true);
@@ -4367,18 +4621,17 @@ public sealed class ControlDrawingReplayTests
             Assert.That(activeDecoration.Background, Is.EqualTo((RgbaColor?)(Windows7 ? new RgbaColor(197, 15, 31, 255) : new RgbaColor(146, 90, 94, 255))));
             if (selected)
             {
-                Assert.That(activeDecoration.Top.Colour, Is.EqualTo(Windows7 ? new RgbColor(197, 15, 31) : new RgbColor(146, 90, 94)));
+                Assert.That(activeDecoration.Top.Colour, Is.EqualTo(stockRim));
                 Assert.That(activeDecoration.Left, Is.EqualTo(new CapturedBorderEdge(0, null)));
-                Assert.That(activeDecoration.Right.Colour, Is.EqualTo(Windows7 ? new RgbColor(197, 15, 31) : new RgbColor(146, 90, 94)));
+                Assert.That(activeDecoration.Right.Colour, Is.EqualTo(stockRim));
                 Assert.That(activeDecoration.Bottom, Is.EqualTo(new CapturedBorderEdge(0, null)));
             }
             else
             {
-                RgbColor activeEdge = Windows7 ? new RgbColor(197, 15, 31) : new RgbColor(146, 90, 94);
-                Assert.That(activeDecoration.Top.Colour, Is.EqualTo(activeEdge));
-                Assert.That(activeDecoration.Left.Colour, Is.EqualTo(activeEdge));
-                Assert.That(activeDecoration.Right.Colour, Is.EqualTo(activeEdge));
-                Assert.That(activeDecoration.Bottom.Colour, Is.EqualTo(activeEdge));
+                Assert.That(activeDecoration.Top.Colour, Is.EqualTo(stockRim));
+                Assert.That(activeDecoration.Left.Colour, Is.EqualTo(idleCloseLeft));
+                Assert.That(activeDecoration.Right.Colour, Is.EqualTo(stockRim));
+                Assert.That(activeDecoration.Bottom.Colour, Is.EqualTo(stockRim));
             }
 
             close.SetInteractionState(hovered: false, active: false, focused: true);

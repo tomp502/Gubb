@@ -6,11 +6,16 @@ internal static class ContextMenuOverflowCase
     private const int MaximumWheelActions = 64;
     private const int MaximumWheelActionsWithoutNewRows = 8;
 
-    internal static async Task<GubbTestReceipt> RunAsync(string executable, string[] childArguments, CancellationToken token)
+    internal static async Task<GubbTestReceipt> RunAsync(string executable, string[] childArguments,
+        string? screenshotBasePath, CancellationToken token)
     {
         bool themed = childArguments.Length != 0;
+        if (screenshotBasePath is not null && !themed)
+            throw new ArgumentException("--output screenshots require a themed Win32 File menu run.", nameof(screenshotBasePath));
         string? theme = themed ? childArguments[3] : null;
         string? renderer = themed ? childArguments[5] : null;
+        string? rootScreenshotPath = screenshotBasePath is null ? null : WindowScreenshotCase.ValidateOutputPath(screenshotBasePath);
+        string? submenuScreenshotPath = rootScreenshotPath is null ? null : MakeScreenshotPath(rootScreenshotPath, "submenu-open");
         string[] arguments = themed
             ? childArguments
             : ["--context-menu-form", "--short-initial"];
@@ -32,11 +37,33 @@ internal static class ContextMenuOverflowCase
             await target.ClickAsync(cancellation);
             await target.ExpectFocusedAsync(cancellation);
 
-            GubbTestMenuSnapshot initial = await window.ById("file").OpenMenuAsync(cancellation);
+            GubbTestElement file = window.ById("file");
+            GubbTestMenuSnapshot initial = await file.OpenMenuAsync(cancellation);
             TestingMenuSnapshot expectedMenu = initial.ObservedMenu ??
                 throw new InvalidOperationException("The File menu did not return its exact observed MenuV2 identity.");
+            GubbTestMenuRow disabledCheckedItem = initial.Rows.SingleOrDefault(row =>
+                row.Level == 0 && row.Label == "Update status") ??
+                throw new InvalidOperationException("The initial File menu did not expose its first Update status action.");
+            if (disabledCheckedItem.Enabled || !disabledCheckedItem.Checked)
+                throw new InvalidOperationException("The initial File menu did not expose its disabled checked first action.");
             if (initial.Rows.Any(row => row.Level == 0 && row.Label == "Show menu navigation help"))
                 throw new InvalidOperationException("The short File menu unexpectedly showed its navigation-help action before scrolling.");
+            if (rootScreenshotPath is not null)
+                await CaptureMenuScreenshotAsync(window, rootScreenshotPath, cancellation);
+            if (themed)
+            {
+                await file.DismissMenuAsync(cancellation);
+                if (await window.ReadMenuAsync(cancellation) is not null)
+                    throw new InvalidOperationException("Escape did not retire the opened File menu.");
+                await target.ExpectFocusedAsync(cancellation);
+
+                initial = await file.OpenMenuAsync(cancellation);
+                expectedMenu = initial.ObservedMenu ??
+                    throw new InvalidOperationException("The reopened File menu did not return its exact observed MenuV2 identity.");
+                if (initial.Rows.SingleOrDefault(row => row.Level == 0 && row.Label == "Update status") is not
+                    { Enabled: false, Checked: true })
+                    throw new InvalidOperationException("The reopened File menu did not retain its disabled checked first action.");
+            }
             GubbTestMenuRow anchor = initial.Rows.FirstOrDefault(row => row.Level == 0 && row.Enabled && row.Kind == "action")
                 ?? throw new InvalidOperationException("The initially clipped File menu has no visible enabled root row for wheel admission.");
 
@@ -101,6 +128,8 @@ internal static class ContextMenuOverflowCase
                     !observed.HasOpenSubmenu || observed.ChildGeneration == 0 ||
                     observed.ChildOpenerIndex != submenu.Index)
                     throw new InvalidDataException("The child menu did not retain the exact File menu identity and submenu generation.");
+                if (submenuScreenshotPath is not null)
+                    await CaptureMenuScreenshotAsync(window, submenuScreenshotPath, cancellation);
                 GubbTestMenuRow checkedDisabled = child.Rows.Single(row => row.Level == 1 && row.Label == "Update status");
                 if (checkedDisabled.Enabled || !checkedDisabled.Checked)
                     throw new InvalidDataException("The exact checked disabled child row did not expose its expected state.");
@@ -121,6 +150,19 @@ internal static class ContextMenuOverflowCase
                 throw new InvalidOperationException($"Expected Win32 {expectedRenderer} Gubb-drawn frame; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
         }
         return receipt;
+    }
+
+    private static string MakeScreenshotPath(string validatedOutputPath, string state)
+    {
+        string directory = Path.GetDirectoryName(validatedOutputPath)!;
+        string path = Path.Combine(directory, $"{Path.GetFileNameWithoutExtension(validatedOutputPath)}-{state}.png");
+        return WindowScreenshotCase.ValidateOutputPath(path);
+    }
+
+    private static async Task CaptureMenuScreenshotAsync(GubbTestWindow window, string outputPath, CancellationToken token)
+    {
+        GubbTestScreenshot screenshot = await window.CaptureScreenshotAsync(token);
+        WindowScreenshotCase.PublishScreenshot(outputPath, screenshot, token);
     }
 
     private static bool SamePane(TestingMenuSnapshot expected, TestingMenuSnapshot current) =>

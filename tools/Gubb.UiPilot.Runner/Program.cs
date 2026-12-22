@@ -90,6 +90,13 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
 };
 
 string caseName = runnerArguments[0];
+string? contextMenuScreenshotBasePath = null;
+if (!OperatingSystem.IsLinux() && caseName == "context-menu-overflow" &&
+    runnerArguments is [_, "--app", _, "--output", var screenshotBasePath])
+{
+    contextMenuScreenshotBasePath = screenshotBasePath;
+    runnerArguments = runnerArguments[..3];
+}
 if (caseName == "counter-inspect" && !OperatingSystem.IsLinux())
     return UsageError("The counter-inspect diagnostic is available only on the local Linux Wayland route.");
 if (caseName == "button-posted-work" && !OperatingSystem.IsLinux())
@@ -283,7 +290,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
     if (caseName == "combo-box-popup")
         run = token => ComboBoxPopupCase.RunAsync(runnerArguments[2], token);
     else if (caseName == "context-menu-overflow")
-        run = token => ContextMenuOverflowCase.RunAsync(runnerArguments[2], childArguments, token);
+        run = token => ContextMenuOverflowCase.RunAsync(runnerArguments[2], childArguments, null, token);
     else if (caseName == "tabs-close")
         run = token => TabsThemesCase.RunCloseAsync(runnerArguments[2], token);
     else if (caseName == "slider-values")
@@ -953,7 +960,7 @@ else if (runnerArguments is [_, "--app", var executable])
             ["--context-menu-form", "--short-initial", "--theme", "windows7", "--renderer", "gdi"] or
             ["--context-menu-form", "--short-initial", "--theme", "windows7", "--renderer", "vulkan"]))
             return UsageError("The context-menu-overflow case accepts no child arguments or -- --context-menu-form --short-initial --theme xp-blue|windows7 --renderer gdi|vulkan.");
-        run = token => ContextMenuOverflowCase.RunAsync(executable, childArguments, token);
+        run = token => ContextMenuOverflowCase.RunAsync(executable, childArguments, contextMenuScreenshotBasePath, token);
     }
     else if (caseName == "quote-tooltip")
     {
@@ -1368,6 +1375,7 @@ static void WriteUsage(TextWriter output)
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calculator-navigation, quote-actions, search-field-actions, shipping-billing-replace, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, popup-controls, popup-grid-tab, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, contacts, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions)");
     output.WriteLine("search-field-actions also accepts -- --viewport-editor, --component-layout or --component-layout-csharp; designer-run-autofocus creates a temporary compiled form with an authored second-field focus target.");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
+    output.WriteLine("       Gubb.UiPilot.Runner context-menu-overflow --app <published-exe> --output <root-menu.png> -- --context-menu-form --short-initial --theme xp-blue|windows7 --renderer gdi|vulkan (also writes -submenu-open.png)");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <absolute-linux-apphost> -- --combined-themes (Linux)");
     output.WriteLine("       Gubb.UiPilot.Runner gallery-split --app <published-exe> -- --combined-themes --renderer gdi --frame gubb (Win32)");

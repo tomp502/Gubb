@@ -1,3 +1,4 @@
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -33,7 +34,8 @@ internal sealed class ContextMenuSession : IDisposable
 
     private readonly record struct MenuMetrics(double RowStride, double ButtonFaceHeight, PopupInsets PanePadding,
         double PreferredPaneWidth, double ScrollbarWidth, double SeparatorLeftInset, double SeparatorRightInset,
-        double SeparatorThickness, double PaneBorderHorizontal, double PaneBorderVertical)
+        double SeparatorHeight, double SeparatorThickness, double PaneBorderHorizontal, double PaneBorderVertical,
+        double? DividerPosition, bool HasSubmenuArtwork)
     {
         internal static bool TryCapture(LogicalBounds viewport, IReadOnlyList<StyleSheet> themes,
             IReadOnlyList<StyleSheet> authors, out MenuMetrics metrics)
@@ -62,6 +64,7 @@ internal sealed class ContextMenuSession : IDisposable
                 var item = new Button("");
                 item.SetFrameworkThemeFace(false);
                 item.AddClass("menu-item");
+                item.AddClass("menu-submenu");
                 item.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
                 item.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
                 item.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
@@ -93,7 +96,7 @@ internal sealed class ContextMenuSession : IDisposable
                         "border", "border-width", "border-left-width", "border-right-width", "border-top-width", "border-bottom-width") ||
                     HasMetricDiagnostic(root, item, "height", "margin", "margin-bottom") ||
                     HasMetricDiagnostic(root, scrollbar, "width") ||
-                    HasMetricDiagnostic(root, separator, "padding", "padding-left", "padding-right", "border", "border-width", "border-top", "border-top-width") ||
+                    HasMetricDiagnostic(root, separator, "height", "padding", "padding-left", "padding-right", "border", "border-width", "border-top", "border-top-width") ||
                     !TryPixels(pane, LayoutProperties.Width, out double preferredPaneWidth) ||
                     !TryPixels(item, LayoutProperties.Height, out double buttonFaceHeight) ||
                     !TryNonNegative(item, LayoutProperties.MarginBottom, out double itemGap) ||
@@ -102,14 +105,27 @@ internal sealed class ContextMenuSession : IDisposable
                     !TryNonNegative(separator, LayoutProperties.PaddingLeft, out double separatorLeftInset) ||
                     !TryNonNegative(separator, LayoutProperties.PaddingRight, out double separatorRightInset) ||
                     !TryPixels(separator, LayoutProperties.BorderTopWidth, out double separatorThickness, allowZero: true)) return false;
+                if (!TrySeparatorHeight(separator, out double? authoredSeparatorHeight)) return false;
+                double? dividerPosition = null;
+                if (separator.TryGetEffectiveStyle(StyleProperties.ChoiceFarEdgeColor,
+                        out EffectiveStyle<RgbColor?> separatorGutter) && separatorGutter.Value.HasValue)
+                {
+                    if (!TryNonNegative(item, StyleProperties.IconSlotWidth, out double iconSlotWidth)) return false;
+                    dividerPosition = OrdinaryRowHorizontalInset + iconSlotWidth;
+                }
+                bool hasSubmenuArtwork = item.TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage,
+                    out EffectiveStyle<CssArtworkImage?> submenuArtwork) &&
+                    submenuArtwork.Value is not null && submenuArtwork.Source.Origin == StyleOrigin.Theme;
                 double rowStride = buttonFaceHeight + itemGap;
                 (double paneBorderHorizontal, double paneBorderVertical) = BlockLayout.BorderExtents(pane);
                 if (!double.IsFinite(rowStride) || rowStride < buttonFaceHeight ||
                     !double.IsFinite(paneBorderHorizontal) || !double.IsFinite(paneBorderVertical) ||
                     panePadding.Horizontal + paneBorderHorizontal >= preferredPaneWidth ||
                     !double.IsFinite(rowStride + panePadding.Vertical + paneBorderVertical)) return false;
+                double separatorHeight = authoredSeparatorHeight ?? rowStride;
                 metrics = new(rowStride, buttonFaceHeight, panePadding, preferredPaneWidth, scrollbarWidth,
-                    separatorLeftInset, separatorRightInset, separatorThickness, paneBorderHorizontal, paneBorderVertical);
+                    separatorLeftInset, separatorRightInset, separatorHeight, separatorThickness, paneBorderHorizontal,
+                    paneBorderVertical, dividerPosition, hasSubmenuArtwork);
                 return true;
             }
             finally { root.Dispose(); }
@@ -131,6 +147,18 @@ internal sealed class ContextMenuSession : IDisposable
                 (value = style.Value) >= 0 && double.IsFinite(value);
         }
 
+        private static bool TrySeparatorHeight(UiElement separator, out double? height)
+        {
+            height = null;
+            if (!separator.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> style)) return false;
+            if (style.Value.Kind == LayoutLengthKind.Auto) return true;
+
+            double value = style.Value.Value;
+            if (style.Value.Kind != LayoutLengthKind.Pixels || value < 0 || !double.IsFinite(value)) return false;
+            height = value;
+            return true;
+        }
+
         private static bool HasMetricDiagnostic(UiRoot root, UiElement element, params string[] properties) =>
             root.StyleDiagnosticsTruncated || root.StyleDiagnostics.Any(diagnostic =>
                 ReferenceEquals(diagnostic.Element, element) && properties.Contains(diagnostic.PropertyName, StringComparer.Ordinal));
@@ -148,15 +176,31 @@ internal sealed class ContextMenuSession : IDisposable
             RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
                 ? color.Value : FrameworkStyleDefaults.Foreground;
             MenuMetrics metrics = _metrics ?? default;
-            return new MenuSeparatorDrawing(foreground, metrics.SeparatorThickness);
+            RgbColor? gutterColour = TryGetEffectiveStyle(StyleProperties.ChoiceFarEdgeColor,
+                out EffectiveStyle<RgbColor?> gutterStyle) ? gutterStyle.Value : null;
+            double? dividerPosition = null;
+            if (metrics.DividerPosition is { } panePosition &&
+                TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> padding))
+                dividerPosition = panePosition - padding.Value;
+            return new MenuSeparatorDrawing(foreground, metrics.SeparatorThickness, gutterColour, dividerPosition);
         }
     }
 
-    private sealed record MenuSeparatorDrawing(RgbColor Foreground, double Thickness) : ControlDrawing
+    private sealed record MenuSeparatorDrawing(RgbColor Foreground, double Thickness, RgbColor? GutterColour,
+        double? DividerPosition) : ControlDrawing
     {
-        internal override void Draw(IControlDrawingContext context, double width, double height) =>
-            context.FillRectangle(new LogicalBounds(0, Math.Max(0, (height - Thickness) / 2),
-                Math.Max(0, width), Thickness), Foreground);
+        internal override void Draw(IControlDrawingContext context, double width, double height)
+        {
+            double lineLeft = GutterColour.HasValue && DividerPosition.HasValue
+                ? Math.Clamp(DividerPosition.Value + 1, 0, width)
+                : 0;
+            context.FillRectangle(new LogicalBounds(lineLeft, Math.Max(0, (height - Thickness) / 2),
+                Math.Max(0, width - lineLeft), Thickness), Foreground);
+
+            if (GutterColour is { } gutterColour && DividerPosition is { } dividerPosition &&
+                dividerPosition > 0 && dividerPosition < width)
+                context.FillRectangle(new LogicalBounds(dividerPosition, 0, 1, height), gutterColour);
+        }
     }
 
     private MenuAction[] _actions = [];
@@ -974,7 +1018,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (_actions.Length == 0) return false;
         if (!MenuMetrics.TryCapture(content, _themeSnapshot, _authorSnapshot, out MenuMetrics metrics)) return false;
         _menuMetrics = metrics;
-        if (!TryCalculatePaneSize(placement, _actions.Length, metrics, out double width, out double height)) return false;
+        if (!TryCalculatePaneSize(placement, _actions, metrics, out double width, out double height, out double contentHeight)) return false;
         double left = Math.Clamp(x, placement.X, placement.Right - width);
         double top = Math.Clamp(y, placement.Y, placement.Bottom - height);
         Bounds = new LogicalBounds(left, top, width, height);
@@ -985,7 +1029,7 @@ internal sealed class ContextMenuSession : IDisposable
         _root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. _themeSnapshot]);
         _root.SetStyleSheets(_authorSnapshot);
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        var pane = AddPane(_root, width, height, _actions.Length, metrics);
+        var pane = AddPane(_root, width, height, contentHeight, metrics);
         _viewport = pane.Viewport;
         _column = pane.Column;
         _scrollBar = pane.ScrollBar;
@@ -1007,10 +1051,23 @@ internal sealed class ContextMenuSession : IDisposable
         return ReferenceEquals(_controls, controls) && OpeningIsCurrent();
     }
 
-    private static bool TryCalculatePaneSize(LogicalBounds content, int actionCount, MenuMetrics metrics, out double width, out double height)
+    private static bool TryCalculatePaneSize(LogicalBounds content, MenuAction[] actions, MenuMetrics metrics,
+        out double width, out double height, out double contentHeight)
     {
+        contentHeight = 0;
         width = Math.Min(metrics.PreferredPaneWidth, content.Width);
-        height = Math.Min(actionCount * metrics.RowStride + metrics.PanePadding.Vertical + metrics.PaneBorderVertical, content.Height);
+        foreach (MenuAction action in actions)
+        {
+            double rowHeight = action.IsSeparator ? metrics.SeparatorHeight : metrics.RowStride;
+            contentHeight += rowHeight;
+            if (!double.IsFinite(contentHeight))
+            {
+                height = 0;
+                return false;
+            }
+        }
+
+        height = Math.Min(contentHeight + metrics.PanePadding.Vertical + metrics.PaneBorderVertical, content.Height);
         return !(width <= metrics.PaneBorderHorizontal || height < metrics.RowStride + metrics.PanePadding.Vertical + metrics.PaneBorderVertical);
     }
 
@@ -1020,25 +1077,36 @@ internal sealed class ContextMenuSession : IDisposable
         for (int i = 0; i < actions.Length; i++)
         {
             MenuAction action = actions[i];
-            Control row = action.IsSeparator ? new MenuSeparatorControl(metrics) : new Button(
-                showSubmenuChevron && action.IsSubmenu ? $"{action.Label}  ›" : action.Label);
+            bool isSubmenu = showSubmenuChevron && action.IsSubmenu;
+            bool hasSubmenuArtwork = isSubmenu && metrics.HasSubmenuArtwork;
+            string caption = isSubmenu && !hasSubmenuArtwork ? $"{action.Label}  ›" : action.Label;
+            Control row = action.IsSeparator ? new MenuSeparatorControl(metrics) : new Button(caption);
+            double rowInset = Math.Min(OrdinaryRowHorizontalInset, innerWidth / 2);
             if (row is Button button)
             {
                 button.SetFrameworkThemeFace(false);
                 button.IsEnabled = action.Enabled;
                 button.CheckState = action.IsCheckable || action.IsChecked ? action.IsChecked : null;
+                button.IsContextMenuRow = true;
+                button.IsContextMenuSubmenu = hasSubmenuArtwork;
+                if (isSubmenu) button.AddClass("menu-submenu");
+                button.ContextMenuDividerPosition = metrics.DividerPosition is { } panePosition
+                    ? panePosition - rowInset
+                    : null;
                 button.OwnerClick += (_, _) => onClick(button);
             }
             row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(innerWidth));
-            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(action.IsSeparator ? metrics.RowStride : metrics.ButtonFaceHeight));
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(action.IsSeparator
+                ? metrics.SeparatorHeight
+                : metrics.ButtonFaceHeight));
             row.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
             row.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginBottom, action.IsSeparator ? 0d : metrics.RowStride - metrics.ButtonFaceHeight);
-            row.LocalStyle.Set(LayoutProperties.PaddingLeft, action.IsSeparator ? metrics.SeparatorLeftInset : Math.Min(OrdinaryRowHorizontalInset, innerWidth / 2));
-            row.LocalStyle.Set(LayoutProperties.PaddingRight, action.IsSeparator ? metrics.SeparatorRightInset : Math.Min(OrdinaryRowHorizontalInset, innerWidth / 2));
+            row.LocalStyle.Set(LayoutProperties.PaddingLeft, action.IsSeparator ? metrics.SeparatorLeftInset : rowInset);
+            row.LocalStyle.Set(LayoutProperties.PaddingRight, action.IsSeparator ? metrics.SeparatorRightInset : rowInset);
             row.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
             row.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
             row.AddClass(action.IsSeparator ? "menu-separator" : "menu-item");
@@ -1048,9 +1116,9 @@ internal sealed class ContextMenuSession : IDisposable
     }
 
     private static (ScrollViewport Viewport, UiElement Column, ScrollBar? ScrollBar, double InnerWidth) AddPane(
-        UiRoot root, double width, double height, int actionCount, MenuMetrics metrics)
+        UiRoot root, double width, double height, double contentHeight, MenuMetrics metrics)
     {
-        bool overflows = actionCount * metrics.RowStride > height - metrics.PanePadding.Vertical - metrics.PaneBorderVertical;
+        bool overflows = contentHeight > height - metrics.PanePadding.Vertical - metrics.PaneBorderVertical;
         (PopupInsets padding, double innerWidth, double scrollbarWidth) = CalculatePaneWidths(width, overflows, metrics);
         var viewport = new ScrollViewport();
         var column = new UiElement();
@@ -1120,7 +1188,7 @@ internal sealed class ContextMenuSession : IDisposable
         LogicalBounds content = operation.ContentBounds;
         LogicalBounds placement = _placementBounds;
         if (!TryCalculatePaneSize(new LogicalBounds(content.X, placement.Y, content.Width, placement.Height),
-            children.Length, metrics, out double width, out double height)) return false;
+            children, metrics, out double width, out double height, out double contentHeight)) return false;
         double left = Bounds.Right + width <= content.Right ? Bounds.Right : Bounds.X - width;
         left = Math.Clamp(left, content.X, content.Right - width);
         double top = Math.Clamp(visibleTop, placement.Y, placement.Bottom - height);
@@ -1139,7 +1207,7 @@ internal sealed class ContextMenuSession : IDisposable
             root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. _themeSnapshot]);
             root.SetStyleSheets(_authorSnapshot);
             root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            var pane = AddPane(root, width, height, children.Length, metrics);
+            var pane = AddPane(root, width, height, contentHeight, metrics);
             ScrollViewport viewport = pane.Viewport;
             UiElement column = pane.Column;
             ScrollBar? scrollBar = pane.ScrollBar;

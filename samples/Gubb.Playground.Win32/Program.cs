@@ -359,13 +359,14 @@ if (args.Contains("--context-menu-form", StringComparer.Ordinal))
         out bool useGdi)) return 2;
     try
     {
-        var sample = new ContextMenuFormSample(includeMenuBar: true, shortInitial: shortInitial);
+        var sample = new ContextMenuFormSample(includeMenuBar: true, shortInitial: shortInitial,
+            compactMenuHeaders: theme is not null);
         return HostedPlayground.RunManual(sample.Root, sample.Layout, title: "Gubb File Menu and Context Menu",
             height: shortInitial ? 400 : 500, frame: UiFrameMode.GubbDrawn, useGdi: useGdi, opened: window =>
         {
             if (theme is not null)
             {
-                window.Context.ThemeSet = [theme];
+                window.Context.SetFixedThemeStyleSheets([theme]);
                 sample.SetStatus($"Starting theme: {themeName}.");
             }
             sample.Bind(window);

@@ -5016,6 +5016,85 @@ public sealed class StatusBarTransitionClockTests
         AssertProviderUnavailable(spacePopupChoice);
     }
 
+    [TestCase(false, false, "XP Blue GDI")]
+    [TestCase(false, true, "XP Blue Vulkan")]
+    [TestCase(true, false, "Windows 7 GDI")]
+    [TestCase(true, true, "Windows 7 Vulkan")]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeFileMenuKeyboardSkipsDisabledRowsAndReturnsFocus(
+        bool useWindows7, bool useVulkanRendering, string renderer)
+    {
+        using var fixture = new Win32NativeMessageFixture(
+            $"native file menu keyboard {renderer}", useGdiRendering: !useVulkanRendering,
+            useVulkanRendering: useVulkanRendering);
+        fixture.Root.SetThemeStyleSheets([
+            useWindows7 ? SuppliedThemes.Windows7 : SuppliedThemes.WindowsXpBlue
+        ]);
+        var editor = new TextBox { Text = "Ready" };
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var header = CreateNativeMessageButton("File");
+        var toolbar = new ToolBar();
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        toolbar.AddChild(header);
+        fixture.Root.AddChild(toolbar);
+        fixture.Root.AddChild(editor);
+        fixture.Paint();
+        ControlCoordinator coordinator = fixture.Window.Coordinator ??
+            throw new InvalidOperationException("The native fixture must expose its control coordinator.");
+        Assert.That(fixture.Window.TryFocus(editor), Is.True);
+
+        int disabledCalls = 0;
+        int openCalls = 0;
+        int saveCalls = 0;
+        int closeCalls = 0;
+        using IDisposable registration = fixture.Window.RegisterMenuBar(header, () =>
+        [
+            new UiMenuAction("Open", true, () => openCalls++),
+            new UiMenuAction("Checked option", false, () => disabledCalls++)
+                { IsChecked = true, IsCheckable = true },
+            new UiMenuSeparator(),
+            new UiMenuAction("Save (Ctrl+S)", true, () => saveCalls++),
+            new UiMenuAction("Close", true, () => closeCalls++)
+        ]);
+
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, fixture.ContentPoint(header));
+        SendMouse(fixture, WmLeftButtonUp, 0, fixture.ContentPoint(header));
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
+
+        SendKey(fixture.Handle, WmKeyDown, 0x28, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, 0x28, KeyUpLParam);
+        SendKey(fixture.Handle, WmKeyDown, VkReturn, KeyDownLParam);
+        SendKey(fixture.Handle, WmChar, VkReturn, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkReturn, KeyUpLParam);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(saveCalls, Is.EqualTo(1));
+        Assert.That((openCalls, disabledCalls, closeCalls), Is.EqualTo((0, 0, 0)));
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, fixture.ContentPoint(header));
+        SendMouse(fixture, WmLeftButtonUp, 0, fixture.ContentPoint(header));
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+        SendKey(fixture.Handle, WmChar, VkEscape, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        Assert.That((openCalls, disabledCalls, saveCalls, closeCalls), Is.EqualTo((0, 0, 1, 0)));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+    }
+
     [Test]
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
@@ -5184,21 +5263,40 @@ public sealed class StatusBarTransitionClockTests
             borderColour, pagePixelColour, renderer + " hidden close");
     }
 
-    [TestCase(false, false, "GDI Light")]
-    [TestCase(false, true, "GDI Dark")]
-    [TestCase(true, false, "Vulkan Light")]
-    [TestCase(true, true, "Vulkan Dark")]
+    public enum NativeTabOutlineTheme { GubbLight, GubbDark, WindowsXpBlue, Windows7 }
+
+    [TestCase(false, NativeTabOutlineTheme.GubbLight, "GDI Light")]
+    [TestCase(false, NativeTabOutlineTheme.GubbDark, "GDI Dark")]
+    [TestCase(true, NativeTabOutlineTheme.GubbLight, "Vulkan Light")]
+    [TestCase(true, NativeTabOutlineTheme.GubbDark, "Vulkan Dark")]
+    [TestCase(false, NativeTabOutlineTheme.WindowsXpBlue, "GDI Windows XP Blue")]
+    [TestCase(false, NativeTabOutlineTheme.Windows7, "GDI Windows 7")]
+    [TestCase(true, NativeTabOutlineTheme.WindowsXpBlue, "Vulkan Windows XP Blue")]
+    [TestCase(true, NativeTabOutlineTheme.Windows7, "Vulkan Windows 7")]
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Captures stock Win32 tab title and close outline pixels; run only in a selected native acceptance session.")]
     [NonParallelizable]
     public void NativeTabTitleAndCloseKeepTheStockOutlineContinuousAcrossHoverAndSelection(
-        bool useVulkanRendering, bool useDarkTheme, string label)
+        bool useVulkanRendering, NativeTabOutlineTheme theme, string label)
     {
+        (StyleSheet Sheet, RgbColor HoverTop, RgbColor PressTop, RgbColor? PressFace,
+            RgbColor SelectedRim, RgbColor? FocusBorder, RgbColor CloseHover, RgbColor ClosePress) themeFacts = theme switch
+        {
+            NativeTabOutlineTheme.GubbLight => (SuppliedThemes.GubbLight, new(97, 156, 232), new(37, 99, 235),
+                null, new(255, 191, 77), null, new(196, 43, 28), new(142, 28, 19)),
+            NativeTabOutlineTheme.GubbDark => (SuppliedThemes.GubbDark, new(97, 156, 232), new(96, 165, 250),
+                null, new(255, 191, 77), null, new(196, 43, 28), new(142, 28, 19)),
+            NativeTabOutlineTheme.WindowsXpBlue => (SuppliedThemes.WindowsXpBlue, new(255, 189, 105), new(49, 106, 197),
+                new(245, 217, 152), new(172, 168, 153), new(229, 151, 0), new(200, 66, 58), new(146, 90, 94)),
+            NativeTabOutlineTheme.Windows7 => (SuppliedThemes.Windows7, new(126, 180, 234), new(0, 103, 192),
+                new(205, 230, 247), new(174, 186, 197), new(51, 153, 255), new(232, 17, 35), new(197, 15, 31)),
+            _ => throw new ArgumentOutOfRangeException(nameof(theme))
+        };
         using var fixture = new Win32NativeMessageFixture(
             $"native tab outline {label}", useGdiRendering: !useVulkanRendering,
-            useVulkanRendering: useVulkanRendering);
-        fixture.Root.SetThemeStyleSheets([useDarkTheme ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight]);
+            useVulkanRendering: useVulkanRendering, frameMode: UiFrameMode.Native);
+        fixture.Root.SetThemeStyleSheets([themeFacts.Sheet]);
 
         var earlierPage = new UiElement { Tag = "div", Id = "earlier-tab-page" };
         var targetPage = new UiElement { Tag = "div", Id = "target-tab-page" };
@@ -5215,9 +5313,7 @@ public sealed class StatusBarTransitionClockTests
         tabs.LocalStyle.Set(LayoutProperties.MarginLeft, 0.25);
         fixture.Root.AddChild(tabs);
         fixture.PaintAndDrainAccessibility();
-        Assert.That(Win32TestDesktop.TryActivate(fixture.Handle, (uint)Environment.ProcessId), Is.True,
-            $"{label}: the test window must be foreground before native pointer input.");
-        fixture.PaintAndDrainAccessibility();
+        ActivateNativeTabTestWindow(fixture, label);
 
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         Assert.That(coordinator.TryGetDisplayBounds(tabs, out LogicalBounds tabBounds), Is.True);
@@ -5232,13 +5328,16 @@ public sealed class StatusBarTransitionClockTests
         fixture.PaintAndDrainAccessibility();
         Assert.That(targetHeader.IsHovered, Is.True, $"{label}: the inactive title hover state is active.");
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
-            new RgbColor(97, 156, 232), label + " title hover", checkInactiveBottomEdge: true);
+            themeFacts.HoverTop, label + " title hover", checkInactiveBottomEdge: true);
 
         SendMouse(fixture, WmLeftButtonDown, MkLeftButton, titlePoint);
         fixture.PaintAndDrainAccessibility();
         Assert.That(targetHeader.IsPressed, Is.True, $"{label}: the title press state is active.");
+        if (themeFacts.FocusBorder is not null)
+            Assert.That(targetHeader.IsFocused, Is.True, $"{label}: pressing the legacy title gives it keyboard focus.");
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
-            useDarkTheme ? new RgbColor(96, 165, 250) : new RgbColor(37, 99, 235), label + " title press");
+            themeFacts.FocusBorder ?? themeFacts.PressTop, label + " title press",
+            checkInteriorJoin: true, interiorFace: themeFacts.PressFace);
         SendMouse(fixture, WmLeftButtonUp, 0, titlePoint);
         fixture.PaintAndDrainAccessibility();
         Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), $"{label}: title release ends native capture.");
@@ -5248,10 +5347,35 @@ public sealed class StatusBarTransitionClockTests
         SendMouse(fixture, WmMouseMove, 0, fixture.ContentPoint(pageEditor));
         fixture.PaintAndDrainAccessibility();
         Assert.That(fixture.Window.TryFocus(pageEditor), Is.True, $"{label}: the page editor can receive focus.");
+        fixture.PaintAndDrainAccessibility();
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(pageEditor));
         Assert.That(targetHeader.IsHovered, Is.False, $"{label}: focus is in the page after leaving the title.");
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
-            new RgbColor(255, 191, 77), label + " selected page focus");
+            themeFacts.SelectedRim, label + " selected page focus");
+
+        Assert.That(fixture.Window.TryFocus(targetHeader), Is.True,
+            $"{label}: the selected title can receive keyboard focus.");
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(targetHeader));
+        if (themeFacts.FocusBorder is { } focusedBorder)
+        {
+            AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose, focusedBorder,
+                label + " focused title and close");
+        }
+        else
+        {
+            RgbColor focusColour = theme == NativeTabOutlineTheme.GubbDark
+                ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            AssertGubbFocusedTabPixelPair(fixture, targetHeader, targetClose, focusColour, label);
+        }
+
+        MoveNativePointer(fixture, pageEditor);
+        SendMouse(fixture, WmMouseMove, 0, fixture.ContentPoint(pageEditor));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(fixture.Window.TryFocus(pageEditor), Is.True,
+            $"{label}: focus returns to page content before close feedback is checked.");
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(pageEditor));
 
         MoveNativePointer(fixture, targetClose);
         nint closePoint = fixture.ContentPoint(targetClose);
@@ -5260,14 +5384,18 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(targetClose.IsHovered, Is.True, $"{label}: close hover is visible.");
         Assert.That(tabs.SelectedIndex, Is.EqualTo(1), $"{label}: hovering close preserves selection.");
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
-            new RgbColor(255, 191, 77), label + " close hover", closeFace: new RgbColor(196, 43, 28));
+            themeFacts.SelectedRim, label + " close hover", closeFace: themeFacts.CloseHover);
 
         SendMouse(fixture, WmLeftButtonDown, MkLeftButton, closePoint);
         fixture.PaintAndDrainAccessibility();
         Assert.That(targetClose.IsPressed, Is.True, $"{label}: close press is visible.");
         Assert.That(tabs.SelectedIndex, Is.EqualTo(1), $"{label}: pressing close preserves the selected rim.");
+        if (themeFacts.FocusBorder is { } closeFocusBorder)
+            Assert.That(targetClose.IsFocused, Is.True,
+                $"{label}: pressing the close part gives it independent keyboard focus.");
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
-            new RgbColor(255, 191, 77), label + " close press", closeFace: new RgbColor(142, 28, 19));
+            themeFacts.SelectedRim, label + " close press", closeFace: themeFacts.ClosePress,
+            closeTopEdgeColour: themeFacts.FocusBorder);
         nint outsidePoint = fixture.ContentPoint(8, 320);
         SendMouse(fixture, WmMouseMove, MkLeftButton, outsidePoint);
         SendMouse(fixture, WmLeftButtonUp, 0, outsidePoint);
@@ -5299,9 +5427,10 @@ public sealed class StatusBarTransitionClockTests
         fixture.PaintAndDrainAccessibility();
         Assert.That(fixture.Window.TryFocus(pageEditor), Is.True,
             $"{label}: focus returns to the selected page after removal.");
+        fixture.PaintAndDrainAccessibility();
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(pageEditor));
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
-            new RgbColor(255, 191, 77), label + " shifted selected title");
+            themeFacts.SelectedRim, label + " shifted selected title");
 
         Assert.That(coordinator.TryGetDisplayBounds(targetClose, out LogicalBounds oldCloseBounds), Is.True);
         tabs.ShowCloseButtons = false;
@@ -5318,8 +5447,8 @@ public sealed class StatusBarTransitionClockTests
             ?? throw new InvalidOperationException($"{label}: no geometry after hiding close.");
         var hiddenCapture = CaptureTabWitness(fixture, hiddenGeometry,
             oldCloseBounds.X + oldCloseBounds.Width / 2, oldCloseBounds.Y,
-            pixel => ColourDistance(pixel, new RgbColor(255, 191, 77)) > 12,
-            "a pixel other than the selected orange rim", label + " hidden close witness");
+            pixel => ColourDistance(pixel, themeFacts.SelectedRim) > 12,
+            $"a pixel other than the selected rim {themeFacts.SelectedRim}", label + " hidden close witness");
         double outerEdgeX = remainingBounds.Right - 1 / hiddenGeometry.Public.Scale;
         double outerEdgeY = remainingBounds.Y + remainingBounds.Height / 2;
         RgbColor outerEdge = ReadScreenshotPixel(fixture, hiddenGeometry, hiddenCapture.Screenshot,
@@ -5329,9 +5458,92 @@ public sealed class StatusBarTransitionClockTests
             $"expected {expectedRightEdge} in the same frame as the hidden-close witness.");
     }
 
+    private static void AssertGubbFocusedTabPixelPair(Win32NativeMessageFixture fixture,
+        Button header, Button closeButton, RgbColor expected, string label)
+    {
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(header, out LogicalBounds titleBounds), Is.True);
+        Assert.That(coordinator.TryGetDisplayBounds(closeButton, out LogicalBounds closeBounds), Is.True);
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException($"{label}: keyboard focus has no completed geometry.");
+        double inset = 1 / geometry.Public.Scale;
+        double leftX = titleBounds.Right - inset;
+        double rightX = closeBounds.X + inset;
+        double y = titleBounds.Y + inset;
+        var capture = CaptureTabWitness(fixture, geometry, leftX, y,
+            pixel => ColourDistance(pixel, expected) <= 12,
+            $"inset focus colour {expected}", label + " joined keyboard focus");
+        RgbColor titlePixel = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame, leftX, y);
+        RgbColor closePixel = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame, rightX, y);
+        Assert.That(ColourDistance(titlePixel, expected), Is.LessThanOrEqualTo(12),
+            $"{label}: the inset title-side focus pixel is {titlePixel}.");
+        Assert.That(ColourDistance(closePixel, expected), Is.LessThanOrEqualTo(12),
+            $"{label}: the inset close-side focus pixel is {closePixel}.");
+    }
+
+    private static void ActivateNativeTabTestWindow(Win32NativeMessageFixture fixture, string label)
+    {
+        uint processId = (uint)Environment.ProcessId;
+        _ = Win32TestDesktop.TryActivate(fixture.Handle, processId);
+        fixture.PaintAndDrainAccessibility();
+        if (Win32TestDesktop.IsForeground(fixture.Handle, processId)) return;
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        TestingObservation observation = fixture.Window.ObserveForTesting("native-tab-outline",
+            new TestingRequest(null), deadline.Token);
+        Assert.That(observation.Status, Is.EqualTo("ok"),
+            $"{label}: the native framed window is ready before caption activation.");
+        Assert.That(observation.Window, Is.Not.Null,
+            $"{label}: the native framed window publishes an authenticated observation.");
+        TestingWindow current = observation.Window!;
+        Assert.That(current.Handle, Is.EqualTo(fixture.Handle.ToInt64()),
+            $"{label}: the observed HWND is the fixture window.");
+        Assert.That(current.Host, Is.EqualTo("Win32"),
+            $"{label}: the observed target is a Win32 window.");
+        Assert.That(current.Frame, Is.EqualTo("native"),
+            $"{label}: the observed target has the native caption used by the guarded activation route.");
+        Assert.That(current.InputBlocked, Is.False,
+            $"{label}: the target and foreground do not have blocked input.");
+
+        int insertionAttempts = 0;
+        int acceptedInsertions = 0;
+        bool inserted = Win32TestDesktop.TryClickCaptionToActivate(fixture.Handle, processId, current,
+            deadline.Token.ThrowIfCancellationRequested,
+            (attempted, accepted) =>
+            {
+                insertionAttempts += attempted;
+                acceptedInsertions += accepted;
+            });
+        if (inserted)
+        {
+            Assert.That(insertionAttempts, Is.EqualTo(2),
+                $"{label}: caption activation inserts one mouse down/up pair.");
+            Assert.That(acceptedInsertions, Is.EqualTo(2),
+                $"{label}: Windows accepts both caption activation events.");
+        }
+        else
+        {
+            Assert.That(insertionAttempts, Is.Zero);
+            Assert.That(acceptedInsertions, Is.Zero);
+            Assert.That(Win32TestDesktop.IsForeground(fixture.Handle, processId), Is.True,
+                $"{label}: a skipped caption click means the exact target became foreground.");
+        }
+
+        while (true)
+        {
+            deadline.Token.ThrowIfCancellationRequested();
+            fixture.PaintAndDrainAccessibility();
+            if (Win32TestDesktop.IsForeground(fixture.Handle, processId) &&
+                Win32TestDesktop.IsCaptionActivationComplete(fixture.Handle, processId))
+                return;
+            Thread.Sleep(10);
+        }
+    }
+
     private static void AssertTabTitleCloseTopEdge(Win32NativeMessageFixture fixture, Button header,
         Button closeButton, RgbColor expected, string label, bool checkInactiveBottomEdge = false,
-        RgbColor? closeFace = null)
+        RgbColor? closeFace = null, bool checkInteriorJoin = false, RgbColor? closeTopEdgeColour = null,
+        RgbColor? interiorFace = null)
     {
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
         Assert.That(coordinator.TryGetLayoutPlacementForOwner(header, null,
@@ -5357,10 +5569,24 @@ public sealed class StatusBarTransitionClockTests
             $"{expectedWitness} within 12 RGB steps", label);
         for (int pixelOffset = -3; pixelOffset <= 3; pixelOffset++)
         {
+            double x = seamX + pixelOffset / geometry.Public.Scale;
             RgbColor actual = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame,
-                seamX + pixelOffset / geometry.Public.Scale, visibleHeader.Y);
-            Assert.That(ColourDistance(actual, expected), Is.LessThanOrEqualTo(48),
-                $"{label}: top-edge seam pixel {pixelOffset} is {actual}, expected {expected}.");
+                x, visibleHeader.Y);
+            RgbColor expectedEdge = closeTopEdgeColour is { } closeEdge && x >= visibleClose.X
+                ? closeEdge : expected;
+            int expectedEdgeDistance = ColourDistance(actual, expectedEdge);
+            if (pixelOffset == 0 && closeTopEdgeColour is { } boundaryCloseEdge)
+            {
+                int boundaryHeaderDistance = ColourDistance(actual, expected);
+                int boundaryCloseDistance = ColourDistance(actual, boundaryCloseEdge);
+                Assert.That(Math.Min(boundaryHeaderDistance, boundaryCloseDistance), Is.LessThanOrEqualTo(48),
+                    $"{label}: shared top-edge pixel is {actual}; expected either {expected} or {boundaryCloseEdge}.");
+            }
+            else
+            {
+                Assert.That(expectedEdgeDistance, Is.LessThanOrEqualTo(48),
+                    $"{label}: top-edge seam pixel {pixelOffset} is {actual}, expected {expectedEdge}.");
+            }
 
             if (checkInactiveBottomEdge)
             {
@@ -5369,6 +5595,24 @@ public sealed class StatusBarTransitionClockTests
                     seamX + pixelOffset / geometry.Public.Scale, bottomY);
                 Assert.That(ColourDistance(bottomPixel, expected), Is.LessThanOrEqualTo(48),
                     $"{label}: bottom-edge seam pixel {pixelOffset} is {bottomPixel}, expected {expected}.");
+            }
+        }
+
+        if (checkInteriorJoin)
+        {
+            double interiorY = visibleHeader.Y + visibleHeader.Height / 2;
+            RgbColor titleInterior = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame,
+                seamX - 2 / geometry.Public.Scale, interiorY);
+            RgbColor closeInterior = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame,
+                seamX + 2 / geometry.Public.Scale, interiorY);
+            Assert.That(ColourDistance(titleInterior, closeInterior), Is.LessThanOrEqualTo(24),
+                $"{label}: held title and close interiors stay joined at the shared edge ({titleInterior}, {closeInterior}).");
+            if (interiorFace is { } expectedFace)
+            {
+                Assert.That(ColourDistance(titleInterior, expectedFace), Is.LessThanOrEqualTo(24),
+                    $"{label}: the title retains its independently expected held face {expectedFace}.");
+                Assert.That(ColourDistance(closeInterior, expectedFace), Is.LessThanOrEqualTo(24),
+                    $"{label}: the close retains its independently expected held face {expectedFace}.");
             }
         }
     }
@@ -5776,6 +6020,7 @@ public sealed class StatusBarTransitionClockTests
     private const uint WmRightButtonDown = 0x0204;
     private const uint WmRightButtonUp = 0x0205;
     private const uint WmKeyDown = 0x0100;
+    private const uint WmChar = 0x0102;
     private const uint WmKeyUp = 0x0101;
     private const nuint MkLeftButton = 0x0001;
     private const nuint MkRightButton = 0x0002;
@@ -5825,7 +6070,7 @@ public sealed class StatusBarTransitionClockTests
         internal nint Handle => _handle;
 
         internal Win32NativeMessageFixture(string title, bool syntheticMeasurement = true, bool useGdiRendering = false,
-            bool useVulkanRendering = false)
+            bool useVulkanRendering = false, UiFrameMode frameMode = UiFrameMode.Frameless)
         {
             Win32NativeContext? native = null;
             UiContext? context = null;
@@ -5839,7 +6084,7 @@ public sealed class StatusBarTransitionClockTests
                     new UiRendering(new FakeRenderFactory(syntheticMeasurement));
                 _context = context = new UiContext(_native, _rendering, new UiContextOptions(UiExitMode.Explicit));
                 Window = _context.OpenWindow(UiContent.Automatic(_root),
-                    new UiWindowOptions(title, 440, 360, Frame: UiFrameMode.Frameless));
+                    new UiWindowOptions(title, 440, 360, Frame: frameMode));
                 _handle = Window.TestingNativeTarget is { Kind: UiNativeTargetKind.Win32 } target
                     ? target.Window : throw new InvalidOperationException("The opened window has no Win32 HWND.");
                 Paint();

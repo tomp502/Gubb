@@ -9,17 +9,7 @@ internal static class WindowScreenshotCase
     {
         if (string.IsNullOrWhiteSpace(executable) || executable.Contains('\0'))
             throw new ArgumentException("--app requires a non-empty executable path.", nameof(executable));
-        if (string.IsNullOrWhiteSpace(outputPath) || outputPath.Contains('\0'))
-            throw new ArgumentException("--output requires a non-empty PNG path.", nameof(outputPath));
-
-        outputPath = Path.GetFullPath(outputPath);
-        if (!string.Equals(Path.GetExtension(outputPath), ".png", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("--output must name a .png file.", nameof(outputPath));
-        string? outputDirectory = Path.GetDirectoryName(outputPath);
-        if (outputDirectory is null || !Directory.Exists(outputDirectory))
-            throw new DirectoryNotFoundException("The --output parent directory must already exist.");
-        if (File.Exists(outputPath) || Directory.Exists(outputPath))
-            throw new IOException("The --output path already exists.");
+        outputPath = ValidateOutputPath(outputPath);
 
         GubbTestScreenshot? screenshot = null;
         var options = new GubbTestOptions { Arguments = childArguments };
@@ -34,10 +24,38 @@ internal static class WindowScreenshotCase
         ValidateReceipt(receipt, screenshot);
         if (receipt.Window?.Host == "Wayland")
             ValidateWaylandSurfaceCorners(screenshot);
+        PublishScreenshot(outputPath, screenshot, token);
+        return receipt;
+    }
+
+    internal static void PublishScreenshot(string outputPath, GubbTestScreenshot screenshot,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(screenshot);
+        if (screenshot.Width <= 0 || screenshot.Height <= 0 || screenshot.Pixels is null)
+            throw new InvalidDataException("The authenticated window did not return usable screenshot pixels.");
+        token.ThrowIfCancellationRequested();
+
         byte[] png = EncodePng(screenshot);
         token.ThrowIfCancellationRequested();
         Publish(outputPath, png, token);
-        return receipt;
+    }
+
+    internal static string ValidateOutputPath(string outputPath)
+    {
+        if (string.IsNullOrWhiteSpace(outputPath) || outputPath.Contains('\0'))
+            throw new ArgumentException("--output requires a non-empty PNG path.", nameof(outputPath));
+
+        outputPath = Path.GetFullPath(outputPath);
+        if (!string.Equals(Path.GetExtension(outputPath), ".png", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("--output must name a .png file.", nameof(outputPath));
+        string? outputDirectory = Path.GetDirectoryName(outputPath);
+        if (outputDirectory is null || !Directory.Exists(outputDirectory))
+            throw new DirectoryNotFoundException("The --output parent directory must already exist.");
+        if (File.Exists(outputPath) || Directory.Exists(outputPath))
+            throw new IOException($"The --output path already exists: {outputPath}");
+
+        return outputPath;
     }
 
     private static void ValidateWaylandSurfaceCorners(GubbTestScreenshot screenshot)

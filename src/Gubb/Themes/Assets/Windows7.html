@@ -65,9 +65,14 @@
     border-top-color: #aebac5; border-bottom-color: #aebac5;
   }
   .gubb-tab-header-row > .tab-header:hover { color: #1e1e1e; background-color: #eaf6ff; background-image: linear-gradient(to bottom, #ffffff 0%, #cde6f7 8%, #eaf6ff 16%); border-left-color: #7eb4ea; border-right-color: #7eb4ea; border-top-color: #7eb4ea; border-bottom-color: #7eb4ea; }
+  .gubb-tab-header-row > .tab-header:hover:where(:enabled) + .tab-close-button:where(:enabled) { color: #1e1e1e; background-color: #eaf6ff; background-image: linear-gradient(to bottom, #ffffff 0%, #cde6f7 8%, #eaf6ff 16%); border-left-color: #7eb4ea; border-top-color: #7eb4ea; border-right-color: #7eb4ea; border-bottom-color: #7eb4ea; }
+  .gubb-tab-header-row > .tab-header.tab-close-hover:where(:enabled):not(.tab-selected) { color: #1e1e1e; background-color: #eaf6ff; background-image: linear-gradient(to bottom, #ffffff 0%, #cde6f7 8%, #eaf6ff 16%); border-left-color: #7eb4ea; border-top-color: #7eb4ea; border-right-color: #7eb4ea; border-bottom-color: #7eb4ea; }
+  .gubb-tab-header-row > .tab-header.tab-close-hover:where(:enabled):not(.tab-selected) + .tab-close-button:where(:enabled) { border-left-color: #7eb4ea; border-top-color: #7eb4ea; border-right-color: #7eb4ea; border-bottom-color: #7eb4ea; }
   .gubb-tab-header-row > .tab-header:active { color: #1e1e1e; background-color: #cde6f7; background-image: linear-gradient(to bottom, #cde6f7 0%, #afd3ed 8%, #cde6f7 16%); border-color: #0067c0; }
+  .gubb-tab-header-row > .tab-header:active:where(:enabled) + .tab-close-button:where(:enabled) { color: #1e1e1e; background-color: #cde6f7; background-image: linear-gradient(to bottom, #cde6f7 0%, #afd3ed 8%, #cde6f7 16%); border-left-color: #0067c0; border-top-color: #0067c0; border-right-color: #0067c0; border-bottom-color: #0067c0; }
   .gubb-tab-header-row > .tab-header:disabled { background-image: none; }
   .gubb-tab-header-row > .tab-header:focus { border-color: #3399ff; }
+  .gubb-tab-header-row > .tab-header:focus + .tab-close-button { border-top-color: #3399ff; border-right-color: #3399ff; }
   .gubb-tab-header-row > .tab-header.tab-selected { color: #ffffff; background-color: #0067c0; background-image: none; border-left-color: #aebac5; border-right-color: #aebac5; border-top-color: #aebac5; border-bottom-color: #0067c0; }
   .gubb-tab-header-row > .tab-header.tab-selected:hover { color: #ffffff; background-color: #0067c0; background-image: none; border-left-color: #7eb4ea; border-right-color: #7eb4ea; border-top-color: #7eb4ea; border-bottom-color: #0067c0; }
   .gubb-tab-header-row > .tab-header.tab-selected:active { color: #ffffff; background-color: #0067c0; background-image: none; border-color: #0067c0; }
@@ -83,8 +88,10 @@
   .gubb-tab-header-row > .tab-header:where(.tab-selected) + .tab-close-button { color: #ffffff; background-color: #0067c0; background-image: none; border-left-color: #aebac5; border-right-color: #aebac5; border-top-color: #aebac5; border-bottom-color: #0067c0; }
   .gubb-tab-header-row > .tab-header:where(.tab-selected:hover) + .tab-close-button { border-right-color: #7eb4ea; border-top-color: #7eb4ea; }
   .gubb-tab-header-row > .tab-header:where(.tab-selected:active) + .tab-close-button { border-right-color: #0067c0; border-top-color: #0067c0; }
-  .gubb-tab-header-row > .tab-close-button:hover { color: #ffffff; background-color: #e81123; background-image: linear-gradient(to bottom, #ffffff 0%, #f5a9b0 8%, #e81123 16%); border-color: #e81123; }
-  .gubb-tab-header-row > .tab-close-button:active { color: #ffffff; background-color: #c50f1f; background-image: linear-gradient(to bottom, #c50f1f 0%, #de6470 8%, #c50f1f 16%); border-color: #c50f1f; }
+  .gubb-tab-header-row > .tab-header.tab-selected:hover + .tab-close-button { color: #ffffff; background-color: #0067c0; background-image: none; }
+  .gubb-tab-header-row > .tab-header.tab-selected:active + .tab-close-button { color: #ffffff; background-color: #0067c0; background-image: none; }
+  .gubb-tab-header-row > .tab-close-button:hover { color: #ffffff; background-color: #e81123; background-image: linear-gradient(to bottom, #ffffff 0%, #f5a9b0 8%, #e81123 16%); }
+  .gubb-tab-header-row > .tab-close-button:active { color: #ffffff; background-color: #c50f1f; background-image: linear-gradient(to bottom, #c50f1f 0%, #de6470 8%, #c50f1f 16%); }
   .gubb-tab-header-row > .tab-header:where(.tab-selected) + .tab-close-button:hover { border-left-color: #0067c0; border-bottom-color: #0067c0; }
   .gubb-tab-header-row > .tab-header:where(.tab-selected) + .tab-close-button:active { border-left-color: #0067c0; border-bottom-color: #0067c0; }
   .gubb-tab-header-row > .tab-close-button:focus { border-color: #3399ff; }
@@ -186,6 +193,25 @@
   .gubb-popup .menu-item:disabled, .gubb-popup .menu-item:hover:disabled, .gubb-popup .menu-item:active:disabled { color: #6d6d6d; background-color: #f0f0f0; background-image: none; -gubb-choice-edge-color: #aca899; -gubb-choice-far-edge-color: #aca899; -gubb-menu-check-color: #6d6d6d; outline: none; }
   .gubb-popup .menu-item.menu-selected, .gubb-popup .menu-item.menu-selected:hover:enabled, .gubb-popup .menu-item.menu-selected:active:enabled { color: #1e1e1e; background-color: #d9edff; background-image: none; -gubb-choice-edge-color: #3c7fb1; outline: 1px solid #3c7fb1; outline-offset: -1px; }
   .gubb-popup .menu-item.menu-selected:disabled { color: #6d6d6d; background-color: #d9d9d9; background-image: none; -gubb-choice-edge-color: #aca899; -gubb-choice-far-edge-color: #aca899; -gubb-menu-check-color: #6d6d6d; outline: none; }
+  .gubb-context-menu-popup .gubb-context-menu-pane { padding: 2px; background-color: #f0f0f0; }
+  .gubb-context-menu-popup .menu-item { height: 22px; margin-bottom: 0px; color: #1e1e1e; font-family: "Segoe UI", sans-serif; font-size: 12px; -gubb-choice-face-color: #ffffff; -gubb-choice-edge-color: #7f9db9; -gubb-choice-far-edge-color: #d8d8d8; -gubb-choice-mark-image: url("menu-check.svg"); -gubb-icon-slot-width: 24px; -gubb-icon-slot-height: 16px; background-color: #f0f0f0; border-radius: 0px; }
+  .gubb-context-menu-popup .menu-item.menu-submenu { -gubb-button-artwork-image: url("menu-submenu.svg") currentColor; }
+  .gubb-context-menu-popup .menu-item:focus { outline: 1px solid #3c7fb1; outline-offset: -1px; }
+  .gubb-context-menu-popup .menu-item:hover, .gubb-context-menu-popup .menu-item:active { color: #1e1e1e; -gubb-choice-edge-color: #3c7fb1; }
+  .gubb-context-menu-popup .menu-item:hover:enabled { background-color: #f3f8fd; background-image: linear-gradient(to bottom, #f3f8fd 0%, #e6eff8 100%); }
+  .gubb-context-menu-popup .menu-item:active:enabled { background-color: #e6eff8; background-image: linear-gradient(to bottom, #e6eff8 0%, #dce9f5 100%); }
+  .gubb-context-menu-popup .menu-item.menu-selected,
+  .gubb-context-menu-popup .menu-item.menu-selected:hover:enabled,
+  .gubb-context-menu-popup .menu-item.menu-selected:active:enabled { background-color: #e6eff8; background-image: linear-gradient(to bottom, #f3f8fd 0%, #e6eff8 100%); }
+  .gubb-context-menu-popup .menu-item.menu-selected, .gubb-context-menu-popup .menu-item.menu-selected:hover:enabled,
+  .gubb-context-menu-popup .menu-item.menu-selected:active:enabled { color: #1e1e1e;
+    -gubb-choice-edge-color: #aecff7; outline: 1px solid #aecff7; outline-offset: -1px; border-radius: 3px; }
+  .gubb-context-menu-popup .menu-item:disabled, .gubb-context-menu-popup .menu-item:hover:disabled,
+  .gubb-context-menu-popup .menu-item:active:disabled, .gubb-context-menu-popup .menu-item.menu-selected:disabled {
+    color: #6d6d6d; background-color: #f0f0f0; background-image: none; -gubb-choice-edge-color: #aca899;
+    -gubb-choice-far-edge-color: #d8d8d8; -gubb-menu-check-color: #6d6d6d; outline: none;
+  }
+  .gubb-context-menu-popup .menu-separator { height: 8px; margin-bottom: 0px; color: #d8d8d8; -gubb-choice-far-edge-color: #d8d8d8; -gubb-icon-slot-width: 24px; border-top-color: #aebac5; }
   .tree-caption { color: #1e1e1e; }
   .tree-caption:hover { color: #1e1e1e; background-color: #eaf6ff; }
   .tree-caption:active { color: #1e1e1e; background-color: #cde6f7; }
@@ -203,6 +229,10 @@
     background-image: none;
     color: #1e1e1e;
     background-color: transparent;
+    font-size: 12px;
+    text-align: center;
+    padding-left: 6px; padding-right: 6px;
+    height: 20px;
     outline: none;
   }
   .gubb-menu-bar-header:hover { color: #1e1e1e; background-color: #eaf6ff; background-image: none; }

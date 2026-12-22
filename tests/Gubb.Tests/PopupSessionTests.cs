@@ -296,6 +296,110 @@ public sealed class PopupSessionTests
     }
 
     [Test]
+    public void ShortContextMenuSeparatorsKeepExactFitAndSubmenuScrollGeometry()
+    {
+        static StyleSheet ShortSeparatorStyles(double rowGap = 0, double? separatorHeight = 7)
+        {
+            var rules = new List<StyleRule>
+            {
+                new(".gubb-context-menu-popup .menu-item",
+                    new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                        StyleValue<LayoutLength>.From(LayoutLength.Pixels(19))),
+                    new StyleDeclaration<double>(LayoutProperties.MarginBottom, StyleValue<double>.From(rowGap)))
+            };
+            if (separatorHeight is double height)
+                rules.Add(new(".menu-separator", new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(height)))));
+            return new(rules);
+        }
+
+        StyleSheet exactFitStyles = ShortSeparatorStyles();
+        using (var exactFit = new MenuHarness([
+            new MenuAction("First", true, static () => { }),
+            new MenuAction("", false, null, IsSeparator: true),
+            new MenuAction("Last", true, static () => { })
+        ], menuBar: true, authors: [exactFitStyles], placementBounds: new(0, 0, 500, 55)))
+        {
+            MenuOperationContext opening = exactFit.Context();
+            Assert.That(exactFit.Session.TryOpen(opening), Is.EqualTo(MenuOpenResult.Opened));
+            Assert.That(exactFit.Session.Observe(opening), Is.True);
+            Assert.That(exactFit.Session.Bounds.Height, Is.EqualTo(55));
+
+            using ControlFrame frame = exactFit.Session.Capture()!;
+            CapturedControl separator = frame.DrawOrder.Single(item => item.Origin is UiElement element &&
+                element.HasClass("menu-separator"));
+            Assert.That(separator.Bounds.Height, Is.EqualTo(7));
+
+            TestingMenuSnapshot snapshot = PopupTestingAdapter.CreateMenuSnapshot(exactFit.Session, "Menu",
+                includePaneIdentity: true)!;
+            foreach (TestingMenuRow row in snapshot.Rows.Where(row => row.Kind == "action"))
+            {
+                TestingMenuRowPlacement placement = GetRowPlacement(exactFit.Session, snapshot, row);
+                Assert.That(placement.FullyVisible, Is.True, $"The exact-fit {row.Label} action remains fully visible.");
+            }
+        }
+
+        StyleSheet fallbackStyles = ShortSeparatorStyles(rowGap: 3, separatorHeight: null);
+        using (var fallback = new MenuHarness([
+            new MenuAction("First", true, static () => { }),
+            new MenuAction("", false, null, IsSeparator: true)
+        ], menuBar: true, authors: [fallbackStyles], placementBounds: new(0, 0, 500, 32)))
+        {
+            MenuOperationContext opening = fallback.Context();
+            Assert.That(fallback.Session.TryOpen(opening), Is.EqualTo(MenuOpenResult.Opened));
+            Assert.That(fallback.Session.Observe(opening), Is.True);
+            using ControlFrame frame = fallback.Session.Capture()!;
+            CapturedControl separator = frame.DrawOrder.Single(item => item.Origin is UiElement element &&
+                element.HasClass("menu-separator"));
+            Assert.That(separator.Bounds.Height, Is.EqualTo(22),
+                "A separator without an authored height keeps the original action height and gap.");
+        }
+
+        StyleSheet submenuStyles = ShortSeparatorStyles(separatorHeight: 8);
+        int lastActionInvocations = 0;
+        using var overflowingSubmenu = new MenuHarness([
+            new MenuAction("More", true, null, [
+                new MenuAction("First", true, static () => { }),
+                new MenuAction("", false, null, IsSeparator: true),
+                new MenuAction("Second", true, static () => { }),
+                new MenuAction("", false, null, IsSeparator: true),
+                new MenuAction("Last", true, () => lastActionInvocations++)
+            ]),
+            new MenuAction("After", true, static () => { })
+        ], menuBar: true, authors: [submenuStyles], placementBounds: new(0, 0, 500, 56));
+        MenuOperationContext submenuOpening = overflowingSubmenu.Context();
+        Assert.That(overflowingSubmenu.Session.TryOpen(submenuOpening), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(overflowingSubmenu.Session.Observe(submenuOpening), Is.True);
+        var facts = new OverlayHostFacts(true, true, true, false, false, true, 1);
+        Assert.That(overflowingSubmenu.Session.RouteKey(MenuKeyInput.Right, repeat: false, facts).Route,
+            Is.EqualTo(MenuRoute.SubmenuOpened));
+        Assert.That(overflowingSubmenu.Session.Observe(submenuOpening), Is.True);
+
+        using (ControlFrame frame = overflowingSubmenu.Session.Capture()!)
+        {
+            CapturedControl[] separators = frame.DrawOrder.Where(item => item.Origin is UiElement element &&
+                element.HasClass("menu-separator")).ToArray();
+            Assert.That(separators.Select(item => item.Bounds.Height), Is.EqualTo(new[] { 8d, 8d }));
+        }
+
+        Assert.That(overflowingSubmenu.Session.RouteKey(MenuKeyInput.Down, repeat: false, facts).Route,
+            Is.EqualTo(MenuRoute.Consumed));
+        Assert.That(overflowingSubmenu.Session.RouteKey(MenuKeyInput.Down, repeat: false, facts).Route,
+            Is.EqualTo(MenuRoute.Consumed));
+        Assert.That(overflowingSubmenu.Session.Observe(submenuOpening), Is.True);
+        TestingMenuSnapshot revealed = PopupTestingAdapter.CreateMenuSnapshot(overflowingSubmenu.Session, "Menu",
+            includePaneIdentity: true)!;
+        TestingMenuRow last = revealed.Rows.Single(row => row.Level == 1 && row.Label == "Last");
+        Assert.That(GetRowPlacement(overflowingSubmenu.Session, revealed, last).FullyVisible, Is.True,
+            "Keyboard navigation scrolls the short-separator submenu to the selected action.");
+
+        MenuRouteResult activation = overflowingSubmenu.Session.RouteKey(MenuKeyInput.Enter, repeat: false, facts);
+        Assert.That(activation.Route, Is.EqualTo(MenuRoute.Invoke));
+        activation.Action!();
+        Assert.That(lastActionInvocations, Is.EqualTo(1));
+    }
+
+    [Test]
     public void ContextMenuOrdinaryRowInsetsClampToHalfOfANarrowRow()
     {
         StyleSheet author = new([new StyleRule(".gubb-context-menu-pane",
@@ -444,14 +548,22 @@ public sealed class PopupSessionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void OverflowingContextMenuRowsUseFlatSquareThemeFacesAndSelection(bool windows7)
+    public void OverflowingContextMenuRowsKeepTheirThemeSelectionAndCheckArtwork(bool windows7)
     {
         StyleSheet theme = windows7 ? SuppliedThemes.Windows7 : SuppliedThemes.WindowsXpBlue;
-        MenuAction[] actions = Enumerable.Range(0, 15)
-            .Select(index => new MenuAction($"Action {index}", true, () => { })).ToArray();
+        static MenuAction CreateAction(int index) => new($"Action {index}", index != 3, static () => { },
+            IsChecked: index == 0, IsCheckable: index <= 1);
+        MenuAction[] actions = [
+            .. Enumerable.Range(0, 2).Select(CreateAction),
+            new MenuAction("", false, null, IsSeparator: true),
+            new MenuAction("Open submenu", true, null, [new MenuAction("Nested action", true, static () => { })]),
+            .. Enumerable.Range(2, 23).Select(CreateAction)
+        ];
         using var fixture = new MenuHarness(actions, themes: [theme]);
 
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        fixture.Session.PointerMoved(fixture.Session.Bounds.X + 12, fixture.Session.Bounds.Y + 12);
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
         TestingMenuSnapshot snapshot = PopupTestingAdapter.CreateMenuSnapshot(fixture.Session, "Menu", includePaneIdentity: false)!;
         Assert.That(snapshot.Rows.Count, Is.LessThan(actions.Length), "The menu viewport should clip overflowing rows.");
@@ -463,11 +575,22 @@ public sealed class PopupSessionTests
         Assert.That(rows.Length, Is.GreaterThan(1), "The overflowing menu should draw ordinary and selected rows.");
         Assert.That(rows.Any(item => ((Button)item.Entry.Origin!).HasClass("menu-selected")), Is.True);
         Assert.That(rows.Any(item => !((Button)item.Entry.Origin!).HasClass("menu-selected")), Is.True);
+        CapturedControl[] separators = drawOrder.Where(item => item.Origin is UiElement element &&
+            element.HasClass("menu-separator")).ToArray();
+        Assert.That(separators, Has.Length.EqualTo(1));
 
         RgbColor ordinaryText = windows7 ? new(30, 30, 30) : new(0, 0, 0);
-        RgbaColor ordinaryBackground = new(255, 255, 255, 255);
+        RgbaColor ordinaryBackground = windows7 ? new(240, 240, 240, 255) : new(255, 255, 255, 255);
         RgbColor selectedText = windows7 ? new(30, 30, 30) : new(255, 255, 255);
-        RgbaColor selectedBackground = windows7 ? new(217, 237, 255, 255) : new(49, 106, 197, 255);
+        RgbaColor selectedBackground = windows7 ? new(230, 239, 248, 255) : new(49, 106, 197, 255);
+        CssVerticalGradient? selectedGradient = windows7
+            ? new([new(0, new RgbColor(243, 248, 253)), new(1, new RgbColor(230, 239, 248))])
+            : null;
+        RgbColor disabledText = windows7 ? new(109, 109, 109) : new(128, 128, 128);
+        double expectedRowHeight = windows7 ? 22 : 19;
+        double expectedSelectedRadius = windows7 ? 3 : 0;
+        double? checkedCaptionLeft = null;
+        double? previousBottom = null;
         foreach (var item in rows)
         {
             CapturedControl row = item.Entry;
@@ -479,11 +602,118 @@ public sealed class PopupSessionTests
             Assert.That(background.Decoration, Is.Not.Null, "The row face is captured in the preceding decoration entry.");
             CapturedBoxDecoration decoration = background.Decoration!;
             bool selected = button.HasClass("menu-selected");
-            Assert.That(decoration.BackgroundImage, Is.Null, "Context-menu rows should not use a raised gradient face.");
-            Assert.That(decoration.Radius, Is.Zero, "Context-menu rows should have square corners.");
-            Assert.That(drawing.Foreground, Is.EqualTo(selected ? selectedText : ordinaryText));
-            Assert.That(decoration.Background, Is.EqualTo(selected ? selectedBackground : ordinaryBackground));
+            bool disabled = !button.IsEnabled;
+            Assert.That(button.IsHovered, Is.EqualTo(selected && !disabled),
+                "The selected enabled row keeps its highlight under the pointer.");
+            Assert.That(decoration.BackgroundImage, Is.EqualTo(selected ? selectedGradient : null));
+            Assert.That(decoration.Radius, Is.EqualTo(selected ? expectedSelectedRadius : 0));
+            Assert.That(row.Bounds.Height, Is.EqualTo(expectedRowHeight));
+            Assert.That(drawing.Foreground, Is.EqualTo(disabled ? disabledText : selected ? selectedText : ordinaryText));
+            Assert.That(decoration.Background, Is.EqualTo(disabled || !selected ? ordinaryBackground : selectedBackground));
+            if (button.CheckState == true)
+            {
+                ChoiceArtworkState artwork = drawing.ChoiceArtwork!.Value;
+                Assert.That(drawing.HasMenuArtworkSlot, Is.True);
+                Assert.That(drawing.IconSlotWidth, Is.EqualTo(windows7 ? 24 : 14));
+                Assert.That(drawing.IconSlotHeight, Is.EqualTo(windows7 ? 16 : 14));
+                Assert.That(artwork.HasMarkImage, Is.True, "The checked menu row captures its supplied SVG mark.");
+                Assert.That(artwork.MarkImage!.Value.Foreground, Is.EqualTo(selectedText));
+                var markerContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+                drawing.Draw(markerContext, row.Bounds.Width, row.Bounds.Height);
+                Assert.That(markerContext.Fills.Any(fill => fill.Colour == new RgbColor(255, 255, 255)), Is.False,
+                    "The SVG tick is unboxed rather than painted over a white checkbox face.");
+                Assert.That(markerContext.Images, Has.Count.EqualTo(1), "The check mark is drawn from the supplied checkbox artwork.");
+                checkedCaptionLeft = markerContext.Texts.Single().Bounds.X;
+                Assert.That(markerContext.Images[0].Bounds.Right,
+                    Is.LessThanOrEqualTo(checkedCaptionLeft.Value),
+                    "The check sits in the shared leading slot before its caption.");
+                ReadOnlySpan<byte> pixels = markerContext.Images[0].Source.RgbaPixels;
+                bool hasVisibleCheckInk = false;
+                for (int pixel = 0; pixel < pixels.Length; pixel += 4)
+                {
+                    if (pixels[pixel] != selectedText.R || pixels[pixel + 1] != selectedText.G ||
+                        pixels[pixel + 2] != selectedText.B || pixels[pixel + 3] == 0) continue;
+                    hasVisibleCheckInk = true;
+                    break;
+                }
+                Assert.That(hasVisibleCheckInk, Is.True, "The supplied SVG contains visible current-colour check ink.");
+            }
+            else if (button.CheckState == false)
+            {
+                var uncheckedContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+                drawing.Draw(uncheckedContext, row.Bounds.Width, row.Bounds.Height);
+                Assert.That(uncheckedContext.Images, Is.Empty, "An unchecked checkable row draws no mark.");
+                Assert.That(drawing.HasMenuArtworkSlot, Is.True);
+                Assert.That(uncheckedContext.Texts.Single().Bounds.X,
+                    Is.EqualTo(checkedCaptionLeft),
+                    "Checked and unchecked checkable commands keep their captions aligned.");
+            }
+            if (button.Caption == "Open submenu")
+            {
+                Assert.That(drawing.IsMenuSubmenu, Is.True);
+                Assert.That(drawing.MenuSubmenuArtwork, Is.Not.Null);
+                Assert.That(drawing.MenuSubmenuArtwork!.Value.Foreground, Is.EqualTo(drawing.Foreground));
+                var submenuContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+                drawing.Draw(submenuContext, row.Bounds.Width, row.Bounds.Height);
+                Assert.That(submenuContext.Images, Has.Count.EqualTo(1));
+                Assert.That(submenuContext.Images[0].Bounds.Right, Is.EqualTo(row.Bounds.Width),
+                    "The SVG submenu marker is right-aligned in its row.");
+                Assert.That(submenuContext.Texts.Single().Bounds.Right,
+                    Is.LessThanOrEqualTo(submenuContext.Images[0].Bounds.X),
+                    "The submenu marker has its own trailing slot and does not overlap the caption.");
+            }
+            if (previousBottom.HasValue)
+            {
+                double separatorHeight = button.Caption == "Open submenu" ? windows7 ? 8 : 7 : 0;
+                Assert.That(row.Bounds.Y - previousBottom.Value, Is.EqualTo(separatorHeight),
+                    "Only the themed separator adds space between action rows.");
+            }
+            previousBottom = row.Bounds.Bottom;
         }
+        Assert.That(separators.Single().Bounds.Height, Is.EqualTo(windows7 ? 8 : 7));
+    }
+
+    [Test]
+    public void ContextMenuThemeMetricsAndFacesYieldToApplicationStyles()
+    {
+        StyleSheet theme = SuppliedThemes.Windows7;
+        StyleSheet author = new([
+            new StyleRule(".gubb-context-menu-pane",
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(5)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(5)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(5)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(5))),
+            new StyleRule(".gubb-context-menu-popup .menu-item",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height, StyleValue<LayoutLength>.From(LayoutLength.Pixels(30))),
+                new StyleDeclaration<double>(LayoutProperties.MarginBottom, StyleValue<double>.From(2)),
+                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new(17, 34, 51))),
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                    StyleValue<RgbaColor?>.From(new RgbaColor(68, 85, 102, 255))))
+        ]);
+        using var fixture = new MenuHarness([
+            new MenuAction("One", true, static () => { }),
+            new MenuAction("Two", true, static () => { })
+        ], themes: [theme], authors: [author]);
+
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        Assert.That(fixture.Session.Bounds.Height, Is.EqualTo(76),
+            "Two authored 30px rows and their 2px gaps use the authored 5px pane padding and border.");
+
+        using ControlFrame frame = fixture.Session.Capture()!;
+        CapturedControl[] drawOrder = frame.DrawOrder.ToArray();
+        int rowIndex = Array.FindIndex(drawOrder, item => item.Origin is Button button && button.Caption == "One");
+        Assert.That(rowIndex, Is.GreaterThan(0));
+        CapturedControl row = drawOrder[rowIndex];
+        ButtonDrawing drawing = (ButtonDrawing)row.Drawing!;
+        CapturedControl background = drawOrder[rowIndex - 1];
+        Assert.That(row.Bounds.Height, Is.EqualTo(30));
+        Assert.That(drawing.Foreground, Is.EqualTo(new RgbColor(17, 34, 51)));
+        Assert.That(background.Decoration!.Background, Is.EqualTo(new RgbaColor(68, 85, 102, 255)));
+
+        Assert.That(theme.Rules.Any(rule => rule.SelectorText.Contains(".gubb-dropdown-pane") &&
+            rule.Declarations.OfType<StyleDeclaration<double>>().Any(declaration => declaration.Property == LayoutProperties.PaddingTop)),
+            Is.False, "The new context-menu padding rule does not restyle the dropdown pane.");
     }
 
     [Test]

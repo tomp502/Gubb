@@ -2848,7 +2848,13 @@ internal sealed class ControlCoordinator : IDisposable
                     drawOrder.Add(new CapturedControl(CapturePreparedInlineContent(inline),
                         box.BorderBox, contentBounds, null, false, clip));
             }
-            if (isVisible && element.CanDrawFocusOutline &&
+            Button? joinedTabClose = null;
+            if (isVisible && element is Button title &&
+                TabView.TryGetOwnedHeaderIndex(title, out TabView titleOwner, out _) &&
+                titleOwner.TryGetJoinedTitleFocusOutline(title, out _, out Button? visibleClose, out _, out _))
+                joinedTabClose = visibleClose;
+
+            if (isVisible && joinedTabClose is null && element.CanDrawFocusOutline &&
                 element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> insetOutlineStyle) &&
                 element.ResolveFocusOutline(insetOutlineStyle.Value, insetOutlineStyle.Source) is { Width: > 0 } insetOutline &&
                 GetEffective(element, StyleProperties.OutlineOffset) < 0)
@@ -2858,6 +2864,22 @@ internal sealed class ControlCoordinator : IDisposable
                 if (radius > 0) CaptureRoundedOutline(insetOutline, offset, radius, box.BorderBox, entry.AncestorClip);
                 else CaptureOutline(insetOutline, offset, box.BorderBox, entry.AncestorClip,
                     element.CaptureFocusOutlineFarEdge());
+            }
+
+            if (isVisible && element is Button closeButton &&
+                TabView.TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out _) &&
+                closeOwner.TryGetJoinedTitleFocusOutline(closeButton, out Button? focusedTitle, out _,
+                    out OutlineStyle? joinedOutline, out double joinedOffset) && focusedTitle is not null &&
+                joinedOutline is { } resolvedJoinedOutline &&
+                layoutSnapshot.TryGetDisplayBounds(focusedTitle, out LayoutBox titleBox))
+            {
+                double left = Math.Min(titleBox.BorderBox.X, box.BorderBox.X);
+                double top = Math.Min(titleBox.BorderBox.Y, box.BorderBox.Y);
+                double right = Math.Max(titleBox.BorderBox.Right, box.BorderBox.Right);
+                double bottom = Math.Max(titleBox.BorderBox.Bottom, box.BorderBox.Bottom);
+                var joinedBounds = new LogicalBounds(left, top, right - left, bottom - top);
+                CaptureOutline(resolvedJoinedOutline, joinedOffset, joinedBounds, entry.AncestorClip,
+                    focusedTitle.CaptureFocusOutlineFarEdge());
             }
 
         void AppendExtensionDrawing(CustomContentDrawingCapture extension, UiElement element, LayoutBox box,
@@ -6988,11 +7010,13 @@ internal sealed class ControlCoordinator : IDisposable
         if (kind == UiChangeKind.LabelContent && IsSettledHiddenPlainLabelTextReplacement(origin))
             kind = UiChangeKind.Paint;
 
+        bool interactionClassChange = kind == (UiChangeKind.State | UiChangeKind.Style);
         if (_pendingStyleStateElements is { } pendingStateElements && _stateMutation &&
             kind == UiChangeKind.State && origin is UiElement stateElement)
             pendingStateElements.Add(stateElement);
         else if (kind != UiChangeKind.Paint)
             _pendingStyleStateElements = null;
+        if (interactionClassChange) kind = UiChangeKind.State;
         if ((kind & (UiChangeKind.Structure | UiChangeKind.Unknown)) != 0) _rootMembershipIndex = null;
         bool rootAllowsPendingReuse = _activeLayoutPreparationOwner is null &&
             origin is ScrollViewport && kind == UiChangeKind.Layout &&

@@ -1791,8 +1791,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(window.CreationOptions.Frame, Is.EqualTo(frameMode));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
-            RgbaColor windows7Selected = new(217, 237, 255, 255);
-            AssertContextMenuDrawing(window, bounds, new RgbColor(30, 30, 30), windows7Selected, author: false);
+            RgbaColor windows7Selected = new(230, 239, 248, 255);
+            CssVerticalGradient windows7SelectedGradient = new([
+                new(0, new RgbColor(243, 248, 253)),
+                new(1, new RgbColor(230, 239, 248))
+            ]);
+            AssertContextMenuDrawing(window, bounds, new RgbColor(30, 30, 30), windows7Selected,
+                windows7SelectedGradient, selectedRadius: 3, author: false);
 
             var authorInk = new RgbColor(38, 71, 94);
             var authorSheet = new StyleSheet([
@@ -1802,18 +1807,20 @@ public sealed class ShippingBillingBindingAcceptanceTests
             window.Content.Root.SetStyleSheets([authorSheet]);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
-            AssertContextMenuDrawing(window, bounds, authorInk, windows7Selected, author: true);
+            AssertContextMenuDrawing(window, bounds, authorInk, windows7Selected,
+                windows7SelectedGradient, selectedRadius: 3, author: true);
 
             window.Content.Root.SetStyleSheets([]);
             window.Content.Root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
-            AssertContextMenuDrawing(window, bounds, new RgbColor(255, 255, 255), new RgbaColor(49, 106, 197, 255), author: false);
+            AssertContextMenuDrawing(window, bounds, new RgbColor(255, 255, 255), new RgbaColor(49, 106, 197, 255),
+                selectedGradient: null, selectedRadius: 0, author: false);
         });
     }
 
     private static void AssertContextMenuDrawing(UiWindow window, LayoutBox anchorBounds, RgbColor foreground,
-        RgbaColor selectedBackground, bool author)
+        RgbaColor selectedBackground, CssVerticalGradient? selectedGradient, double selectedRadius, bool author)
     {
         double openingX = anchorBounds.BorderBox.X + 4;
         double openingY = anchorBounds.BorderBox.Y + 4;
@@ -1829,7 +1836,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Control[] buttons = (Control[])Field(session, "_buttons");
         Assert.That(buttons, Has.Length.EqualTo(1));
         Assert.That(buttons.Single(), Is.InstanceOf<Button>());
-        AssertSelectedMenuRow((Button)buttons.Single(), foreground, selectedBackground, author);
+        AssertSelectedMenuRow((Button)buttons.Single(), foreground, selectedBackground, selectedGradient,
+            selectedRadius, isSubmenu: true, author: author);
 
         Assert.That(window.RouteMenuKey(MenuKeyInput.Right, repeat: false), Is.True,
             "The selected submenu row opens through the ordinary menu-key route.");
@@ -1839,7 +1847,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Control[] childButtons = (Control[])Field(session, "_childButtons");
         Assert.That(childButtons, Has.Length.EqualTo(1));
         Assert.That(childButtons.Single(), Is.InstanceOf<Button>());
-        AssertSelectedMenuRow((Button)childButtons.Single(), foreground, selectedBackground, author);
+        AssertSelectedMenuRow((Button)childButtons.Single(), foreground, selectedBackground, selectedGradient,
+            selectedRadius, isSubmenu: false, author: author);
 
         Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True,
             "Escape first closes the open child menu.");
@@ -1848,7 +1857,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
             "Escape then dismisses the root menu normally.");
     }
 
-    private static void AssertSelectedMenuRow(Button row, RgbColor foreground, RgbaColor selectedBackground, bool author)
+    private static void AssertSelectedMenuRow(Button row, RgbColor foreground, RgbaColor selectedBackground,
+        CssVerticalGradient? selectedGradient, double selectedRadius, bool isSubmenu, bool author)
     {
         Assert.That(row.HasClass("menu-item"), Is.True);
         Assert.That(row.HasClass("menu-selected"), Is.True,
@@ -1865,9 +1875,24 @@ public sealed class ShippingBillingBindingAcceptanceTests
         ButtonDrawing drawing = (ButtonDrawing)row.CaptureDrawing();
         Assert.That(drawing.Foreground, Is.EqualTo(foreground));
         Assert.That(drawing.BackgroundColor, Is.EqualTo(selectedBackground));
+        Assert.That(drawing.IsMenuSubmenu, Is.EqualTo(isSubmenu));
+        Assert.That(drawing.Caption, Is.EqualTo(isSubmenu ? "More" : "Run"));
+
+        if (isSubmenu)
+        {
+            Assert.That(drawing.MenuSubmenuArtwork, Is.Not.Null);
+            Assert.That(drawing.MenuSubmenuArtwork!.Value.Foreground, Is.EqualTo(foreground));
+            Assert.That(drawing.MenuSubmenuArtwork.Value.TintWithCurrentColor, Is.True);
+            Assert.That(drawing.ButtonArtworkExtent, Is.Null,
+                "The submenu marker uses the menu row's trailing slot rather than the button's leading icon slot.");
+        }
+        else
+        {
+            Assert.That(drawing.MenuSubmenuArtwork, Is.Null);
+        }
         CapturedBoxDecoration decoration = DrawingStyleCapture.CaptureBoxDecoration(row)!;
-        Assert.That(decoration.BackgroundImage, Is.Null,
-            "The selected row uses the theme's solid selection face instead of its idle gradient.");
+        Assert.That(decoration.BackgroundImage, Is.EqualTo(selectedGradient));
+        Assert.That(decoration.Radius, Is.EqualTo(selectedRadius));
         Assert.That(decoration.Background, Is.EqualTo(selectedBackground));
     }
 

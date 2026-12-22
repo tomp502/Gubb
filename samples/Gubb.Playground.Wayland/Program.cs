@@ -1216,7 +1216,8 @@ if (args.Contains("--context-menu-form", StringComparer.Ordinal))
         Console.Error.WriteLine("Use --context-menu-form [--short-initial [--theme xp-blue|windows7]].");
         return 2;
     }
-    var sample = new ContextMenuFormSample(includeMenuBar: true, shortInitial: shortInitial);
+    var sample = new ContextMenuFormSample(includeMenuBar: true, shortInitial: shortInitial,
+        compactMenuHeaders: themeXpBlue || themeWindows7);
     Console.WriteLine("Content-only menus: use File or right-click the Actions button. Click Actions to cycle available actions; use Up/Down, Enter and Escape in a menu.");
     WaylandHostedProgram.RunManual("Gubb Context Menu — Wayland", sample.Root, sample.Layout,
         height: shortInitial ? 400 : 500, frame: UiFrameMode.GubbDrawn,

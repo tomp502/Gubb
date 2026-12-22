@@ -281,17 +281,37 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
     ChoiceArtworkState? ChoiceArtwork = null, double IconSlotWidth = 20, double IconSlotHeight = 16,
     ButtonLeadingArtwork? LeadingArtwork = null,
     CapturedIcon? ButtonArtworkImage = null, bool UsesButtonArtwork = false,
-    (double Width, double Height)? ButtonArtworkExtent = null) : ControlDrawing
+    (double Width, double Height)? ButtonArtworkExtent = null,
+    bool HasMenuArtworkSlot = false, bool IsMenuSubmenu = false,
+    CapturedIcon? MenuSubmenuArtwork = null, double? MenuDividerPosition = null) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         if (BackgroundColor is { } background) context.FillRectangle(new LogicalBounds(0, 0, width, height), background);
         LogicalBounds contentBounds = new(0, 0, width, height);
-        LogicalBounds markerBounds = CheckState.HasValue
-            ? CheckMarkerGeometry.Bounds(contentBounds)
-            : default;
-        double offset = CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(width) : 0;
-        if (CheckState is { } checkedValue)
+        LogicalBounds markerBounds = HasMenuArtworkSlot
+            ? CheckMarkerGeometry.Bounds(new LogicalBounds(0, 0,
+                MenuDividerPosition ?? IconSlotWidth, height))
+            : CheckState.HasValue ? CheckMarkerGeometry.Bounds(contentBounds) : default;
+        if (HasMenuArtworkSlot && ChoiceArtwork is { FarEdge: { } gutterColour } &&
+            MenuDividerPosition is { } dividerPosition && dividerPosition > 0 && dividerPosition < width)
+            context.FillRectangle(new LogicalBounds(dividerPosition, 0, 1, height), gutterColour);
+        double offset = HasMenuArtworkSlot ? IconSlotWidth : CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(width) : 0;
+        if (HasMenuArtworkSlot)
+        {
+            if (CheckState == true && ChoiceArtwork is { HasMarkImage: true, MarkImage: { } menuCheck } &&
+                context.SupportsRasterImages)
+            {
+                double extent = Math.Min(IconSlotHeight, Math.Min(markerBounds.Width, markerBounds.Height));
+                if (extent > 0)
+                {
+                    double x = markerBounds.X + (markerBounds.Width - extent) / 2;
+                    double y = markerBounds.Y + (markerBounds.Height - extent) / 2;
+                    context.DrawImage(menuCheck, LabelDrawingGeometry.FitIcon(menuCheck, x, y, extent));
+                }
+            }
+        }
+        else if (CheckState is { } checkedValue)
         {
             var marker = new CheckBoxDrawing(checkedValue, false, false, Foreground,
                 new RgbColor(80, 160, 220), null, ChoiceArtwork);
@@ -332,8 +352,24 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
                 TextAlignment.Left, verticalCenter: true);
             return;
         }
-        DrawCaption(context, new LogicalBounds(offset + rowTextOffset, 0,
-            Math.Max(0, width - offset - rowTextOffset), height), Alignment, verticalCenter: LeadingArtwork is null);
+        double menuTextGap = HasMenuArtworkSlot ? MenuDividerPosition.HasValue ? 6 : 3 : 0;
+        double trailingArtworkWidth = IsMenuSubmenu ? 16 : 0;
+        double captionLeft = offset + rowTextOffset + menuTextGap;
+        LogicalBounds captionBounds = new(captionLeft, 0,
+            Math.Max(0, width - captionLeft - trailingArtworkWidth), height);
+        DrawCaption(context, captionBounds, Alignment, verticalCenter: LeadingArtwork is null);
+        if (IsMenuSubmenu)
+        {
+            double extent = Math.Min(16, Math.Max(0, height));
+            double x = Math.Max(0, width - extent);
+            double y = (height - extent) / 2;
+            if (MenuSubmenuArtwork is { } submenuArtwork && context.SupportsRasterImages)
+                context.DrawImage(submenuArtwork, LabelDrawingGeometry.FitIcon(submenuArtwork, x, y, extent));
+            else
+                context.DrawText("›", FontFamily, FontSize, Foreground,
+                    new LogicalBounds(x, y, extent, extent), alignment: TextAlignment.Center,
+                    fontWeight: Weight, verticalCenter: true);
+        }
     }
 
     private void DrawCaption(IControlDrawingContext context, LogicalBounds bounds, TextAlignment alignment,

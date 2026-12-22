@@ -169,7 +169,7 @@ internal static class DrawingStyleCapture
         IsAuthored(element, LayoutProperties.BorderTopColor) || IsAuthored(element, LayoutProperties.BorderBottomColor);
 
     internal static ChoiceArtworkState? CaptureChoiceArtwork(UiElement element, bool explicitChoiceGeometry,
-        bool radioMarkUsesFaceSlot = false)
+        bool radioMarkUsesFaceSlot = false, bool markImageUsesForeground = false)
     {
         RgbColor? face = element.TryGetEffectiveStyle(StyleProperties.ChoiceFaceColor, out EffectiveStyle<RgbColor?> faceStyle)
             ? faceStyle.Value : null;
@@ -195,7 +195,7 @@ internal static class DrawingStyleCapture
             (radioMarkUsesFaceSlot ? face.HasValue : face.HasValue || mark.HasValue || menuMark.HasValue);
         if (hasMarkImage && markImageStyle.Value is { } sourceImage)
         {
-            RgbColor tint = explicitForeground ? GetEffective(element, StyleProperties.Color) :
+            RgbColor tint = explicitForeground || markImageUsesForeground ? GetEffective(element, StyleProperties.Color) :
                 markUsesFaceSlot && radioMarkUsesFaceSlot ? mark ?? edge ?? GetEffective(element, StyleProperties.Color) :
                 markUsesFaceSlot ? menuMark ?? mark ?? GetEffective(element, StyleProperties.Color) : GetEffective(element, StyleProperties.Color);
             markImage = sourceImage.Capture(tint, markImageStyle.Source.Origin == StyleOrigin.Framework);
