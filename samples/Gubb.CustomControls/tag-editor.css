@@ -1,0 +1,60 @@
+.tag-editor {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 0;
+  flex-shrink: 0;
+  gap: 8px;
+  min-width: 0px;
+}
+
+.tag-editor-entry {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  flex-basis: 32px;
+  flex-grow: 0;
+  flex-shrink: 0;
+  min-width: 0px;
+}
+
+.tag-editor-entry input {
+  flex-grow: 1;
+  min-width: 0px;
+}
+
+.tag-editor-tags {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0px;
+}
+
+.tag-editor-tag {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  width: 180px;
+  min-width: 180px;
+  flex-basis: 180px;
+  flex-grow: 0;
+  flex-shrink: 0;
+}
+
+.tag-editor-tag label {
+  flex-grow: 1;
+  min-width: 0px;
+}
+
+.tag-editor-tag button {
+  width: 62px;
+  min-width: 62px;
+  flex-basis: 62px;
+  flex-grow: 0;
+  flex-shrink: 0;
+}

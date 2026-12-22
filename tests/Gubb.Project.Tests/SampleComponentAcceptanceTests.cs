@@ -16,6 +16,24 @@ public sealed class SampleComponentAcceptanceTests
     private const BindingFlags InstanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     [Test]
+    public void Component_layout_html_form_keeps_populated_controls_inside_the_responsive_grid()
+    {
+        Assembly assembly = Assembly.Load("Gubb.SearchField.Consumer");
+        Type formType = assembly.GetType("Gubb.SearchField.Consumer.ComponentLayoutForm", throwOnError: true)!;
+        var form = (UiForm)Activator.CreateInstance(formType, InstanceMembers, binder: null, args: [], culture: null)!;
+        AssertPopulatedComponentForm(form);
+    }
+
+    [Test]
+    public void Component_layout_csharp_form_uses_the_same_styles_and_live_controls()
+    {
+        Assembly assembly = Assembly.Load("Gubb.SearchField.Consumer");
+        Type formType = assembly.GetType("Gubb.SearchField.Consumer.ComponentLayoutCSharpForm", throwOnError: true)!;
+        var form = (UiForm)Activator.CreateInstance(formType, InstanceMembers, binder: null, args: [], culture: null)!;
+        AssertPopulatedComponentForm(form);
+    }
+
+    [Test]
     public void SearchField_consumer_hosts_two_independent_components_and_indicator_through_close()
     {
         Assembly assembly = Assembly.Load("Gubb.SearchField.Consumer");
@@ -279,6 +297,168 @@ public sealed class SampleComponentAcceptanceTests
     private static void DispatchCustomActivation(UiElement component)
     {
         ((CustomControl)component).DispatchActivated();
+    }
+
+    private static void AssertPopulatedComponentForm(UiForm form)
+    {
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiRoot root = window.Content.Root;
+            UiElement header = Find("header");
+            UiElement heading = Find("heading");
+            UiElement headerNote = Find("header-note");
+            UiElement grid = Find("sample-grid");
+            UiElement left = Find("settings");
+            UiElement right = Find("details");
+            UiElement indicator = Find("indicator");
+            UiElement tagEditor = Find("tag-editor");
+            UiElement status = Find("status");
+            ComboBox combo = Find("team") as ComboBox ?? throw new AssertionException("The team control is not an editable ComboBox.");
+
+            AssertBounds(header);
+            AssertBounds(heading);
+            AssertBounds(headerNote);
+            AssertBounds(grid);
+            AssertBounds(left);
+            AssertBounds(right);
+            AssertBounds(indicator);
+            AssertBounds(tagEditor);
+            Assert.That(root.TryGetLayoutBounds(header, out LayoutBox wideHeader), Is.True);
+            Assert.That(root.TryGetLayoutBounds(grid, out LayoutBox gridBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(heading, out LayoutBox headingBox), Is.True);
+            Assert.That(gridBox.BorderBox.Y, Is.GreaterThanOrEqualTo(headingBox.BorderBox.Bottom));
+            Assert.That(root.TryGetLayoutBounds(left, out LayoutBox wideLeft), Is.True);
+            Assert.That(root.TryGetLayoutBounds(right, out LayoutBox wideRight), Is.True);
+            Assert.That(wideLeft.BorderBox.Width, Is.EqualTo(190).Within(1));
+            Assert.That(wideRight.BorderBox.X, Is.GreaterThan(wideLeft.BorderBox.X));
+            Assert.That(wideRight.BorderBox.Y, Is.EqualTo(wideLeft.BorderBox.Y).Within(1));
+            Assert.That(root.TryGetLayoutBounds(heading, out LayoutBox wideHeading), Is.True);
+            Assert.That(root.TryGetLayoutBounds(headerNote, out LayoutBox wideHeaderNote), Is.True);
+            Assert.That(wideHeaderNote.BorderBox.X, Is.GreaterThan(wideHeading.BorderBox.X));
+            Assert.That(wideHeaderNote.BorderBox.Y, Is.LessThan(wideHeading.BorderBox.Bottom));
+            Assert.That(wideHeaderNote.BorderBox.Bottom, Is.GreaterThan(wideHeading.BorderBox.Y));
+            Assert.That(combo.Text, Is.EqualTo("Design"));
+            Assert.That(combo.SelectedIndex, Is.EqualTo(-1), "The editable draft does not imply a selected suggestion.");
+            Assert.That(UiNode.EnumerateAllElements(combo).OfType<TextBox>(), Is.Not.Empty);
+            Assert.That(UiNode.EnumerateAllElements(combo).OfType<Button>(), Is.Not.Empty);
+
+            PropertyInfo isOn = indicator.GetType().GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
+            object model = form.GetType().BaseType!.GetProperty("Model", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(form)!;
+            PropertyInfo modelIsOn = model.GetType().GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
+            Assert.That((bool)isOn.GetValue(indicator)!, Is.True);
+            modelIsOn.SetValue(model, false);
+            Assert.That((bool)isOn.GetValue(indicator)!, Is.False);
+            isOn.SetValue(indicator, true);
+            Assert.That((bool)modelIsOn.GetValue(model)!, Is.True);
+
+            TextBox entry = UiNode.EnumerateAllElements(tagEditor).OfType<TextBox>().Single();
+            Button add = UiNode.EnumerateAllElements(tagEditor).OfType<Button>()
+                .Single(button => button.Id == "add-tag");
+            PropertyInfo tagsProperty = tagEditor.GetType().GetProperty("Tags", BindingFlags.Instance | BindingFlags.Public)!;
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.EqualTo(["Avery", "Morgan", "Riley"]));
+
+            combo.SelectedIndex = 1;
+            object native = GetTestNativeWindow(window);
+            Type nativeType = native.GetType();
+            nativeType.GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public)!.Invoke(native, [620d, 500d]);
+            window.OnGeometryChanged();
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            Assert.That(root.TryGetLayoutBounds(header, out LayoutBox narrowHeader), Is.True);
+            Assert.That(root.TryGetLayoutBounds(heading, out LayoutBox narrowHeading), Is.True);
+            Assert.That(root.TryGetLayoutBounds(headerNote, out LayoutBox narrowHeaderNote), Is.True);
+            Assert.That(root.TryGetLayoutBounds(grid, out LayoutBox narrowGrid), Is.True);
+            Assert.That(root.TryGetLayoutBounds(left, out LayoutBox narrowLeft), Is.True);
+            Assert.That(root.TryGetLayoutBounds(right, out LayoutBox narrowRight), Is.True);
+            Assert.That(narrowHeader.BorderBox.Height, Is.GreaterThan(wideHeader.BorderBox.Height));
+            Assert.That(narrowHeaderNote.BorderBox.Y, Is.GreaterThan(narrowHeading.BorderBox.Y));
+            Assert.That(narrowGrid.BorderBox.Y, Is.GreaterThanOrEqualTo(narrowHeading.BorderBox.Bottom));
+            Assert.That(narrowRight.BorderBox.X, Is.EqualTo(narrowLeft.BorderBox.X).Within(1));
+            Assert.That(narrowRight.BorderBox.Y, Is.GreaterThan(narrowLeft.BorderBox.Y));
+            Assert.That(combo.Text, Is.EqualTo("Delivery"));
+            Assert.That(combo.SelectedIndex, Is.EqualTo(1));
+
+            entry.Text = "Casey";
+            add.DispatchClick();
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+                Is.EqualTo(["Avery", "Morgan", "Riley", "Casey"]));
+            UiElement[] groups = UiNode.EnumerateAllElements(tagEditor)
+                .Where(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal)).ToArray();
+            Assert.That(groups, Has.Length.EqualTo(4));
+            foreach (UiElement group in groups)
+            {
+                AssertBounds(group);
+                Button remove = UiNode.EnumerateAllElements(group).OfType<Button>().Single();
+                AssertBounds(remove);
+                Assert.That(root.TryGetLayoutBounds(group, out LayoutBox groupBox), Is.True);
+                Assert.That(root.TryGetLayoutBounds(remove, out LayoutBox removeBox), Is.True);
+                Assert.That(removeBox.BorderBox.Y, Is.EqualTo(groupBox.BorderBox.Y).Within(1));
+                Assert.That(removeBox.BorderBox.Right, Is.LessThanOrEqualTo(groupBox.BorderBox.Right + 0.01));
+            }
+            Assert.That(root.TryGetLayoutBounds(groups[0], out LayoutBox firstGroup), Is.True);
+            Assert.That(root.TryGetLayoutBounds(groups[^1], out LayoutBox lastGroup), Is.True);
+            Assert.That(lastGroup.BorderBox.Y, Is.GreaterThan(firstGroup.BorderBox.Y),
+                "The fourth fixed-width tag group wraps as a unit in the narrow column.");
+            Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithTags), Is.True);
+            UiNode.EnumerateAllElements(groups[^1]).OfType<Button>().Single().DispatchClick();
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.EqualTo(["Avery", "Morgan", "Riley"]));
+
+            while (((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!).Count != 0)
+            {
+                UiElement firstGroup = UiNode.EnumerateAllElements(tagEditor)
+                    .Single(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal));
+                UiNode.EnumerateAllElements(firstGroup).OfType<Button>().Single().DispatchClick();
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            }
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.Empty);
+            AssertBounds(entry);
+            Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithoutTags), Is.True);
+            Assert.That(statusWithoutTags.BorderBox.Y, Is.LessThan(statusWithTags.BorderBox.Y));
+
+            entry.Text = "Taylor";
+            add.DispatchClick();
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.EqualTo(["Taylor"]));
+            Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithOneTag), Is.True);
+            Assert.That(statusWithOneTag.BorderBox.Y, Is.GreaterThan(statusWithoutTags.BorderBox.Y));
+
+            combo.Text = "Design draft";
+            nativeType.GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public)!.Invoke(native, [840d, 560d]);
+            window.OnGeometryChanged();
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(root.TryGetLayoutBounds(left, out LayoutBox restoredLeft), Is.True);
+            Assert.That(root.TryGetLayoutBounds(right, out LayoutBox restoredRight), Is.True);
+            Assert.That(restoredRight.BorderBox.X, Is.GreaterThan(restoredLeft.BorderBox.X));
+            Assert.That(restoredRight.BorderBox.Y, Is.EqualTo(restoredLeft.BorderBox.Y).Within(1));
+            Assert.That(combo.Text, Is.EqualTo("Design draft"));
+            Assert.That(combo.SelectedIndex, Is.EqualTo(-1));
+
+            window.RequestClose();
+            Assert.That(tagEditor.IsDisposed, Is.True);
+            Assert.That(indicator.IsDisposed, Is.True);
+            Assert.That(combo.IsDisposed, Is.True);
+
+            UiElement Find(string id) => UiNode.EnumerateAllElements(root).Single(element => element.Id == id);
+            void AssertBounds(UiElement element)
+            {
+                Assert.That(root.TryGetLayoutBounds(element, out LayoutBox bounds), Is.True, $"{element.Id} must have first layout.");
+                Assert.That(bounds.BorderBox.Width, Is.GreaterThan(0));
+                Assert.That(bounds.BorderBox.Height, Is.GreaterThan(0));
+            }
+        });
+    }
+
+    private static object GetTestNativeWindow(UiWindow window)
+    {
+        Type nativeType = typeof(ShippingBillingBindingAcceptanceTests).GetNestedType("TestNativeWindow", BindingFlags.NonPublic)
+            ?? throw new AssertionException("The existing hosted form fixture has no test native window.");
+        MethodInfo getNative = typeof(UiWindow).GetMethod("GetOpenNativeWindow", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .MakeGenericMethod(nativeType);
+        return getNative.Invoke(window, null)!;
     }
 
     private sealed class SupersededButton : Button

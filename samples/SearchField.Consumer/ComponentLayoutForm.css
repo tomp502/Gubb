@@ -1,0 +1,54 @@
+#app {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+  padding: 16px;
+  flex-grow: 0;
+  flex-shrink: 0;
+}
+
+#header {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+#heading {
+  font-size: 22px;
+  font-weight: 600;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 220px;
+}
+
+#header-note {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 380px;
+}
+
+#sample-grid {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0px;
+}
+
+.component-column {
+  display: block;
+  min-width: 0px;
+}
+
+#team {
+  width: 100%;
+  min-width: 0px;
+}
+
+@media (max-width: 650px) {
+  #sample-grid { grid-template-columns: minmax(0, 1fr); }
+}
