@@ -265,6 +265,15 @@ protected override void BuildContentDrawing(CustomControlPaintInput input,
 <p>Compare the <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.cs">SearchField class</a>, the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/IndicatorButton.cs">IndicatorButton asset loader</a> and their <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">consumer form</a>. Toggling the indicator changes only its paint. If the measured content size changes, call <code>InvalidateMeasure()</code> so layout can allocate space again.</p>
 <figure><img src="assets/14-searchfield-lit.png" alt="the SearchField component app showing two independent queries and the lit indicator"><figcaption>the SearchField component app showing two independent queries and the lit indicator</figcaption></figure>
 
+<h2>Place a populated library control</h2>
+<p><a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.html">ComponentLayoutForm.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.cs">its C# form</a> use the same <code>ComponentLayoutForm.css</code>. The form lays out a wrapping header above a two-column grid; the first track is 190px, the second fills the remaining width, and the columns stack at 650px. A Label and measured IndicatorButton sit directly in a plain block without an app display or size rule. The library-owned TagEditor keeps its entry controls and each tag's Remove button together, while its tag list wraps the 180px groups. The consumer addresses the component root and does not select its private children:</p>
+<pre><code class="language-html">&lt;example-indicator-button id="indicator" data-gubb-bind-is-on="IsOn"&gt;&lt;/example-indicator-button&gt;
+&lt;example-tag-editor id="tag-editor"&gt;&lt;/example-tag-editor&gt;</code></pre>
+<p>Run either source form from the repository root:</p>
+<pre><code class="language-powershell">dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64 -- --component-layout
+dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64 -- --component-layout-csharp</code></pre>
+<p>The compiled HTML form uses the generated two-way binding helper. The C# form loads the same compiled stylesheet and calls <code>UiBinding.BindTwoWay</code> with the IndicatorButton's public descriptor. Both forms use Gubb's layout; the application does not calculate positions. These source-checkout commands are not a package-only consumer test.</p>
+
 <p>See <a href="build-and-distribute.html">Build and distribute</a>, <a href="designer.html">Designer</a> and <a href="recipes.html">Recipes</a> for consumer project structure and packaging.</p>
 
 <h2>Build the sample against matched packages</h2>

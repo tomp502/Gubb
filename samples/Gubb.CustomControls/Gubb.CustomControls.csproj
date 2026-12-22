@@ -27,10 +27,12 @@
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0-windows' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(TargetFramework)' == 'net10.0' and '$(GubbPackageVersion)' != ''" />
-    <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="IndicatorButton.html" OutputFile="IndicatorButton.gubb" ResourceName="Gubb.CustomControls.IndicatorButton.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="TagEditor.html" OutputFile="TagEditor.gubb" ResourceName="Gubb.CustomControls.TagEditor.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbStarterForm Include="IndicatorButton.html" OutputFile="IndicatorButton.gubb" ResourceName="Gubb.CustomControls.IndicatorButton.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="TagEditor.html" OutputFile="TagEditor.gubb" ResourceName="Gubb.CustomControls.TagEditor.gubb" Condition="'$(GubbPackageVersion)' == ''" />
   </ItemGroup>
-  <Import Project="Gubb.CustomControls.Build.targets" Condition="'$(GubbPackageVersion)' == ''" />
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
 
   <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore;PrepareForBuild"
           Condition="('$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbPackageVersion)' == ''">

@@ -398,9 +398,9 @@ public sealed class SampleComponentAcceptanceTests
                 Assert.That(removeBox.BorderBox.Y, Is.EqualTo(groupBox.BorderBox.Y).Within(1));
                 Assert.That(removeBox.BorderBox.Right, Is.LessThanOrEqualTo(groupBox.BorderBox.Right + 0.01));
             }
-            Assert.That(root.TryGetLayoutBounds(groups[0], out LayoutBox firstGroup), Is.True);
+            Assert.That(root.TryGetLayoutBounds(groups[0], out LayoutBox firstGroupBounds), Is.True);
             Assert.That(root.TryGetLayoutBounds(groups[^1], out LayoutBox lastGroup), Is.True);
-            Assert.That(lastGroup.BorderBox.Y, Is.GreaterThan(firstGroup.BorderBox.Y),
+            Assert.That(lastGroup.BorderBox.Y, Is.GreaterThan(firstGroupBounds.BorderBox.Y),
                 "The fourth fixed-width tag group wraps as a unit in the narrow column.");
             Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithTags), Is.True);
             UiNode.EnumerateAllElements(groups[^1]).OfType<Button>().Single().DispatchClick();
@@ -410,7 +410,7 @@ public sealed class SampleComponentAcceptanceTests
             while (((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!).Count != 0)
             {
                 UiElement firstGroup = UiNode.EnumerateAllElements(tagEditor)
-                    .Single(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal));
+                    .First(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal));
                 UiNode.EnumerateAllElements(firstGroup).OfType<Button>().Single().DispatchClick();
                 Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             }

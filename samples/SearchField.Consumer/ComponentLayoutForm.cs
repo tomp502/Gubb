@@ -60,7 +60,7 @@ internal abstract class ComponentLayoutFormBase : UiForm
     {
         var root = new UiInstance { Tag = "div", Id = "app" };
         root.AddClass("component-layout");
-        var header = new UiInstance { Tag = "div", Id = "header" };
+        var header = new UiElement { Tag = "div", Id = "header" };
         header.AddClass("component-header");
         header.AddChild(new Label
         {
@@ -73,7 +73,7 @@ internal abstract class ComponentLayoutFormBase : UiForm
             Text = "This form keeps a long description and its controls readable while the window changes size, even when the available width is too small for the header and the rest of the form to remain on one line."
         });
 
-        var grid = new UiInstance { Tag = "div", Id = "sample-grid" };
+        var grid = new UiElement { Tag = "div", Id = "sample-grid" };
         grid.AddClass("component-grid");
         var settings = MakeColumn("settings");
         settings.AddChild(new Label { Id = "indicator-label", Text = "Indicator preference" });
@@ -99,9 +99,9 @@ internal abstract class ComponentLayoutFormBase : UiForm
         return root;
     }
 
-    private static UiInstance MakeColumn(string id)
+    private static UiElement MakeColumn(string id)
     {
-        var column = new UiInstance { Tag = "section", Id = id };
+        var column = new UiElement { Tag = "section", Id = id };
         column.AddClass("component-column");
         return column;
     }

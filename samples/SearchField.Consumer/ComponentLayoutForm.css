@@ -20,7 +20,7 @@
 
 #heading {
   font-size: 22px;
-  font-weight: 600;
+  font-weight: bold;
   flex-grow: 1;
   flex-shrink: 1;
   flex-basis: 220px;

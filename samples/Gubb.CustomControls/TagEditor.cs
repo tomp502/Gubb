@@ -85,7 +85,6 @@ public sealed class TagEditor : UiElement
 
     protected override void DisposeCore()
     {
-        _add.Click -= OnAddClicked;
         TagsChanged = null;
         base.DisposeCore();
     }
