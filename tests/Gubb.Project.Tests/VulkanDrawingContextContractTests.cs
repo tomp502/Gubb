@@ -374,7 +374,7 @@ public sealed class VulkanDrawingContextContractTests
         var closeBounds = new LogicalBounds(titleBounds.Right, titleBounds.Y, 28, titleBounds.Height);
         var edge = new CapturedBorderEdge(1, RgbColor.White);
         var titleDecoration = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255), edge, edge, edge, edge,
-            Radius: 6, TabHeaderContour: true);
+            Radius: 6, AlignRoundedContourToPixels: true);
         var clip = new LogicalBounds(0, 0, 400, 120);
         using var frame = new ControlFrame([
             new CapturedControl(null, titleBounds, titleBounds, titleDecoration, false, clip),
@@ -406,7 +406,7 @@ public sealed class VulkanDrawingContextContractTests
         var closeBounds = new LogicalBounds(titleBounds.Right, titleBounds.Y, 28, titleBounds.Height);
         var edge = new CapturedBorderEdge(1, RgbColor.White);
         var title = new CapturedBoxDecoration(new RgbaColor(255, 255, 255, 255), edge, edge, edge, edge,
-            Radius: 6, RoundedCorners: GradientPainter.RoundedCorners.TopLeft, TabHeaderContour: true);
+            Radius: 6, RoundedCorners: GradientPainter.RoundedCorners.TopLeft, AlignRoundedContourToPixels: true);
         var close = title with { RoundedCorners = GradientPainter.RoundedCorners.TopRight };
         var clip = new LogicalBounds(0, 0, 320, 96);
         using var frame = new ControlFrame([

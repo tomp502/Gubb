@@ -1135,7 +1135,9 @@ internal sealed record CapturedBoxDecoration(RgbaColor? Background, CapturedBord
     CapturedBorderEdge Top, CapturedBorderEdge Bottom, double Radius = 0, InsetBoxShadow? Shadow = null,
     CssVerticalGradient? BackgroundImage = null,
     GradientPainter.RoundedCorners RoundedCorners = GradientPainter.RoundedCorners.All,
-    LogicalBounds? TopBorderOpening = null, bool TabHeaderContour = false);
+    LogicalBounds? TopBorderOpening = null, bool AlignRoundedContourToPixels = false);
+internal readonly record struct CapturedFocusOutline(LogicalBounds Bounds, OutlineStyle Outline,
+    double Offset, double Radius, RgbColor? FarEdgeColour = null);
 internal sealed record CapturedRoundedClip(RoundedBoxContour Value);
 internal readonly record struct CapturedControl(ControlDrawing? Drawing, LogicalBounds Bounds, LogicalBounds ContentBounds,
     CapturedBoxDecoration? Decoration, bool ForceDrawWhenOffscreen, LogicalBounds Clip, UiNode? Origin = null,
@@ -1234,7 +1236,7 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
             replayCount++;
             if (control.Decoration is { } decoration)
             {
-                LogicalBounds decorationBounds = decoration.TabHeaderContour && decoration.Radius > 0
+                LogicalBounds decorationBounds = decoration.AlignRoundedContourToPixels && decoration.Radius > 0
                     ? context.AlignToPixels(control.Bounds)
                     : control.Bounds;
                 if (decorationBounds.Width > 0 && decorationBounds.Height > 0)
@@ -1297,7 +1299,7 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
             (decoration.Left != decoration.Right || decoration.Left != decoration.Top ||
              decoration.Left != decoration.Bottom || decoration.Shadow is { Spread: > 0 })))
         {
-            double? pixelScale = decoration.TabHeaderContour && decoration.TopBorderOpening is null
+            double? pixelScale = decoration.AlignRoundedContourToPixels && decoration.TopBorderOpening is null
                 ? context.PixelScale : null;
             RoundedBoxPainter.DrawDecoration(context, bounds, decoration, pixelScale);
             return;

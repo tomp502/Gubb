@@ -777,6 +777,30 @@ public class UiElement : UiNode
     internal virtual bool CanDrawFocusOutline => false;
     internal virtual OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source) => outline;
     internal virtual RgbColor? CaptureFocusOutlineFarEdge() => null;
+    internal CapturedFocusOutline? CaptureInsetFocusOutline(LogicalBounds bounds)
+    {
+        if (!CanDrawFocusOutline ||
+            !TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outlineStyle) ||
+            ResolveFocusOutline(outlineStyle.Value, outlineStyle.Source) is not { Width: > 0 } outline)
+            return null;
+
+        double offset = TryGetEffectiveStyle(StyleProperties.OutlineOffset, out EffectiveStyle<double> offsetStyle)
+            ? offsetStyle.Value : StyleProperties.OutlineOffset.InitialValue;
+        if (offset >= 0) return null;
+
+        double radius = TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> radiusStyle)
+            ? radiusStyle.Value : StyleProperties.BorderRadius.InitialValue;
+        return new CapturedFocusOutline(bounds, outline, offset, radius, CaptureFocusOutlineFarEdge());
+    }
+    internal virtual CapturedBoxDecoration AdjustChildBoxDecoration(UiElement child,
+        CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds) => decoration;
+    internal virtual CapturedFocusOutline? AdjustChildFocusOutline(UiElement child, BlockLayoutResult layoutSnapshot,
+        CapturedFocusOutline? outline,
+        out CapturedFocusOutline? additionalOutline)
+    {
+        additionalOutline = null;
+        return outline;
+    }
     internal virtual bool HasGeneratedTabChromeArtwork => false;
     internal virtual bool IsEnabledForSelector => ControlEnabledState.IsEnabledByDefault(this);
     internal virtual bool IsInputEligible => IsEnabled && ControlEnabledState.AreParticipatingOwnersEnabled(this);

@@ -2848,38 +2848,17 @@ internal sealed class ControlCoordinator : IDisposable
                     drawOrder.Add(new CapturedControl(CapturePreparedInlineContent(inline),
                         box.BorderBox, contentBounds, null, false, clip));
             }
-            Button? joinedTabClose = null;
-            if (isVisible && element is Button title &&
-                TabView.TryGetOwnedHeaderIndex(title, out TabView titleOwner, out _) &&
-                titleOwner.TryGetJoinedTitleFocusOutline(title, out _, out Button? visibleClose, out _, out _))
-                joinedTabClose = visibleClose;
 
-            if (isVisible && joinedTabClose is null && element.CanDrawFocusOutline &&
-                element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> insetOutlineStyle) &&
-                element.ResolveFocusOutline(insetOutlineStyle.Value, insetOutlineStyle.Source) is { Width: > 0 } insetOutline &&
-                GetEffective(element, StyleProperties.OutlineOffset) < 0)
+            if (isVisible)
             {
-                double offset = GetEffective(element, StyleProperties.OutlineOffset);
-                double radius = GetEffective(element, StyleProperties.BorderRadius);
-                if (radius > 0) CaptureRoundedOutline(insetOutline, offset, radius, box.BorderBox, entry.AncestorClip);
-                else CaptureOutline(insetOutline, offset, box.BorderBox, entry.AncestorClip,
-                    element.CaptureFocusOutlineFarEdge());
-            }
+                CapturedFocusOutline? additionalInsetOutline = null;
+                CapturedFocusOutline? insetOutline = element.CaptureInsetFocusOutline(box.BorderBox);
+                if (element.Parent is UiElement parent)
+                    insetOutline = parent.AdjustChildFocusOutline(element, layoutSnapshot,
+                        insetOutline, out additionalInsetOutline);
 
-            if (isVisible && element is Button closeButton &&
-                TabView.TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out _) &&
-                closeOwner.TryGetJoinedTitleFocusOutline(closeButton, out Button? focusedTitle, out _,
-                    out OutlineStyle? joinedOutline, out double joinedOffset) && focusedTitle is not null &&
-                joinedOutline is { } resolvedJoinedOutline &&
-                layoutSnapshot.TryGetDisplayBounds(focusedTitle, out LayoutBox titleBox))
-            {
-                double left = Math.Min(titleBox.BorderBox.X, box.BorderBox.X);
-                double top = Math.Min(titleBox.BorderBox.Y, box.BorderBox.Y);
-                double right = Math.Max(titleBox.BorderBox.Right, box.BorderBox.Right);
-                double bottom = Math.Max(titleBox.BorderBox.Bottom, box.BorderBox.Bottom);
-                var joinedBounds = new LogicalBounds(left, top, right - left, bottom - top);
-                CaptureOutline(resolvedJoinedOutline, joinedOffset, joinedBounds, entry.AncestorClip,
-                    focusedTitle.CaptureFocusOutlineFarEdge());
+                CaptureFocusOutline(insetOutline, entry.AncestorClip);
+                CaptureFocusOutline(additionalInsetOutline, entry.AncestorClip);
             }
 
         void AppendExtensionDrawing(CustomContentDrawingCapture extension, UiElement element, LayoutBox box,
@@ -3009,6 +2988,15 @@ internal sealed class ControlCoordinator : IDisposable
                 distance += Math.Min(Math.Max(cornerX, cornerY), 0) - radius;
                 return double.IsFinite(distance) && distance <= -clearance;
             }
+        }
+
+        void CaptureFocusOutline(CapturedFocusOutline? outline, LogicalBounds clip)
+        {
+            if (outline is not { } captured) return;
+            if (captured.Radius > 0)
+                CaptureRoundedOutline(captured.Outline, captured.Offset, captured.Radius, captured.Bounds, clip);
+            else
+                CaptureOutline(captured.Outline, captured.Offset, captured.Bounds, clip, captured.FarEdgeColour);
         }
 
         void CaptureOutline(OutlineStyle outline, double offset, LogicalBounds bounds, LogicalBounds clip,

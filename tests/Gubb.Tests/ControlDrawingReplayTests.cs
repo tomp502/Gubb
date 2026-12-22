@@ -2800,6 +2800,94 @@ public sealed class ControlDrawingReplayTests
             Assert.That(titleOutline.Max(control => control.Bounds.Right), Is.GreaterThan(selectedCloseBounds.X));
         }
 
+        RgbColor authoredCloseOutlineColour = new(5, 17, 29);
+        selectedClose.LocalStyle.Set(StyleProperties.Outline,
+            new OutlineStyle(2, authoredCloseOutlineColour));
+        selectedClose.LocalStyle.Set(StyleProperties.OutlineOffset, -2d);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out selectedCloseBounds, out _), Is.True);
+        using (ControlFrame authoredCloseFrame = coordinator.Capture())
+        {
+            int closeFaceIndex = Array.FindIndex(authoredCloseFrame.DrawOrder.ToArray(), control =>
+                control.Bounds == selectedCloseBounds && control.Decoration is not null);
+            int[] closeInsetIndexes = authoredCloseFrame.DrawOrder.Select((control, index) => (control, index))
+                .Where(item => item.control.Drawing is RoundedOutlineDrawing rounded &&
+                    rounded.Colour == authoredCloseOutlineColour)
+                .Select(item => item.index).ToArray();
+            int[] joinedInsetIndexes = authoredCloseFrame.DrawOrder.Select((control, index) => (control, index))
+                .Where(item => item.control.Drawing is RectangleDrawing rectangle &&
+                    rectangle.Colour == (dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216)))
+                .Select(item => item.index).ToArray();
+
+            Assert.That(closeInsetIndexes, Has.Length.EqualTo(1));
+            Assert.That(joinedInsetIndexes, Has.Length.EqualTo(4));
+            Assert.That(closeFaceIndex, Is.GreaterThanOrEqualTo(0));
+            Assert.That(closeFaceIndex, Is.LessThan(closeInsetIndexes.Min()));
+            Assert.That(closeInsetIndexes.Max(), Is.LessThan(joinedInsetIndexes.Min()),
+                "The close's authored inset is drawn before the title-owned joined outline.");
+        }
+
+        RgbColor authoredTitleOutlineColour = new(23, 41, 59);
+        selected.LocalStyle.Set(StyleProperties.Outline,
+            new OutlineStyle(2, authoredTitleOutlineColour));
+        coordinator.Update(viewport);
+        using (ControlFrame authoredTitleFrame = coordinator.Capture())
+        {
+            CapturedControl[] authoredTitleInset = authoredTitleFrame.DrawOrder.Where(control =>
+                control.Drawing is RoundedOutlineDrawing rounded && rounded.Colour == authoredTitleOutlineColour).ToArray();
+            Assert.That(authoredTitleInset, Has.Length.EqualTo(1));
+            Assert.That(authoredTitleInset.Max(control => control.Bounds.Right), Is.LessThanOrEqualTo(selectedBounds.Right),
+                "An authored title outline stays on the title instead of joining the close face.");
+        }
+
+        selected.LocalStyle.Clear(StyleProperties.Outline);
+        selected.LocalStyle.Set(StyleProperties.OutlineOffset, -2d);
+        coordinator.Update(viewport);
+        using (ControlFrame authoredTitleOffsetFrame = coordinator.Capture())
+        {
+            CapturedControl[] themeColourInset = authoredTitleOffsetFrame.DrawOrder.Where(control =>
+                control.Drawing is RoundedOutlineDrawing rounded &&
+                rounded.Colour == (dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216))).ToArray();
+            Assert.That(themeColourInset, Has.Length.EqualTo(1));
+            Assert.That(themeColourInset.Max(control => control.Bounds.Right), Is.LessThanOrEqualTo(selectedBounds.Right),
+                "An authored title offset keeps the theme outline on the title instead of joining the close face.");
+        }
+
+        selectedClose.LocalStyle.Clear(StyleProperties.Outline);
+        selectedClose.LocalStyle.Clear(StyleProperties.OutlineOffset);
+        selected.LocalStyle.Clear(StyleProperties.OutlineOffset);
+        coordinator.Update(viewport);
+
+        Assert.That(coordinator.TrySetFocusedControlFromOwner(selectedClose), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(selectedClose.IsFocused, Is.True);
+        using (ControlFrame closeFocusedFrame = coordinator.Capture())
+        {
+            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            CapturedControl[] closeOnlyOutline = closeFocusedFrame.DrawOrder.Where(control =>
+                control.Drawing is RoundedOutlineDrawing rounded && rounded.Colour == focusColour).ToArray();
+            Assert.That(closeOnlyOutline, Has.Length.EqualTo(1));
+            Assert.That(closeOnlyOutline.Min(control => control.Bounds.X), Is.GreaterThanOrEqualTo(selectedCloseBounds.X));
+            Assert.That(closeOnlyOutline.Max(control => control.Bounds.Right), Is.LessThanOrEqualTo(selectedCloseBounds.Right),
+                "A close-only focus outline stays on the close part.");
+        }
+
+        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        coordinator.Update(viewport);
+        selected.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        coordinator.Update(viewport);
+        using (ControlFrame hiddenTitleFrame = coordinator.Capture())
+        {
+            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            CapturedControl[] remainingFocus = hiddenTitleFrame.DrawOrder.Where(control =>
+                control.Drawing is RectangleDrawing rectangle && rectangle.Colour == focusColour).ToArray();
+            Assert.That(remainingFocus.All(control => control.Bounds.Right <= selectedBounds.Right), Is.True,
+                "A hidden title does not leave its joined outline around the visible close part.");
+        }
+        selected.LocalStyle.Clear(StyleProperties.Visibility);
+        coordinator.Update(viewport);
+
         coordinator.PointerMoved(selectedCloseBounds.X + selectedCloseBounds.Width / 2,
             selectedCloseBounds.Y + selectedCloseBounds.Height / 2);
         coordinator.Update(viewport);
@@ -2916,6 +3004,40 @@ public sealed class ControlDrawingReplayTests
         Assert.That(selected.HasClass("tab-close-hover"), Is.True);
 
         root.SetStyleSheets([]);
+        tabs.AllowReordering = true;
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(inactive, out inactiveBounds, out _), Is.True);
+        Assert.That(coordinator.PointerPressed(selectedBounds.X + selectedBounds.Width / 2,
+            selectedBounds.Y + selectedBounds.Height / 2), Is.True);
+        coordinator.PointerMoved(inactiveBounds.X + inactiveBounds.Width / 2,
+            inactiveBounds.Y + inactiveBounds.Height / 2);
+        coordinator.PointerReleased(inactiveBounds.X + inactiveBounds.Width / 2,
+            inactiveBounds.Y + inactiveBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(tabs.Headers[1], Is.SameAs(selected));
+        Assert.That(tabs.TestingCloseButton(1), Is.SameAs(selectedClose));
+        Assert.That(coordinator.TrySetFocusedControlFromOwner(selected), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out selectedBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedClose, out selectedCloseBounds, out _), Is.True);
+        using (ControlFrame reorderedFrame = coordinator.Capture())
+        {
+            RgbColor focusColour = dark ? new RgbColor(131, 181, 245) : new RgbColor(29, 78, 216);
+            CapturedControl[] reorderedOutline = reorderedFrame.DrawOrder.Where(control =>
+                control.Drawing is RectangleDrawing rectangle && rectangle.Colour == focusColour).ToArray();
+            Assert.That(reorderedOutline, Has.Length.EqualTo(4));
+            Assert.That(reorderedOutline.Min(control => control.Bounds.X), Is.GreaterThanOrEqualTo(selectedBounds.X));
+            Assert.That(reorderedOutline.Min(control => control.Bounds.X), Is.LessThan(selectedCloseBounds.X));
+            Assert.That(reorderedOutline.Max(control => control.Bounds.Right), Is.GreaterThan(selectedCloseBounds.X));
+            Assert.That(reorderedOutline.Max(control => control.Bounds.Right), Is.LessThanOrEqualTo(selectedCloseBounds.Right));
+        }
+        coordinator.PointerMoved(selectedCloseBounds.X + selectedCloseBounds.Width / 2,
+            selectedCloseBounds.Y + selectedCloseBounds.Height / 2);
+        coordinator.Update(viewport);
+        Assert.That(selected.HasClass("tab-close-hover"), Is.True);
         tabs.ShowCloseButtons = false;
         Assert.That(selected.HasClass("tab-close-hover"), Is.False,
             "Hiding the close buttons clears the paired presentation class immediately.");

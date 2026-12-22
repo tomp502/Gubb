@@ -48,12 +48,13 @@ internal static class DrawingStyleCapture
         bool hasBorder = left.Width > 0 || right.Width > 0 || top.Width > 0 || bottom.Width > 0;
         if (element is not Button && background is null && backgroundImage is null && !hasBorder && shadow is not { Spread: > 0 })
             return null;
-        CapturedBoxDecoration decoration = TabView.AdjustCapturedTabChrome(element,
-            new CapturedBoxDecoration(background, left, right, top, bottom,
-                GetEffective(element, StyleProperties.BorderRadius), shadow, backgroundImage), layoutSnapshot, borderBounds);
+        CapturedBoxDecoration decoration = new CapturedBoxDecoration(background, left, right, top, bottom,
+            GetEffective(element, StyleProperties.BorderRadius), shadow, backgroundImage);
+        if (element.Parent is UiElement parent)
+            decoration = parent.AdjustChildBoxDecoration(element, decoration, layoutSnapshot, borderBounds);
         hasBorder = decoration.Left.Width > 0 || decoration.Right.Width > 0 ||
             decoration.Top.Width > 0 || decoration.Bottom.Width > 0;
-        return background is null && backgroundImage is null && !hasBorder && decoration.Shadow is not { Spread: > 0 }
+        return decoration.Background is null && decoration.BackgroundImage is null && !hasBorder && decoration.Shadow is not { Spread: > 0 }
             ? null : decoration;
 
     }

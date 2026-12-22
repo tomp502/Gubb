@@ -105,7 +105,7 @@ public partial class TabView : UiElement
         TypeAheadAncestorStamp[] Ancestry,
         Control? PriorFocus, long PriorFocusAttachment, long KeyboardFocusRevision, bool KeyboardFocused,
         long InputRevision, int InputOwner, long InteractionGeneration, HeaderRevealIntent Intent, bool Ready);
-    private UiElement? _headers;
+    private TabHeaderRow? _headers;
     private UiElement? _headerStrip;
     private UiElement? _headerViewport;
     private UiElement? _headerSpacer;
@@ -1079,15 +1079,11 @@ public partial class TabView : UiElement
         return !header.IsDisposed && (closeButton is null || !closeButton.IsDisposed);
     }
 
-    internal static CapturedBoxDecoration AdjustCapturedTabChrome(UiElement element,
+    internal override CapturedBoxDecoration AdjustChildBoxDecoration(UiElement child,
         CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds)
     {
-        if (TryGetOwnedPageWrapper(element, out TabView pageOwner))
-            return pageOwner.AdjustPageChrome(element, decoration, layoutSnapshot, borderBounds);
-        if (element is Button header && TryGetOwnedHeaderIndex(header, out TabView headerOwner, out int headerIndex))
-            return headerOwner.AdjustHeaderChrome(header, headerIndex, decoration);
-        if (element is Button closeButton && TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out int closeIndex))
-            return closeOwner.AdjustCloseButtonChrome(closeButton, closeIndex, decoration);
+        if (TryGetOwnedPageWrapper(child, out TabView owner) && ReferenceEquals(owner, this))
+            return AdjustPageChrome(child, decoration, layoutSnapshot, borderBounds);
         return decoration;
     }
 
@@ -1110,7 +1106,7 @@ public partial class TabView : UiElement
             Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
             Right = selected && hasVisibleCloseButton ? new CapturedBorderEdge(0, null) : right,
             RoundedCorners = roundedCorners,
-            TabHeaderContour = true
+            AlignRoundedContourToPixels = true
         };
     }
 
@@ -1127,7 +1123,7 @@ public partial class TabView : UiElement
             Left = selected ? new CapturedBorderEdge(0, null) : left,
             Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
             RoundedCorners = radius > 0 ? GradientPainter.RoundedCorners.TopRight : GradientPainter.RoundedCorners.All,
-            TabHeaderContour = true
+            AlignRoundedContourToPixels = true
         };
     }
 
@@ -1143,44 +1139,6 @@ public partial class TabView : UiElement
         bool keepTitleHovered = hovered && closeButton.IsEnabled && header.IsEnabled &&
             owner.HasVisibleCloseButtonForPage(index);
         header.SetInteractionClass(CloseHoverHeaderClass, keepTitleHovered);
-    }
-
-    internal bool TryGetJoinedTitleFocusOutline(Button part, out Button? title, out Button? closeButton,
-        out OutlineStyle? outline, out double offset)
-    {
-        title = null;
-        closeButton = null;
-        outline = null;
-        offset = 0;
-        int index;
-        if (TryGetOwnedHeaderIndex(part, out TabView headerOwner, out index) && ReferenceEquals(headerOwner, this))
-        {
-            title = part;
-            if (_closeButtonsByPage is not { } closes || (uint)index >= (uint)closes.Length) return false;
-            closeButton = closes[index];
-        }
-        else if (TryGetCloseButtonOwner(part, out TabView closeOwner, out index) && ReferenceEquals(closeOwner, this))
-        {
-            closeButton = part;
-            if (_headersByPage is not { } headers || (uint)index >= (uint)headers.Length) return false;
-            title = headers[index];
-        }
-        else return false;
-
-        if (title is null || closeButton is null) return false;
-        if (!title.IsFocused || closeButton.IsFocused || !title.CanDrawFocusOutline) return false;
-        if (!HasVisibleCloseButtonForPage(index)) return false;
-        if (!title.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> titleOutline)) return false;
-        if (titleOutline.Source.Origin != StyleOrigin.Theme) return false;
-        if (title.ResolveFocusOutline(titleOutline.Value, titleOutline.Source) is not { Width: > 0 } resolvedOutline)
-            return false;
-        if (!title.TryGetEffectiveStyle(StyleProperties.OutlineOffset, out EffectiveStyle<double> titleOffset)) return false;
-        if (titleOffset.Source.Origin != StyleOrigin.Theme || titleOffset.Value >= 0)
-            return false;
-
-        outline = resolvedOutline;
-        offset = titleOffset.Value;
-        return true;
     }
 
     private static bool IsUnstyledSharedJoin(Button header, Button closeButton)
@@ -3761,7 +3719,7 @@ public partial class TabView : UiElement
                 strip.AddChild(transferCueAppearance);
             }
             catch { if (strip.Parent is null && !strip.IsDisposed) strip.Dispose(); throw; }
-            var headers = new UiElement();
+            var headers = new TabHeaderRow(this);
             _headers = headers;
             try { viewport.AddChild(headers); }
             catch { if (headers.Parent is null && !headers.IsDisposed) headers.Dispose(); throw; }
@@ -3860,6 +3818,81 @@ public partial class TabView : UiElement
             if (TryGetCloseButtonOwner(this, out TabView owner, out _))
                 owner.UpdateCloseHoverHeader(this, IsHovered);
             base.OnEnabledChanged(previous, current);
+        }
+    }
+
+    private sealed class TabHeaderRow(TabView owner) : UiElement
+    {
+        internal override string TestingControlKind => nameof(UiElement);
+
+        internal override CapturedBoxDecoration AdjustChildBoxDecoration(UiElement child,
+            CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LogicalBounds? borderBounds)
+        {
+            if (owner.IsDisposed || owner._loadingPhase != LoadingPhase.Ready || owner._pageMutation ||
+                !ReferenceEquals(owner._headers, this) ||
+                !ReferenceEquals(child.Parent, this)) return decoration;
+
+            if (child is Button header && owner.TryGetHeaderIndex(header, out int headerIndex))
+            {
+                return owner.AdjustHeaderChrome(header, headerIndex, decoration);
+            }
+
+            if (child is Button closeButton && owner.TryGetClosePageIndex(closeButton, out int closeIndex))
+            {
+                return owner.AdjustCloseButtonChrome(closeButton, closeIndex, decoration);
+            }
+
+            return decoration;
+        }
+
+        internal override CapturedFocusOutline? AdjustChildFocusOutline(UiElement child,
+            BlockLayoutResult layoutSnapshot, CapturedFocusOutline? outline,
+            out CapturedFocusOutline? additionalOutline)
+        {
+            additionalOutline = null;
+            if (owner.IsDisposed || owner._loadingPhase != LoadingPhase.Ready || owner._pageMutation ||
+                !ReferenceEquals(owner._headers, this)) return outline;
+            if (!ReferenceEquals(child.Parent, this) || child is not Button button) return outline;
+            if (!owner._showCloseButtons) return outline;
+
+            bool isTitle = owner.TryGetHeaderIndex(button, out int index);
+            if (!isTitle && !owner.TryGetClosePageIndex(button, out index)) return outline;
+            if (owner._headersByPage is not { } headers || owner._closeButtonsByPage is not { } closes) return outline;
+            if ((uint)index >= (uint)headers.Length || (uint)index >= (uint)closes.Length) return outline;
+
+            Button title = headers[index];
+            Button closeButton = closes[index];
+            if (!ReferenceEquals(title.Parent, this) || !ReferenceEquals(closeButton.Parent, this)) return outline;
+            if (!title.IsFocused || closeButton.IsFocused || !title.CanDrawFocusOutline) return outline;
+
+            bool titleVisible = DrawingStyleCapture.GetEffective(title, StyleProperties.Visibility) == VisibilityMode.Visible;
+            bool closeVisible = DrawingStyleCapture.GetEffective(closeButton, StyleProperties.Visibility) == VisibilityMode.Visible;
+            if (!titleVisible || !closeVisible ||
+                DrawingStyleCapture.GetEffective(closeButton, LayoutProperties.Display) == LayoutDisplay.None)
+                return outline;
+
+            if (!layoutSnapshot.TryGetDisplayBounds(title, out LayoutBox titleBox)) return outline;
+            if (!layoutSnapshot.TryGetDisplayBounds(closeButton, out LayoutBox closeBox)) return outline;
+
+            if (!title.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> titleOutline))
+                return outline;
+            if (titleOutline.Source.Origin != StyleOrigin.Theme) return outline;
+            if (title.ResolveFocusOutline(titleOutline.Value, titleOutline.Source) is not { Width: > 0 } joinedOutline)
+                return outline;
+            if (!title.TryGetEffectiveStyle(StyleProperties.OutlineOffset, out EffectiveStyle<double> titleOffset))
+                return outline;
+            if (titleOffset.Source.Origin != StyleOrigin.Theme || titleOffset.Value >= 0) return outline;
+
+            if (isTitle) return null;
+
+            double left = Math.Min(titleBox.BorderBox.X, closeBox.BorderBox.X);
+            double top = Math.Min(titleBox.BorderBox.Y, closeBox.BorderBox.Y);
+            double right = Math.Max(titleBox.BorderBox.Right, closeBox.BorderBox.Right);
+            double bottom = Math.Max(titleBox.BorderBox.Bottom, closeBox.BorderBox.Bottom);
+            var joinedBounds = new LogicalBounds(left, top, right - left, bottom - top);
+            additionalOutline = new CapturedFocusOutline(joinedBounds, joinedOutline, titleOffset.Value, 0,
+                title.CaptureFocusOutlineFarEdge());
+            return outline;
         }
     }
 
