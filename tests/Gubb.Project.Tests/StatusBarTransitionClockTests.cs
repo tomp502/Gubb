@@ -5674,6 +5674,11 @@ public sealed class StatusBarTransitionClockTests
             $"{label}: focus returns to the selected page after removal.");
         fixture.PaintAndDrainAccessibility();
         Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(pageEditor));
+        Assert.That(targetHeader.TryGetEffectiveStyle(LayoutProperties.BorderTopColor,
+            out EffectiveStyle<RgbColor?> shiftedTitleTop), Is.True,
+            $"{label}: the shifted title has a resolved top border.");
+        Assert.That(shiftedTitleTop.Value, Is.EqualTo(themeFacts.SelectedRim),
+            $"{label}: the shifted title's resolved selected rim is still correct before pixel capture.");
         AssertTabTitleCloseTopEdge(fixture, targetHeader, targetClose,
             themeFacts.SelectedRim, label + " shifted selected title");
 
@@ -5879,6 +5884,8 @@ public sealed class StatusBarTransitionClockTests
             Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frame));
             actual = ReadScreenshotPixel(fixture, geometry, screenshot, frame, x, y);
             if (matches(actual)) return (screenshot, frame);
+
+            fixture.DrainNativeEventsAndPostedCallbacks();
             System.Threading.Thread.Sleep(20);
         }
         Assert.Fail($"{label}: witness at ({x:F2}, {y:F2}) remained {actual}; expected {expected} within one second.");
@@ -6369,9 +6376,15 @@ public sealed class StatusBarTransitionClockTests
         internal void PaintAndDrainAccessibility()
         {
             Paint();
+            DrainNativeEventsAndPostedCallbacks();
+        }
+
+        internal void DrainNativeEventsAndPostedCallbacks()
+        {
             _native.PumpGameEvents(64, out bool quitRequested);
             if (quitRequested) throw new InvalidOperationException("The owned UI context received WM_QUIT during the bounded post drain.");
             NativeWindow.RunPosted();
+            Window.ThrowIfCallbackFailed();
         }
 
         internal void Paint()
