@@ -39,22 +39,4 @@
   flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
-  width: 180px;
-  min-width: 180px;
-  flex-basis: 180px;
-  flex-grow: 0;
-  flex-shrink: 0;
-}
-
-.tag-editor-tag label {
-  flex-grow: 1;
-  min-width: 0px;
-}
-
-.tag-editor-tag button {
-  width: 62px;
-  min-width: 62px;
-  flex-basis: 62px;
-  flex-grow: 0;
-  flex-shrink: 0;
 }

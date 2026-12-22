@@ -32,6 +32,77 @@ public sealed class FixedLeafFlexRowCoverageTests
     }
 
     [Test]
+    public void Wrapping_parent_uses_measured_group_widths_and_keeps_overwide_group_together()
+    {
+        var root = new UiRoot();
+        var column = Block(width: 500);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        root.AddChild(column);
+
+        UiElement list = FlexRow(gap: 8);
+        list.LocalStyle.Set(LayoutProperties.RowGap, 6d);
+        UiElement firstGroup = CaptionActionGroup("A");
+        UiElement secondGroup = CaptionActionGroup("A longer label");
+        UiElement overwideGroup = CaptionActionGroup("This caption is wider than the complete first row");
+        column.AddChild(list);
+        list.AddChild(firstGroup);
+        list.AddChild(secondGroup);
+        list.AddChild(overwideGroup);
+        UiElement following = Block(height: 10);
+        column.AddChild(following);
+
+        BlockLayoutResult measured = Calculate(root, 500);
+        double firstWidth = Bounds(measured, firstGroup).Width;
+        double secondWidth = Bounds(measured, secondGroup).Width;
+        double exactPairWidth = firstWidth + 8 + secondWidth;
+        double firstLineHeight = Math.Max(Bounds(measured, firstGroup).Height, Bounds(measured, secondGroup).Height);
+        Assert.That(firstWidth, Is.Not.EqualTo(secondWidth));
+        AssertGroupUsesMeasuredChildWidths(measured, firstGroup);
+        AssertGroupUsesMeasuredChildWidths(measured, secondGroup);
+        Assert.That(Bounds(measured, overwideGroup).Width, Is.GreaterThan(exactPairWidth));
+
+        list.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(exactPairWidth));
+        BlockLayoutResult exact = Calculate(root, 500);
+        Assert.That(Bounds(exact, firstGroup).Y, Is.Zero);
+        Assert.That(Bounds(exact, secondGroup).Y, Is.Zero);
+        Assert.That(Bounds(exact, overwideGroup).Y, Is.EqualTo(firstLineHeight + 6));
+        Assert.That(Bounds(exact, overwideGroup).Width, Is.GreaterThan(exactPairWidth));
+        Assert.That(Bounds(exact, following).Y, Is.EqualTo(Bounds(exact, overwideGroup).Bottom));
+        AssertGroupCaptionsStayWithActions(exact, firstGroup);
+        AssertGroupCaptionsStayWithActions(exact, secondGroup);
+        AssertGroupCaptionsStayWithActions(exact, overwideGroup);
+
+        list.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.RowReverse);
+        BlockLayoutResult reversed = Calculate(root, 500);
+        Assert.That(Bounds(reversed, firstGroup).X, Is.EqualTo(secondWidth + 8));
+        Assert.That(Bounds(reversed, secondGroup).X, Is.Zero);
+        Assert.That(list.Children[0], Is.SameAs(firstGroup));
+        Assert.That(list.Children[1], Is.SameAs(secondGroup));
+        list.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(exactPairWidth - 1));
+        BlockLayoutResult narrower = Calculate(root, 500);
+        Assert.That(Bounds(narrower, firstGroup).Y, Is.Zero);
+        Assert.That(Bounds(narrower, secondGroup).Y, Is.GreaterThan(Bounds(narrower, firstGroup).Y));
+        Assert.That(Bounds(narrower, overwideGroup).Y, Is.GreaterThan(Bounds(narrower, secondGroup).Y));
+        Assert.That(Bounds(narrower, following).Y, Is.EqualTo(Bounds(narrower, overwideGroup).Bottom));
+
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(exactPairWidth));
+        BlockLayoutResult wideAgain = Calculate(root, 500);
+        Assert.That(Bounds(wideAgain, firstGroup).Y, Is.Zero);
+        Assert.That(Bounds(wideAgain, secondGroup).Y, Is.Zero);
+        Assert.That(Bounds(wideAgain, following).Y, Is.EqualTo(Bounds(wideAgain, overwideGroup).Bottom));
+
+        overwideGroup.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        BlockLayoutResult afterRemoval = Calculate(root, 500);
+        Assert.That(Bounds(afterRemoval, firstGroup).Y, Is.Zero);
+        Assert.That(Bounds(afterRemoval, secondGroup).Y, Is.Zero);
+        Assert.That(Bounds(afterRemoval, following).Y, Is.EqualTo(firstLineHeight));
+    }
+
+    [Test]
     public void Rounded_fixed_leaf_row_keeps_its_automatic_minimum()
     {
         static (BlockLayoutResult Layout, UiElement Toolbar, Button Primary, Button Arrow, UiElement Following) Build(double radius)
@@ -211,6 +282,34 @@ public sealed class FixedLeafFlexRowCoverageTests
         button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         SetZeroEdges(button);
         return button;
+    }
+
+    private static UiElement CaptionActionGroup(string caption)
+    {
+        UiElement group = FlexRow(gap: 4);
+        group.AddChild(new Label { Text = caption });
+        group.AddChild(new Button("Remove"));
+        return group;
+    }
+
+    private static void AssertGroupCaptionsStayWithActions(BlockLayoutResult layout, UiElement group)
+    {
+        UiElement caption = (UiElement)group.Children[0];
+        UiElement action = (UiElement)group.Children[1];
+        LogicalBounds groupBounds = Bounds(layout, group);
+        LogicalBounds captionBounds = Bounds(layout, caption);
+        LogicalBounds actionBounds = Bounds(layout, action);
+        Assert.That(captionBounds.Right, Is.LessThanOrEqualTo(actionBounds.X));
+        Assert.That(captionBounds.X, Is.GreaterThanOrEqualTo(groupBounds.X));
+        Assert.That(actionBounds.Right, Is.LessThanOrEqualTo(groupBounds.Right));
+    }
+
+    private static void AssertGroupUsesMeasuredChildWidths(BlockLayoutResult layout, UiElement group)
+    {
+        UiElement caption = (UiElement)group.Children[0];
+        UiElement action = (UiElement)group.Children[1];
+        Assert.That(Bounds(layout, group).Width,
+            Is.EqualTo(Bounds(layout, caption).Width + 4 + Bounds(layout, action).Width));
     }
 
     private static UiElement Block(double? width = null, double? height = null)

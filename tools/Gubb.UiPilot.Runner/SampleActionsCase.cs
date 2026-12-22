@@ -112,8 +112,8 @@ internal static class SampleActionsCase
             indicatorAfter.ClipBounds is { Width: > 0, Height: > 0 },
             "The component indicator click changed its live control identity or committed placement.");
 
-        GubbTestWindowGeometry narrowGeometry = await window.ResizeRightEdgeAsync(600, token);
-        Require(narrowGeometry.ContentWidth is > 520 and <= 650,
+        GubbTestWindowGeometry narrowGeometry = await window.ResizeRightEdgeAsync(470, token);
+        Require(narrowGeometry.ContentWidth is >= 450 and <= 500,
             $"The component form did not reach a narrow width at its one-column breakpoint ({narrowGeometry.ContentWidth:0.##}).");
 
         GubbTestBounds narrowHeader = await ReadBoundsAsync(window, "header", token);
@@ -144,20 +144,35 @@ internal static class SampleActionsCase
         GubbTestBounds firstTag = await ReadBoundsAsync(window, "tag-1", token);
         GubbTestBounds newTagCaption = await ReadBoundsAsync(window, "tag-caption-4", token);
         GubbTestBounds newTagRemove = await ReadBoundsAsync(window, "remove-tag-4", token);
+        GubbTestBounds statusWithTags = await ReadBoundsAsync(window, "status", token);
         bool tagWrapsBelowFirst = newTag.Top >= firstTag.Top + firstTag.Height;
         bool captionFitsTag = newTagCaption.Top >= newTag.Top &&
             newTagCaption.Top + newTagCaption.Height <= newTag.Top + newTag.Height;
+        bool captionBeforeRemove = newTagCaption.Left + newTagCaption.Width <= newTagRemove.Left;
         bool removeFitsTag = newTagRemove.Top >= newTag.Top &&
             newTagRemove.Top + newTagRemove.Height <= newTag.Top + newTag.Height;
         bool removeFitsTagWidth = newTagRemove.Left + newTagRemove.Width <= newTag.Left + newTag.Width;
-        Require(tagWrapsBelowFirst && captionFitsTag && removeFitsTag && removeFitsTagWidth,
-            "The new Casey tag did not wrap below the first group with both controls inside its bounds.");
+        Require(tagWrapsBelowFirst && captionFitsTag && captionBeforeRemove && removeFitsTag && removeFitsTagWidth,
+            "The naturally sized Casey tag did not wrap below the first group with its label and Remove button inside its bounds.");
 
+        await window.ById("tag-caption-4").ClickAsync(token);
+        await ReadBoundsAsync(window, "tag-4", token);
         await window.ById("remove-tag-4").ClickAsync(token);
         await RequireAbsentAsync(window, "tag-4", token);
-        await window.ById("tag-caption-1").ExpectTextAsync("Avery", token);
-        await window.ById("tag-caption-2").ExpectTextAsync("Morgan", token);
-        await window.ById("tag-caption-3").ExpectTextAsync("Riley", token);
+        await window.ById("tag-caption-1").ExpectTextAsync("Avery from the platform team", token);
+        await window.ById("tag-caption-2").ExpectTextAsync("Morgan from design systems", token);
+        await window.ById("tag-caption-3").ExpectTextAsync("Riley from customer research", token);
+        await window.ById("remove-tag-1").ClickAsync(token);
+        await RequireAbsentAsync(window, "tag-1", token);
+        await window.ById("remove-tag-2").ClickAsync(token);
+        await RequireAbsentAsync(window, "tag-2", token);
+        await window.ById("remove-tag-3").ClickAsync(token);
+        await RequireAbsentAsync(window, "tag-3", token);
+        GubbTestTextState remainingEntry = await window.ById("tag-entry").ReadTextStateAsync(token);
+        Require(remainingEntry.Text == string.Empty, "Removing all tags changed the cleared entry text.");
+        GubbTestBounds statusAfterRemoval = await ReadBoundsAsync(window, "status", token);
+        Require(statusAfterRemoval.Top < statusWithTags.Top,
+            "Removing all tag groups did not move the following status label up.");
 
         GubbTestWindowGeometry restoredGeometry = await window.ResizeRightEdgeAsync(initialGeometry.ContentWidth, token);
         Require(restoredGeometry.ContentWidth > 650,

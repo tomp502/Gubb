@@ -3679,10 +3679,18 @@ public static class BlockLayout
         {
             intrinsic = default;
             if (!double.IsFinite(availableWidth) || availableWidth < 0 || parent is Control ||
-                parent.StoredDisplay != LayoutDisplay.Flex ||
-                Get(parent, LayoutProperties.Direction) is not (FlexDirection.Row or FlexDirection.RowReverse or FlexDirection.Column or FlexDirection.ColumnReverse) ||
-                Get(parent, LayoutProperties.Wrap) != FlexWrap.NoWrap || !MeasureRow(row, availableWidth, out intrinsic))
+                parent.StoredDisplay != LayoutDisplay.Flex)
                 return false;
+
+            FlexDirection parentDirection = Get(parent, LayoutProperties.Direction);
+            bool parentIsRow = parentDirection is FlexDirection.Row or FlexDirection.RowReverse;
+            bool parentDirectionIsSupported = parentIsRow ||
+                parentDirection is FlexDirection.Column or FlexDirection.ColumnReverse;
+            if (!parentDirectionIsSupported) return false;
+
+            if (!parentIsRow && Get(parent, LayoutProperties.Wrap) != FlexWrap.NoWrap) return false;
+            if (!MeasureRow(row, availableWidth, out intrinsic)) return false;
+
             return true;
 
             bool MeasureRow(UiElement candidate, double width, out (double Min, double Max) result)

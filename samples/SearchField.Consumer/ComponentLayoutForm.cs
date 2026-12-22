@@ -48,9 +48,9 @@ internal abstract class ComponentLayoutFormBase : UiForm
                 static source => source.IsOn, static (source, value) => source.IsOn = value));
 
         TagEditor tags = GetControl<TagEditor>("tag-editor");
-        tags.AddTag("Avery");
-        tags.AddTag("Morgan");
-        tags.AddTag("Riley");
+        tags.AddTag("Avery from the platform team");
+        tags.AddTag("Morgan from design systems");
+        tags.AddTag("Riley from customer research");
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);

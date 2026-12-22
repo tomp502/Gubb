@@ -368,12 +368,13 @@ public sealed class SampleComponentAcceptanceTests
             Button add = UiNode.EnumerateAllElements(tagEditor).OfType<Button>()
                 .Single(button => button.Id == "add-tag");
             PropertyInfo tagsProperty = tagEditor.GetType().GetProperty("Tags", BindingFlags.Instance | BindingFlags.Public)!;
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.EqualTo(["Avery", "Morgan", "Riley"]));
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+                Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research"]));
 
             combo.SelectedIndex = 1;
             object native = GetTestNativeWindow(window);
             Type nativeType = native.GetType();
-            nativeType.GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public)!.Invoke(native, [620d, 500d]);
+            nativeType.GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public)!.Invoke(native, [470d, 500d]);
             window.OnGeometryChanged();
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
@@ -395,28 +396,57 @@ public sealed class SampleComponentAcceptanceTests
             add.DispatchClick();
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
-                Is.EqualTo(["Avery", "Morgan", "Riley", "Casey"]));
+                Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research", "Casey"]));
             UiElement[] groups = UiNode.EnumerateAllElements(tagEditor)
                 .Where(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal)).ToArray();
             Assert.That(groups, Has.Length.EqualTo(4));
             foreach (UiElement group in groups)
             {
                 AssertBounds(group);
+                Label caption = UiNode.EnumerateAllElements(group).OfType<Label>().Single();
                 Button remove = UiNode.EnumerateAllElements(group).OfType<Button>().Single();
+                AssertBounds(caption);
                 AssertBounds(remove);
                 Assert.That(root.TryGetLayoutBounds(group, out LayoutBox groupBox), Is.True);
+                Assert.That(root.TryGetLayoutBounds(caption, out LayoutBox captionBox), Is.True);
                 Assert.That(root.TryGetLayoutBounds(remove, out LayoutBox removeBox), Is.True);
                 Assert.That(removeBox.BorderBox.Y, Is.EqualTo(groupBox.BorderBox.Y).Within(1));
+                Assert.That(captionBox.BorderBox.X, Is.GreaterThanOrEqualTo(groupBox.BorderBox.X));
+                Assert.That(captionBox.BorderBox.Y, Is.GreaterThanOrEqualTo(groupBox.BorderBox.Y));
+                Assert.That(captionBox.BorderBox.Bottom, Is.LessThanOrEqualTo(groupBox.BorderBox.Bottom));
+                Assert.That(captionBox.BorderBox.Right, Is.LessThanOrEqualTo(removeBox.BorderBox.X));
                 Assert.That(removeBox.BorderBox.Right, Is.LessThanOrEqualTo(groupBox.BorderBox.Right + 0.01));
+                Assert.That(groupBox.BorderBox.Width,
+                    Is.EqualTo(captionBox.BorderBox.Width + 4 + removeBox.BorderBox.Width).Within(0.01));
             }
             Assert.That(root.TryGetLayoutBounds(groups[0], out LayoutBox firstGroupBounds), Is.True);
             Assert.That(root.TryGetLayoutBounds(groups[^1], out LayoutBox lastGroup), Is.True);
+            Assert.That(root.TryGetLayoutBounds(groups[1], out LayoutBox secondGroupBounds), Is.True);
+            Assert.That(root.TryGetLayoutBounds(groups[2], out LayoutBox thirdGroupBounds), Is.True);
+            Assert.That(firstGroupBounds.BorderBox.Width, Is.Not.EqualTo(secondGroupBounds.BorderBox.Width));
+            Assert.That(secondGroupBounds.BorderBox.Width, Is.Not.EqualTo(thirdGroupBounds.BorderBox.Width));
+            Assert.That(secondGroupBounds.BorderBox.Y, Is.EqualTo(firstGroupBounds.BorderBox.Y).Within(1));
+            Assert.That(thirdGroupBounds.BorderBox.Y, Is.EqualTo(firstGroupBounds.BorderBox.Y).Within(1));
+            Assert.That(firstGroupBounds.BorderBox.Right, Is.LessThanOrEqualTo(secondGroupBounds.BorderBox.X));
+            Assert.That(secondGroupBounds.BorderBox.Right, Is.LessThanOrEqualTo(thirdGroupBounds.BorderBox.X));
             Assert.That(lastGroup.BorderBox.Y, Is.GreaterThan(firstGroupBounds.BorderBox.Y),
-                "The fourth fixed-width tag group wraps as a unit in the narrow column.");
+                "The first three naturally sized groups fit on one line; Casey starts the next.");
             Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithTags), Is.True);
+            UiElement fourthCaption = UiNode.EnumerateAllElements(groups[^1]).OfType<Label>().Single();
+            Assert.That(root.TryGetLayoutBounds(fourthCaption, out LayoutBox fourthCaptionBounds), Is.True);
+            double captionX = fourthCaptionBounds.BorderBox.X + fourthCaptionBounds.BorderBox.Width / 2;
+            double captionY = fourthCaptionBounds.BorderBox.Y + fourthCaptionBounds.BorderBox.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(captionX, captionY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(captionX, captionY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(captionX, captionY));
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+                Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research", "Casey"]));
             UiNode.EnumerateAllElements(groups[^1]).OfType<Button>().Single().DispatchClick();
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.EqualTo(["Avery", "Morgan", "Riley"]));
+            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+                Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research"]));
+            Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusAfterCasey), Is.True);
+            Assert.That(statusAfterCasey.BorderBox.Y, Is.LessThan(statusWithTags.BorderBox.Y));
 
             while (((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!).Count != 0)
             {
