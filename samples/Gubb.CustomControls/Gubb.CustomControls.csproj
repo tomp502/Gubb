@@ -5,6 +5,7 @@
     <RuntimeIdentifier Condition="('$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbSearchFieldPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbSearchFieldPlatform>
     <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == ''">Wayland</GubbSearchFieldPlatform>
+    <TargetFramework Condition="'$(GubbCustomControlsMultiTarget)' == 'true'"></TargetFramework>
     <TargetFrameworks Condition="'$(GubbCustomControlsMultiTarget)' == 'true'">net10.0-windows;net10.0</TargetFrameworks>
     <TargetFramework Condition="'$(GubbCustomControlsMultiTarget)' != 'true' and '$(GubbSearchFieldPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(GubbCustomControlsMultiTarget)' != 'true' and '$(GubbSearchFieldPlatform)' == 'Wayland'">net10.0</TargetFramework>

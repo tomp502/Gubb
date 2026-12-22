@@ -159,7 +159,24 @@ private static readonly IReadOnlyList&lt;CompiledComponentRegistration&gt; Compo
 
 protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompiledComponents() =&gt; Components;
 </code></pre>
+<p>The library advertises its HTML name and bindable property on the actual control. A component property needs a public static descriptor for two-way binding:</p>
+<pre><code class="language-csharp">[GubbComponent("example.indicator-button")]
+[GubbMarkupName("html", "example-indicator-button")]
+public sealed class IndicatorButton : CustomControl
+{
+    [GubbBindable(nameof(IsOnProperty))]
+    public bool IsOn { get; set; }
+
+    public static UiBindingProperty&lt;IndicatorButton, bool&gt; IsOnProperty { get; } = ...;
+}
+</code></pre>
 <p>Both libraries expose their key, factory and default style sheets together as a reusable registration. If the form already overrides <code>ConfigureCompiledControls</code> for compiled control factories, it can register components there instead; <code>GetCompiledComponents</code> keeps this form's component registrations together.</p>
+<p>The consumer attaches the generated helper to the same form instance and owns its lifetime:</p>
+<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    Own(SearchFieldFormBindings.Attach(Instance, new IndicatorModel()));
+}
+</code></pre>
 
 <p>The compiled form uses the registered key:</p>
 <pre><code class="language-html">&lt;div id="shipping-search"
@@ -280,6 +297,7 @@ dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.cspr
 <p>The SearchField sample defaults to source project references. Its <code>PackageDebug</code> and <code>WaylandPackageDebug</code> configurations use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> from a development SDK feed. The SDK contains the platform, compiler, build and testing packages; it does not contain the sample's SearchField or CustomControls libraries. Use one exact matching SDK version because the public 0.8.1 packages predate APIs used by the current examples. The package configuration can use the runtime package with the two sample libraries still built from their source projects. To use packages for all three, set the matching runtime and both library package versions:</p>
 <pre><code class="language-powershell">$env:GUBB_PACKAGE_FEED = '&lt;path-to-matched-feed&gt;'
 $matchedVersion = '&lt;matched-version&gt;'
+$customControlsVersion = $matchedVersion
 dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c PackageDebug `
   "-p:GubbPackageVersion=$matchedVersion" `
   "-p:GubbSearchFieldLibraryVersion=$matchedVersion" `
@@ -291,6 +309,21 @@ dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Pa
   -p:PackageVersion=$customControlsVersion `
   -o $env:GUBB_PACKAGE_FEED</code></pre>
 <p>That package has one version and contains both framework assets. The consuming project still selects a compatible framework and runtime identifier: use <code>net10.0-windows</code> with <code>win-x64</code>, or <code>net10.0</code> with <code>linux-x64</code> for this library. A runtime identifier alone cannot turn <code>net10.0</code> into the Windows target. Keep the host package selected for the same target framework and use the one <code>GubbCustomControlsLibraryVersion</code> for both restores.</p>
+<p>The consumer declares both frameworks and chooses the matching host package for each. It uses one CustomControls package version for either framework:</p>
+<pre><code class="language-xml">&lt;PropertyGroup&gt;
+  &lt;TargetFrameworks&gt;net10.0-windows;net10.0&lt;/TargetFrameworks&gt;
+  &lt;GubbPackageVersion&gt;0.1.0-dev.1170.16&lt;/GubbPackageVersion&gt;
+  &lt;GubbCustomControlsLibraryVersion&gt;0.1.0-dev.1170.16&lt;/GubbCustomControlsLibraryVersion&gt;
+&lt;/PropertyGroup&gt;
+&lt;ItemGroup&gt;
+  &lt;PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" /&gt;
+  &lt;PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]"
+                    Condition="'$(TargetFramework)' == 'net10.0-windows'" /&gt;
+  &lt;PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]"
+                    Condition="'$(TargetFramework)' == 'net10.0'" /&gt;
+&lt;/ItemGroup&gt;
+</code></pre>
+<p>Replace the package versions with values actually available in the matched feed. Both application builds use the same <code>Gubb.CustomControls</code> version; only the host package changes with the target framework.</p>
 <p>Replace placeholders with the exact version and feed from one matched kit. Use <code>WaylandPackageDebug</code> for the Wayland package route. This package-only route is available only when the matching runtime and both library packages have been built and published to that feed. The ordinary sample build uses project references for SearchField and CustomControls instead. A project reference is still a checkout build, even when the runtime comes from packages. The public 0.8.1 runtime does not include the later APIs used by the current example. Keep all package versions on one source revision.</p>
 
 <h2>Extend a supplied control</h2>
