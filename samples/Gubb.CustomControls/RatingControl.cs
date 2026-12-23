@@ -11,7 +11,7 @@ namespace Gubb.CustomControls;
 /// <summary>A small drawn rating control with the ordinary Gubb activation and binding routes.</summary>
 [GubbComponent("example.rating")]
 [GubbMarkupName("html", "example-rating")]
-public sealed class RatingControl : CustomControl
+public sealed partial class RatingControl : CustomControl
 {
     private const double DefaultStarSize = 24;
     private const double DefaultStarGap = 4;
@@ -62,13 +62,6 @@ public sealed class RatingControl : CustomControl
         Score = score;
     }
 
-    /// <summary>Describes the committed score for generated bindings and control inspection.</summary>
-    public static UiBindingProperty<RatingControl, int> ScoreProperty { get; } = new(
-        nameof(Score),
-        static control => control.Score,
-        static (control, score) => control.Score = score,
-        static (control, changed) => control.SubscribeScore(changed));
-
     /// <summary>Raised once after the committed score changes.</summary>
     public event EventHandler? ScoreChanged;
 
@@ -100,7 +93,7 @@ public sealed class RatingControl : CustomControl
     }
 
     /// <summary>Gets or sets the committed score from zero through <see cref="Maximum"/>.</summary>
-    [GubbBindable(nameof(ScoreProperty))]
+    [GubbBindable(TwoWay = true)]
     public int Score
     {
         get
@@ -297,13 +290,6 @@ public sealed class RatingControl : CustomControl
             ? row.X + row.Width
             : row.X + (index + 1) * row.Step - row.Gap / 2;
         return new(left, row.Y, right - left, row.Height);
-    }
-
-    private Action SubscribeScore(Action changed)
-    {
-        EventHandler listener = (_, _) => changed();
-        ScoreChanged += listener;
-        return () => ScoreChanged -= listener;
     }
 
     private static bool TryReadInteger(IReadOnlyDictionary<string, string> parameters, string name, out int value)

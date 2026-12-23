@@ -249,11 +249,20 @@ public sealed class GubbComponentDeclarations
                     string propertyName = reader.GetString(property.Name);
                     if (setterHandle.IsNil || !HasWritablePublicSetter(reader, property, setterHandle))
                         throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' must have a public, non-static setter, no index parameters and no init-only modifier.");
-                    string? descriptorName = ReadOptionalStringArgument(reader, attribute);
+                    (string? explicitDescriptorName, bool hasExplicitDescriptor, bool twoWay) = ReadBindableOptions(reader, attribute);
+                    if (hasExplicitDescriptor && string.IsNullOrWhiteSpace(explicitDescriptorName))
+                        throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' has a blank explicit descriptor name.");
+                    if (twoWay && hasExplicitDescriptor)
+                        throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' cannot combine the explicit descriptor constructor with TwoWay = true.");
+                    string? descriptorName = twoWay ? propertyName + "Property" : explicitDescriptorName;
                     if (descriptorName is not null && !Gubb.Html.HtmlBindingPlan.IsIdentifier(descriptorName))
                         throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' names invalid descriptor member '{descriptorName}'.");
                     if (descriptorName is not null && !HasPublicStaticDescriptor(reader, type, descriptorName))
+                    {
+                        if (twoWay)
+                            throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' requests TwoWay = true, but generated descriptor '{descriptorName}' is missing. Enable the control binding generator in the component project.");
                         throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' names '{descriptorName}', which is not a public static field or property on the component type.");
+                    }
                     properties.Add(new(propertyName, descriptorName));
                     break;
                 }
@@ -402,8 +411,42 @@ public sealed class GubbComponentDeclarations
     private static string ReadStringArgument(MetadataReader reader, CustomAttribute attribute)
         => ReadArguments(reader, attribute).FirstOrDefault() ?? "";
 
-    private static string? ReadOptionalStringArgument(MetadataReader reader, CustomAttribute attribute)
-        => ReadArguments(reader, attribute).FirstOrDefault();
+    private static (string? DescriptorName, bool HasExplicitDescriptor, bool TwoWay) ReadBindableOptions(MetadataReader reader, CustomAttribute attribute)
+    {
+        BlobReader blob = reader.GetBlobReader(attribute.Value);
+        if (blob.ReadUInt16() != 1) throw new InvalidDataException("A GubbBindable attribute has an invalid metadata header.");
+
+        MethodSignature<string> signature = attribute.Constructor.Kind switch
+        {
+            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor)
+                .DecodeMethodSignature(MetadataTypeNameProvider.Instance, genericContext: null),
+            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor)
+                .DecodeSignature(MetadataTypeNameProvider.Instance, genericContext: null),
+            _ => throw new InvalidDataException("A GubbBindable attribute has an unsupported constructor reference.")
+        };
+        bool hasExplicitDescriptor = signature.ParameterTypes.Length == 1;
+        string? descriptorName = signature.ParameterTypes.Length switch
+        {
+            0 => null,
+            1 when signature.ParameterTypes[0] is "String" or "System.String" => blob.ReadSerializedString(),
+            _ => throw new InvalidDataException("A GubbBindable attribute has an unsupported constructor signature.")
+        };
+
+        ushort namedArgumentCount = blob.ReadUInt16();
+        bool twoWay = false;
+        for (int index = 0; index < namedArgumentCount; index++)
+        {
+            byte kind = blob.ReadByte();
+            byte argumentType = blob.ReadByte();
+            string? name = blob.ReadSerializedString();
+            if (kind != 0x54 || argumentType != 0x02 || name != "TwoWay")
+                throw new InvalidDataException("A GubbBindable attribute contains an unsupported named argument.");
+            twoWay = blob.ReadByte() != 0;
+        }
+        if (blob.RemainingBytes != 0)
+            throw new InvalidDataException("A GubbBindable attribute contains trailing metadata.");
+        return (descriptorName, hasExplicitDescriptor, twoWay);
+    }
 
     private static (string First, string Second) ReadTwoStringArguments(MetadataReader reader, CustomAttribute attribute)
     {

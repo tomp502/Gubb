@@ -485,8 +485,20 @@ function Test-GubbSdkCandidate {
         }
         foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
             $entries = @($packageById[$id].Entries)
-            foreach ($requiredEntry in @('build/Gubb.Packaging.Forms.targets', 'build/Gubb.Starter.Build.targets', 'tools/Gubb.Build/Gubb.Build.dll', 'tools/Gubb.Build/Gubb.Build.deps.json', 'tools/Gubb.Build/Gubb.Build.runtimeconfig.json')) {
-                if ($requiredEntry -notin $entries) { throw "$id archive is missing required Forms/compiler payload '$requiredEntry'." }
+            foreach ($requiredEntry in @('build/Gubb.Packaging.Forms.targets', 'build/Gubb.Starter.Build.targets', 'tools/Gubb.Build/Gubb.Build.dll', 'tools/Gubb.Build/Gubb.Build.deps.json', 'tools/Gubb.Build/Gubb.Build.runtimeconfig.json', 'tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.dll')) {
+                if ($requiredEntry -notin $entries) { throw "$id archive is missing required build-time payload '$requiredEntry'." }
+            }
+            $generatorDlls = @($entries | Where-Object { $_ -match '^tools/Gubb\.Notifications\.Generator/[^/]+\.dll$' })
+            if ($generatorDlls.Count -ne 1) {
+                throw "$id archive must contain exactly one RID-neutral Gubb binding generator DLL under tools/Gubb.Notifications.Generator."
+            }
+            $runtimeGeneratorDlls = @($entries | Where-Object { $_ -match '^lib/[^/]+/Gubb\.Notifications\.Generator\.dll$' })
+            if ($runtimeGeneratorDlls.Count -ne 0) {
+                throw "$id archive must not expose the Gubb binding generator as a runtime library."
+            }
+            $roslynAssemblies = @($entries | Where-Object { $_ -match '(^|/)Microsoft\.CodeAnalysis[^/]*\.dll$' })
+            if ($roslynAssemblies.Count -ne 0) {
+                throw "$id archive must not package Roslyn compiler assemblies as runtime files."
             }
         }
 

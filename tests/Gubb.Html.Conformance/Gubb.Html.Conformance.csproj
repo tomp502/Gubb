@@ -6,6 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
     <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\..\tools\Gubb.Notifications.Generator\Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" PrivateAssets="all" />

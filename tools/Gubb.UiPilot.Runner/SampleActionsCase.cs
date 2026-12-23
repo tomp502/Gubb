@@ -399,17 +399,17 @@ internal static class SampleActionsCase
         GubbTestElement destination = window.ById(destinationId);
         for (int attempt = 0; attempt < 32; attempt++)
         {
-            if (IsFullyVisible(await destination.ReadStateAsync(token)))
+            if (await IsFullyVisibleAsync(destination, destinationId, token))
                 return;
 
             GubbTestElement target = window.ById(targetId);
-            if (!IsFullyVisible(await target.ReadStateAsync(token)))
+            if (!await IsFullyVisibleAsync(target, targetId, token))
                 throw new InvalidDataException($"Component wheel target '{targetId}' was not fully visible.");
 
             await target.WheelAsync(GubbTestWheelAxis.Vertical, -8, token);
         }
 
-        if (IsFullyVisible(await destination.ReadStateAsync(token)))
+        if (await IsFullyVisibleAsync(destination, destinationId, token))
             return;
 
         throw new InvalidDataException(
@@ -427,9 +427,34 @@ internal static class SampleActionsCase
             clip.Top + clip.Height >= bounds.Top + bounds.Height;
     }
 
+    private static async Task<bool> IsFullyVisibleAsync(GubbTestElement element, string id,
+        CancellationToken token)
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(2);
+        Stopwatch elapsed = Stopwatch.StartNew();
+
+        while (elapsed.Elapsed < timeout)
+        {
+            token.ThrowIfCancellationRequested();
+            GubbTestControlState state = await element.ReadStateAsync(token);
+            if (state.Status == GubbTestControlStateStatus.Present)
+                return IsFullyVisible(state);
+
+            if (state.Status == GubbTestControlStateStatus.Missing)
+                throw new InvalidDataException($"Component element '{id}' was missing while checking visibility.");
+
+            if (state.Status != GubbTestControlStateStatus.NotReady)
+                throw new InvalidDataException($"Component element '{id}' returned an unavailable state while checking visibility: {state.Status}.");
+
+            await Task.Delay(TimeSpan.FromMilliseconds(30), token);
+        }
+
+        throw new TimeoutException($"Component element '{id}' did not become ready for its visibility check within {timeout.TotalSeconds:0} seconds.");
+    }
+
     private static async Task RequireFullyVisibleAsync(GubbTestWindow window, string id, CancellationToken token)
     {
-        if (!IsFullyVisible(await window.ById(id).ReadStateAsync(token)))
+        if (!await IsFullyVisibleAsync(window.ById(id), id, token))
             throw new InvalidDataException($"Component element '{id}' was not fully visible in the scrolled form.");
     }
 

@@ -15,3 +15,12 @@ GUBBNTF008 | Gubb.Notifications | Error | Unsupported command method
 GUBBNTF009 | Gubb.Notifications | Error | Invalid command predicate
 GUBBNTF010 | Gubb.Notifications | Error | Command member conflict
 GUBBNTF011 | Gubb.Notifications | Error | Missing notification class marker for command
+GUBB2001 | Gubb.Bindings | Error | Unsupported binding companion shape
+GUBB2002 | Gubb.Bindings | Error | Unsupported binding model shape
+GUBB2003 | Gubb.Bindings | Error | Generated binding definition member conflict
+GUBB2004 | Gubb.Bindings | Error | Unsupported selected binding property
+GUBB1001 | Gubb.Binding | Error | Unsupported two-way binding type
+GUBB1002 | Gubb.Binding | Error | Unsupported two-way binding property
+GUBB1003 | Gubb.Binding | Error | Missing or unsupported property change event
+GUBB1004 | Gubb.Binding | Error | Binding descriptor member conflict
+GUBB1005 | Gubb.Binding | Error | Conflicting binding descriptor options

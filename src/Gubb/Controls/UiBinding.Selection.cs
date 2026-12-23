@@ -43,7 +43,7 @@ public static partial class UiBinding
             },
             list => list.Revision,
             (list, changed) => SubscribeSelection(list, changed));
-        var binding = new DescriptorBinding<TSource, TItem?, ListBox>(target, property, source, propertyName,
+        var binding = new TwoWayBinding<TSource, TItem?, ListBox>(target, property, source, propertyName,
             getValue, setValue, valuesEqual: static (left, right) => ReferenceEquals(left, right));
         IDisposable connected = Start(binding, binding.Connect);
         return new ListBoxSelectionBindingAttachment<TItem>(items, connected).ConnectToItems();

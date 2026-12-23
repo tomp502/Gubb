@@ -13,6 +13,10 @@
                         Exclude="bin/**;obj/**;**/bin/**;**/obj/**;**/.git/**;**/.vs/**" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(GubbGenerateBindings)' == 'true'">
+    <Analyzer Include="$(MSBuildThisFileDirectory)../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.dll" />
+  </ItemGroup>
+
   <Target Name="AdaptGubbFormsToStarterForms" BeforeTargets="CompileStarterForms;IncludeExistingGubbStarterBindingsForDesignTime"
           Condition="'@(GubbForm)' != '' and '$(IsCrossTargetingBuild)' != 'true'">
     <PropertyGroup>
@@ -42,4 +46,10 @@
   <PropertyGroup Condition="'$(GubbFormsBuildTargetsImported)' != 'true'">
     <GubbFormsBuildTargetsImported>true</GubbFormsBuildTargetsImported>
   </PropertyGroup>
+
+  <Target Name="AddGubbBindingGenerator" BeforeTargets="CoreCompile"
+          Condition="'$(GubbGenerateBindings)' == 'true'">
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.dll')"
+           Text="GubbGenerateBindings is enabled, but the matched Gubb package has no binding generator under tools/Gubb.Notifications.Generator." />
+  </Target>
 </Project>

@@ -48,10 +48,10 @@ internal abstract class ComponentLayoutFormBase : UiForm
             Own(ComponentLayoutFormBindings.Attach(Instance, model));
         else
         {
-            Own(UiBinding.BindTwoWay(indicator, IndicatorButton.IsOnProperty, model, nameof(model.IsOn),
-                static source => source.IsOn, static (source, value) => source.IsOn = value));
+            Own(UiBinding.BindTwoWay(indicator, IndicatorButton.IsOnProperty, model,
+                ComponentLayoutFormModelBindings.IsOn));
             Own(UiBinding.BindTwoWay(GetControl<RatingControl>("rating"), RatingControl.ScoreProperty, model,
-                nameof(model.Score), static source => source.Score, static (source, value) => source.Score = value));
+                ComponentLayoutFormModelBindings.Score));
         }
 
         TagEditor tags = GetControl<TagEditor>("tag-editor");
@@ -144,6 +144,9 @@ internal abstract class ComponentLayoutFormBase : UiForm
 internal sealed class ComponentLayoutForm() : ComponentLayoutFormBase { }
 
 internal sealed class ComponentLayoutCSharpForm() : ComponentLayoutFormBase(createInCSharp: true) { }
+
+[GubbBindingsFor(typeof(ComponentLayoutFormModel))]
+internal static partial class ComponentLayoutFormModelBindings { }
 
 internal sealed class ComponentLayoutFormModel : INotifyPropertyChanged
 {

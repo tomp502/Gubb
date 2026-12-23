@@ -14,6 +14,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <GubbGenerateBindings>true</GubbGenerateBindings>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
     <DebugSymbols>true</DebugSymbols>
@@ -29,6 +30,7 @@
     <ProjectReference Include="../Gubb.CustomControls/Gubb.CustomControls.csproj" Condition="'$(GubbPackageVersion)' == '' or '$(GubbCustomControlsLibraryVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbGenerateBindings)' == 'true' and '$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.SearchField" Version="[$(GubbSearchFieldLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbSearchFieldLibraryVersion)' != ''" />

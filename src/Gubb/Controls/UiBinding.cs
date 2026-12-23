@@ -90,16 +90,7 @@ public static partial class UiBinding
     public static IDisposable BindText<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, string> getValue, Action<TSource, string> setValue)
         where TSource : class, INotifyPropertyChanged
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentException.ThrowIfNullOrEmpty(propertyName);
-        ArgumentNullException.ThrowIfNull(getValue);
-        ArgumentNullException.ThrowIfNull(setValue);
-        target.VerifyOwnerThread();
-        var binding = new TextBinding<TSource>(target, source, propertyName, getValue, setValue);
-        return Start(binding, binding.Connect);
-    }
+        => BindTwoWay(target, UiBindingProperties.TextBoxText, source, propertyName, getValue, setValue);
 
     /// <summary>Creates a text binding whose source can be explicitly replaced and reports binding faults.</summary>
     public static UiBindingAttachment<TSource> BindTextAttachment<TSource>(TextBox target, TSource source,
@@ -132,14 +123,8 @@ public static partial class UiBinding
         Func<TSource, string> getValue, Action<TSource, string> setValue, Func<bool> ownerCurrent,
         Action<UiBindingFault>? onFault)
         where TSource : class, INotifyPropertyChanged
-    {
-        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
-        ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue);
-        ArgumentNullException.ThrowIfNull(setValue); ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
-        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
-        var binding = new TextBinding<TSource>(target, source, propertyName, getValue, setValue, ownerCurrent, reporter);
-        return Start(binding, binding.Connect, reporter);
-    }
+        => BindTwoWayOwned(target, UiBindingProperties.TextBoxText, source, propertyName, getValue, setValue,
+            ownerCurrent, onFault);
 
     /// <summary>Creates an opt-in staged text binding. User edits remain local until the returned token commits them.</summary>
     /// <remarks>The model is updated only by <see cref="UiTextDraftBinding.TryCommit"/>. A dirty draft refuses source replacement until committed or cancelled.</remarks>
@@ -258,7 +243,8 @@ public static partial class UiBinding
         ArgumentNullException.ThrowIfNull(getValue);
         ArgumentNullException.ThrowIfNull(setValue);
         target.VerifyOwnerThread();
-        var binding = new DescriptorBinding<TSource, TValue, TTarget>(target, targetProperty, source, propertyName, getValue, setValue);
+        var binding = new TwoWayBinding<TSource, TValue, TTarget>(target, targetProperty, source, propertyName,
+            getValue, setValue);
         return Start(binding, binding.Connect);
     }
 
@@ -302,7 +288,8 @@ public static partial class UiBinding
         ArgumentNullException.ThrowIfNull(getValue); ArgumentNullException.ThrowIfNull(setValue);
         ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
         var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
-        var binding = new DescriptorBinding<TSource, TValue, TTarget>(target, targetProperty, source, propertyName, getValue, setValue, ownerCurrent, reporter);
+        var binding = new TwoWayBinding<TSource, TValue, TTarget>(target, targetProperty, source, propertyName,
+            getValue, setValue, ownerCurrent, reporter);
         return Start(binding, binding.Connect, reporter);
     }
     /// <summary>Binds a notifying model property to a typed UI element property.</summary>
@@ -463,12 +450,14 @@ public static partial class UiBinding
 
     private enum Direction { None, ModelToTarget, TargetToModel }
 
-    private abstract class TwoWayBinding<TSource, TValue, TTarget> : IDisposable
+    private sealed class TwoWayBinding<TSource, TValue, TTarget> : IDisposable
         where TSource : class, INotifyPropertyChanged
         where TTarget : Gubb.Ui.UiElement
     {
         private readonly int _threadId = Environment.CurrentManagedThreadId;
+        private readonly UiBindingProperty<TTarget, TValue> _property;
         private readonly string _propertyName;
+        private readonly Func<TValue, TValue, bool>? _valuesEqual;
         private UiBindingFaultReporter? _faultReporter;
         private Func<bool>? _ownerCurrent;
         private Func<TSource, TValue>? _getValue;
@@ -476,13 +465,13 @@ public static partial class UiBinding
         private TSource? _source;
         private TTarget? _target;
         private PropertyChangedEventHandler? _sourceChanged;
+        private Action? _unsubscribeTarget;
         private IDisposable? _targetDisposalRegistration;
         private Direction _pendingDirection;
         private long? _lastTargetRevision;
         private long _targetWriteRevision;
         private bool _active = true;
         private bool _initializingTargetSubscription, _reserved;
-        private bool _targetSubscriptionAttempted;
         private bool _sourceSubscriptionAttempted;
         private bool _sourceSubscriptionInProgress;
         private bool _deferredSourceUnsubscribe;
@@ -491,10 +480,11 @@ public static partial class UiBinding
         private bool _suppressModelWriteNotification;
         private bool _faultReportingEnabled;
 
-        protected TwoWayBinding(TTarget target, TSource source, string propertyName,
+        internal TwoWayBinding(TTarget target, UiBindingProperty<TTarget, TValue> property, TSource source, string propertyName,
             Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Func<bool>? ownerCurrent = null,
-            UiBindingFaultReporter? faultReporter = null)
+            UiBindingFaultReporter? faultReporter = null, Func<TValue, TValue, bool>? valuesEqual = null)
         {
+            _property = property;
             _target = target;
             _source = source;
             _propertyName = propertyName;
@@ -502,6 +492,7 @@ public static partial class UiBinding
             _setValue = setValue;
             _ownerCurrent = ownerCurrent;
             _faultReporter = faultReporter;
+            _valuesEqual = valuesEqual;
         }
 
         private bool OwnerCurrent => _ownerCurrent?.Invoke() ?? true;
@@ -509,7 +500,7 @@ public static partial class UiBinding
         internal void Connect()
         {
             TTarget target = _target!;
-            ReserveTarget(target, this);
+            BindingReservations.Reserve(target, _property.TargetPropertyName, this);
             _reserved = true;
             _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
             if (!_active || !ReferenceEquals(_target, target) || !OwnerCurrent)
@@ -519,11 +510,10 @@ public static partial class UiBinding
             }
 
             _initializingTargetSubscription = true;
-            _targetSubscriptionAttempted = true;
             SubscribeTarget(target);
             if (!_active)
             {
-                UnsubscribeTarget(target);
+                UnsubscribeTarget();
                 throw new ObjectDisposedException(target.GetType().Name);
             }
             if (!OwnerCurrent)
@@ -531,7 +521,7 @@ public static partial class UiBinding
                 Disconnect();
                 throw new ObjectDisposedException(target.GetType().Name);
             }
-            _lastTargetRevision = TargetRevision(target);
+            _lastTargetRevision = _property.Revision(target);
             if (!_active || !ReferenceEquals(_target, target) || !OwnerCurrent)
             {
                 Disconnect();
@@ -573,22 +563,27 @@ public static partial class UiBinding
             _faultReportingEnabled = true;
         }
 
-        protected abstract void ReserveTarget(TTarget target, object binding);
-        protected abstract void ReleaseTarget(TTarget target, object binding);
-        protected abstract void SubscribeTarget(TTarget target);
-        protected abstract void UnsubscribeTarget(TTarget target);
-        protected abstract TValue ReadTarget(TTarget target);
-        protected abstract void WriteTarget(TTarget target, TValue value);
-        protected abstract long? TargetRevision(TTarget target);
-        protected abstract bool ValuesEqual(TValue left, TValue right);
+        private void SubscribeTarget(TTarget target) => _unsubscribeTarget =
+            _property.Subscribe(target, OnTargetChanged)
+            ?? throw new InvalidOperationException("A binding property subscription must return a removal action.");
 
-        protected void OnTargetChanged(object? sender)
+        private void UnsubscribeTarget()
+        {
+            Action? unsubscribe = _unsubscribeTarget;
+            _unsubscribeTarget = null;
+            unsubscribe?.Invoke();
+        }
+
+        private bool ValuesEqual(TValue left, TValue right) =>
+            _valuesEqual?.Invoke(left, right) ?? EqualityComparer<TValue>.Default.Equals(left, right);
+
+        private void OnTargetChanged()
         {
             if (!_active || _initializingTargetSubscription) return;
             VerifyThread();
-            if (_target is not { } target || !ReferenceEquals(sender, target)) return;
+            if (_target is not { } target) return;
             long? revision;
-            try { revision = TargetRevision(target); }
+            try { revision = _property.Revision(target); }
             catch (Exception error)
             {
                 if (_faultReportingEnabled && !_transferring) _faultReporter?.Rethrow(error, UiBindingFaultDirection.TargetToModel);
@@ -696,7 +691,7 @@ public static partial class UiBinding
             TValue previousModelValue = _getValue!(source);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None) return;
 
-            TValue targetValue = ReadTarget(target);
+            TValue targetValue = _property.Read(target);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None) return;
             bool valuesMatch = ValuesEqual(previousModelValue, targetValue);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None || valuesMatch) return;
@@ -714,17 +709,17 @@ public static partial class UiBinding
         private void ApplyModelValue(TTarget target, TValue value)
         {
             TSource source = _source!;
-            TValue currentValue = ReadTarget(target);
+            TValue currentValue = _property.Read(target);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None) return;
             bool valuesMatch = ValuesEqual(currentValue, value);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None || valuesMatch) return;
 
-            long? targetRevision = TargetRevision(target);
+            long? targetRevision = _property.Revision(target);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None) return;
             if (targetRevision is { } revision)
                 _targetWriteRevision = unchecked(revision + 1);
             _suppressModelWriteNotification = true;
-            try { WriteTarget(target, value); }
+            try { _property.Write(target, value); }
             finally { _suppressModelWriteNotification = false; }
             if (!IsCurrent(source, target)) return;
         }
@@ -749,7 +744,6 @@ public static partial class UiBinding
             PropertyChangedEventHandler? sourceChanged = _sourceChanged;
             IDisposable? disposalRegistration = _targetDisposalRegistration;
             bool releaseReservation = _reserved;
-            bool unsubscribeTarget = _targetSubscriptionAttempted;
             bool unsubscribeSource = _sourceSubscriptionAttempted;
             bool deferSourceUnsubscribe = unsubscribeSource && _sourceSubscriptionInProgress;
             if (deferSourceUnsubscribe) _deferredSourceUnsubscribe = true;
@@ -762,15 +756,15 @@ public static partial class UiBinding
             _ownerCurrent = null;
             _faultReporter = null;
             _reserved = false;
-            _targetSubscriptionAttempted = false;
             _sourceSubscriptionAttempted = false;
 
             List<Exception>? errors = null;
             Attempt(() => disposalRegistration?.Dispose());
-            if (target is not null && unsubscribeTarget) Attempt(() => UnsubscribeTarget(target));
+            if (_unsubscribeTarget is not null) Attempt(UnsubscribeTarget);
             if (source is not null && sourceChanged is not null && unsubscribeSource && !deferSourceUnsubscribe)
                 Attempt(() => source.PropertyChanged -= sourceChanged);
-            if (target is not null && releaseReservation) Attempt(() => ReleaseTarget(target, this));
+            if (target is not null && releaseReservation)
+                Attempt(() => BindingReservations.Release(target, _property.TargetPropertyName, this));
 
             if (errors is { Count: 1 }) ExceptionDispatchInfo.Capture(errors[0]).Throw();
             if (errors is { Count: > 1 }) throw new AggregateException("Binding retirement failed.", errors);
@@ -781,67 +775,6 @@ public static partial class UiBinding
                 catch (Exception error) { (errors ??= []).Add(error); }
             }
         }
-    }
-
-    private sealed class DescriptorBinding<TSource, TValue, TTarget> : TwoWayBinding<TSource, TValue, TTarget>
-        where TSource : class, INotifyPropertyChanged where TTarget : Gubb.Ui.UiElement
-    {
-        private readonly UiBindingProperty<TTarget, TValue> _property;
-        private Action? _unsubscribe;
-        private readonly Func<TValue, TValue, bool>? _valuesEqual;
-
-        internal DescriptorBinding(TTarget target, UiBindingProperty<TTarget, TValue> property, TSource source,
-            string propertyName, Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Func<bool>? ownerCurrent = null,
-            UiBindingFaultReporter? faultReporter = null, Func<TValue, TValue, bool>? valuesEqual = null)
-            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter)
-        {
-            _property = property;
-            _valuesEqual = valuesEqual;
-        }
-
-        protected override void ReserveTarget(TTarget target, object binding) => BindingReservations.Reserve(target, _property.TargetPropertyName, binding);
-        protected override void ReleaseTarget(TTarget target, object binding) => BindingReservations.Release(target, _property.TargetPropertyName, binding);
-        protected override void SubscribeTarget(TTarget target) => _unsubscribe = _property.Subscribe(target, () => OnTargetChanged(target)) ??
-                throw new InvalidOperationException("A binding property subscription must return a removal action.");
-        protected override void UnsubscribeTarget(TTarget target)
-        {
-            Action? unsubscribe = _unsubscribe;
-            _unsubscribe = null;
-            unsubscribe?.Invoke();
-        }
-        protected override TValue ReadTarget(TTarget target) => _property.Read(target);
-        protected override void WriteTarget(TTarget target, TValue value) => _property.Write(target, value);
-        protected override long? TargetRevision(TTarget target) => _property.Revision(target);
-        protected override bool ValuesEqual(TValue left, TValue right) =>
-            _valuesEqual?.Invoke(left, right) ?? EqualityComparer<TValue>.Default.Equals(left, right);
-    }
-    private sealed class TextBinding<TSource> : TwoWayBinding<TSource, string, TextBox>
-        where TSource : class, INotifyPropertyChanged
-    {
-        private EventHandler? _textChanged;
-
-        internal TextBinding(TextBox target, TSource source, string propertyName,
-            Func<TSource, string> getValue, Action<TSource, string> setValue, Func<bool>? ownerCurrent = null,
-            UiBindingFaultReporter? faultReporter = null)
-            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter) { }
-
-        protected override void ReserveTarget(TextBox target, object binding) => BindingReservations.Reserve(target, nameof(TextBox.Text), binding);
-        protected override void ReleaseTarget(TextBox target, object binding) => BindingReservations.Release(target, nameof(TextBox.Text), binding);
-        protected override void SubscribeTarget(TextBox target)
-        {
-            _textChanged = (sender, _) => OnTargetChanged(sender);
-            target.TextChanged += _textChanged;
-        }
-        protected override void UnsubscribeTarget(TextBox target)
-        {
-            EventHandler? handler = _textChanged;
-            _textChanged = null;
-            if (handler is not null) target.TextChanged -= handler;
-        }
-        protected override string ReadTarget(TextBox target) => target.Text;
-        protected override void WriteTarget(TextBox target, string value) => target.Text = value;
-        protected override long? TargetRevision(TextBox target) => target.TextRevision;
-        protected override bool ValuesEqual(string left, string right) => StringComparer.Ordinal.Equals(left, right);
     }
 
     internal sealed class ListBoxCollectionBinding<TItem> : IDisposable

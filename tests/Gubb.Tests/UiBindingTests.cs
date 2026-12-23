@@ -13,6 +13,41 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class UiBindingTests
 {
+    private static readonly UiWritableSourceProperty<TextModel, string> TextValueSource = new(
+        nameof(TextModel.Value), static model => model.Value, static (model, value) => model.Value = value);
+
+    [Test]
+    public void Typed_source_attachment_uses_the_existing_binding_and_replacement_lifetime()
+    {
+        var first = new TextModel("first");
+        var second = new TextModel("second");
+        var target = new TextBox();
+        using UiBindingAttachment<TextModel> attachment =
+            UiBinding.BindTextAttachment(target, first, TextValueSource);
+
+        Assert.That(target.Text, Is.EqualTo("first"));
+        target.Text = "edited";
+        Assert.That(first.Value, Is.EqualTo("edited"));
+        Assert.That(attachment.TryReplaceSource(second), Is.True);
+        Assert.That(target.Text, Is.EqualTo("second"));
+        Assert.That(first.ListenerCount, Is.Zero);
+
+        first.Value = "retired";
+        Assert.That(target.Text, Is.EqualTo("second"));
+        target.Text = "replacement edit";
+        Assert.That(second.Value, Is.EqualTo("replacement edit"));
+        attachment.Dispose();
+        Assert.That(second.ListenerCount, Is.Zero);
+
+        var failing = new TextModel("unread") { ReadFailure = new InvalidOperationException("typed getter failed") };
+        var faults = new List<UiBindingFault>();
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+            UiBinding.BindTextAttachment(new TextBox(), failing, TextValueSource, faults.Add))!;
+        Assert.That(thrown.Message, Is.EqualTo("typed getter failed"));
+        Assert.That(failing.ListenerCount, Is.Zero);
+        Assert.That(faults.Select(fault => fault.Error), Is.EqualTo(new Exception[] { thrown }));
+    }
+
     [Test]
     public void Text_binding_copies_initial_value_and_ignores_unrelated_notifications()
     {

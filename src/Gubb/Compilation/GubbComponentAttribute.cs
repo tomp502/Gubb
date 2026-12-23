@@ -26,6 +26,7 @@ public sealed class GubbMarkupNameAttribute(string compiler, string name) : Attr
 }
 
 /// <summary>Marks a public component property as available to compiled one-way or two-way bindings.</summary>
+/// <remarks>Set <see cref="TwoWay"/> to request a generated typed descriptor in the component author’s project.</remarks>
 [AttributeUsage(AttributeTargets.Property, Inherited = false)]
 public sealed class GubbBindableAttribute : Attribute
 {
@@ -41,6 +42,9 @@ public sealed class GubbBindableAttribute : Attribute
             : propertyDescriptorName;
     }
 
-    /// <summary>Gets the two-way descriptor member name, or <see langword="null"/> for one-way binding.</summary>
+    /// <summary>Gets or sets whether the declaring control project generates the ordinary two-way descriptor.</summary>
+    public bool TwoWay { get; set; }
+
+    /// <summary>Gets the explicitly named two-way descriptor, or <see langword="null"/> for one-way or generated binding.</summary>
     public string? PropertyDescriptorName { get; }
 }

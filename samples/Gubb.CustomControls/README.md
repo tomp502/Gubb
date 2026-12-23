@@ -12,7 +12,7 @@
 
 The source index is intentionally short:
 
-- This library's public declarations and default styles are in `RatingControl.cs`, `AddressEditor.cs`, `TagEditor.cs` and `IndicatorButton.cs`.
+- This library's public declarations and default styles are in `RatingControl.cs`, `AddressEditor.cs`, `TagEditor.cs` and `IndicatorButton.cs`. `GubbBindable(TwoWay = true)` on `RatingControl.Score` and `IndicatorButton.IsOn` generates their public typed descriptors; each control's existing change event remains the notification source.
 - The populated HTML form, its binding declaration and its event handlers are in `samples/SearchField.Consumer/ComponentLayoutForm.html` and `ComponentLayoutForm.cs`; the direct C# form class is in the same `ComponentLayoutForm.cs` file.
 - The Gallery shows a captured `RangeSlider` drag in `samples/Shared/PopupControlsSample.cs`. Its four-theme view registers the anchored `SplitButton` menu and includes the segmented Day/Week/Month radio group in `samples/Shared/CombinedThemesFormSample.cs`.
 - The `SearchField.Consumer` command-line form choices are `--component-layout` and `--component-layout-csharp`; omit both for its SearchField form. `--viewport-editor` adds the separate editor example to that default form.
@@ -23,6 +23,12 @@ To run the existing consumer from the repository root, use the normal source-bui
 dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64 -- --component-layout
 dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64 -- --component-layout-csharp
 ```
+
+## Generated binding descriptors
+
+Source projects in this checkout opt in with `<GubbGenerateBindings>true</GubbGenerateBindings>` and reference `tools/Gubb.Notifications.Generator` as an analyser. A package consumer sets the same property; the matched Windows or Wayland package supplies the analyser during compilation. The default is off, so ordinary utility projects do not load the generator.
+
+`[GubbBindable]` allows a compiled form to set a control property one way. Only `[GubbBindable(TwoWay = true)]` emits the public typed target descriptor, and the control must raise its change event when the value changes. For a model in an application or an unchanged business assembly, `[GubbBindingsFor(typeof(Model))]` on an internal partial declaration emits typed source properties in the app. `UiBinding.BindTwoWay` can then take the target and source descriptors directly. The model assembly does not need a Gubb reference. Keep the explicit delegate overload for values that need custom formatting or mapping.
 
 For a package-based build, see the matched package commands below. C# forms add each component's `DefaultStyleSheets` before application styles and use its `ComponentRegistration` when loading compiled forms.
 
@@ -36,7 +42,7 @@ The SearchField consumer shows authored placement with `data-gubb-component="exa
 
 ## RatingControl
 
-`RatingControl` has one committed integer `Score`, from zero through `Maximum`. Its compiled component parameters default to `maximum="5"` and `score="0"`; it validates `Maximum` before `Score`, so an authored score can use an authored larger maximum. An omitted value uses its default, while an empty or out-of-range explicit value is rejected. `ScoreProperty` is an event-only binding descriptor for the same value, and inspection reports the current score and maximum. C# code can set `Maximum` before `Score` directly.
+`RatingControl` has one committed integer `Score`, from zero through `Maximum`. Its compiled component parameters default to `maximum="5"` and `score="0"`; it validates `Maximum` before `Score`, so an authored score can use an authored larger maximum. An omitted value uses its default, while an empty or out-of-range explicit value is rejected. The generated public `ScoreProperty` descriptor reads and writes that same value and listens to `ScoreChanged`; inspection reports the current score and maximum. C# code can set `Maximum` before `Score` directly.
 
 The library supplies `--rating-filled`, `--rating-empty` and `--rating-star-size` defaults. Application CSS can override a single instance, for example:
 

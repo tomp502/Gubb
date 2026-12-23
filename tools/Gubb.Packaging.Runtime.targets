@@ -30,10 +30,15 @@
            Text="A direct ProjectReference output is missing at '%(_GubbProjectReferenceTargetPath.Identity)'. Build the referenced project and verify its target path before packing." />
     <ItemGroup>
       <_GubbProjectReferenceAssembly Include="@(_GubbProjectReferenceTargetPath)"
-                                     Condition="'%(_GubbProjectReferenceTargetPath.Extension)' == '.dll' and '%(_GubbProjectReferenceTargetPath.Filename)' != '$(AssemblyName)' and '%(_GubbProjectReferenceTargetPath.Filename)' != 'Gubb.Build'" />
+                                     Condition="'%(_GubbProjectReferenceTargetPath.Extension)' == '.dll' and '%(_GubbProjectReferenceTargetPath.Filename)' != '$(AssemblyName)' and '%(_GubbProjectReferenceTargetPath.Filename)' != 'Gubb.Build' and '%(_GubbProjectReferenceTargetPath.Filename)' != 'Gubb.Notifications.Generator'" />
       <_GubbProjectReferenceXml Include="@(_GubbProjectReferenceAssembly->'%(RootDir)%(Directory)%(Filename).xml')" />
       <TfmSpecificPackageFile Include="@(_GubbProjectReferenceAssembly)">
         <PackagePath>lib/$(TargetFramework)/%(_GubbProjectReferenceAssembly.Filename)%(_GubbProjectReferenceAssembly.Extension)</PackagePath>
+        <BuildAction>None</BuildAction>
+      </TfmSpecificPackageFile>
+      <TfmSpecificPackageFile Include="@(_GubbProjectReferenceTargetPath)"
+                              Condition="'%(_GubbProjectReferenceTargetPath.Filename)' == 'Gubb.Notifications.Generator'">
+        <PackagePath>tools/Gubb.Notifications.Generator/%(_GubbProjectReferenceTargetPath.Filename)%(_GubbProjectReferenceTargetPath.Extension)</PackagePath>
         <BuildAction>None</BuildAction>
       </TfmSpecificPackageFile>
     </ItemGroup>
