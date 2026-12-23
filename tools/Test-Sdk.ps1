@@ -28,6 +28,7 @@ $zipPath = $resolvedZip.Path
 $scratchRoot = Join-Path ([IO.Path]::GetTempPath()) ('gubb-sdk-' + [guid]::NewGuid().ToString('N'))
 $feedPath = Join-Path $scratchRoot 'packages'
 $starterPath = Join-Path $scratchRoot 'starter'
+$generatedPath = Join-Path $scratchRoot 'generated'
 $cachePath = Join-Path $scratchRoot 'cache'
 $configPath = Join-Path $scratchRoot 'NuGet.Config'
 $publishPath = Join-Path $scratchRoot 'publish'
@@ -111,69 +112,174 @@ try {
     $env:GUBB_PACKAGE_FEED = $feedPath
     New-Item -ItemType Directory -Force -Path $env:DOTNET_CLI_HOME, $cachePath, $env:NUGET_HTTP_CACHE_PATH | Out-Null
 
-    $projectPath = Join-Path $starterPath 'Gubb.Starter.csproj'
+    New-Item -ItemType Directory -Force -Path $generatedPath | Out-Null
+    Push-Location $starterPath
+    try {
+        & dotnet new install $starterPath
+        if ($LASTEXITCODE -ne 0) { throw 'Starter template install failed.' }
+
+        $templateArguments = @('new', 'gubb-starter', '--name', 'GubbSdkConsumer', '--output', $generatedPath)
+        if ($platform -eq 'Wayland') {
+            $templateArguments += @('--platform', 'Wayland')
+        }
+
+        & dotnet @templateArguments
+        if ($LASTEXITCODE -ne 0) { throw 'Starter template generation failed.' }
+    }
+    finally {
+        Pop-Location
+    }
+
+    $projectPath = Join-Path $generatedPath 'GubbSdkConsumer.csproj'
+    if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
+        throw 'Generated starter project is missing or was not renamed.'
+    }
+
+    $selectionOutput = & dotnet msbuild $projectPath '-getProperty:GubbStarterPlatform,TargetFramework'
+    if ($LASTEXITCODE -ne 0) { throw 'Generated starter platform evaluation failed.' }
+    $selection = ($selectionOutput -join [Environment]::NewLine) | ConvertFrom-Json
+    if ($selection.Properties.GubbStarterPlatform -cne $platform) {
+        throw "Generated starter selected $($selection.Properties.GubbStarterPlatform); expected $platform."
+    }
+
+    $expectedFramework = if ($platform -eq 'Wayland') { 'net10.0' } else { 'net10.0-windows' }
+    if ($selection.Properties.TargetFramework -cne $expectedFramework) {
+        throw "Generated starter selected $($selection.Properties.TargetFramework); expected $expectedFramework."
+    }
+
+    $platformPropsPath = Join-Path $generatedPath 'Platform.props'
+    if ($platform -eq 'Wayland') {
+        if (-not (Test-Path -LiteralPath $platformPropsPath -PathType Leaf)) {
+            throw 'Wayland starter generation did not create Platform.props.'
+        }
+
+        [xml]$platformProps = Get-Content -LiteralPath $platformPropsPath -Raw
+        $selectedPlatform = $platformProps.SelectSingleNode("//*[local-name()='GubbStarterPlatform']")
+        if ($null -eq $selectedPlatform -or $selectedPlatform.InnerText -cne 'Wayland') {
+            throw 'Generated Wayland Platform.props does not select Wayland.'
+        }
+    }
+    elseif (Test-Path -LiteralPath $platformPropsPath -PathType Leaf) {
+        throw 'Default Win32 starter generation unexpectedly created Platform.props.'
+    }
+
     $project = [xml](Get-Content -LiteralPath $projectPath -Raw)
     foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
         $references = @($project.SelectNodes("//*[local-name()='PackageReference' and @Include='$id']"))
         if ($references.Count -ne 1 -or $references[0].GetAttribute('Version') -cne "[$Version]") {
-            throw "Starter does not pin $id exactly to $Version."
+            throw "Generated starter does not pin $id exactly to $Version."
         }
     }
+    $forms = @($project.SelectNodes("//*[local-name()='GubbForm']"))
+    if ($forms.Count -ne 1 -or [string]::IsNullOrWhiteSpace($forms[0].GetAttribute('ResourceName'))) {
+        throw 'Generated starter must declare exactly one GubbForm resource name.'
+    }
+    $resourceName = $forms[0].GetAttribute('ResourceName')
 
-    $toolManifestPath = Join-Path $starterPath '.config/dotnet-tools.json'
+    $toolManifestPath = Join-Path $generatedPath '.config/dotnet-tools.json'
     $toolManifest = Get-Content -LiteralPath $toolManifestPath -Raw | ConvertFrom-Json
     if ($toolManifest.tools.'Gubb.Build'.version -cne $Version) {
         throw "Starter does not pin Gubb.Build exactly to $Version."
     }
 
-    Push-Location $starterPath
+    Push-Location $generatedPath
     try {
-        & dotnet restore $projectPath "-p:GubbStarterPlatform=$platform" -r $runtimeId --configfile $configPath --packages $cachePath -p:DisableImplicitNuGetFallbackFolder=true
+        & dotnet restore $projectPath -r $runtimeId --configfile $configPath --packages $cachePath -p:DisableImplicitNuGetFallbackFolder=true
         if ($LASTEXITCODE -ne 0) { throw 'Starter restore failed.' }
 
-        & dotnet tool restore --configfile $configPath --tool-manifest $toolManifestPath
-        if ($LASTEXITCODE -ne 0) { throw 'Starter tool restore failed.' }
-
-        & dotnet build $projectPath -c Release "-p:GubbStarterPlatform=$platform" -r $runtimeId --no-restore
+        & dotnet build $projectPath -c Release -r $runtimeId --no-restore
         if ($LASTEXITCODE -ne 0) { throw 'Starter build failed.' }
 
-        & dotnet publish $projectPath -c Release "-p:GubbStarterPlatform=$platform" -r $runtimeId --no-restore --self-contained false -o $publishPath
+        & dotnet publish $projectPath -c Release -r $runtimeId --no-restore --self-contained false -o $publishPath
         if ($LASTEXITCODE -ne 0) { throw 'Starter publish failed.' }
     }
     finally {
         Pop-Location
     }
 
-    foreach ($id in @($runtimePackage, 'Gubb.Build')) {
-        $restored = Get-GubbCachedPackage -Id $id -Version $Version -PackageCache $cachePath
-        if ($restored.Sha256 -cne $packageHashes[$id]) {
-            throw "Restored $id archive differs from the SDK ZIP."
-        }
+    Push-Location $generatedPath
+    try {
+        & dotnet tool restore --configfile $configPath --tool-manifest $toolManifestPath
+        if ($LASTEXITCODE -ne 0) { throw 'Standalone Gubb.Build tool restore failed after the application build and publish.' }
 
-        Read-GubbNuGetArchive -Path $restored.CacheArchive -ExpectedId $id -ExpectedVersion $Version -ExpectedCommit $Commit | Out-Null
+        & dotnet tool list --local
+        if ($LASTEXITCODE -ne 0) { throw 'Standalone Gubb.Build tool list failed after restore.' }
+    }
+    finally {
+        Pop-Location
     }
 
-    $assetsPath = Join-Path $starterPath 'obj/project.assets.json'
+    $compilerRecord = Get-GubbCachedPackage -Id 'Gubb.Build' -Version $Version -PackageCache $cachePath
+    if ($compilerRecord.Sha256 -cne $packageHashes['Gubb.Build']) {
+        throw 'Standalone Gubb.Build tool bytes differ from the SDK ZIP.'
+    }
+    Read-GubbNuGetArchive -Path $compilerRecord.CacheArchive -ExpectedId 'Gubb.Build' -ExpectedVersion $Version -ExpectedCommit $Commit | Out-Null
+
+    $assetsPath = Join-Path $generatedPath 'obj/project.assets.json'
     $assets = Get-Content -LiteralPath $assetsPath -Raw | ConvertFrom-Json
+    $resolvedFrameworks = @($assets.project.frameworks.PSObject.Properties | Where-Object Name -CEQ $expectedFramework)
+    if ($resolvedFrameworks.Count -ne 1) {
+        throw "Generated starter did not resolve the expected $expectedFramework framework."
+    }
+
     $runtimeRecord = Get-GubbRestoredPackage -Assets $assets -Id $runtimePackage -Version $Version -PackageCache $cachePath
     if ($runtimeRecord.Sha256 -cne $packageHashes[$runtimePackage]) {
         throw "Resolved $platform runtime bytes differ from the SDK ZIP."
     }
 
-    $assemblyPath = Join-Path $publishPath 'Gubb.Starter.dll'
+    $nativeAssetPackages = if ($platform -eq 'Wayland') {
+        @('SkiaSharp.NativeAssets.Linux.NoDependencies', 'HarfBuzzSharp.NativeAssets.Linux')
+    }
+    else {
+        @('SkiaSharp.NativeAssets.Win32', 'HarfBuzzSharp.NativeAssets.Win32')
+    }
+    $expectedNativeFiles = if ($platform -eq 'Wayland') {
+        @('libSkiaSharp.so', 'libHarfBuzzSharp.so')
+    }
+    else {
+        @('libSkiaSharp.dll', 'libHarfBuzzSharp.dll')
+    }
+    $resolvedNativeFiles = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($target in $assets.targets.PSObject.Properties) {
+        foreach ($library in $target.Value.PSObject.Properties) {
+            $packageId = ($library.Name -split '/', 2)[0]
+            if ($packageId -notin $nativeAssetPackages) { continue }
+
+            $runtimeTargets = $library.Value.PSObject.Properties['runtimeTargets']
+            if ($null -eq $runtimeTargets) { continue }
+
+            foreach ($runtimeAsset in $runtimeTargets.Value.PSObject.Properties) {
+                if ($runtimeAsset.Value.assetType -cne 'native' -or $runtimeAsset.Value.rid -cne $runtimeId) { continue }
+                $resolvedNativeFiles.Add([IO.Path]::GetFileName($runtimeAsset.Name)) | Out-Null
+            }
+        }
+    }
+
+    foreach ($nativeFile in $expectedNativeFiles) {
+        if (-not $resolvedNativeFiles.Contains($nativeFile)) {
+            throw "$platform restore did not resolve $nativeFile for $runtimeId."
+        }
+
+        $publishedCopies = @(Get-ChildItem -LiteralPath $publishPath -Filter $nativeFile -File -Recurse -ErrorAction SilentlyContinue)
+        if ($publishedCopies.Count -ne 1) {
+            throw "Expected one resolved $nativeFile in the published $platform starter; found $($publishedCopies.Count)."
+        }
+    }
+
+    $assemblyPath = Join-Path $publishPath 'GubbSdkConsumer.dll'
     if (-not (Test-Path -LiteralPath $assemblyPath -PathType Leaf)) {
         throw 'Published starter assembly is missing.'
     }
 
-    $formPath = Join-Path $starterPath 'obj'
+    $formPath = Join-Path $generatedPath 'obj'
     $forms = @(Get-ChildItem -LiteralPath $formPath -Filter Form.gubb -File -Recurse -ErrorAction SilentlyContinue)
     if ($forms.Count -ne 1) {
         throw "Expected one compiled Form.gubb; found $($forms.Count)."
     }
 
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assemblyPath))
-    $resource = $assembly.GetManifestResourceStream('GubbStarter.Form.gubb')
-    if ($null -eq $resource) { throw 'Embedded GubbStarter.Form.gubb is missing.' }
+    $resource = $assembly.GetManifestResourceStream($resourceName)
+    if ($null -eq $resource) { throw "Embedded $resourceName is missing." }
     try {
         $embeddedHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($resource))
     }
@@ -203,7 +309,7 @@ try {
         Write-Output "Skipped native starter launch: no desktop display is available for $platform."
     }
     elseif ($IsWindows) {
-        $starterExecutable = Join-Path $publishPath 'Gubb.Starter.exe'
+        $starterExecutable = Join-Path $publishPath 'GubbSdkConsumer.exe'
         if (-not (Test-Path -LiteralPath $starterExecutable -PathType Leaf)) { throw 'Published Windows starter executable is missing.' }
         $starterProcess = Start-Process -FilePath $starterExecutable -WorkingDirectory $publishPath -PassThru
         try {
@@ -227,7 +333,7 @@ try {
         Write-Output 'Verified Windows starter window launch and close.'
     }
     else {
-        $starterExecutable = Join-Path $publishPath 'Gubb.Starter'
+        $starterExecutable = Join-Path $publishPath 'GubbSdkConsumer'
         if (-not (Test-Path -LiteralPath $starterExecutable -PathType Leaf)) { throw 'Published Linux starter executable is missing.' }
         $starterProcess = Start-Process -FilePath $starterExecutable -WorkingDirectory $publishPath -PassThru
         try {
