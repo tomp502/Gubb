@@ -590,6 +590,23 @@ public sealed class HtmlParserConformanceTests
         Assert.That(duplicateError.Message, Does.Contain("only one FileBrowser"));
     }
 
+    [TestCase("0")]
+    [TestCase("-1")]
+    [TestCase("NaN")]
+    [TestCase("Infinity")]
+    [TestCase("not-a-number")]
+    public void Xaml_scrollpanel_keeps_finite_positive_validation_when_viewport_height_is_authored(string height)
+    {
+        string source = $"<View xmlns=\"urn:gubb\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">\n  <ScrollPanel x:Name=\"panel\" ViewportHeight=\"{height}\" />\n</View>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            XamlUiCompiler.Compile(source, "invalid-scrollpanel.xaml", includeSourceMap: false))!;
+
+        Assert.That(error.File, Is.EqualTo("invalid-scrollpanel.xaml"));
+        Assert.That(error.Line, Is.EqualTo(2));
+        Assert.That(error.Message, Does.Contain("ViewportHeight must be a finite positive Number"));
+    }
+
     [Test]
     public void Xaml_complex_controls_compile_existing_models_and_load_populated_state()
     {

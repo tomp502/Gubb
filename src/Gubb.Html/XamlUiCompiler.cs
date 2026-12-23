@@ -481,8 +481,10 @@ public static class XamlUiCompiler
             if (type == "ScrollPanel")
             {
                 RequireNamedElement(element, type);
-                XAttribute height = RequiredAttribute(element, "ViewportHeight");
-                if (!double.TryParse(height.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedHeight) || !double.IsFinite(parsedHeight) || parsedHeight <= 0)
+                XAttribute? height = element.Attribute("ViewportHeight");
+                if (height is not null &&
+                    (!double.TryParse(height.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsedHeight) ||
+                     !double.IsFinite(parsedHeight) || parsedHeight <= 0))
                     Fail(height, "ScrollPanel ViewportHeight must be a finite positive Number.");
                 ValidatePropertyElementAttributes(element, allowedXName: true, allowed: ["ViewportHeight", "Class", "Style"], allowStyleAliases: true);
             }

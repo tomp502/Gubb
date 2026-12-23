@@ -123,6 +123,26 @@ public sealed class RetainedPickerAndLayoutConformanceTests
     }
 
     [Test]
+    public void Xaml_scrollpanel_without_viewport_height_compiles_and_loads_allocated_mode()
+    {
+        const string source = """
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <ScrollPanel x:Name="panel">
+                <Panel Style="width:400px; height:300px">Scrollable content</Panel>
+              </ScrollPanel>
+            </View>
+            """;
+        CompiledUiDescription compiled = RoundTrip(Gubb.Xaml.XamlUiCompiler.Compile(source, "scroll-allocated.xaml"));
+        Assert.That(Node(compiled, "panel").Properties.Select(property => property.Key), Does.Not.Contain("viewport-height"));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+        ScrollPanel panel = prepared.Instance.Find<ScrollPanel>("panel")!;
+        Assert.That(panel.ViewportHeight, Is.Zero, "The parameterless ScrollPanel reports no completed allocated height before layout.");
+        Assert.That(panel.Content.Children.OfType<UiElement>().Count(), Is.EqualTo(1));
+        Assert.That(panel.VerticalScrollBar, Is.Not.Null);
+    }
+
+    [Test]
     public void Authored_scrollpanel_horizontal_option_keeps_false_and_rejects_invalid_combinations()
     {
         CompiledUiDescription vertical = HtmlUiCompiler.Compile("""
