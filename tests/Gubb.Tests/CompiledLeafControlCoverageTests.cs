@@ -763,7 +763,36 @@ public sealed class CompiledLeafControlCoverageTests
         ]);
 
         InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, description))!;
-        Assert.That(error.Message, Does.Contain("finite positive viewport-height Number"));
+        Assert.That(error.Message, Does.Contain("viewport-height"));
+        Assert.That(error.Message, Does.Contain("finite positive Number"));
+    }
+
+    [Test]
+    public void Compiled_scrollpanel_rejects_invalid_property_records()
+    {
+        static CompiledUiDescription ScrollPanelWith(params CompiledPropertyValue[] properties) => new(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("scrollpanel", id: "results", tag: "div", properties: properties)
+        ]);
+
+        CompiledUiDescription[] invalidDescriptions =
+        [
+            ScrollPanelWith(new CompiledPropertyValue("other", CompiledValue.From(true))),
+            ScrollPanelWith(new CompiledPropertyValue[] { null! }),
+            ScrollPanelWith(new CompiledPropertyValue("viewport-height", CompiledValue.From("120"))),
+            ScrollPanelWith(new CompiledPropertyValue("viewport-height", new CompiledValue(CompiledValueKind.Number, "120"))),
+            ScrollPanelWith(new CompiledPropertyValue("viewport-height", CompiledValue.From(double.PositiveInfinity))),
+            ScrollPanelWith(new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(1d))),
+            ScrollPanelWith(new CompiledPropertyValue("horizontal-scroll-bar", new CompiledValue(CompiledValueKind.Boolean, "true"))),
+            ScrollPanelWith(new CompiledPropertyValue("horizontal-scroll-bar", new CompiledValue(CompiledValueKind.Boolean, null))),
+            ScrollPanelWith(
+                new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(false)),
+                new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(false)))
+        ];
+
+        foreach (CompiledUiDescription description in invalidDescriptions)
+            Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, description));
     }
 
     private static CompiledUiDescription RoundTrip(CompiledUiDescription description)

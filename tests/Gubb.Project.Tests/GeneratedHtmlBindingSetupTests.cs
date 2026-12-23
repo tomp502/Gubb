@@ -986,6 +986,35 @@ public sealed class GeneratedHtmlBindingSetupTests
     }
 
     [Test]
+    public void Generated_empty_partial_scope_reports_its_model_member_without_indexing_a_declaration()
+    {
+        var partial = new HtmlBindingPlan.Partial("details", "Details", "Samples.SearchModel", "partial.html", 1, 1,
+            "form.html", 1, 1, []);
+        var plan = new HtmlBindingPlan("form", "Samples.SearchModel", "form.html", 1, 1, [], [partial]);
+        string generated = plan.GenerateCSharp("Samples.PartialBindings");
+        const string modelSource = "namespace Samples; public sealed class SearchModel { public SearchModel? Details { get; set; } }";
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult emit = compilation.Emit(image);
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine,
+            emit.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        image.Position = 0;
+        Assembly assembly = Assembly.Load(image.ToArray());
+        Type modelType = assembly.GetType("Samples.SearchModel", throwOnError: true)!;
+        Type bindings = assembly.GetType("Samples.PartialBindings", throwOnError: true)!;
+        MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+            .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+        var form = new UiInstance { Id = "form" };
+
+        TargetInvocationException failure = Assert.Throws<TargetInvocationException>(
+            () => attach.Invoke(null, [form, Activator.CreateInstance(modelType)]))!;
+
+        Assert.That(failure.InnerException, Is.TypeOf<InvalidOperationException>());
+        Assert.That(failure.InnerException!.Message, Does.Contain("partial binding scope 'details'")
+            .And.Contain("model member 'Details'").And.Contain("Samples.SearchModel"));
+    }
+
+    [Test]
     public void Initial_getter_replacing_later_target_rolls_back_and_retry_binds_replacement()
     {
         using PreparedUi prepared = PrepareRoot(out string generated);

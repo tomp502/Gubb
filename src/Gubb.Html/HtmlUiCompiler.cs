@@ -338,6 +338,7 @@ public static class HtmlUiCompiler
                 }
             }
             if (document.Root is null) throw Error(0, "The root element must be div.");
+            ValidatePropertyBindingModes(document.Root);
             isTemplate = PrepareTemplate(document.Root);
             HtmlBindingPlan? bindingPlan = isTemplate ? null : CreateBindingPlan(document.Root);
             ValidateTableStructure(document.Root);
@@ -369,6 +370,12 @@ public static class HtmlUiCompiler
         {
             foreach (Element element in DescendantsAndAuxiliary(root))
             {
+                bool hasItemTemplate = element.Attributes.ContainsKey("data-gubb-item-template");
+                bool hasItemText = element.Attributes.ContainsKey("data-gubb-item-text");
+                if (hasItemTemplate != hasItemText)
+                    FailAtAttribute(element, element.Attributes[hasItemTemplate ? "data-gubb-item-template" : "data-gubb-item-text"],
+                        "data-gubb-item-template and data-gubb-item-text must be declared together.");
+
                 string name = element.Name;
                 if (!HtmlUiCompiler.IsNamedElementName(name)) continue;
 
@@ -447,6 +454,15 @@ public static class HtmlUiCompiler
         static Attribute SyntheticAttribute(string value, int offset) =>
             new(value, value, offset, offset, 0, offset, 0, '\0', false, false, null);
 
+        Attribute? BindingModeAttribute(Element element, string propertyModeName, Attribute? legacyMode)
+        {
+            element.Attributes.TryGetValue(propertyModeName, out Attribute? propertyMode);
+            if (propertyMode is not null && legacyMode is not null)
+                FailAt(element, propertyMode.Offset, $"{propertyModeName} cannot be combined with data-gubb-bind-mode.");
+
+            return propertyMode ?? legacyMode;
+        }
+
         bool PrepareTemplate(Element root)
         {
             Element[] elements = DescendantsAndAuxiliary(root).ToArray();
@@ -505,7 +521,7 @@ public static class HtmlUiCompiler
                 }
                 if (!element.Attributes.TryGetValue("data-gubb-bind-text", out Attribute? fieldAttribute))
                 {
-                    if (element.Attributes.TryGetValue("data-gubb-bind-mode", out Attribute? orphanMode) || element.Attributes.TryGetValue("data-gubb-bind-text-mode", out orphanMode))
+                    if (element.Attributes.TryGetValue("data-gubb-bind-mode", out Attribute? orphanMode))
                         FailAtAttribute(element, orphanMode, "data-gubb-bind-mode requires a template field declaration.");
                     continue;
                 }
@@ -515,7 +531,9 @@ public static class HtmlUiCompiler
                     FailAtAttribute(element, fieldAttribute, "A compiled template Label requires a non-blank id.");
                 if (!HtmlBindingPlan.IsIdentifier(fieldAttribute.Value))
                     FailAtAttribute(element, fieldAttribute, "A template field name must be one identifier.");
-                if ((element.Attributes.TryGetValue("data-gubb-bind-mode", out Attribute? modeAttribute) || element.Attributes.TryGetValue("data-gubb-bind-text-mode", out modeAttribute)) && modeAttribute.Value != "one-way")
+                Attribute? legacyMode = element.Attributes.GetValueOrDefault("data-gubb-bind-mode");
+                Attribute? modeAttribute = BindingModeAttribute(element, "data-gubb-bind-text-mode", legacyMode);
+                if (modeAttribute is not null && modeAttribute.Value != "one-way")
                     FailAtAttribute(element, modeAttribute, "Template text fields support only the one-way binding mode.");
                 if (element.Content.Count != 0)
                     FailAtAttribute(element, fieldAttribute, "A template field Label must be empty and cannot contain literal or child content.");
@@ -589,15 +607,16 @@ public static class HtmlUiCompiler
                 foreach (Element element in targets)
                 {
                     var bindingAttributes = element.Attributes.Where(pair => HtmlBindingPlan.TryGetBindingSlot(pair.Key, out _)).ToArray();
-                    var modeAttributes = element.Attributes.Where(pair => HtmlBindingPlan.IsBindingModeAttribute(pair.Key)).ToArray();
+                    Attribute? legacyMode = element.Attributes.GetValueOrDefault("data-gubb-bind-mode");
+                    var bindingModes = bindingAttributes.Select(pair =>
+                        (pair.Key, pair.Value, Mode: BindingModeAttribute(element, pair.Key + "-mode", legacyMode))).ToArray();
                     if (bindingAttributes.Length == 0)
                     {
-                        if (element.Attributes.TryGetValue("data-gubb-bind-mode", out Attribute? orphan)) FailAt(element, orphan.Offset, "data-gubb-bind-mode requires a binding declaration.");
-                        if (modeAttributes.Length != 0) FailAt(element, modeAttributes[0].Value.Offset, "A per-property binding mode requires its binding declaration.");
+                        if (legacyMode is not null) FailAt(element, legacyMode.Offset, "data-gubb-bind-mode requires a binding declaration.");
                         continue;
                     }
-                    if (element.Attributes.ContainsKey("data-gubb-bind-mode") && bindingAttributes.Length != 1)
-                        FailAt(element, element.Attributes["data-gubb-bind-mode"].Offset, "data-gubb-bind-mode is ambiguous when a target declares multiple properties; use a per-property mode.");
+                    if (legacyMode is not null && bindingAttributes.Length != 1)
+                        FailAt(element, legacyMode.Offset, "data-gubb-bind-mode is ambiguous when a target declares multiple properties; use a per-property mode.");
                     if (!element.Attributes.TryGetValue("id", out Attribute? idAttribute) || string.IsNullOrWhiteSpace(idAttribute.Value))
                         FailAt(element, bindingAttributes[0].Value.Offset, "A bound target requires a non-blank id.");
                     GubbComponentDeclaration? componentDeclaration = null;
@@ -614,16 +633,13 @@ public static class HtmlUiCompiler
                     }
                     var usedComponentProperties = new HashSet<string>(StringComparer.Ordinal);
                     var usedBindingSlots = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var (name, attribute) in bindingAttributes)
+                    foreach (var (name, attribute, modeAttribute) in bindingModes)
                     {
                         _ = HtmlBindingPlan.TryGetBindingSlot(name, out string slot);
                         if (!usedBindingSlots.Add(slot) && (componentDeclaration is null || slot == "enabled"))
                             FailAt(element, attribute.Offset, $"Binding slot '{slot}' is declared more than once through different aliases.");
                         string modeName = name + "-mode";
-                        element.Attributes.TryGetValue(modeName, out Attribute? propertyMode);
-                        Attribute? legacyMode = element.Attributes.GetValueOrDefault("data-gubb-bind-mode");
-                        string mode = propertyMode?.Value ?? legacyMode?.Value ?? HtmlBindingPlan.DefaultModeForSlot(slot);
-                        Attribute? modeAttribute = propertyMode ?? legacyMode;
+                        string mode = modeAttribute?.Value ?? HtmlBindingPlan.DefaultModeForSlot(slot);
                         if (mode is not ("one-way" or "two-way")) FailAt(element, modeAttribute!.Offset, $"{modeName} must be exactly \"one-way\" or \"two-way\".");
                         if (!HtmlBindingPlan.IsIdentifier(attribute.Value)) FailAt(element, attribute.Offset, "A binding value must be a single C# property identifier.");
                         bool isExportedComponent = false;
@@ -638,7 +654,7 @@ public static class HtmlUiCompiler
                             {
                                 if (!HtmlBindingPlan.TryResolveTemplateExport(componentAsset.Description, slot, out HtmlBindingPlan.TemplateExport? export, out string? exportError))
                                     FailAtAttribute(element, attribute, $"Compiled component '{componentReference.Value}': {exportError}");
-                                string? requestedExportMode = propertyMode?.Value ?? legacyMode?.Value;
+                                string? requestedExportMode = modeAttribute?.Value;
                                 if (!HtmlBindingPlan.TryResolveTemplateBindingMode(export!, requestedExportMode, out mode, out string? modeError))
                                     FailAt(element, modeAttribute?.Offset ?? attribute.Offset, modeError!);
                                 var (exportLine, exportColumn) = SourcePosition(element, attribute.Offset);
@@ -653,7 +669,7 @@ public static class HtmlUiCompiler
                         }
                         if (componentDeclaration is not null && slot != "enabled")
                         {
-                            string? requestedMode = propertyMode?.Value ?? legacyMode?.Value;
+                            string? requestedMode = modeAttribute?.Value;
                             if (HtmlBindingPlan.TryResolveComponentBinding(componentDeclaration, slot, requestedMode,
                                 out GubbBindableProperty? bindable, out string componentMode, out string? modeError))
                             {
@@ -665,7 +681,7 @@ public static class HtmlUiCompiler
                                     ComponentTypeName: componentDeclaration.TypeName, ComponentDescriptorName: bindable.PropertyDescriptorName));
                                 continue;
                             }
-                            if (slot != "visible") FailAt(element, (propertyMode ?? legacyMode)?.Offset ?? attribute.Offset, modeError!);
+                            if (slot != "visible") FailAt(element, modeAttribute?.Offset ?? attribute.Offset, modeError!);
                         }
                         string controlKind = (slot, element.Name) switch
                         {
@@ -705,11 +721,6 @@ public static class HtmlUiCompiler
                             : null;
                         parsed.Add(new(idAttribute!.Value, kind, attribute.Value, mode, SourceFile(element), line, column, projection));
                     }
-                    foreach (var (name, modeAttribute) in modeAttributes)
-                    {
-                        string declaration = name[..^"-mode".Length];
-                        if (!bindingAttributes.Any(pair => pair.Key == declaration)) FailAt(element, modeAttribute.Offset, $"{name} requires its matching binding declaration.");
-                    }
                 }
                 return parsed;
             }
@@ -741,6 +752,20 @@ public static class HtmlUiCompiler
             }
             var (modelLine, modelColumn) = SourcePosition(root, modelAttribute.Offset);
             return new HtmlBindingPlan(GetNullable(root, "id")!, modelType, SourceFile(root), modelLine, modelColumn, declarations, partials);
+        }
+
+        void ValidatePropertyBindingModes(Element root)
+        {
+            foreach (Element element in DescendantsAndAuxiliary(root))
+            {
+                foreach ((string name, Attribute attribute) in element.Attributes)
+                {
+                    if (!HtmlBindingPlan.IsBindingModeAttribute(name)) continue;
+                    string bindingName = name[..^"-mode".Length];
+                    if (!element.Attributes.ContainsKey(bindingName))
+                        FailAtAttribute(element, attribute, $"{name} requires {bindingName}.");
+                }
+            }
         }
 
         (string ResourceName, CompiledUiDescription Description) ResolveTemplateAsset(Element element, Attribute reference)
@@ -1722,9 +1747,6 @@ public static class HtmlUiCompiler
                 Fail(e.Attributes["data-gubb-instance"].Offset, "A ListBox cannot also declare data-gubb-instance.");
             bool hasItemTemplate = e.Attributes.ContainsKey("data-gubb-item-template");
             bool hasItemText = e.Attributes.ContainsKey("data-gubb-item-text");
-            if (hasItemTemplate != hasItemText)
-                FailAtAttribute(e, e.Attributes[hasItemTemplate ? "data-gubb-item-template" : "data-gubb-item-text"],
-                    "data-gubb-item-template and data-gubb-item-text must be declared together.");
             if ((hasItemTemplate || hasItemText) && !isListBox)
                 FailAtAttribute(e, e.Attributes[hasItemTemplate ? "data-gubb-item-template" : "data-gubb-item-text"],
                     "Item template attributes are supported only on a compiled ListBox.");
@@ -2768,10 +2790,6 @@ public static class HtmlUiCompiler
         ListBoxModel ParseListBoxModel(Element listBox)
         {
             bool hasTemplate = listBox.Attributes.ContainsKey("data-gubb-item-template");
-            bool hasPrimaryText = listBox.Attributes.ContainsKey("data-gubb-item-text");
-            if (hasTemplate != hasPrimaryText)
-                FailAtAttribute(listBox, listBox.Attributes[hasTemplate ? "data-gubb-item-template" : "data-gubb-item-text"],
-                    "data-gubb-item-template and data-gubb-item-text must be declared together.");
             if (hasTemplate)
             {
                 Attribute key = listBox.Attributes["data-gubb-item-template"];

@@ -54,6 +54,36 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_arrow_repeat_keeps_idle_navigation_and_live_editor_movement_separate()
+    {
+        var (_, grid, coordinator) = CreateGrid(["Value"], ["abcd", "next"]);
+        using (coordinator)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+            Assert.That(grid.SelectCell(0, 0), Is.True);
+            Control display = grid.GetFocusCellTarget(0, 0)!;
+            Focus(coordinator, display);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(display));
+            Assert.That(grid.GetMovementRepeatTarget(display, EditorKey.Down), Is.EqualTo(MovementRepeatTarget.Owner));
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
+
+            TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+            Assert.That(grid.GetMovementRepeatTarget(editor, EditorKey.Left), Is.EqualTo(MovementRepeatTarget.None));
+            editor.Select(2, 0);
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Left, repeat: true, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
+
+            Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)),
+                "Caret movement in a live draft must not navigate the grid selection.");
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+            Assert.That(editor.SelectionStart, Is.EqualTo(1));
+            Assert.That(editor.Text, Is.EqualTo("abcd"));
+            Assert.That(grid.HasPendingEdit, Is.True);
+        }
+    }
+
+    [Test]
     public void DataGrid_realises_rows_after_its_final_flex_slot_is_allocated()
     {
         var root = new UiRoot();

@@ -192,7 +192,6 @@ public sealed class CompiledUiTemplate
             if (pair.Key is not null && !supplied.TryAdd(pair.Key, pair.Value))
                 throw new ArgumentException($"Template field '{pair.Key}' was supplied more than once.", nameof(values));
 
-        var fieldValues = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string fieldName in _fieldNames)
         {
             if (!supplied.TryGetValue(fieldName, out string? text) || text is null)
@@ -206,11 +205,10 @@ public sealed class CompiledUiTemplate
                 string targetId = _targets.First(target => string.Equals(target.FieldName, fieldName, StringComparison.Ordinal)).TargetId;
                 throw new ArgumentException($"Template field '{fieldName}' for Label '{targetId}' is invalid: {error.Message}", nameof(values), error);
             }
-            fieldValues.Add(fieldName, text);
         }
 
         return Array.AsReadOnly(_targets.Select(target => new CompiledTemplateValueTarget(
-            target.FieldName, target.TargetId, fieldValues[target.FieldName])).ToArray());
+            target.FieldName, target.TargetId, supplied[target.FieldName]!)).ToArray());
     }
 
     internal static Label[] ResolveTargets(UiInstance instance, IReadOnlyList<CompiledTemplateValueTarget> values)

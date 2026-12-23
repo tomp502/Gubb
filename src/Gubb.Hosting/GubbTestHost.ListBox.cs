@@ -52,6 +52,13 @@ public static partial class GubbTestHost
         {
             LogicalBounds rowVisible = rowBounds.Intersect(rowClip).Intersect(viewport);
             visible = rowVisible.Width > 0 && rowVisible.Height > 0;
+            if (visible && label is null)
+            {
+                left = rowVisible.X;
+                top = rowVisible.Y;
+                width = rowVisible.Width;
+                height = rowVisible.Height;
+            }
             if (label is not null && coordinator.TryGetDisplayPlacement(label, out LogicalBounds labelBounds,
                     out LogicalBounds labelClip, completedLayoutOnly: true, requireEnabled: false))
             {
@@ -74,7 +81,8 @@ public static partial class GubbTestHost
 
         var observedRow = new TestingListBoxRow(target.Index, rowIdentity,
             list.IsSelected(item), item.IsChecked,
-            coordinator.IsFocusedControlForOwner(row), visible, label?.Text,
+            coordinator.IsFocusedControlForOwner(row), visible,
+            label is null ? item.Text : label.Text,
             left, top, width, height, hitX, hitY);
         var state = new TestingListBoxState(TestingIdentity(list), list.AttachmentVersion,
             items.Count, Array.AsReadOnly(selectedIndexes), observedRow, admitted,

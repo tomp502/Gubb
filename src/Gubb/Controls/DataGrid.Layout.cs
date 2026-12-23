@@ -185,7 +185,7 @@ public partial class DataGrid
     }
 
     internal bool PrepareAllocatedLayout(double height, Control? focusedControl, long focusedAttachment,
-        bool allowStyleReuse, out bool expectedChangesOnly, out bool rowsChanged)
+        bool allowStyleReuse, out bool expectedChangesOnly)
     {
         VerifyOwnerThread();
         _preparedAllocation ??= new(_allocatedHeight, _hasLayoutAllocation);
@@ -218,9 +218,8 @@ public partial class DataGrid
         }
 
         expectedChangesOnly = _allocatedLayoutPreparationValid;
-        rowsChanged = !rowsUnchanged;
         if (allocationChanged) _preparedMetricStyleRegionRequired = true;
-        return metricsChanged || allocationChanged || rowsChanged;
+        return metricsChanged || allocationChanged || !rowsUnchanged;
     }
 
     internal override bool HasPendingLayoutStyleReuse => _pendingRowStyleReuse is not null;

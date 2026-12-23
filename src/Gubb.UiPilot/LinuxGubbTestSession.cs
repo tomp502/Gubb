@@ -794,7 +794,8 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         return null;
     }
 
-    protected override async Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt, CancellationToken token)
+    protected override async Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt,
+        CancellationToken token, Action? beforeDelivery = null)
     {
         TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token, dialogToken).ConfigureAwait(false);
         TestingWaylandObservation wayland = before.Wayland!;
@@ -805,6 +806,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         {
             VerifyCanSendInput(token);
             VerifySameSurface(wayland);
+            beforeDelivery?.Invoke();
             input.Press(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
             Update(attempt, step => step with { Phase = "local Linux uinput key", WaylandInput = evidence });
         }

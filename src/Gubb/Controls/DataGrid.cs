@@ -72,7 +72,7 @@ public sealed class DataGridKeyedRow
         ArgumentNullException.ThrowIfNull(values);
         if (key.Length == 0) throw new ArgumentException("A DataGrid row key cannot be empty.", nameof(key));
         string[] copy = values.ToArray();
-        foreach (string value in copy) TextBox.Validate(value);
+        foreach (string value in copy) TextBox.ValidateSingleLineText(value);
         Key = key;
         _values = Array.AsReadOnly(copy);
     }
@@ -855,7 +855,7 @@ public partial class DataGrid : UiElement
     {
         VerifyOwnerThread();
         ValidateCellIndex(row, column);
-        TextBox.Validate(text);
+        TextBox.ValidateSingleLineText(text);
         RowState state = _rows[row];
         string old = state.Values[column];
         if (string.Equals(old, text, StringComparison.Ordinal)) return;
@@ -987,7 +987,7 @@ public partial class DataGrid : UiElement
             if (!seenKeys.Add(row.Key)) throw new ArgumentException("A keyed snapshot cannot contain duplicate row keys.", nameof(snapshot));
             if (row.Values.Count != _columns.Count)
                 throw new ArgumentException("Each keyed row must contain one cell per column.", nameof(snapshot));
-            for (int column = 0; column < row.Values.Count; column++) TextBox.Validate(row.Values[column]);
+            for (int column = 0; column < row.Values.Count; column++) TextBox.ValidateSingleLineText(row.Values[column]);
             incoming.Add(row);
         }
 
@@ -2523,11 +2523,10 @@ public partial class DataGrid : UiElement
         Func<bool> sourceCurrent, ControlCoordinator.DisableRevisionStamp gridDisableStamp)
     {
         int rowIndex = IndexOf(row);
-        long rowIdentity = row.Identity;
         long attachment = target.AttachmentVersion;
         if (rowIndex < 0) return false;
         bool TargetCurrent() => !IsDisposed && gridDisableStamp.IsCurrent && root.IsEnabled(this) &&
-            rowIndex == IndexOf(row) && row.Identity == rowIdentity && IsSelectedCell(row, column) &&
+            rowIndex == IndexOf(row) && IsSelectedCell(row, column) &&
             ReferenceEquals(SelectedEditor, target) && target.AttachmentVersion == attachment && !target.IsDisposed &&
             root.IsDataGridHandoffTargetEligible(this, target);
 
@@ -2553,6 +2552,11 @@ public partial class DataGrid : UiElement
             ? HandleGridTabPressed(root, focusedPart, shift, shortcut, alt, super)
             : HandleGridKeyPressed(root, focusedPart, key, shift, repeat, shortcut, alt);
     }
+
+    internal override MovementRepeatTarget GetMovementRepeatTarget(Control focusedPart, EditorKey key) =>
+        !HasPendingEdit && OwnsEditor(focusedPart, out _, out _) &&
+        key is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down
+            ? MovementRepeatTarget.Owner : MovementRepeatTarget.None;
 
     internal bool PointerSelect(GridPointerAction action, Control targetEditor, bool edit, Func<bool> continuationCurrent)
     {
@@ -3339,7 +3343,7 @@ public partial class DataGrid : UiElement
         totalWidth = 0;
         foreach (DataGridColumn column in copy)
         {
-            TextBox.Validate(column.Header);
+            TextBox.ValidateSingleLineText(column.Header);
             if (!double.IsFinite(column.Width) || column.Width <= 0 || !double.IsFinite(totalWidth + column.Width))
                 throw new ArgumentException("Column widths and their sum must be positive and finite.", nameof(columns));
             totalWidth += column.Width;
@@ -3358,7 +3362,7 @@ public partial class DataGrid : UiElement
             for (int column = 0; column < columnCount; column++)
             {
                 string text = row[column];
-                TextBox.Validate(text);
+                TextBox.ValidateSingleLineText(text);
                 cells[column] = text;
             }
             if (_nextRowIdentity == long.MaxValue) throw new InvalidOperationException("DataGrid row identity space is exhausted.");

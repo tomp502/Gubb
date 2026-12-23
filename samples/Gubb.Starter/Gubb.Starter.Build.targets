@@ -28,7 +28,6 @@
         var inputPaths = new List<string>();
         var outputPaths = new List<string>();
         var resourceNames = new List<string>();
-        var outputDirectories = new List<string>();
         var bindingClasses = new List<string>();
         var bindingPaths = new List<string>();
         var pathComparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -106,7 +105,6 @@
                 ? String.Empty
                 : Path.Combine(Path.GetDirectoryName(outputPath) ?? String.Empty,
                     Path.GetFileNameWithoutExtension(outputPath) + ".bindings.g.cs");
-            var outputDirectory = String.Empty;
 
             if (String.IsNullOrWhiteSpace(identity))
                 errors.Add("GubbStarterForm has a blank source Identity (OutputFile='" + outputFile + "', ResourceName='" + resourceName + "').");
@@ -125,8 +123,6 @@
                         errors.Add("GubbStarterForm OutputFile must resolve to a file name. Identity='" + identity + "', OutputFile='" + outputFile + "', resolved output='" + outputPath + "'.");
                     if (!outputPath.StartsWith(intermediatePrefix, pathComparison))
                         errors.Add("GubbStarterForm output must be strictly under IntermediateOutputPath. Identity='" + identity + "', OutputFile='" + outputFile + "', resolved output='" + outputPath + "', intermediate directory='" + intermediateRoot + "'.");
-                    else
-                        outputDirectory = Path.GetDirectoryName(outputPath) ?? String.Empty;
                 }
             }
 
@@ -135,7 +131,6 @@
 
             inputPaths.Add(inputPath);
             outputPaths.Add(outputPath);
-            outputDirectories.Add(outputDirectory);
             bindingClasses.Add(bindingClass);
             bindingPaths.Add(bindingPath);
             if (bindingClass.Length != 0 && String.IsNullOrWhiteSpace(bindingClass))
@@ -218,7 +213,6 @@
             var item = new TaskItem(Forms[i]);
             item.SetMetadata("InputPath", inputPaths[i]);
             item.SetMetadata("OutputPath", outputPaths[i]);
-            item.SetMetadata("OutputDirectory", outputDirectories[i]);
             item.SetMetadata("BindingOutputPath", bindingPaths[i]);
             var options = String.Empty;
             bool external = tools.ContainsKey(Path.GetExtension(inputPaths[i]));
@@ -238,7 +232,6 @@
                 (!external || declarationCompilers.Contains(Path.GetExtension(inputPaths[i]))))
                 options += " --component-declarations \"" + ComponentDeclarationsFile + "\"";
             item.SetMetadata("PreflightArgs", "--form \"" + inputPaths[i] + "\" \"" + outputPaths[i] + "\" --resource-name \"" + resourceNames[i] + "\"" + options);
-            item.SetMetadata("CompilerArgs", options);
             validated.Add(item);
             if (bindingPaths[i].Length != 0) bound.Add(item);
         }

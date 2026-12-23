@@ -268,7 +268,7 @@ public sealed class PopupSessionTests
 
         using ControlFrame frame = fixture.Session.Capture()!;
         var rows = new Dictionary<string, CapturedControl>();
-        foreach (string label in new[] { "More  ›", "Nested", "After" })
+        foreach (string label in new[] { "More", "Nested", "After" })
         {
             CapturedControl row = frame.DrawOrder.Single(item => item.Origin is Button button && button.Caption == label);
             rows.Add(label, row);
@@ -276,15 +276,24 @@ public sealed class PopupSessionTests
             Assert.That(row.ContentBounds.Width, Is.EqualTo(row.Bounds.Width - 2 * rowInset),
                 $"{label} keeps the ordinary row's usable caption width.");
         }
-        Assert.That(rows["More  ›"].Bounds.X, Is.EqualTo(fixture.Session.Bounds.X + 7));
-        Assert.That(rows["More  ›"].Bounds.Y, Is.EqualTo(fixture.Session.Bounds.Y + 5));
-        Assert.That(rows["More  ›"].Bounds.Width, Is.EqualTo(108),
+        Assert.That(rows["More"].Bounds.X, Is.EqualTo(fixture.Session.Bounds.X + 7));
+        Assert.That(rows["More"].Bounds.Y, Is.EqualTo(fixture.Session.Bounds.Y + 5));
+        Assert.That(rows["More"].Bounds.Width, Is.EqualTo(108),
             "The root row column retains the authored 6px/24px pane padding and pane borders.");
-        Assert.That(rows["After"].Bounds.X, Is.EqualTo(rows["More  ›"].Bounds.X));
+        Assert.That(rows["After"].Bounds.X, Is.EqualTo(rows["More"].Bounds.X));
         Assert.That(rows["Nested"].Bounds.X, Is.EqualTo(fixture.Session.Bounds.X + paneWidth + 7));
-        Assert.That(rows["Nested"].Bounds.Y, Is.EqualTo(rows["More  ›"].Bounds.Y + 5));
+        Assert.That(rows["Nested"].Bounds.Y, Is.EqualTo(rows["More"].Bounds.Y + 5));
         Assert.That(rows["Nested"].Bounds.Width, Is.EqualTo(108),
             "The genuine submenu retains the same authored pane width and insets.");
+
+        var submenuDrawing = (ContextMenuSession.MenuItemDrawing)rows["More"].Drawing!;
+        Assert.That(submenuDrawing.Button.Caption, Is.EqualTo("More"), "The submenu keeps the action label unchanged.");
+        Assert.That(submenuDrawing.SubmenuArtwork, Is.Null, "This theme has no submenu image, so the row draws its own fallback.");
+        var submenuContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
+        submenuDrawing.Draw(submenuContext, rows["More"].Bounds.Width, rows["More"].Bounds.Height);
+        Assert.That(submenuContext.Texts.Select(text => text.Text), Is.EqualTo(new[] { "More", "›" }));
+        Assert.That(submenuContext.Texts[0].Bounds.Right, Is.LessThanOrEqualTo(submenuContext.Texts[1].Bounds.X),
+            "The fallback arrow has its own trailing slot and does not replace the caption.");
 
         CapturedControl[] separators = frame.DrawOrder.Where(item => item.Origin is UiElement element &&
             element.HasClass("menu-separator")).ToArray();
@@ -595,7 +604,8 @@ public sealed class PopupSessionTests
         {
             CapturedControl row = item.Entry;
             Button button = (Button)row.Origin!;
-            ButtonDrawing drawing = (ButtonDrawing)row.Drawing!;
+            ContextMenuSession.MenuItemDrawing drawing = (ContextMenuSession.MenuItemDrawing)row.Drawing!;
+            ButtonDrawing buttonDrawing = drawing.Button;
             Assert.That(item.Index, Is.GreaterThan(0));
             CapturedControl background = drawOrder[item.Index - 1];
             Assert.That(background.Bounds, Is.EqualTo(row.Bounds), "The separate row background uses the same border bounds.");
@@ -608,14 +618,14 @@ public sealed class PopupSessionTests
             Assert.That(decoration.BackgroundImage, Is.EqualTo(selected ? selectedGradient : null));
             Assert.That(decoration.Radius, Is.EqualTo(selected ? expectedSelectedRadius : 0));
             Assert.That(row.Bounds.Height, Is.EqualTo(expectedRowHeight));
-            Assert.That(drawing.Foreground, Is.EqualTo(disabled ? disabledText : selected ? selectedText : ordinaryText));
+            Assert.That(buttonDrawing.Foreground, Is.EqualTo(disabled ? disabledText : selected ? selectedText : ordinaryText));
             Assert.That(decoration.Background, Is.EqualTo(disabled || !selected ? ordinaryBackground : selectedBackground));
             if (button.CheckState == true)
             {
                 ChoiceArtworkState artwork = drawing.ChoiceArtwork!.Value;
-                Assert.That(drawing.HasMenuArtworkSlot, Is.True);
-                Assert.That(drawing.IconSlotWidth, Is.EqualTo(windows7 ? 24 : 14));
-                Assert.That(drawing.IconSlotHeight, Is.EqualTo(windows7 ? 16 : 14));
+                Assert.That(drawing.HasCheckArtwork, Is.True);
+                Assert.That(buttonDrawing.IconSlotWidth, Is.EqualTo(windows7 ? 24 : 14));
+                Assert.That(buttonDrawing.IconSlotHeight, Is.EqualTo(windows7 ? 16 : 14));
                 Assert.That(artwork.HasMarkImage, Is.True, "The checked menu row captures its supplied SVG mark.");
                 Assert.That(artwork.MarkImage!.Value.Foreground, Is.EqualTo(selectedText));
                 var markerContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
@@ -643,16 +653,16 @@ public sealed class PopupSessionTests
                 var uncheckedContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
                 drawing.Draw(uncheckedContext, row.Bounds.Width, row.Bounds.Height);
                 Assert.That(uncheckedContext.Images, Is.Empty, "An unchecked checkable row draws no mark.");
-                Assert.That(drawing.HasMenuArtworkSlot, Is.True);
+                Assert.That(drawing.HasCheckArtwork, Is.True);
                 Assert.That(uncheckedContext.Texts.Single().Bounds.X,
                     Is.EqualTo(checkedCaptionLeft),
                     "Checked and unchecked checkable commands keep their captions aligned.");
             }
             if (button.Caption == "Open submenu")
             {
-                Assert.That(drawing.IsMenuSubmenu, Is.True);
-                Assert.That(drawing.MenuSubmenuArtwork, Is.Not.Null);
-                Assert.That(drawing.MenuSubmenuArtwork!.Value.Foreground, Is.EqualTo(drawing.Foreground));
+                Assert.That(drawing.IsSubmenu, Is.True);
+                Assert.That(drawing.SubmenuArtwork, Is.Not.Null);
+                Assert.That(drawing.SubmenuArtwork!.Value.Foreground, Is.EqualTo(buttonDrawing.Foreground));
                 var submenuContext = new ControlDrawingReplayTests.RecordingContext { SupportsRasterImages = true };
                 drawing.Draw(submenuContext, row.Bounds.Width, row.Bounds.Height);
                 Assert.That(submenuContext.Images, Has.Count.EqualTo(1));
@@ -705,10 +715,10 @@ public sealed class PopupSessionTests
         int rowIndex = Array.FindIndex(drawOrder, item => item.Origin is Button button && button.Caption == "One");
         Assert.That(rowIndex, Is.GreaterThan(0));
         CapturedControl row = drawOrder[rowIndex];
-        ButtonDrawing drawing = (ButtonDrawing)row.Drawing!;
+        ContextMenuSession.MenuItemDrawing drawing = (ContextMenuSession.MenuItemDrawing)row.Drawing!;
         CapturedControl background = drawOrder[rowIndex - 1];
         Assert.That(row.Bounds.Height, Is.EqualTo(30));
-        Assert.That(drawing.Foreground, Is.EqualTo(new RgbColor(17, 34, 51)));
+        Assert.That(drawing.Button.Foreground, Is.EqualTo(new RgbColor(17, 34, 51)));
         Assert.That(background.Decoration!.Background, Is.EqualTo(new RgbaColor(68, 85, 102, 255)));
 
         Assert.That(theme.Rules.Any(rule => rule.SelectorText.Contains(".gubb-dropdown-pane") &&

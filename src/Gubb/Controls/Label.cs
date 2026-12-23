@@ -398,16 +398,19 @@ public class Label : Control
     private bool IsAssociationMappingCurrent(UiElement? association, Control focusTarget, long labelAttachment,
         long associationAttachment, long targetAttachment, long generation, Func<bool>? focusPartIsCurrent)
     {
-        if (association is null || IsDisposed || AttachmentVersion != labelAttachment || !IsAttached ||
-            _associationGeneration != generation || !ReferenceEquals(_target, association) ||
-            association.AttachmentVersion != associationAttachment || association.IsDisposed ||
-            focusTarget.IsDisposed || focusTarget.AttachmentVersion != targetAttachment || !focusTarget.IsAttached) return false;
-        if (!IsAssociationFocusTargetCurrent(association, focusTarget, focusPartIsCurrent)) return false;
+        if (association is null) return false;
 
-        return !IsDisposed && AttachmentVersion == labelAttachment && IsAttached &&
-            _associationGeneration == generation && ReferenceEquals(_target, association) &&
-            !association.IsDisposed && association.AttachmentVersion == associationAttachment &&
-            !focusTarget.IsDisposed && focusTarget.IsAttached && focusTarget.AttachmentVersion == targetAttachment;
+        bool IsMappingCurrent()
+        {
+            if (IsDisposed || AttachmentVersion != labelAttachment || !IsAttached) return false;
+            if (_associationGeneration != generation || !ReferenceEquals(_target, association)) return false;
+            if (association.AttachmentVersion != associationAttachment || association.IsDisposed) return false;
+            return !focusTarget.IsDisposed && focusTarget.AttachmentVersion == targetAttachment && focusTarget.IsAttached;
+        }
+
+        if (!IsMappingCurrent()) return false;
+        if (!IsAssociationFocusTargetCurrent(association, focusTarget, focusPartIsCurrent)) return false;
+        return IsMappingCurrent();
     }
 
     private static Control? ResolveAssociationFocusTarget(UiElement association, out Func<bool>? focusPartIsCurrent)

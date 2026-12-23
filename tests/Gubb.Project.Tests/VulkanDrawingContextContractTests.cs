@@ -48,10 +48,8 @@ public sealed class VulkanDrawingContextContractTests
         TextEditorLineGeometry line = preparation.PrepareTextBox("fi", "Noto Sans", 32, false).Lines[0];
         Assert.That(line.Glyphs.Select(glyph => glyph.SourceCluster).Distinct().Count(), Is.EqualTo(1));
 
-        (double? Left, double? Right) Cuts(int anchor, int caret)
+        (double? Left, double? Right) Cuts(int selectionStart, int selectionEnd)
         {
-            int selectionStart = Math.Min(anchor, caret);
-            int selectionEnd = Math.Max(anchor, caret);
             line.GetSelectionInkCuts(0, selectionStart, selectionEnd,
                 out int nextGlyphIndex, out double? left, out double? right);
             Assert.That(nextGlyphIndex, Is.EqualTo(line.Glyphs.Count));
@@ -66,7 +64,6 @@ public sealed class VulkanDrawingContextContractTests
             "Selecting the last character uses the same boundary from the other side.");
         Assert.That(Cuts(0, 2), Is.EqualTo(((double?)null, (double?)null)),
             "The full ligature needs no split.");
-        Assert.That(Cuts(1, 0), Is.EqualTo(Cuts(0, 1)), "Reversed anchor and caret produce the same interval.");
 
         TextEditorLineGeometry separateLetters = preparation.PrepareTextBox("a b", "Noto Sans", 32, false).Lines[0];
         Assert.That(separateLetters.Glyphs.Select(glyph => glyph.SourceCluster).Distinct().Count(), Is.EqualTo(3));
@@ -176,6 +173,22 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That((textEditor.Colour, textEditor.SelectedForeground),
             Is.EqualTo((textInk, (RgbColor?)selectionInk)));
         Assert.That(textEditor.Colour, Is.Not.EqualTo(textEditor.SelectedForeground));
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        editor.Select(1, 0);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Left, repeat: false, shift: true,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That((editor.SelectionAnchor, editor.CaretIndex), Is.EqualTo((1, 0)));
+
+        using ControlFrame reversedFrame = coordinator.Capture();
+        using var reversedContext = new VulkanDrawingContext(1.5, 0, 0, viewport);
+        reversedFrame.Draw(reversedContext, viewport);
+
+        VulkanTextEditor reversedTextEditor = reversedContext.Operations.OfType<VulkanTextEditor>().Single();
+        Assert.That((reversedTextEditor.Anchor, reversedTextEditor.Caret), Is.EqualTo((1, 0)));
+        Assert.That((reversedTextEditor.Colour, reversedTextEditor.SelectedForeground),
+            Is.EqualTo((textInk, (RgbColor?)selectionInk)));
     }
 
     [Test]
@@ -500,27 +513,9 @@ public sealed class VulkanDrawingContextContractTests
     private static GdiDrawingContext CreateGdiContourContext(GdiTextProofSurface surface, GdiRenderSession renderer,
         uint dpi, double offsetX, double offsetY)
     {
-        ConstructorInfo constructor = typeof(GdiDrawingContext).GetConstructors(
-            BindingFlags.Instance | BindingFlags.Public).Single();
-        ParameterInfo[] parameters = constructor.GetParameters();
-        Type clientRectType = parameters[2].ParameterType;
-        object clientRect = Activator.CreateInstance(clientRectType, nonPublic: true)
-            ?? throw new InvalidOperationException("The GDI client rectangle could not be created.");
-        SetCoordinate("Left", 0);
-        SetCoordinate("Top", 0);
-        SetCoordinate("Right", surface.Width);
-        SetCoordinate("Bottom", surface.Height);
-        return (GdiDrawingContext)constructor.Invoke([
-            surface.DeviceContext, dpi, clientRect, null, renderer, null, offsetX, offsetY,
-            new LogicalBounds(0, 0, surface.Width * 96d / dpi, surface.Height * 96d / dpi), null
-        ]);
-
-        void SetCoordinate(string name, int value)
-        {
-            FieldInfo field = clientRectType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                ?? throw new InvalidOperationException($"The GDI client rectangle has no {name} field.");
-            field.SetValue(clientRect, value);
-        }
+        var clientRect = new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height };
+        return new GdiDrawingContext(surface.DeviceContext, dpi, clientRect, new GdiFontFamilyResolver(), renderer, null, offsetX, offsetY,
+            new LogicalBounds(0, 0, surface.Width * 96d / dpi, surface.Height * 96d / dpi), null);
     }
 
     private static TextEditorGeometry CreateGdiSelectionRows(int rowCount)

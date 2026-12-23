@@ -53,7 +53,21 @@ internal static class CombinedGalleryCase
         await SelectControlAsync(window, "combo-box", token);
         await SelectComboOptionAsync(window, "Vulkan", 2, token);
         await SelectControlAsync(window, "slider", token);
-        await RequireElementAsync(window.ById("gallery-slider"), "gallery-slider", "Slider", token);
+        GubbTestElement slider = window.ById("gallery-slider");
+        await RequireElementAsync(slider, "gallery-slider", "Slider", token);
+        GubbTestSliderState sliderInitial = await slider.ReadSliderStateAsync(token);
+        if (sliderInitial is not { Minimum: 0, Maximum: 100, Value: 48, Enabled: true })
+            throw new InvalidOperationException($"The Gallery Slider did not start at 48 within 0–100: {sliderInitial}.");
+
+        await slider.DragSliderToAsync(70, token);
+        GubbTestSliderState sliderDragged = await slider.ReadSliderStateAsync(token);
+        if (sliderDragged.Value != 70 || !sliderDragged.Focused)
+            throw new InvalidOperationException($"Dragging the Gallery Slider did not focus it at 70: {sliderDragged}.");
+
+        await slider.PressSliderArrowAsync(GubbTestKey.Right, token);
+        GubbTestSliderState sliderKeyed = await slider.ReadSliderStateAsync(token);
+        if (!sliderKeyed.Focused || sliderKeyed.Value != sliderDragged.Value + 1)
+            throw new InvalidOperationException($"A fresh Right key after the Gallery Slider drag produced {sliderKeyed.Value}, expected {sliderDragged.Value + 1}.");
         await RequireGalleryRatingAsync(window, token);
         await RequireGalleryRangeSliderAsync(window, token);
         await RequireGallerySplitButtonAsync(window, token);
@@ -477,8 +491,7 @@ internal static class CombinedGalleryCase
 
         const int midpoint = 50;
         const int maximumPointerRounding = 1;
-        for (int step = 0; step < 5; step++)
-            await window.PressAsync(GubbTestKey.Left, token);
+        await range.DragRangeSliderThumbToAsync(lowerThumb: true, value: 35, cancellationToken: token);
         GubbTestRangeSliderState beforeMidpointClick = await range.ReadRangeSliderStateAsync(token);
         int lowerDistance = midpoint - beforeMidpointClick.LowerValue;
         int upperDistance = beforeMidpointClick.UpperValue - midpoint;

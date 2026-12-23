@@ -45,12 +45,13 @@ internal static class SampleActionsCase
     }
 
     internal static async Task RunSearchFieldAsync(GubbTestApp app, CancellationToken token,
-        bool viewportEditor = false, bool componentLayout = false)
+        bool viewportEditor = false, bool componentLayout = false,
+        string? componentLayoutScreenshotPath = null)
     {
         GubbTestWindow window = app.MainWindow;
         if (componentLayout)
         {
-            await RunComponentLayoutAsync(window, token);
+            await RunComponentLayoutAsync(window, componentLayoutScreenshotPath, token);
             return;
         }
 
@@ -69,9 +70,27 @@ internal static class SampleActionsCase
         await window.ById("indicator-state").ExpectTextAsync("Indicator is off", token);
     }
 
-    private static async Task RunComponentLayoutAsync(GubbTestWindow window, CancellationToken token)
+    private static async Task RunComponentLayoutAsync(GubbTestWindow window, string? screenshotOutputPath,
+        CancellationToken token)
     {
+        string? ratingAfterKeysPath = null;
+        string? wrappedTagsPath = null;
+        string? resizedRatingPath = null;
+        string? ratingCentreHoverPath = null;
+        string? ratingHoverClearedPath = null;
         GubbTestWindowGeometry initialGeometry = await window.ReadGeometryAsync(token);
+        if (screenshotOutputPath is not null)
+        {
+            ratingAfterKeysPath = WindowScreenshotCase.ValidateOutputPath(screenshotOutputPath);
+            wrappedTagsPath = MakeScreenshotPath(ratingAfterKeysPath, "wrapped-tags");
+            resizedRatingPath = MakeScreenshotPath(ratingAfterKeysPath, "resized-rating");
+            if (initialGeometry.Host == "Win32")
+            {
+                ratingCentreHoverPath = MakeScreenshotPath(ratingAfterKeysPath, "centre-hover");
+                ratingHoverClearedPath = MakeScreenshotPath(ratingAfterKeysPath, "hover-cleared");
+            }
+        }
+
         Require(initialGeometry.ContentWidth > 650,
             $"The component form did not start above its 650-unit one-column breakpoint ({initialGeometry.ContentWidth:0.##}).");
 
@@ -90,13 +109,41 @@ internal static class SampleActionsCase
         Require(wideGrid.Top >= wideHeader.Top + wideHeader.Height,
             "The component grid was not below the complete heading and description.");
 
+        GubbTestElement rating = window.ById("rating");
+        GubbTestElement indicator = window.ById("indicator");
+        GubbTestControlDetails initialRating = await rating.ReadDetailsAsync(token);
+        RequireRating(initialRating, 3, 5, "before input");
+
+        await initialRating.Target.ClickRegionAsync("star-4", token);
+        await initialRating.Target.ExpectFocusedAsync(token);
+        GubbTestControlDetails clickedRating = await rating.ReadDetailsAsync(token);
+        RequireRating(clickedRating, 4, 5, "after clicking star 4");
+
+        await window.PressAsync(GubbTestKey.Home, token);
+        await window.PressAsync(GubbTestKey.Right, token);
+        GubbTestControlDetails keyedRating = await rating.ReadDetailsAsync(token);
+        RequireRating(keyedRating, 1, 5, "after Home and Right with the pointer stationary");
+        await CaptureComponentScreenshotAsync(window, ratingAfterKeysPath, token);
+        if (ratingCentreHoverPath is not null && ratingHoverClearedPath is not null)
+        {
+            await indicator.MovePointerToAsync(TimeSpan.Zero, token);
+            RequireRating(await rating.ReadDetailsAsync(token), 1, 5, "after moving the pointer off the Rating");
+
+            await rating.MovePointerToAsync(TimeSpan.Zero, token);
+            RequireRating(await rating.ReadDetailsAsync(token), 1, 5, "while previewing the centre star");
+            await CaptureComponentScreenshotAsync(window, ratingCentreHoverPath, token);
+
+            await indicator.MovePointerToAsync(TimeSpan.Zero, token);
+            RequireRating(await rating.ReadDetailsAsync(token), 1, 5, "after the centre hover leaves the Rating");
+            await CaptureComponentScreenshotAsync(window, ratingHoverClearedPath, token);
+        }
+
         GubbTestComboBox team = window.ById("team").AsComboBox();
         GubbTestComboBoxSelection initialTeam = await team.ReadSelectionAsync(token);
         Require(initialTeam is { SelectedIndex: -1, SelectedItem: null },
             "The populated component ComboBox did not start without a committed selection.");
         await SelectTeamOptionAsync(team, "Research", 2, token);
 
-        GubbTestElement indicator = window.ById("indicator");
         GubbTestControlState indicatorBefore = await indicator.ReadStateAsync(token);
         GubbTestBounds indicatorBounds = indicatorBefore.Bounds
             ?? throw new InvalidDataException("The component indicator did not expose committed bounds.");
@@ -104,13 +151,16 @@ internal static class SampleActionsCase
             indicatorBounds.Width > 0 && indicatorBounds.Height > 0 &&
             indicatorBefore.ClipBounds is { Width: > 0, Height: > 0 },
             "The component indicator did not expose its visible committed placement.");
-        // The custom control exposes its placement and identity, but not its IsOn value, to this host.
+        GubbTestControlDetails indicatorBeforeClick = await indicator.ReadDetailsAsync(token);
+        RequireBoolean(indicatorBeforeClick, "IsOn", expected: true, "before its click");
         await indicator.ClickAsync(token);
         GubbTestControlState indicatorAfter = await indicator.ReadStateAsync(token);
         Require(indicatorAfter.Status == GubbTestControlStateStatus.Present &&
             indicatorAfter.Identity == indicatorBefore.Identity && indicatorAfter.Bounds == indicatorBounds &&
             indicatorAfter.ClipBounds is { Width: > 0, Height: > 0 },
             "The component indicator click changed its live control identity or committed placement.");
+        GubbTestControlDetails indicatorAfterClick = await indicator.ReadDetailsAsync(token);
+        RequireBoolean(indicatorAfterClick, "IsOn", expected: false, "after its click");
 
         GubbTestWindowGeometry narrowGeometry = await window.ResizeRightEdgeAsync(470, token);
         Require(narrowGeometry.ContentWidth is >= 450 and <= 500,
@@ -130,7 +180,16 @@ internal static class SampleActionsCase
             "The narrow component grid did not place the details column below settings and the header.");
         await RequireTeamAsync(team, "Research", 2, token);
 
+        GubbTestControlDetails narrowRating = await rating.ReadDetailsAsync(token);
+        RequireRating(narrowRating, 1, 5, "after narrowing the form");
+        await narrowRating.Target.ClickRegionAsync("star-5", token);
+        await narrowRating.Target.ExpectFocusedAsync(token);
+        GubbTestControlDetails resizedRating = await rating.ReadDetailsAsync(token);
+        RequireRating(resizedRating, 5, 5, "after selecting star 5 at the resized width");
+        await CaptureComponentScreenshotAsync(window, resizedRatingPath, token);
+
         GubbTestElement tagEntry = window.ById("tag-entry");
+        await ScrollDownUntilVisibleAsync(window, "rating", "add-tag", token);
         await tagEntry.ClickAsync(token);
         await tagEntry.TypeTextAsync("Casey", token);
         Require((await tagEntry.ReadTextStateAsync(token)).Text == "Casey",
@@ -139,11 +198,13 @@ internal static class SampleActionsCase
         Require((await tagEntry.ReadTextStateAsync(token)).Text == string.Empty,
             "The component tag entry did not clear after Add.");
         await window.ById("tag-caption-4").ExpectTextAsync("Casey", token);
+        await ScrollDownUntilVisibleAsync(window, "add-tag", "status", token);
 
         GubbTestBounds newTag = await ReadBoundsAsync(window, "tag-4", token);
         GubbTestBounds firstTag = await ReadBoundsAsync(window, "tag-1", token);
         GubbTestBounds newTagCaption = await ReadBoundsAsync(window, "tag-caption-4", token);
         GubbTestBounds newTagRemove = await ReadBoundsAsync(window, "remove-tag-4", token);
+        GubbTestBounds tagEntryWithTags = await ReadBoundsAsync(window, "tag-entry", token);
         GubbTestBounds statusWithTags = await ReadBoundsAsync(window, "status", token);
         bool tagWrapsBelowFirst = newTag.Top >= firstTag.Top + firstTag.Height;
         bool captionFitsTag = newTagCaption.Top >= newTag.Top &&
@@ -154,24 +215,33 @@ internal static class SampleActionsCase
         bool removeFitsTagWidth = newTagRemove.Left + newTagRemove.Width <= newTag.Left + newTag.Width;
         Require(tagWrapsBelowFirst && captionFitsTag && captionBeforeRemove && removeFitsTag && removeFitsTagWidth,
             "The naturally sized Casey tag did not wrap below the first group with its label and Remove button inside its bounds.");
+        await RequireFullyVisibleAsync(window, "tag-4", token);
+        await RequireFullyVisibleAsync(window, "tag-caption-4", token);
+        await RequireFullyVisibleAsync(window, "remove-tag-4", token);
+        await CaptureComponentScreenshotAsync(window, wrappedTagsPath, token);
 
         await window.ById("tag-caption-4").ClickAsync(token);
         await ReadBoundsAsync(window, "tag-4", token);
         await window.ById("remove-tag-4").ClickAsync(token);
         await RequireAbsentAsync(window, "tag-4", token);
+        await RequireFullyVisibleAsync(window, "tag-1", token);
         await window.ById("tag-caption-1").ExpectTextAsync("Avery from the platform team", token);
         await window.ById("tag-caption-2").ExpectTextAsync("Morgan from design systems", token);
         await window.ById("tag-caption-3").ExpectTextAsync("Riley from customer research", token);
+        await RequireFullyVisibleAsync(window, "remove-tag-1", token);
         await window.ById("remove-tag-1").ClickAsync(token);
         await RequireAbsentAsync(window, "tag-1", token);
+        await RequireFullyVisibleAsync(window, "remove-tag-2", token);
         await window.ById("remove-tag-2").ClickAsync(token);
         await RequireAbsentAsync(window, "tag-2", token);
+        await RequireFullyVisibleAsync(window, "remove-tag-3", token);
         await window.ById("remove-tag-3").ClickAsync(token);
         await RequireAbsentAsync(window, "tag-3", token);
         GubbTestTextState remainingEntry = await window.ById("tag-entry").ReadTextStateAsync(token);
         Require(remainingEntry.Text == string.Empty, "Removing all tags changed the cleared entry text.");
         GubbTestBounds statusAfterRemoval = await ReadBoundsAsync(window, "status", token);
-        Require(statusAfterRemoval.Top < statusWithTags.Top,
+        GubbTestBounds tagEntryAfterRemoval = await ReadBoundsAsync(window, "tag-entry", token);
+        Require(statusAfterRemoval.Top - tagEntryAfterRemoval.Top < statusWithTags.Top - tagEntryWithTags.Top,
             "Removing all tag groups did not move the following status label up.");
 
         GubbTestWindowGeometry restoredGeometry = await window.ResizeRightEdgeAsync(initialGeometry.ContentWidth, token);
@@ -182,6 +252,43 @@ internal static class SampleActionsCase
         Require(restoredDetails.Left > restoredSettings.Left && Math.Abs(restoredDetails.Top - restoredSettings.Top) <= 1,
             "The component grid did not return to two columns after widening.");
         await RequireTeamAsync(team, "Research", 2, token);
+    }
+
+    private static string MakeScreenshotPath(string outputPath, string state)
+    {
+        string directory = Path.GetDirectoryName(outputPath)
+            ?? throw new InvalidDataException("The component screenshot path did not have a parent directory.");
+        string name = Path.GetFileNameWithoutExtension(outputPath);
+        return WindowScreenshotCase.ValidateOutputPath(Path.Combine(directory, $"{name}-{state}.png"));
+    }
+
+    private static async Task CaptureComponentScreenshotAsync(GubbTestWindow window, string? outputPath,
+        CancellationToken token)
+    {
+        if (outputPath is null)
+            return;
+
+        var (_, screenshot) = await RunnerScreenshotSupport.CaptureCurrentClientAsync(window, token);
+        WindowScreenshotCase.PublishScreenshot(outputPath, screenshot, token);
+    }
+
+    private static void RequireRating(GubbTestControlDetails details, int expectedScore, int expectedMaximum,
+        string operation)
+    {
+        GubbTestInspectionLookup<int> score = details.GetInteger("Score");
+        GubbTestInspectionLookup<int> maximum = details.GetInteger("Maximum");
+        Require(score.Status == GubbTestInspectionLookupStatus.Available && score.Value == expectedScore &&
+            maximum.Status == GubbTestInspectionLookupStatus.Available && maximum.Value == expectedMaximum,
+            $"The component Rating reported score {score.Value?.ToString() ?? score.Status.ToString()} and maximum " +
+            $"{maximum.Value?.ToString() ?? maximum.Status.ToString()} {operation}; expected {expectedScore} of {expectedMaximum}.");
+    }
+
+    private static void RequireBoolean(GubbTestControlDetails details, string name, bool expected,
+        string operation)
+    {
+        GubbTestInspectionLookup<bool> value = details.GetBoolean(name);
+        Require(value.Status == GubbTestInspectionLookupStatus.Available && value.Value == expected,
+            $"The component details did not report {name}={expected} {operation}.");
     }
 
     internal static async Task RunTagRetirementAsync(GubbTestApp app, CancellationToken token)
@@ -222,9 +329,8 @@ internal static class SampleActionsCase
         throw new InvalidOperationException("Clicking the retired Morgan Remove action unexpectedly succeeded.");
     }
 
-    internal static bool IsExpectedStaleTagAction(Exception error, GubbTestReceipt receipt)
+    internal static bool IsExpectedStaleTagAction(GubbTestReceipt receipt)
     {
-        const string staleTargetError = "The exact inspected target is no longer present in its recorded scope.";
         GubbTestStep[] finalSteps = receipt.Steps.TakeLast(3).ToArray();
         if (finalSteps.Length != 3)
             return false;
@@ -232,19 +338,27 @@ internal static class SampleActionsCase
         GubbTestStep successfulClick = finalSteps[0];
         GubbTestStep liveInspection = finalSteps[1];
         GubbTestStep staleClick = finalSteps[2];
-        if (error is not InvalidOperationException || error.Message != staleTargetError ||
-            receipt.Outcome != "failed" || receipt.Phase != "script" || receipt.Error != staleTargetError ||
-            receipt.ForcedTermination || receipt.ChildExitCode != 0 || receipt.CleanupErrors.Count != 0)
+        bool scriptFailedAfterOwnedChildExit = receipt.Outcome == "failed" && receipt.Phase == "script" &&
+            receipt.ChildProcessId is > 0 && receipt.ChildExitCode == 0;
+        bool childClosedNormally = receipt.CloseRequested && !receipt.UserCloseRequested &&
+            !receipt.ForcedTermination && receipt.CleanupErrors.Count == 0;
+        if (!scriptFailedAfterOwnedChildExit || !childClosedNormally)
             return false;
 
-        if (successfulClick is not { Action: "click inspected target", Phase: "complete", Status: "ok",
-                InsertedInputEvents: > 0 } ||
-            liveInspection is not { Action: "inspect live window", Locator: "tag-editor", Phase: "complete", Status: "ok" })
+        bool clickWasDelivered = successfulClick is
+            { Action: "click inspected target", Phase: "complete", Status: "ok", ElementKind: "Button" } &&
+            successfulClick.AttemptedInputEvents > 0 &&
+            successfulClick.InsertedInputEvents == successfulClick.AttemptedInputEvents &&
+            !string.IsNullOrWhiteSpace(successfulClick.Locator);
+        bool tagEditorWasInspected = liveInspection is
+            { Action: "inspect live window", Locator: "tag-editor", Phase: "complete", Status: "ok" };
+        if (!clickWasDelivered || !tagEditorWasInspected)
             return false;
 
-        return staleClick is { Action: "click inspected target", Phase: "locate click target", Status: "stale",
-                   AttemptedInputEvents: 0, InsertedInputEvents: 0 } &&
-            successfulClick.Locator == staleClick.Locator;
+        bool staleRequestWasRefusedBeforeInput = staleClick is
+            { Action: "click inspected target", Phase: "locate click target", Status: "stale",
+                AttemptedInputEvents: 0, InsertedInputEvents: 0 };
+        return staleRequestWasRefusedBeforeInput && successfulClick.Locator == staleClick.Locator;
     }
 
     private static async Task SelectTeamOptionAsync(GubbTestComboBox team, string item, int selectedIndex,
@@ -277,6 +391,46 @@ internal static class SampleActionsCase
             state.ClipBounds is not { Width: > 0, Height: > 0 })
             throw new InvalidDataException($"Component element '{id}' did not expose visible committed bounds.");
         return bounds;
+    }
+
+    private static async Task ScrollDownUntilVisibleAsync(GubbTestWindow window,
+        string targetId, string destinationId, CancellationToken token)
+    {
+        GubbTestElement destination = window.ById(destinationId);
+        for (int attempt = 0; attempt < 32; attempt++)
+        {
+            if (IsFullyVisible(await destination.ReadStateAsync(token)))
+                return;
+
+            GubbTestElement target = window.ById(targetId);
+            if (!IsFullyVisible(await target.ReadStateAsync(token)))
+                throw new InvalidDataException($"Component wheel target '{targetId}' was not fully visible.");
+
+            await target.WheelAsync(GubbTestWheelAxis.Vertical, -8, token);
+        }
+
+        if (IsFullyVisible(await destination.ReadStateAsync(token)))
+            return;
+
+        throw new InvalidDataException(
+            $"Scrolling the component form did not bring '{destinationId}' fully into view over an admitted visible target.");
+    }
+
+    private static bool IsFullyVisible(GubbTestControlState state)
+    {
+        if (state.Status != GubbTestControlStateStatus.Present || state.Bounds is not { Width: > 0, Height: > 0 } bounds ||
+            state.ClipBounds is not { Width: > 0, Height: > 0 } clip)
+            return false;
+
+        return clip.Left <= bounds.Left && clip.Top <= bounds.Top &&
+            clip.Left + clip.Width >= bounds.Left + bounds.Width &&
+            clip.Top + clip.Height >= bounds.Top + bounds.Height;
+    }
+
+    private static async Task RequireFullyVisibleAsync(GubbTestWindow window, string id, CancellationToken token)
+    {
+        if (!IsFullyVisible(await window.ById(id).ReadStateAsync(token)))
+            throw new InvalidDataException($"Component element '{id}' was not fully visible in the scrolled form.");
     }
 
     private static async Task RequireAbsentAsync(GubbTestWindow window, string id, CancellationToken token)

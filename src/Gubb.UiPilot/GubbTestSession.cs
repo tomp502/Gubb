@@ -11,6 +11,16 @@ internal sealed record GubbTestTreeViewLeafLocator(string Id, string SessionIden
 
 internal abstract partial class GubbTestSession(TimeSpan actionTimeout, CancellationToken lifetime, Func<string, string> clean)
 {
+    protected static void RequireSliderThumbAdmission(TestingSliderActionAdmission admission)
+    {
+        if (!HasValidSliderThumbAdmission(admission))
+            throw new InvalidOperationException("A matching Gubb host is required for Slider thumb drags; the host did not report valid thumb width and grab offset facts.");
+    }
+
+    internal static bool HasValidSliderThumbAdmission(TestingSliderActionAdmission admission) =>
+        admission.ThumbWidth is { } width && double.IsFinite(width) && width > 0 &&
+        admission.GrabOffset is { } offset && double.IsFinite(offset) && offset >= 0 && offset <= width;
+
     protected static readonly TimeSpan ObservationInterval = TimeSpan.FromMilliseconds(30);
     internal const int MaximumTypedCharacters = 2048;
     private const int MaximumRetiredDialogTokens = 16;
@@ -712,8 +722,24 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     internal Task PressAsync(GubbTestKey key, string? dialogToken, long? anchoredPopupRootIdentity,
         CancellationToken token)
     {
-        ushort code = key switch
+        ushort code = KeyCode(key);
+        return StartActionAsync(new GubbTestStep("press", key.ToString()),
+            (attempt, deadline) => PressAsync(key, code, dialogToken, attempt, deadline), token,
+            anchoredPopupRootIdentity);
+    }
+
+    internal Task PressTerminalEscapeAsync(CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("press", GubbTestKey.Escape.ToString()), async (attempt, deadline) =>
         {
+            Update(attempt, step => step with { Phase = "press terminal Escape" });
+            await PressAsync(GubbTestKey.Escape, KeyCode(GubbTestKey.Escape), null, attempt, deadline,
+                () => UserCloseAttempted = true).ConfigureAwait(false);
+            UserCloseRequested = true;
+            Update(attempt, step => step with { Phase = "complete", Status = "user-close-requested" });
+        }, token);
+
+    private static ushort KeyCode(GubbTestKey key) => key switch
+    {
             GubbTestKey.Digit7 => 0x37,
             GubbTestKey.Z => 0x5A,
             GubbTestKey.Enter => 0x0D,
@@ -734,10 +760,6 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             GubbTestKey.PageDown => 0x22,
             _ => throw new ArgumentOutOfRangeException(nameof(key))
         };
-        return StartActionAsync(new GubbTestStep("press", key.ToString()),
-            (attempt, deadline) => PressAsync(key, code, dialogToken, attempt, deadline), token,
-            anchoredPopupRootIdentity);
-    }
 
     internal Task PressChordAsync(GubbTestChord chord, CancellationToken token) => PressChordAsync(chord, null, token);
 
@@ -1461,7 +1483,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             {
                 observation = await ObserveAsync(request, attempt, deadline, allowUnsupported: true,
                     allowAmbiguous: true, recordText: false).ConfigureAwait(false);
-                if (observation != new TestingObservation("not-ready", Detail: observation.Detail))
+                if (!IsLayoutWait(observation))
                     break;
                 await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
             }
@@ -3012,8 +3034,18 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
         TestingMenuRow[] rows = current.Rows.Where(row => row.Level == 0 && row.Label == exactLabel).ToArray();
         return rows.Length == 1 && rows[0] is { Kind: "action", Enabled: true } row &&
-            (!requireSelected || row.Selected);
+            row.Selected == requireSelected;
     }
+
+    protected static bool IsLayoutWait(TestingObservation observation) =>
+        observation.Status == "not-ready" && observation.LayoutWaitAllowed == true;
+
+    protected static bool IsInitialLayoutWait(TestingObservation observation, long? anchoredPopupRootIdentity) =>
+        observation == new TestingObservation("not-ready", Detail: observation.Detail)
+        {
+            LayoutWaitAllowed = true,
+            AnchoredPopupRootIdentity = anchoredPopupRootIdentity
+        };
 
     internal void VerifyScriptComplete()
     {
@@ -3129,7 +3161,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         throw new NotSupportedException("Exact ListBox occurrence input is currently supported only by the Win32 test driver.");
     protected abstract Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell,
         string text, ActionAttempt attempt, CancellationToken token);
-    protected abstract Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt, CancellationToken token);
+    protected abstract Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt,
+        CancellationToken token, Action? beforeDelivery = null);
     protected virtual Task PressValueControlKeyCoreAsync(string id, string kind, GubbTestKey key,
         GubbTestControlState expected, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Selected Slider and NumericUpDown arrow input is currently supported only on Win32.");

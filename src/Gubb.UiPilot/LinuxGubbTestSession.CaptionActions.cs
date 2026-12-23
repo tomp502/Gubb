@@ -285,7 +285,7 @@ internal sealed partial class LinuxGubbTestSession
         var downEvidence = new GubbTestWaylandInput("unconfirmed", edgeWayland.InputSequence, 0x110, null, []);
         try
         {
-            Update(attempt, step => step with { Phase = "begin compositor-owned right-edge resize" });
+            Update(attempt, step => step with { Phase = "press the Wayland resize edge" });
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
@@ -298,26 +298,14 @@ internal sealed partial class LinuxGubbTestSession
             }
             TestingObservation admitted = await ConfirmResizePressAsync(edgeWindow, edgeWayland,
                 downEvidence, attempt, token).ConfigureAwait(false);
-            if (admitted.Wayland is not { } activeWayland || admitted.Window is not { } activeWindow)
-                throw new InvalidOperationException("The authenticated Wayland surface disappeared after the resize-edge press.");
-
-            TestingWaylandGeometry admittedStartGeometry = activeWayland.Geometry with
-            {
-                ConfigureGeneration = edgeWayland.Geometry.ConfigureGeneration
-            };
-            if (activeWindow.Id != initial.Id ||
-                activeWayland.SurfaceId != edgeWayland.SurfaceId || activeWayland.Marker != edgeWayland.Marker ||
-                activeWayland.TitleRevision != edgeWayland.TitleRevision ||
-                activeWayland.Geometry.ConfigureGeneration < edgeWayland.Geometry.ConfigureGeneration ||
-                admittedStartGeometry != edgeWayland.Geometry ||
-                activeWindow.Scale != edgeWindow.Scale)
-                throw new InvalidOperationException("The Wayland surface identity or starting size changed after the resize-edge press.");
+            TestingWaylandObservation activeWayland = admitted.Wayland!;
+            TestingWindow activeWindow = admitted.Window!;
 
             double targetSurfaceWidth = edgeWayland.Geometry.SurfaceWidth + delta;
             double endpointX = targetSurfaceWidth - Math.Max(1, edgeChrome.Border / 2);
             double endpointY = edgeWayland.Geometry.SurfaceHeight / 2;
             (int endX, int endY) = ToSurfaceInput(endpointX, endpointY, edgeWayland.Geometry, map);
-            Update(attempt, step => step with { Phase = "move the compositor-owned Wayland edge" });
+            Update(attempt, step => step with { Phase = "request the resized width" });
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
@@ -326,6 +314,7 @@ internal sealed partial class LinuxGubbTestSession
                 _lastPointer = (endX, endY);
             }
 
+            Update(attempt, step => step with { Phase = "wait for the requested Wayland size" });
             TestingObservation resized = await WaitForResizedWaylandSurfaceAsync(activeWindow, activeWayland,
                 targetSurfaceWidth, edgeWayland.Geometry.SurfaceHeight, attempt, token).ConfigureAwait(false);
             resizedWayland = resized.Wayland!;
@@ -343,7 +332,8 @@ internal sealed partial class LinuxGubbTestSession
                     TestingWaylandObservation releaseTarget = resizedWayland;
                     if (releaseTarget.SurfaceId != edgeWayland.SurfaceId)
                         throw new InvalidOperationException("The Wayland resize release no longer belongs to the admitted surface.");
-                    Update(attempt, step => step with { Phase = "release the compositor-owned right-edge resize" });
+                    if (failure is null)
+                        Update(attempt, step => step with { Phase = "release the Wayland resize" });
                     lock (InputGate)
                     {
                         VerifySameSurfaceIdentity(releaseTarget);
@@ -365,6 +355,7 @@ internal sealed partial class LinuxGubbTestSession
         if (downInserted != 1 || upInserted != 1)
             throw new InvalidOperationException("The Wayland resize did not insert one owned pointer down and release.");
 
+        Update(attempt, step => step with { Phase = "check Wayland resize release" });
         TestingObservation afterRelease = await ObserveFrameAsync(attempt, token, allowBlocked: true)
             .ConfigureAwait(false);
         if (afterRelease.Wayland is not { } postReleaseWayland || afterRelease.Window is not { } postReleaseWindow ||
@@ -373,6 +364,7 @@ internal sealed partial class LinuxGubbTestSession
         if (!postReleaseWayland.PointerEntered || afterRelease.Window.InputBlocked ||
             postReleaseWayland.FrameChrome?.ResizeGestureActive == true)
         {
+            Update(attempt, step => step with { Phase = "re-enter the resized Wayland surface" });
             TestingWaylandFrameChrome chrome = RequireCurrentFrame(postReleaseWayland, postReleaseWindow.Id);
             double reentryX = chrome.SurfaceWidth / 2;
             double reentryY = chrome.SurfaceHeight / 2;
@@ -394,6 +386,7 @@ internal sealed partial class LinuxGubbTestSession
             resizedWindow = enteredWindow;
             resizedWayland = enteredWayland;
         }
+        Update(attempt, step => step with { Phase = "wait for the Wayland resize to finish" });
         TestingObservation releasedObservation = await WaitForFrameStateAsync(resizedWindow, resizedWayland,
             frame => !frame.ResizeGestureActive, attempt, token, allowBlocked: true).ConfigureAwait(false);
         if (releasedObservation.Window is not { } releasedWindow)
@@ -632,6 +625,7 @@ internal sealed partial class LinuxGubbTestSession
         TestingWaylandObservation before, GubbTestWaylandInput evidence, ActionAttempt attempt,
         CancellationToken token)
     {
+        Update(attempt, step => step with { Phase = "wait for compositor resize takeover" });
         while (true)
         {
             TestingObservation observation = await ObserveAsync(new TestingRequest
@@ -643,10 +637,15 @@ internal sealed partial class LinuxGubbTestSession
                 continue;
             }
             if (observation is not { Window: { } window, Wayland: { Input: { Status: "ok" } } wayland } ||
-                observation.Status is not ("ok" or "blocked") || window.Id != expectedWindow.Id ||
-                wayland.SurfaceId != before.SurfaceId || wayland.Marker != before.Marker ||
-                wayland.TitleRevision != before.TitleRevision)
+                observation.Status is not ("ok" or "blocked"))
                 throw new InvalidOperationException("The Wayland resize press no longer belongs to the authenticated surface.");
+            if (window.Id != expectedWindow.Id || window.Scale != expectedWindow.Scale)
+                throw new InvalidOperationException("The Wayland window or scale changed before the compositor took the resize.");
+            if (wayland.SurfaceId != before.SurfaceId || wayland.Marker != before.Marker ||
+                wayland.TitleRevision != before.TitleRevision)
+                throw new InvalidOperationException("The authenticated Wayland surface changed before the compositor took the resize.");
+            if (!HasSameGeometryAfterConfigureAdvance(before.Geometry, wayland.Geometry))
+                throw new InvalidOperationException("The Wayland surface size changed before the compositor took the resize.");
 
             TestingWaylandInputReceipt[] batch = ReadBatch(observation, before.InputSequence,
                 validateGeometry: false);
@@ -659,6 +658,7 @@ internal sealed partial class LinuxGubbTestSession
             }
 
             bool downSeen = false;
+            bool pointerLeftAfterDown = false;
             foreach (TestingWaylandInputReceipt receipt in batch)
             {
                 if (!downSeen)
@@ -670,12 +670,22 @@ internal sealed partial class LinuxGubbTestSession
                     continue;
                 }
 
-                if (receipt.Kind is not ("pointer-motion" or "pointer-enter" or "pointer-leave" or "keyboard-enter" or "keyboard-leave"))
+                if (receipt.Kind == "pointer-leave")
+                    pointerLeftAfterDown = true;
+                else if (receipt.Kind is not ("pointer-motion" or "pointer-enter" or "keyboard-enter" or "keyboard-leave"))
                     throw new InvalidOperationException("Unexpected input arrived while the compositor owned the Wayland resize.");
             }
 
             if (!downSeen)
                 throw new InvalidOperationException("The Wayland resize press was not present in its authenticated input receipt.");
+
+            bool configureAdvancedAtStartingSize = wayland.Geometry.ConfigureGeneration > before.Geometry.ConfigureGeneration;
+            if (!pointerLeftAfterDown && !configureAdvancedAtStartingSize)
+            {
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+                continue;
+            }
+
             Update(attempt, step => step with
             {
                 WaylandInput = evidence with { Status = "confirmed", Events = batch.Select(ToEvent).ToArray() }

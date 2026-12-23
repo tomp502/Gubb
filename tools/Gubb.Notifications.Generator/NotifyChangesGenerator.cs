@@ -161,7 +161,7 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             SymbolEqualityComparer.Default.Equals(property.ContainingType, type)).ToArray();
         bool hasInvalidProperty = false;
         var commands = new List<(IMethodSymbol Method, IPropertySymbol? Predicate)>();
-        var commandPropertyNames = new HashSet<string>(StringComparer.Ordinal);
+        var generatedCommandMemberNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var method in commandMethods)
         {
             var syntax = method.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax())
@@ -177,13 +177,15 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
             string commandName = method.Name + "Command";
             string fieldName = "_" + method.Name + "Command";
             if (type.GetMembers(commandName).Length != 0 || type.GetMembers(fieldName).Length != 0 ||
-                !commandPropertyNames.Add(commandName))
+                generatedCommandMemberNames.Contains(commandName) || generatedCommandMemberNames.Contains(fieldName))
             {
                 context.ReportDiagnostic(Diagnostic.Create(CommandMemberConflict,
                     syntax.Identifier.GetLocation(), method.Name));
                 hasInvalidProperty = true;
                 continue;
             }
+            generatedCommandMemberNames.Add(commandName);
+            generatedCommandMemberNames.Add(fieldName);
 
             IPropertySymbol? predicate = null;
             var commandAttribute = method.GetAttributes().First(attribute =>

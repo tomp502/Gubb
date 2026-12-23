@@ -1,6 +1,44 @@
 $script:GubbSdkPackageIds = @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.Build', 'Gubb.UiPilot')
 $script:GubbSdkDevelopmentVersionPattern = '^0\.1\.0-dev\.(?<series>0|[1-9][0-9]*)\.(?<revision>0|[1-9][0-9]*)$'
 
+function Get-GubbStarterPlatformReferences {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][xml] $Project)
+
+    $references = @($Project.SelectNodes("//*[local-name()='PackageReference']"))
+    $platformReferences = @{}
+    foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+        $selectedReferences = @($references | Where-Object { $_.GetAttribute('Include') -ceq $id })
+        if ($selectedReferences.Count -ne 1) { throw "Starter must contain exactly one conditional $id package reference; found $($selectedReferences.Count)." }
+        $reference = $selectedReferences[0]
+        $expectedPlatform = if ($id -ceq 'Gubb.Windows') { 'Win32' } else { 'Wayland' }
+        $conditionPattern = '^\s*([''""])\$\(GubbStarterPlatform\)\1\s*==\s*([''""])' +
+            [regex]::Escape($expectedPlatform) + '\2\s*$'
+        if ($reference.GetAttribute('Condition') -cnotmatch $conditionPattern) {
+            throw "$id reference is not guarded by its $expectedPlatform platform condition."
+        }
+        $platformReferences[$id] = $reference
+    }
+
+    return $platformReferences
+}
+
+function Test-GubbStarterProjectPin {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][xml] $Project,
+        [Parameter(Mandatory)][string] $Version
+    )
+
+    $platformReferences = Get-GubbStarterPlatformReferences -Project $Project
+    foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
+        $reference = $platformReferences[$id]
+        if ($reference.GetAttribute('Version') -cne "[$Version]") {
+            throw "Starter project does not pin $id to [$Version]."
+        }
+    }
+}
+
 function New-GubbPreparedStarter {
     [CmdletBinding()]
     param(
@@ -43,13 +81,10 @@ function New-GubbPreparedStarter {
 
     $projectPath = Join-Path $destinationRoot 'Gubb.Starter.csproj'
     [xml]$project = Get-Content -LiteralPath $projectPath -Raw
-    $references = @($project.SelectNodes("//*[local-name()='PackageReference' and (@Include='Gubb.Windows' or @Include='Gubb.Wayland')]"))
+    $platformReferences = Get-GubbStarterPlatformReferences -Project $project
     foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
-        $platformReferences = @($references | Where-Object { $_.GetAttribute('Include') -ceq $id })
-        if ($platformReferences.Count -ne 1) { throw "Starter must contain exactly one conditional $id package reference; found $($platformReferences.Count)." }
-        $expectedPlatform = if ($id -ceq 'Gubb.Windows') { 'Win32' } else { 'Wayland' }
-        if ($platformReferences[0].GetAttribute('Condition') -notmatch [regex]::Escape($expectedPlatform)) { throw "$id reference is not guarded by its $expectedPlatform platform condition." }
-        $platformReferences[0].SetAttribute('Version', "[$Version]")
+        $reference = $platformReferences[$id]
+        $reference.SetAttribute('Version', "[$Version]")
     }
     $project.Save($projectPath)
 

@@ -12,7 +12,7 @@ public sealed class TagEditor : UiElement
 {
     private sealed record TagEntry(string Value, UiInstance Group);
 
-    private static readonly IReadOnlyList<StyleSheet> StyleSheets = LoadStyleSheets();
+    private static readonly IReadOnlyList<StyleSheet> StyleSheets = ComponentLibraryStyleSheets.Load(nameof(TagEditor));
     private readonly TextBox _entry = new() { Id = "tag-entry" };
     private readonly Button _add = new("Add") { Id = "add-tag" };
     private readonly UiInstance _tags = new() { Tag = "div", Id = "tag-list" };
@@ -23,6 +23,7 @@ public sealed class TagEditor : UiElement
     {
         Tag = "section";
         AddClass("tag-editor");
+        DisablesChildrenWhenDisabled = true;
 
         var entry = new UiInstance { Tag = "div", Id = "tag-entry-row" };
         entry.AddClass("tag-editor-entry");
@@ -32,7 +33,10 @@ public sealed class TagEditor : UiElement
         AddChild(entry);
         AddChild(_tags);
         _add.Click += OnAddClicked;
+        _entry.Submitted += OnEntrySubmitted;
     }
+
+    protected override Control? GetFocusTarget() => _entry;
 
     /// <summary>Gets the current tag values in their displayed order.</summary>
     public IReadOnlyList<string> Tags
@@ -79,7 +83,14 @@ public sealed class TagEditor : UiElement
 
     private void OnAddClicked(object? sender, EventArgs args)
     {
-        if (!AddTag(_entry.Text)) return;
+        AddCurrentEntry();
+    }
+
+    private void OnEntrySubmitted(object? sender, TextBoxSubmittedEventArgs args) => AddCurrentEntry();
+
+    private void AddCurrentEntry()
+    {
+        if (!AddTag(_entry.Text) || IsDisposed || _entry.IsDisposed) return;
         _entry.Text = string.Empty;
     }
 
@@ -98,12 +109,4 @@ public sealed class TagEditor : UiElement
         TagsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private static IReadOnlyList<StyleSheet> LoadStyleSheets()
-    {
-        using Stream stream = typeof(TagEditor).Assembly.GetManifestResourceStream("Gubb.CustomControls.TagEditor.gubb")
-            ?? throw new InvalidOperationException("The compiled TagEditor asset was not embedded.");
-        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        CompiledUiDescription description = CompiledUiCodec.Read(stream, registry);
-        return Array.AsReadOnly(new[] { CompiledUiLoader.LoadStyleSheet(description, registry) });
-    }
 }

@@ -258,8 +258,8 @@ public sealed class ListViewSnapshotAcceptanceTests
         Assert.That(oldFirst.Cells, Is.EqualTo(new[] { "Alpha", "one" }));
         Assert.That(first.Cells, Is.EqualTo(new[] { "Changed", "one" }));
         Assert.That(oldFirst.Widths, Is.EqualTo(new[] { 70d, 100d }));
-        var oldFrameReplay = new RecordingContext();
-        var newFrameReplay = new RecordingContext();
+        var oldFrameReplay = new TestDrawingRecorder();
+        var newFrameReplay = new TestDrawingRecorder();
         oldFirst.Draw(oldFrameReplay, 170, 28);
         first.Draw(newFrameReplay, 194, 28);
         Assert.That(oldFrameReplay.Texts[0].Text, Is.EqualTo("Alpha"));
@@ -298,14 +298,14 @@ public sealed class ListViewSnapshotAcceptanceTests
         Assert.That(oldRow.Widths, Is.Not.SameAs(newRow.Widths));
         Assert.That(oldRow.Widths, Is.EqualTo(new[] { 80d, 70d }));
 
-        var oldReplay = new RecordingContext();
-        var newReplay = new RecordingContext();
+        var oldReplay = new TestDrawingRecorder();
+        var newReplay = new TestDrawingRecorder();
         oldRow.Draw(oldReplay, 150, 24);
         newRow.Draw(newReplay, 166, 24);
         Assert.That(oldReplay.Texts.Select(text => text.Text), Is.EqualTo(new[] { "Before", "v1" }));
         Assert.That(newReplay.Texts.Select(text => text.Text), Is.EqualTo(new[] { "After", "v1" }));
         Assert.That(oldReplay.Fills, Is.Not.Empty, "the checked marker and selected-row accent are part of the captured drawing");
-        var narrowReplay = new RecordingContext();
+        var narrowReplay = new TestDrawingRecorder();
         oldRow.Draw(narrowReplay, 90, 24);
         Assert.That(narrowReplay.Texts.All(text => text.Bounds.X >= 0 && text.Bounds.Right <= 90), Is.True);
         Assert.That(narrowReplay.Fills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Right <= 90), Is.True);
@@ -314,11 +314,11 @@ public sealed class ListViewSnapshotAcceptanceTests
         ListViewRowDrawing placeholder = (ListViewRowDrawing)empty.EmptyRow.CaptureDrawing();
         Assert.That(placeholder.Cells, Is.EqualTo(new[] { "Empty list" }));
         empty.Dispose();
-        var placeholderReplay = new RecordingContext();
+        var placeholderReplay = new TestDrawingRecorder();
         placeholder.Draw(placeholderReplay, 80, 24);
         Assert.That(placeholderReplay.Texts.Single().Text, Is.EqualTo("Empty list"));
         view.Dispose();
-        var disposedReplay = new RecordingContext();
+        var disposedReplay = new TestDrawingRecorder();
         oldRow.Draw(disposedReplay, 150, 24);
         Assert.That(disposedReplay.Texts.First().Text, Is.EqualTo("Before"));
     }
@@ -347,7 +347,7 @@ public sealed class ListViewSnapshotAcceptanceTests
         Assert.That(view.Row(remainingItem), Is.SameAs(remainingRow));
         Assert.That(((ListViewRowDrawing)remainingRow.CaptureDrawing()).Widths, Is.SameAs(published.Widths));
 
-        var replay = new RecordingContext();
+        var replay = new TestDrawingRecorder();
         removedSnapshot.Draw(replay, 150, 24);
         Assert.That(replay.Texts.First().Text, Is.EqualTo("Removed"));
     }
@@ -391,30 +391,4 @@ public sealed class ListViewSnapshotAcceptanceTests
         FontWeight weight = FontWeight.Normal, object? identity = null, bool includeBaseline = false) =>
         new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
 
-    private sealed class RecordingContext : IControlDrawingContext
-    {
-        internal List<(string Text, LogicalBounds Bounds)> Texts { get; } = [];
-        internal List<(LogicalBounds Bounds, RgbColor Colour)> Fills { get; } = [];
-        public IDisposable BeginControl(LogicalBounds bounds) => Scope.Empty;
-        public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) => Scope.Empty;
-        public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Fills.Add((bounds, colour));
-        public void DrawImage(DecodedRasterImage source, LogicalBounds bounds) { }
-        public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth, RgbColor? borderColour, RgbColor? bottomBorderColour) { }
-        public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
-            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-            bool verticalCenter = false) => Texts.Add((text, bounds));
-        public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds, TextAlignment alignment = TextAlignment.Left) => throw new NotSupportedException();
-        public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-            string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
-        public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
-            RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
-            TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
-            RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
-
-        private sealed class Scope : IDisposable
-        {
-            internal static Scope Empty { get; } = new();
-            public void Dispose() { }
-        }
-    }
 }

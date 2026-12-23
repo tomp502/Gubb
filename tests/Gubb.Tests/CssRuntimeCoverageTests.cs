@@ -1008,3 +1008,174 @@ public sealed class StyleReuseParityCoverageTests
         Assert.That(actual.Source, Is.EqualTo(expected.Source));
     }
 }
+
+[TestFixture]
+public sealed class LibraryCssVariableCoverageTests
+{
+    [Test]
+    public void Consuming_control_uses_inherited_and_local_variables_without_discovering_its_keys_on_neighbours()
+    {
+        using var root = new UiRoot();
+        root.AddClass("palette");
+        var first = new VariableProbe();
+        first.AddClass("first");
+        var second = new VariableProbe();
+        second.AddClass("second");
+        var sibling = new UiElement();
+        var text = new UiText("unrelated");
+        sibling.AddChild(text);
+        root.AddChild(first);
+        root.AddChild(second);
+        root.AddChild(sibling);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".palette", new StyleDeclaration<double>(StyleProperties.FontSize,
+                    StyleValue<double>.From(10)), Custom("--palette-ink", "#102030"),
+                Custom("--probe-ink", "var(--palette-ink, #010203)"), Custom("--probe-size", "1rem")),
+            new StyleRule(".first", Custom("--probe-ink", "#405060")),
+            new StyleRule(".second", new StyleDeclaration<double>(StyleProperties.FontSize,
+                StyleValue<double>.From(12)), Custom("--probe-size", "calc(4px + 1em + 1rem)"))
+        ])]);
+
+        var resolver = new StyleResolver();
+        Assert.That(resolver.Update(root), Is.True);
+        Assert.That(first.TryGetEffectiveStyle(VariableProbe.Ink, out EffectiveStyle<RgbColor> firstInk), Is.True);
+        Assert.That(firstInk.Value, Is.EqualTo(new RgbColor(64, 80, 96)));
+        Assert.That(second.TryGetEffectiveStyle(VariableProbe.Ink, out EffectiveStyle<RgbColor> secondInk), Is.True);
+        Assert.That(secondInk.Value, Is.EqualTo(new RgbColor(16, 32, 48)));
+        Assert.That(first.TryGetEffectiveStyle(VariableProbe.Size, out EffectiveStyle<double> firstSize), Is.True);
+        Assert.That(firstSize.Value, Is.EqualTo(10), "The inherited rem uses the root font size.");
+        Assert.That(second.TryGetEffectiveStyle(VariableProbe.Size, out EffectiveStyle<double> secondSize), Is.True);
+        Assert.That(secondSize.Value, Is.EqualTo(26), "The expression uses the element's 12px font and the root's 10px font.");
+        Assert.That(first.TryGetUnanimatedStyleBoxed(VariableProbe.Size, out _), Is.True);
+        Assert.That(sibling.TryGetUnanimatedStyleBoxed(VariableProbe.Size, out _), Is.False);
+        Assert.That(text.TryGetEffectiveStyleBoxed(VariableProbe.Size, out _), Is.False);
+
+        first.LocalStyle.Set(VariableProbe.Ink, new RgbColor(70, 80, 90));
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".palette", new StyleDeclaration<double>(StyleProperties.FontSize,
+                    StyleValue<double>.From(10)), Custom("--palette-ink", "#a0b0c0"),
+                Custom("--probe-ink", "var(--palette-ink, #010203)"), Custom("--probe-size", "2rem")),
+            new StyleRule(".second", new StyleDeclaration<double>(StyleProperties.FontSize,
+                StyleValue<double>.From(12)), Custom("--probe-size", "calc(4px + 1em + 1rem)"))
+        ])]);
+        Assert.That(resolver.Update(root), Is.True, "A changed consumed size asks for layout.");
+        Assert.That(first.TryGetEffectiveStyle(VariableProbe.Ink, out firstInk), Is.True);
+        Assert.That(firstInk.Value, Is.EqualTo(new RgbColor(70, 80, 90)), "A typed local value wins over its CSS variable.");
+        Assert.That(second.TryGetEffectiveStyle(VariableProbe.Size, out secondSize), Is.True);
+        Assert.That(secondSize.Value, Is.EqualTo(26));
+        first.LocalStyle.Clear(VariableProbe.Ink);
+        Assert.That(resolver.Update(root), Is.False, "Only colour changes after the local value is removed.");
+        Assert.That(first.TryGetEffectiveStyle(VariableProbe.Ink, out firstInk), Is.True);
+        Assert.That(firstInk.Value, Is.EqualTo(new RgbColor(160, 176, 192)), "Clearing local style reveals the current inherited CSS value.");
+
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".palette",
+            new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(10)))])]);
+        Assert.That(resolver.Update(root), Is.True);
+        Assert.That(first.TryGetEffectiveStyle(VariableProbe.Ink, out firstInk), Is.True);
+        Assert.That(firstInk.Value, Is.EqualTo(VariableProbe.Ink.InitialValue));
+        Assert.That(first.TryGetEffectiveStyle(VariableProbe.Size, out firstSize), Is.True);
+        Assert.That(firstSize.Value, Is.EqualTo(VariableProbe.Size.InitialValue));
+        Assert.That(sibling.TryGetUnanimatedStyleBoxed(VariableProbe.Size, out _), Is.False);
+        Assert.That(text.TryGetEffectiveStyleBoxed(VariableProbe.Size, out _), Is.False);
+    }
+
+    [Test]
+    public void Present_wrong_type_reports_the_consuming_variable_declaration_and_uses_the_initial_value()
+    {
+        using var root = new UiRoot();
+        root.AddClass("palette");
+        var target = new VariableProbe();
+        target.Id = "probe";
+        root.AddChild(target);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".palette", Custom("--probe-size", "#123456", "rule:0:0"))])]);
+
+        new StyleResolver().Update(root);
+
+        Assert.That(target.TryGetEffectiveStyle(VariableProbe.Size, out EffectiveStyle<double> size), Is.True);
+        Assert.That(size.Value, Is.EqualTo(VariableProbe.Size.InitialValue));
+        StyleResolutionDiagnostic diagnostic = root.StyleDiagnostics.Single();
+        Assert.That(diagnostic.Element, Is.SameAs(target));
+        Assert.That(diagnostic.PropertyName, Is.EqualTo("--probe-size"));
+        Assert.That(diagnostic.DeclarationIdentity, Is.EqualTo("rule:0:0"));
+
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".palette", Custom("--probe-size", "auto", "rule:0:1"))])]);
+        new StyleResolver().Update(root);
+        diagnostic = root.StyleDiagnostics.Single();
+        Assert.That(diagnostic.PropertyName, Is.EqualTo("--probe-size"));
+        Assert.That(diagnostic.DeclarationIdentity, Is.EqualTo("rule:0:1"));
+        Assert.That(diagnostic.Reason, Does.Not.Contain("padding-left"));
+    }
+
+    [Test]
+    public void Hidden_read_uses_the_latest_inherited_variable_without_publishing_the_value()
+    {
+        using var root = new UiRoot();
+        root.AddClass("palette");
+        var wrapper = new UiElement();
+        wrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var target = new VariableProbe();
+        wrapper.AddChild(target);
+        root.AddChild(wrapper);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".palette",
+            Custom("--probe-ink", "#203040"), Custom("--probe-size", "24px"))])]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        target.ClearStoredStyleOutput();
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".palette",
+            Custom("--probe-ink", "#506070"), Custom("--probe-size", "2rem"))])]);
+
+        EffectiveStyle<double> hidden = (EffectiveStyle<double>)resolver.ResolveHiddenStyle(root, target,
+            VariableProbe.Size, new LogicalBounds(0, 0, 400, 200));
+
+        Assert.That(hidden.Value, Is.EqualTo(StyleProperties.FontSize.InitialValue * 2));
+        Assert.That(hidden.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(target.TryGetUnanimatedStyleBoxed(VariableProbe.Size, out _), Is.False);
+    }
+
+    [Test]
+    public void Hidden_explicit_typed_inherit_uses_the_parent_consumers_current_variable_value()
+    {
+        using var root = new UiRoot();
+        var parent = new VariableProbe();
+        parent.AddClass("parent");
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var target = new VariableProbe();
+        target.AddClass("inherit");
+        parent.AddChild(target);
+        root.AddChild(parent);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".parent", new StyleDeclaration<double>(StyleProperties.FontSize,
+                StyleValue<double>.From(12)), Custom("--probe-size", "2em")),
+            new StyleRule(".inherit", new StyleDeclaration<double>(VariableProbe.Size, StyleValue<double>.Inherit))
+        ])]);
+
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        target.ClearStoredStyleOutput();
+
+        EffectiveStyle<double> hidden = (EffectiveStyle<double>)resolver.ResolveHiddenStyle(root, target,
+            VariableProbe.Size, new LogicalBounds(0, 0, 400, 200));
+
+        Assert.That(hidden.Value, Is.EqualTo(24));
+        Assert.That(hidden.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(target.TryGetUnanimatedStyleBoxed(VariableProbe.Size, out _), Is.False);
+    }
+
+    private sealed class VariableProbe : UiElement
+    {
+        internal static readonly StyleProperty<RgbColor> Ink = new("--probe-ink", new RgbColor(1, 2, 3),
+            inherited: false, StyleEffect.Paint);
+        internal static readonly StyleProperty<double> Size = new("--probe-size", 5,
+            inherited: false, StyleEffect.Layout, value => double.IsFinite(value) && value > 0);
+
+        internal VariableProbe()
+        {
+            UseCssVariable(Ink);
+            UseCssVariable(Size);
+        }
+    }
+
+    private static AuthoredCssDeclaration Custom(string key, string value, string identity = "") =>
+        (AuthoredCssDeclaration)CompiledUiRegistry.CreateDefault().MakeDeclaration(new CompiledStyleValue(key,
+            StyleKeyword.Value, CompiledValue.From(value), DeclarationKind: CompiledStyleDeclarationKind.CustomProperty), identity: identity);
+}

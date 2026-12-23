@@ -6,19 +6,29 @@ internal static class RunnerScreenshotSupport
     internal static async Task<(GubbTestWindowGeometry Geometry, GubbTestScreenshot Screenshot)> CaptureStableAsync(
         GubbTestWindow window, CancellationToken token)
     {
-        GubbTestWindowGeometry before = await window.ReadGeometryAsync(token);
         GubbTestWindowInfo content = window.WindowInfo
             ?? throw new InvalidDataException("The authenticated window content offset was not available.");
+        var captured = await CaptureCurrentClientAsync(window, token);
+        GubbTestWindowGeometry geometry = captured.Geometry;
+        if (content.Id != geometry.Id || content.Handle != geometry.Handle || content.Host != geometry.Host ||
+            content.Renderer != geometry.Renderer || content.Frame != geometry.Frame || content.Scale != geometry.Scale ||
+            content.ContentWidth != geometry.ContentWidth || content.ContentHeight != geometry.ContentHeight ||
+            content.PixelWidth != geometry.PixelWidth || content.PixelHeight != geometry.PixelHeight)
+            throw new InvalidOperationException("The authenticated screenshot content offset belongs to a different window geometry.");
+
+        return captured;
+    }
+
+    internal static async Task<(GubbTestWindowGeometry Geometry, GubbTestScreenshot Screenshot)> CaptureCurrentClientAsync(
+        GubbTestWindow window, CancellationToken token)
+    {
+        GubbTestWindowGeometry before = await window.ReadGeometryAsync(token);
         GubbTestScreenshot screenshot = await window.CaptureScreenshotAsync(token);
         GubbTestWindowGeometry after = await window.ReadGeometryAsync(token);
 
         if (!SameClientGeometry(before, after))
             throw new InvalidOperationException("The authenticated window geometry changed during screenshot capture.");
-        if (content.Id != before.Id || content.Handle != before.Handle || content.Host != before.Host ||
-            content.Renderer != before.Renderer || content.Frame != before.Frame || content.Scale != before.Scale ||
-            content.ContentWidth != before.ContentWidth || content.ContentHeight != before.ContentHeight ||
-            content.PixelWidth != before.PixelWidth || content.PixelHeight != before.PixelHeight)
-            throw new InvalidOperationException("The authenticated screenshot content offset belongs to a different window geometry.");
+
         screenshot = CropVerifiedNativeWin32Client(before, screenshot);
         if (screenshot.Width != before.PixelWidth || screenshot.Height != before.PixelHeight ||
             screenshot.Pixels.Length != checked(screenshot.Width * screenshot.Height * 4))

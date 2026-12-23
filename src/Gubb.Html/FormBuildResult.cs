@@ -149,7 +149,18 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             throw Error(bindings.Source, "The compiled form has no valid root node.");
         CompiledNodeDefinition root = description.Nodes[description.RootNodeIndex];
         if (string.IsNullOrWhiteSpace(root.Id)) throw Error(bindings.Source, "A form with bindings must have a named root.");
-        var nodes = new List<CompiledNodeDefinition>();
+        var suppliedComponentSlots = new Dictionary<int, HashSet<string>>();
+        var componentHostSources = new Dictionary<int, FormSourceLocation>();
+
+        void RecordComponentHostSources(IEnumerable<(int Index, CompiledNodeDefinition Node)> scopeNodes,
+            FormSourceLocation source)
+        {
+            foreach ((int index, CompiledNodeDefinition node) in scopeNodes)
+                if (node.Properties.Any(property => property.Key == "component-resource"))
+                    componentHostSources[index] = source;
+        }
+
+        var nodes = new List<(int Index, CompiledNodeDefinition Node)>();
         var reachableInstances = new List<(int Index, CompiledNodeDefinition Node)>();
         var pending = new Stack<int>();
         pending.Push(description.RootNodeIndex);
@@ -161,10 +172,11 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                 reachableInstances.Add((index, node));
                 continue;
             }
-            nodes.Add(node);
+            nodes.Add((index, node));
             foreach (CompiledContent content in node.Content)
                 if (content is CompiledContent.Node child && child.Index >= 0 && child.Index < description.Nodes.Count) pending.Push(child.Index);
         }
+        RecordComponentHostSources(nodes, bindings.Source);
         var partials = new List<HtmlBindingPlan.Partial>();
         var placementIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (FormBindingPlacement placement in bindings.Placements ?? throw new InvalidDataException("Binding placements are required."))
@@ -181,7 +193,7 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                 node.Id == placement.InstanceId && (node == description.Nodes[description.RootNodeIndex] || node.IsInstanceBoundary));
             if (reachableMatches.Length != 1 || globalMatches != 1)
                 throw Error(placement.SelectorSource, $"Binding placement instance '{placement.InstanceId}' is absent or ambiguous.");
-            var scopedNodes = new List<CompiledNodeDefinition>();
+            var scopedNodes = new List<(int Index, CompiledNodeDefinition Node)>();
             var scopedPending = new Stack<int>();
             int instanceIndex = reachableMatches[0].Index;
             scopedPending.Push(instanceIndex);
@@ -189,33 +201,49 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             {
                 CompiledNodeDefinition scopedNode = description.Nodes[scopedIndex];
                 if (scopedIndex != instanceIndex && scopedNode.IsInstanceBoundary) continue;
-                scopedNodes.Add(scopedNode);
+                scopedNodes.Add((scopedIndex, scopedNode));
                 foreach (CompiledContent content in scopedNode.Content)
                     if (content is CompiledContent.Node child && child.Index >= 0 && child.Index < description.Nodes.Count) scopedPending.Push(child.Index);
             }
+            RecordComponentHostSources(scopedNodes, placement.SelectorSource);
             List<HtmlBindingPlan.Declaration> placementDeclarations = CheckDeclarations(placement.Declarations, scopedNodes, Error,
                 sourceRoot, "placement instance '" + placement.InstanceId + "'", componentDeclarations, resolveComponentResource,
-                placement.SelectorSource, allowUnresolvedStandaloneResourceBindings);
+                allowUnresolvedStandaloneResourceBindings, suppliedComponentSlots);
             partials.Add(new HtmlBindingPlan.Partial(placement.InstanceId, placement.ModelMember, placement.ModelType,
                 ResolveSourceFile(placement.ModelSource.File, sourceRoot), placement.ModelSource.Line, placement.ModelSource.Column,
                 ResolveSourceFile(placement.SelectorSource.File, sourceRoot), placement.SelectorSource.Line, placement.SelectorSource.Column,
                 placementDeclarations));
         }
         var rootDeclarations = CheckDeclarations(bindings.Declarations, nodes, Error, sourceRoot, "form root scope", componentDeclarations,
-            resolveComponentResource, bindings.Source, allowUnresolvedStandaloneResourceBindings);
+            resolveComponentResource, allowUnresolvedStandaloneResourceBindings, suppliedComponentSlots);
+        if (resolveComponentResource is not null)
+            ValidateRequiredTemplateActions(description, resolveComponentResource, suppliedComponentSlots,
+                (hostIndex, message) => Error(componentHostSources.TryGetValue(hostIndex, out FormSourceLocation? source)
+                    ? source
+                    : bindings.Source, message));
         return new HtmlBindingPlan(root.Id, bindings.ModelType, ResolveSourceFile(bindings.Source.File, sourceRoot), bindings.Source.Line,
             bindings.Source.Column, rootDeclarations, partials);
     }
 
     private static List<HtmlBindingPlan.Declaration> CheckDeclarations(IReadOnlyList<FormBinding> sourceDeclarations,
-        IReadOnlyList<CompiledNodeDefinition> nodes, Func<FormSourceLocation, string, HtmlCompilationException> error,
+        IReadOnlyList<(int Index, CompiledNodeDefinition Node)> nodes,
+        Func<FormSourceLocation, string, HtmlCompilationException> error,
         string? sourceRoot, string scope, GubbComponentDeclarations? componentDeclarations,
-        Func<string, CompiledUiDescription?>? resolveComponentResource, FormSourceLocation errorSource,
-        bool allowUnresolvedStandaloneResourceBindings)
+        Func<string, CompiledUiDescription?>? resolveComponentResource,
+        bool allowUnresolvedStandaloneResourceBindings, Dictionary<int, HashSet<string>> suppliedComponentSlots)
     {
         var declarations = new List<HtmlBindingPlan.Declaration>();
         var used = new HashSet<string>(StringComparer.Ordinal);
         var usedComponentProperties = new HashSet<string>(StringComparer.Ordinal);
+
+        void RecordSuppliedSlot(int nodeIndex, string slot)
+        {
+            if (!suppliedComponentSlots.TryGetValue(nodeIndex, out HashSet<string>? slots))
+                suppliedComponentSlots.Add(nodeIndex, slots = new HashSet<string>(StringComparer.Ordinal));
+
+            slots.Add(slot);
+        }
+
         foreach (FormBinding declaration in sourceDeclarations ?? throw new InvalidDataException("Binding declarations are required."))
         {
             if (declaration is null) throw new InvalidDataException("Binding declarations cannot be null.");
@@ -225,9 +253,10 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             string slot = HtmlBindingPlan.CanonicalBindingSlot(declaration.Slot);
             if (declaration.Mode is not ("one-way" or "two-way" or "default")) throw error(declaration.Source, "Binding mode must be 'one-way', 'two-way' or 'default'.");
             if (!used.Add(declaration.TargetId + "\0" + slot)) throw error(declaration.Source, "A binding target slot is declared more than once.");
-            CompiledNodeDefinition[] matches = nodes.Where(node => string.Equals(node.Id, declaration.TargetId, StringComparison.Ordinal)).ToArray();
+            var matches = nodes.Where(item => string.Equals(item.Node.Id, declaration.TargetId, StringComparison.Ordinal)).ToArray();
             if (matches.Length != 1) throw error(declaration.Source, $"Binding target '{declaration.TargetId}' is absent or ambiguous in the {scope}.");
-            CompiledPropertyValue? resourceProperty = matches[0].Properties.SingleOrDefault(property => property.Key == "component-resource");
+            (int nodeIndex, CompiledNodeDefinition target) = matches[0];
+            CompiledPropertyValue? resourceProperty = target.Properties.SingleOrDefault(property => property.Key == "component-resource");
             if (resourceProperty?.Value.Value is string resourceName && slot != "enabled")
             {
                 if (resolveComponentResource is null && slot != "visible")
@@ -250,6 +279,7 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                         declarations.Add(new HtmlBindingPlan.Declaration(declaration.TargetId, export!.TargetKind, declaration.PropertyName,
                             mode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column,
                             Export: export));
+                        RecordSuppliedSlot(nodeIndex, slot);
                         continue;
                     }
                     if (slot != "visible")
@@ -258,12 +288,12 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             }
             if (declaration.Mode == "default")
                 throw error(declaration.Source, "Mode 'default' is only valid for a binding to a compiled component resource.");
-            string kind = matches[0].Kind;
+            string kind = target.Kind;
             if (kind == "component" && slot != "enabled")
             {
                 if (componentDeclarations is null)
                     throw error(declaration.Source, "Library component property bindings require component declarations.");
-                CompiledPropertyValue? keyProperty = matches[0].Properties.SingleOrDefault(property => property.Key == "component-key");
+                CompiledPropertyValue? keyProperty = target.Properties.SingleOrDefault(property => property.Key == "component-key");
                 if (keyProperty?.Value.Value is not string key)
                     throw error(declaration.Source, $"Component target '{declaration.TargetId}' has no valid component key.");
                 GubbComponentDeclaration? component = componentDeclarations.Components.SingleOrDefault(candidate =>
@@ -290,49 +320,43 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
                 throw error(declaration.Source, $"Binding slot '{slot}' is not supported for control kind '{kind}' and mode '{declaration.Mode}'.");
             if (targetKind is "listbox-items" or "listbox-selection" or "template-item")
                 throw error(declaration.Source, "Compiled template bindings require template field metadata from the built-in HTML compiler.");
-            if (targetKind == "button-command" && matches[0].Events.Any(static binding => binding.EventKey == "Click"))
+            if (targetKind == "button-command" && target.Events.Any(static binding => binding.EventKey == "Click"))
                 throw error(declaration.Source, "A Button cannot declare both a Click handler and a bound command.");
-            if (targetKind == "label" && matches[0].Content.Any(content => content is CompiledContent.Node))
+            if (targetKind == "label" && target.Content.Any(content => content is CompiledContent.Node))
                 throw error(declaration.Source, "A bound label cannot contain child-node content.");
             declarations.Add(new HtmlBindingPlan.Declaration(declaration.TargetId, targetKind, declaration.PropertyName,
                 declaration.Mode, ResolveSourceFile(declaration.Source.File, sourceRoot), declaration.Source.Line, declaration.Source.Column));
-        }
-        if (resolveComponentResource is not null)
-        {
-            foreach (CompiledNodeDefinition host in nodes)
-            {
-                if (host.Properties.SingleOrDefault(property => property.Key == "component-resource")?.Value.Value is not string resourceName)
-                    continue;
-                CompiledUiDescription component = resolveComponentResource(resourceName)
-                    ?? throw error(errorSource, $"Compiled component resource '{resourceName}' is unavailable.");
-                if (!HtmlBindingPlan.TryValidateTemplateExportNames(component, out string? exportError))
-                    throw error(errorSource, $"Compiled component resource '{resourceName}': {exportError}");
-                var providedSlots = new HashSet<string>(sourceDeclarations.Where(declaration => declaration.TargetId == host.Id)
-                    .Select(declaration => HtmlBindingPlan.CanonicalBindingSlot(declaration.Slot)), StringComparer.Ordinal);
-                foreach (string actionSlot in HtmlBindingPlan.MissingTemplateActionSlots(component,
-                    providedSlots))
-                {
-                    throw error(errorSource, $"Compiled component action requires binding slot '{actionSlot}' on target '{host.Id}'.");
-                }
-            }
         }
         return declarations;
     }
 
     private static void ValidateRequiredTemplateActions(CompiledUiDescription description,
-        Func<string, CompiledUiDescription?> resolveComponentResource)
+        Func<string, CompiledUiDescription?> resolveComponentResource,
+        IReadOnlyDictionary<int, HashSet<string>>? suppliedComponentSlots = null,
+        Func<int, string, Exception>? createError = null)
     {
-        foreach (CompiledNodeDefinition host in description.Nodes)
+        Exception Error(int hostIndex, string message) => createError?.Invoke(hostIndex, message) ?? new InvalidDataException(message);
+
+        var noSuppliedSlots = new HashSet<string>(StringComparer.Ordinal);
+        for (int hostIndex = 0; hostIndex < description.Nodes.Count; hostIndex++)
         {
+            CompiledNodeDefinition host = description.Nodes[hostIndex];
             if (host.Properties.SingleOrDefault(property => property.Key == "component-resource")?.Value.Value is not string resourceName)
                 continue;
             CompiledUiDescription component = resolveComponentResource(resourceName)
-                ?? throw new InvalidDataException($"Compiled component resource '{resourceName}' is unavailable.");
+                ?? throw Error(hostIndex, $"Compiled component resource '{resourceName}' is unavailable.");
             if (!HtmlBindingPlan.TryValidateTemplateExportNames(component, out string? exportError))
-                throw new InvalidDataException($"Compiled component resource '{resourceName}': {exportError}");
+                throw Error(hostIndex, $"Compiled component resource '{resourceName}': {exportError}");
+            IReadOnlySet<string> providedSlots = suppliedComponentSlots is not null &&
+                suppliedComponentSlots.TryGetValue(hostIndex, out HashSet<string>? slots)
+                    ? slots
+                    : noSuppliedSlots;
             foreach (string actionSlot in HtmlBindingPlan.MissingTemplateActionSlots(component,
-                new HashSet<string>(StringComparer.Ordinal)))
-                throw new InvalidDataException($"Compiled component action requires binding slot '{actionSlot}' on target '{host.Id}'.");
+                providedSlots))
+            {
+                string message = $"Compiled component action requires binding slot '{actionSlot}' on target '{host.Id}'.";
+                throw Error(hostIndex, message);
+            }
         }
     }
 

@@ -88,6 +88,58 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task Component_declaration_cli_rejects_setters_that_generated_binding_cannot_assign()
+    {
+        using var temporary = new TemporaryDirectory();
+        string aliasesFile = Path.Combine(temporary.Path, "aliases.txt");
+        File.WriteAllText(aliasesFile, string.Empty);
+
+        foreach ((string caseName, string property, string propertyName, bool valid) in new[]
+        {
+            ("public", "public int Value { get; set; }", "Value", true),
+            ("protected", "public int Value { get; protected set; }", "Value", false),
+            ("static", "public static int Value { get; set; }", "Value", false),
+            ("indexed", "public int this[int index] { get => 0; set { } }", "Item", false),
+            ("init", "public int Value { get; init; }", "Value", false)
+        })
+        {
+            string assemblyPath = Path.Combine(temporary.Path, $"{caseName}.dll");
+            string bindableSource = $"[GubbBindable] {property}";
+            const string sourcePrefix = "using Gubb.Compilation; [GubbComponent(\"records.item\")] public sealed class Item { ";
+            var compilation = CSharpCompilation.Create($"Component_{caseName}",
+                [CSharpSyntaxTree.ParseText(sourcePrefix + bindableSource + " }")],
+                TrustedPlatformReferences().Append(MetadataReference.CreateFromFile(typeof(GubbComponentAttribute).Assembly.Location)),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using (var output = File.Create(assemblyPath))
+            {
+                Microsoft.CodeAnalysis.Emit.EmitResult emitted = compilation.Emit(output);
+                Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+                    emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+            }
+
+            string assembliesFile = Path.Combine(temporary.Path, $"{caseName}-assemblies.txt");
+            string declarationsFile = Path.Combine(temporary.Path, $"{caseName}-declarations.json");
+            File.WriteAllText(assembliesFile, assemblyPath);
+            CliResult result = await InvokeEntryPointAsync("Gubb.Build", "prepare-component-declarations",
+                declarationsFile, "--assemblies-file", assembliesFile, "--aliases-file", aliasesFile);
+
+            if (valid)
+            {
+                Assert.That(result.ExitCode, Is.Zero, result.StandardError);
+                using var declarationsStream = File.OpenRead(declarationsFile);
+                Assert.That(GubbComponentDeclarations.Read(declarationsStream).Components.Single().Properties,
+                    Does.Contain(new GubbBindableProperty("Value", null)));
+            }
+            else
+            {
+                Assert.That(result.ExitCode, Is.Not.Zero, $"{caseName}: {result.StandardError}");
+                Assert.That(result.StandardError, Does.Contain($"Item.{propertyName}")
+                    .And.Contain("must have a public, non-static setter"), caseName);
+            }
+        }
+    }
+
+    [Test]
     public async Task BuildGeneratesCompilableRasterExpectationsFromTemporaryInputs()
     {
         using var temporary = new TemporaryDirectory();
@@ -469,6 +521,163 @@ public sealed class HeadlessToolCliTests
                 Is.EqualTo("assets/SearchBox.gubb"));
         }
 
+        string parts = Directory.CreateDirectory(Path.Combine(root, "parts")).FullName;
+        string outerCard = Path.Combine(root, "Card.gubb");
+        string innerCard = Path.Combine(parts, "Card.gubb");
+        WriteCompiledCard(outerCard,
+            "<div id=\"outer-card\" data-gubb-template=\"true\"><label id=\"caption\">Outer card</label></div>");
+        WriteCompiledCard(innerCard,
+            "<div id=\"inner-card\" data-gubb-template=\"true\"><input id=\"query\" type=\"text\" data-gubb-property-value=\"QueryText\" /></div>");
+        const string childForm = """
+            <ui version="4.0">
+             <class>Details</class>
+             <widget class="QWidget" name="details">
+              <property name="gubbModelType"><string>Example.DetailsModel</string></property>
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="innerCard">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>Card.gubb</string></property>
+                 <property name="gubbBindQueryText"><string>Query</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """;
+        const string nestedForm = """
+            <ui version="4.0">
+             <class>NestedForm</class>
+             <widget class="QWidget" name="form">
+              <property name="gubbModelType"><string>Example.SearchModel</string></property>
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="outerCard">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>Card.gubb</string></property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QWidget" name="details">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>parts/Details.ui</string></property>
+                 <property name="gubbBindModel"><string>Details</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """;
+        File.WriteAllText(Path.Combine(parts, "Details.ui"), childForm);
+        string nestedInput = Path.Combine(root, "NestedForm.ui");
+        File.WriteAllText(nestedInput, nestedForm);
+        string nestedOutput = Path.Combine(intermediate, "NestedForm.gubb");
+        string nestedBindings = Path.Combine(intermediate, "NestedFormBindings.g.cs");
+        CliResult nestedResult = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest,
+            "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
+            "--form", nestedInput, nestedOutput, "--resource-name", "Example.NestedForm.gubb",
+            "--bindings", "Example.NestedFormBindings", nestedBindings,
+            "--compiler", qtCompiler, "--reports-build-result", "--component-declarations", declarationsPath);
+
+        Assert.That(nestedResult.ExitCode, Is.Zero, nestedResult.StandardError);
+        using (FileStream stream = File.OpenRead(nestedOutput))
+        {
+            CompiledUiDescription description = CompiledUiCodec.Read(stream);
+            Assert.That(description.SourceMap, Is.Null);
+            Assert.That(description.Nodes.Single(node => node.Id == "outerCard").Properties
+                .Single(property => property.Key == "component-resource").Value.Value, Is.EqualTo("Card.gubb"));
+            Assert.That(description.Nodes.Single(node => node.Id == "innerCard").Properties
+                .Single(property => property.Key == "component-resource").Value.Value, Is.EqualTo("parts/Card.gubb"));
+        }
+        Assert.That(File.ReadAllText(nestedBindings), Does.Contain("Query").And.Contain("BindText"));
+        Assert.That(File.ReadAllText(manifest), Does.Contain(outerCard + "\tCard.gubb")
+            .And.Contain(innerCard + "\tparts/Card.gubb"));
+
+        string malformedCard = Path.Combine(parts, "MalformedCard.gubb");
+        File.WriteAllText(malformedCard, "not a compiled Gubb form");
+        string malformedChild = childForm.Replace("Card.gubb", "MalformedCard.gubb", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(parts, "Malformed.ui"), malformedChild);
+        string malformedInput = Path.Combine(root, "MalformedForm.ui");
+        File.WriteAllText(malformedInput, nestedForm.Replace("parts/Details.ui", "parts/Malformed.ui", StringComparison.Ordinal));
+        string malformedOutput = Path.Combine(intermediate, "MalformedForm.gubb");
+        CliResult malformedIncludedCard = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest,
+            "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
+            "--form", malformedInput, malformedOutput, "--resource-name", "Example.MalformedForm.gubb",
+            "--compiler", qtCompiler, "--reports-build-result", "--component-declarations", declarationsPath);
+
+        string[] malformedChildLines = malformedChild.Split('\n');
+        int malformedWidgetLine = Array.FindIndex(malformedChildLines, line => line.Contains("name=\"innerCard\"", StringComparison.Ordinal)) + 1;
+        int malformedWidgetColumn = malformedChildLines[malformedWidgetLine - 1].IndexOf("<widget", StringComparison.Ordinal) + 2;
+        Assert.That(malformedIncludedCard.ExitCode, Is.Not.Zero);
+        Assert.That(malformedIncludedCard.StandardError,
+            Does.Contain($"Malformed.ui({malformedWidgetLine},{malformedWidgetColumn})")
+                .And.Contain("Could not resolve compiled component 'MalformedCard.gubb'"));
+        Assert.That(File.Exists(malformedOutput), Is.False);
+
+        string missingCard = Path.Combine(root, "MissingCard.gubb");
+        WriteCompiledCard(missingCard, "<div id=\"missing-card\" data-gubb-template=\"true\"></div>");
+        const string missingChildForm = """
+            <ui version="4.0">
+             <class>MissingDetails</class>
+             <widget class="QWidget" name="details">
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="missingCard">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>MissingCard.gubb</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """;
+        File.WriteAllText(Path.Combine(parts, "Missing.ui"), missingChildForm);
+        string missingInput = Path.Combine(root, "MissingForm.ui");
+        File.WriteAllText(missingInput, """
+            <ui version="4.0">
+             <class>MissingForm</class>
+             <widget class="QWidget" name="form">
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QWidget" name="outerCard">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>MissingCard.gubb</string></property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QWidget" name="missingDetails">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="gubbSource"><string>parts/Missing.ui</string></property>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+             <connections/>
+            </ui>
+            """);
+        string missingOutput = Path.Combine(intermediate, "MissingForm.gubb");
+        CliResult missingSibling = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest,
+            "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
+            "--form", missingInput, missingOutput, "--resource-name", "Example.MissingForm.gubb",
+            "--compiler", qtCompiler, "--reports-build-result", "--component-declarations", declarationsPath);
+
+        string[] missingChildLines = missingChildForm.Split('\n');
+        int missingWidgetLine = Array.FindIndex(missingChildLines, line => line.Contains("name=\"missingCard\"", StringComparison.Ordinal)) + 1;
+        int missingWidgetColumn = missingChildLines[missingWidgetLine - 1].IndexOf("<widget", StringComparison.Ordinal) + 2;
+        Assert.That(missingSibling.ExitCode, Is.Not.Zero);
+        Assert.That(missingSibling.StandardError, Does.Contain($"Missing.ui({missingWidgetLine},{missingWidgetColumn})")
+            .And.Contain("Could not resolve compiled component 'MissingCard.gubb'"));
+        Assert.That(File.Exists(missingOutput), Is.False);
+
         string noBindingsInput = """
             <ui version="4.0">
              <class>Form</class>
@@ -495,6 +704,13 @@ public sealed class HeadlessToolCliTests
             "--reports-build-result", "--component-declarations", declarationsPath);
         Assert.That(missingAction.ExitCode, Is.Not.Zero);
         Assert.That(missingAction.StandardError, Does.Contain("requires binding slot 'submit'"));
+
+        static void WriteCompiledCard(string path, string source)
+        {
+            CompiledUiDescription description = Gubb.Html.HtmlUiCompiler.Compile(source, path, includeSourceMap: false);
+            using FileStream stream = File.Create(path);
+            CompiledUiCodec.Write(stream, description);
+        }
     }
 
     [Test]
@@ -515,6 +731,55 @@ public sealed class HeadlessToolCliTests
         Assert.That(result.StandardError, Does.Contain("aliases HTML source"));
         Assert.That(File.ReadAllText(html), Is.EqualTo(content));
         Assert.That(Directory.Exists(intermediate), Is.False);
+
+        foreach (string collision in new[] { "manifest", "form", "bindings" })
+        {
+            using var collisionDirectory = new TemporaryDirectory();
+            string root = collisionDirectory.Path;
+            string input = Path.Combine(root, "page.html");
+            string obj = Path.Combine(root, "obj", "Release", "net10.0");
+            Directory.CreateDirectory(obj);
+            string resource = Path.Combine(root, "resource.bin");
+            File.WriteAllBytes(resource, [0x47, 0x55, 0x42, 0x42]);
+            string formSource = collision == "bindings"
+                ? "<div id=\"form\" data-gubb-model=\"Example.Model\"><label id=\"message\" data-gubb-bind-text=\"Message\">Safe preflight</label></div>"
+                : content;
+            File.WriteAllText(input, formSource);
+
+            string map = collision switch
+            {
+                "form" => Path.Combine(obj, "form.gubb"),
+                "bindings" => Path.Combine(obj, "form.g.cs"),
+                _ => Path.Combine(obj, "loose-assets.txt")
+            };
+            byte[] originalMap = Encoding.UTF8.GetBytes(resource + "\tExample.Resource" + Environment.NewLine);
+            File.WriteAllBytes(map, originalMap);
+            string manifest = collision == "manifest" ? map : Path.Combine(obj, "loose-assets.txt");
+            string output = collision == "form" ? map : Path.Combine(obj, "form.gubb");
+            string bindings = collision == "bindings" ? map : Path.Combine(obj, "form.g.cs");
+
+            var arguments = new List<string>
+            {
+                "preflight-html", "--project-root", root, "--intermediate-root", obj,
+                "--write-outputs", "--loose-assets-manifest", manifest,
+                "--embedded-resources-file", map,
+                "--form", input, output
+            };
+            if (collision == "bindings")
+                arguments.AddRange(["--bindings", "Example.FormBindings", bindings]);
+
+            CliResult conflict = await InvokeEntryPointAsync("Gubb.Build", arguments.ToArray());
+
+            Assert.That(conflict.ExitCode, Is.EqualTo(1), collision);
+            Assert.That(conflict.StandardError, Does.Contain("Embedded resource map").And.Contain(map), collision);
+            Assert.That(File.ReadAllBytes(map), Is.EqualTo(originalMap), collision);
+            if (!StringComparer.Ordinal.Equals(output, map))
+                Assert.That(File.Exists(output), Is.False, collision);
+            if (!StringComparer.Ordinal.Equals(bindings, map))
+                Assert.That(File.Exists(bindings), Is.False, collision);
+            if (!StringComparer.Ordinal.Equals(manifest, map))
+                Assert.That(File.Exists(manifest), Is.False, collision);
+        }
     }
 
     [Test]

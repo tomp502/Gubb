@@ -435,7 +435,10 @@ internal static class CssSelectedValueParser
         return ratio.ToString("R", CultureInfo.InvariantCulture);
     }
 
-    private static CompiledValue ParseSpacing(string property, string value)
+    internal static CompiledValue ParseNonNegativeLength(string propertyName, string value) =>
+        ParseSpacing(propertyName, value, customNonNegative: true);
+
+    private static CompiledValue ParseSpacing(string property, string value, bool customNonNegative = false)
     {
         bool margin = property is "margin-left" or "margin-right" or "margin-top" or "margin-bottom";
         string trimmed = value.Trim();
@@ -455,7 +458,10 @@ internal static class CssSelectedValueParser
                 CssMathKind.Rem => LayoutLength.Spacing(LayoutLengthKind.Rem, expression.Value),
                 _ => throw new FormatException("Spacing math accepts only pixel, em and rem lengths.")
             };
-            if (length.HasPercentageTerm || !LayoutProperties.IsValidSpacingValue(SpacingProperty(property), length))
+            bool validSpacing = customNonNegative
+                ? LayoutProperties.IsValidNonNegativeSpacingLength(length)
+                : LayoutProperties.IsValidSpacingValue(SpacingProperty(property), length);
+            if (length.HasPercentageTerm || !validSpacing)
                 throw new FormatException($"The '{property}' value is outside its supported spacing range.");
             return CompiledValue.From(length);
         }
@@ -986,15 +992,13 @@ internal static class CssSelectedValueParser
 
         double ReadLiteralNumber(string authoredValue, string unit)
         {
-            try
-            {
-                return Number(authoredValue, unit);
-            }
-            catch (FormatException error) when (error.Message == $"Expected a non-negative {unit} number.")
-            {
-                throw new FormatException(
-                    $"Invalid value '{value}' for '{property}'. Try a non-negative CSS length such as 140px.");
-            }
+            if (TryReadLiteralNumber(authoredValue, unit, positive: false, signed: false,
+                    out double number, out LiteralNumberReadError error))
+                return number;
+            if (error == LiteralNumberReadError.ConversionOutOfRange)
+                throw new FormatException($"The {unit} conversion is outside the supported numeric range.");
+            throw new FormatException(
+                $"Invalid value '{value}' for '{property}'. Try a non-negative CSS length such as 140px.");
         }
     }
 
@@ -1441,28 +1445,25 @@ internal static class CssSelectedValueParser
             position++;
             depth--;
 
-            if (name == "clamp" && arguments.Count != 3) throw InvalidExpression();
+            if ((name == "clamp" && arguments.Count != 3) || arguments.Count == 0)
+                throw InvalidExpression();
             CssMathValue first = arguments[0];
-            bool sameKind = arguments.All(argument => argument.Kind == first.Kind);
-            if (!sameKind)
+            bool hasDifferentKinds = arguments.Any(argument => argument.Kind != first.Kind);
+            bool hasCalculatedOperand = arguments.Any(argument => argument.Kind == CssMathKind.Calculated);
+            if (mode == CssMathMode.Length && (hasDifferentKinds || hasCalculatedOperand))
             {
-                if (mode != CssMathMode.Length || arguments.Any(argument => argument.Kind is CssMathKind.Scalar or CssMathKind.Angle))
+                if (arguments.Any(argument => argument.Kind is CssMathKind.Scalar or CssMathKind.Angle))
                     throw InvalidExpression();
                 LayoutLength[] lengths = arguments.Select(ToLength).ToArray();
-                LayoutLength mixed = name == "clamp"
-                    ? LayoutLength.CalculatedValue(LayoutLengthOperation.Clamp, lengths)
-                    : name == "min" ? LayoutLength.Minimum(lengths) : LayoutLength.Maximum(lengths);
-                return FromLength(mixed);
+                LayoutLength calculated = name switch
+                {
+                    "min" => LayoutLength.Minimum(lengths),
+                    "max" => LayoutLength.Maximum(lengths),
+                    _ => LayoutLength.CalculatedValue(LayoutLengthOperation.Clamp, lengths)
+                };
+                return FromLength(calculated);
             }
-            if (first.Kind == CssMathKind.Calculated)
-            {
-                if (mode != CssMathMode.Length) throw InvalidExpression();
-                LayoutLength[] lengths = arguments.Select(ToLength).ToArray();
-                LayoutLength mixed = name == "clamp"
-                    ? LayoutLength.CalculatedValue(LayoutLengthOperation.Clamp, lengths)
-                    : name == "min" ? LayoutLength.Minimum(lengths) : LayoutLength.Maximum(lengths);
-                return FromLength(mixed);
-            }
+            if (hasDifferentKinds || hasCalculatedOperand) throw InvalidExpression();
             if (name == "clamp")
                 return FiniteResult(first.Kind, Math.Max(arguments[0].Value, Math.Min(arguments[1].Value, arguments[2].Value)));
 
@@ -1527,13 +1528,26 @@ internal static class CssSelectedValueParser
             };
         }
 
-        private static CssMathValue FromLength(LayoutLength value) => value.Kind switch
+        private static CssMathValue FromLength(LayoutLength value)
         {
-            LayoutLengthKind.Pixels => new(CssMathKind.Pixels, value.Value),
-            LayoutLengthKind.Percentage => new(CssMathKind.Percentage, value.Value),
-            LayoutLengthKind.Em => new(CssMathKind.Em, value.Value),
-            LayoutLengthKind.Rem => new(CssMathKind.Rem, value.Value),
-            LayoutLengthKind.Calculated => new(CssMathKind.Calculated, 0, value),
+            if (value.TryGetSingleLinearTerm(out LayoutLengthKind termKind, out double termValue))
+                return FromTerm(termKind, termValue);
+
+            return value.Kind switch
+            {
+                LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem =>
+                    FromTerm(value.Kind, value.Value),
+                LayoutLengthKind.Calculated => new(CssMathKind.Calculated, 0, value),
+                _ => throw InvalidExpression()
+            };
+        }
+
+        private static CssMathValue FromTerm(LayoutLengthKind kind, double value) => kind switch
+        {
+            LayoutLengthKind.Pixels => new(CssMathKind.Pixels, value),
+            LayoutLengthKind.Percentage => new(CssMathKind.Percentage, value),
+            LayoutLengthKind.Em => new(CssMathKind.Em, value),
+            LayoutLengthKind.Rem => new(CssMathKind.Rem, value),
             _ => throw InvalidExpression()
         };
 
@@ -2447,15 +2461,18 @@ internal static class CssSelectedValueParser
             return (text, 1d);
         }
 
-        internal static double Number(string value, string unit, bool positive = false, bool signed = false)
+        private enum LiteralNumberReadError
         {
-            if (unit == "px" && CssMathExpressionParser.StartsWithFunction(value))
-            {
-                CssMathValue expression = new CssMathExpressionParser(value).Parse();
-                if (expression.Kind != CssMathKind.Pixels || (positive ? expression.Value <= 0d : !signed && expression.Value < 0d))
-                    throw new FormatException($"Expected a non-negative {unit} number{(positive ? " greater than zero" : "") }.");
-                return expression.Value;
-            }
+            None,
+            Invalid,
+            ConversionOutOfRange
+        }
+
+        private static bool TryReadLiteralNumber(string value, string unit, bool positive, bool signed,
+            out double number, out LiteralNumberReadError error)
+        {
+            number = 0;
+            error = LiteralNumberReadError.Invalid;
             if (unit == "px") value = NormalizeEscapedDimensionUnit(value, allowRelativeUnits: false);
             bool hasUnit = value.EndsWith(unit, StringComparison.OrdinalIgnoreCase);
             string numeric = hasUnit ? value[..^unit.Length] : unit == "px" ? value : "";
@@ -2470,13 +2487,41 @@ internal static class CssSelectedValueParser
                 TryReadCssNumberPrefix(numeric, 0, out int numericEnd, out bool nonZeroMantissa) &&
                 numericEnd == numeric.Length && !nonZeroMantissa;
             if (numeric.Length == 0 || !string.Equals(numeric, numeric.Trim(), StringComparison.Ordinal) ||
-                !TryParseCssNumber(numeric, out var number) ||
+                !TryParseCssNumber(numeric, out number) ||
                 (!hasUnit && !hasAbsoluteUnit && !unitlessZero) || (positive ? number <= 0 : !signed && number < 0))
-                throw new FormatException($"Expected a non-negative {unit} number{(positive ? " greater than zero" : "") }.");
+            {
+                number = 0;
+                return false;
+            }
+
             double converted = scale == 1 ? number : number * scale;
             if (!double.IsFinite(converted))
-                throw new FormatException($"The {unit} conversion is outside the supported numeric range.");
-            return converted;
+            {
+                number = 0;
+                error = LiteralNumberReadError.ConversionOutOfRange;
+                return false;
+            }
+            number = converted;
+            error = LiteralNumberReadError.None;
+            return true;
+        }
+
+        internal static double Number(string value, string unit, bool positive = false, bool signed = false)
+        {
+            if (unit == "px" && CssMathExpressionParser.StartsWithFunction(value))
+            {
+                CssMathValue expression = new CssMathExpressionParser(value).Parse();
+                if (expression.Kind != CssMathKind.Pixels || (positive ? expression.Value <= 0d : !signed && expression.Value < 0d))
+                    throw new FormatException($"Expected a non-negative {unit} number{(positive ? " greater than zero" : "") }.");
+                return expression.Value;
+            }
+            if (!TryReadLiteralNumber(value, unit, positive, signed, out double number, out LiteralNumberReadError error))
+            {
+                if (error == LiteralNumberReadError.ConversionOutOfRange)
+                    throw new FormatException($"The {unit} conversion is outside the supported numeric range.");
+                throw new FormatException($"Expected a non-negative {unit} number{(positive ? " greater than zero" : "") }.");
+            }
+            return number;
 
         }
 }

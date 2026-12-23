@@ -8,9 +8,8 @@ namespace Gubb.CustomControls;
 [GubbMarkupName("html", "example-indicator-button")]
 public sealed class IndicatorButton : CustomControl
 {
-    private static readonly IReadOnlyList<StyleSheet> StyleSheets = LoadStyleSheets();
+    private static readonly IReadOnlyList<StyleSheet> StyleSheets = ComponentLibraryStyleSheets.Load(nameof(IndicatorButton));
     private bool _isOn;
-    private long _isOnRevision;
 
     private event Action? IsOnChanged;
 
@@ -30,7 +29,6 @@ public sealed class IndicatorButton : CustomControl
             VerifyOwnerThreadAccess();
             if (_isOn == value) return;
             _isOn = value;
-            _isOnRevision++;
             InvalidatePaint();
             IsOnChanged?.Invoke();
         }
@@ -38,7 +36,7 @@ public sealed class IndicatorButton : CustomControl
 
     public static UiBindingProperty<IndicatorButton, bool> IsOnProperty { get; } = new(
         nameof(IsOn), control => control.IsOn, (control, value) => control.IsOn = value,
-        control => control._isOnRevision, (control, changed) => control.SubscribeIsOn(changed));
+        (control, changed) => control.SubscribeIsOn(changed));
 
     public static IReadOnlyList<StyleSheet> DefaultStyleSheets => StyleSheets;
     public static CompiledComponentRegistration ComponentRegistration { get; } = new(
@@ -73,12 +71,4 @@ public sealed class IndicatorButton : CustomControl
             drawing.DrawRoundedBox(bounds, side / 2, null, 2, input.Styles.Color, input.Styles.Color);
     }
 
-    private static IReadOnlyList<StyleSheet> LoadStyleSheets()
-    {
-        using Stream stream = typeof(IndicatorButton).Assembly.GetManifestResourceStream("Gubb.CustomControls.IndicatorButton.gubb")
-            ?? throw new InvalidOperationException("The compiled IndicatorButton asset was not embedded.");
-        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
-        CompiledUiDescription description = CompiledUiCodec.Read(stream, registry);
-        return Array.AsReadOnly(new[] { CompiledUiLoader.LoadStyleSheet(description, registry) });
-    }
 }

@@ -277,7 +277,7 @@ protected override void BuildContentDrawing(CustomControlPaintInput input,
 }
 </code></pre>
 
-<p><code>CustomDrawingBuilder</code> supports filled rectangles, rounded boxes and prepared text. It does not draw raster images, provide a general pointer gesture/capture API or host children. Compose ordinary controls for behaviour or content that the leaf cannot draw itself.</p>
+<p><code>CustomDrawingBuilder</code> supports filled rectangles, rounded boxes, prepared text and captured images. It does not provide a general pointer gesture/capture API or host children. Compose ordinary controls for behaviour or content that the leaf cannot draw itself.</p>
 
 <p>Compare the <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.cs">SearchField class</a>, the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/IndicatorButton.cs">IndicatorButton asset loader</a> and their <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">consumer form</a>. Toggling the indicator changes only its paint. If the measured content size changes, call <code>InvalidateMeasure()</code> so layout can allocate space again.</p>
 <figure><img src="assets/14-searchfield-lit.png" alt="the SearchField component app showing two independent queries and the lit indicator"><figcaption>the SearchField component app showing two independent queries and the lit indicator</figcaption></figure>

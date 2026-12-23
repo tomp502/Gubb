@@ -1,9 +1,12 @@
+using System.ComponentModel;
 using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.CustomControls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -31,6 +34,56 @@ public sealed class SampleComponentAcceptanceTests
         Type formType = assembly.GetType("Gubb.SearchField.Consumer.ComponentLayoutCSharpForm", throwOnError: true)!;
         var form = (UiForm)Activator.CreateInstance(formType, InstanceMembers, binder: null, args: [], culture: null)!;
         AssertPopulatedComponentForm(form);
+    }
+
+    [Test]
+    public void Rating_component_parameters_apply_the_maximum_before_score_and_reject_invalid_values()
+    {
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault().RegisterComponent(RatingControl.ComponentRegistration);
+
+        using (PreparedUi defaults = CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+                   "<div><div id=\"rating\" data-gubb-component=\"example.rating\"></div></div>"), registry: registry))
+        {
+            RatingControl rating = defaults.Instance.Find<RatingControl>("rating")!;
+            Assert.That((rating.Maximum, rating.Score), Is.EqualTo((5, 0)));
+        }
+
+        using (PreparedUi authored = CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+                   "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-maximum=\"7\" data-gubb-param-score=\"6\"></div></div>"),
+                   registry: registry))
+        {
+            RatingControl rating = authored.Instance.Find<RatingControl>("rating")!;
+            Assert.That((rating.Maximum, rating.Score), Is.EqualTo((7, 6)));
+        }
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+            "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-maximum=\"0\"></div></div>"),
+            registry: registry));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+            "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-maximum=\"7\" data-gubb-param-score=\"8\"></div></div>"),
+            registry: registry));
+        Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(Gubb.Html.HtmlUiCompiler.Compile(
+            "<div><div id=\"rating\" data-gubb-component=\"example.rating\" data-gubb-param-score=\"\"></div></div>"),
+            registry: registry));
+    }
+
+    [Test]
+    public void Rating_descriptor_binding_stops_updating_both_sides_after_disposal()
+    {
+        var rating = new RatingControl { Maximum = 7 };
+        var model = new RatingBindingModel { Score = 3 };
+        IDisposable binding = UiBinding.BindTwoWay(rating, RatingControl.ScoreProperty, model, nameof(model.Score),
+            static source => source.Score, static (source, value) => source.Score = value);
+
+        Assert.That(rating.Score, Is.EqualTo(3));
+        rating.Score = 4;
+        Assert.That(model.Score, Is.EqualTo(4));
+
+        binding.Dispose();
+        rating.Score = 5;
+        Assert.That(model.Score, Is.EqualTo(4));
+        model.Score = 6;
+        Assert.That(rating.Score, Is.EqualTo(5));
     }
 
     [Test]
@@ -131,9 +184,7 @@ public sealed class SampleComponentAcceptanceTests
     [Test]
     public void IndicatorButtonUsesNormalEnterActivationAndDoesNotRestoreSupersededFocus()
     {
-        Assembly assembly = Assembly.Load("Gubb.CustomControls");
-        Type indicatorType = assembly.GetType("Gubb.CustomControls.IndicatorButton", throwOnError: true)!;
-        var indicator = (CustomControl)Activator.CreateInstance(indicatorType)!;
+        var indicator = new IndicatorButton();
         var peer = new Button("peer") { IsTabStop = true };
         Place(indicator, 0, 0, 40, 32);
         Place(peer, 50, 0, 60, 32);
@@ -148,16 +199,14 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(coordinator.SetKeyboardTarget(indicator), Is.True);
             int activations = 0;
             indicator.Activated += (_, _) => activations++;
-            PropertyInfo isOnProperty = indicatorType.GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
-
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
                 control: false, alt: false, super: false, shortcut: false), Is.True);
-            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.True);
+            Assert.That(indicator.IsOn, Is.True);
             Assert.That(activations, Is.EqualTo(1));
 
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: true, shift: false,
                 control: false, alt: false, super: false, shortcut: false), Is.True);
-            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.True);
+            Assert.That(indicator.IsOn, Is.True);
             Assert.That(activations, Is.EqualTo(1));
 
             foreach (var modifiers in new[]
@@ -171,7 +220,7 @@ public sealed class SampleComponentAcceptanceTests
                 Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false,
                     shift: modifiers.Shift, control: modifiers.Control, alt: modifiers.Alt,
                     super: modifiers.Super, shortcut: false), Is.False);
-                Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.True);
+                Assert.That(indicator.IsOn, Is.True);
                 Assert.That(activations, Is.EqualTo(1));
             }
 
@@ -183,7 +232,7 @@ public sealed class SampleComponentAcceptanceTests
             };
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
                 control: false, alt: false, super: false, shortcut: false), Is.True);
-            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.False);
+            Assert.That(indicator.IsOn, Is.False);
             Assert.That(activations, Is.EqualTo(2));
             Assert.That(focusChangingActivations, Is.EqualTo(1));
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(peer));
@@ -192,7 +241,7 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(coordinator.SetKeyboardTarget(indicator), Is.False);
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
                 control: false, alt: false, super: false, shortcut: false), Is.False);
-            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.False);
+            Assert.That(indicator.IsOn, Is.False);
             Assert.That(activations, Is.EqualTo(2));
 
             indicator.IsEnabled = true;
@@ -200,7 +249,7 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(coordinator.SetKeyboardTarget(indicator), Is.False);
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
                 control: false, alt: false, super: false, shortcut: false), Is.False);
-            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.False);
+            Assert.That(indicator.IsOn, Is.False);
             Assert.That(activations, Is.EqualTo(2));
         }
     }
@@ -311,8 +360,17 @@ public sealed class SampleComponentAcceptanceTests
             UiElement grid = Find("sample-grid");
             UiElement left = Find("settings");
             UiElement right = Find("details");
-            UiElement indicator = Find("indicator");
-            UiElement tagEditor = Find("tag-editor");
+            IndicatorButton indicator = Find("indicator") as IndicatorButton
+                ?? throw new AssertionException("The IndicatorButton is missing.");
+            RatingControl rating = Find("rating") as RatingControl
+                ?? throw new AssertionException("The rating component is missing.");
+            RatingControl disabledRating = Find("rating-disabled") as RatingControl
+                ?? throw new AssertionException("The disabled rating component is missing.");
+            AddressEditor addressEditor = Find("address-editor") as AddressEditor
+                ?? throw new AssertionException("The AddressEditor is missing.");
+            TagEditor tagEditor = Find("tag-editor") as TagEditor
+                ?? throw new AssertionException("The TagEditor is missing.");
+            TextBox entry = UiNode.EnumerateAllElements(tagEditor).OfType<TextBox>().Single();
             UiElement status = Find("status");
             ComboBox combo = Find("team") as ComboBox ?? throw new AssertionException("The team control is not an editable ComboBox.");
 
@@ -323,6 +381,9 @@ public sealed class SampleComponentAcceptanceTests
             AssertBounds(left);
             AssertBounds(right);
             AssertBounds(indicator);
+            AssertBounds(rating);
+            AssertBounds(disabledRating);
+            AssertBounds(addressEditor);
             AssertBounds(tagEditor);
             Assert.That(root.TryGetLayoutBounds(header, out LayoutBox wideHeader), Is.True);
             Assert.That(root.TryGetLayoutBounds(grid, out LayoutBox gridBox), Is.True);
@@ -342,40 +403,336 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(combo.SelectedIndex, Is.EqualTo(-1), "The editable draft does not imply a selected suggestion.");
             Assert.That(UiNode.EnumerateAllElements(combo).OfType<TextBox>(), Is.Not.Empty);
             Assert.That(UiNode.EnumerateAllElements(combo).OfType<Button>(), Is.Not.Empty);
+            Assert.That(((Label)Find("indicator-label")).Target, Is.SameAs(indicator));
+            Assert.That(((Label)Find("combo-label")).Target, Is.SameAs(combo));
+            Assert.That(((Label)Find("rating-label")).Target, Is.SameAs(rating));
+            Assert.That(((Label)Find("address-label")).Target, Is.SameAs(addressEditor));
+            Assert.That(((Label)Find("tags-label")).Target, Is.SameAs(tagEditor));
 
-            PropertyInfo isOn = indicator.GetType().GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
+            Assert.That((rating.Score, rating.Maximum), Is.EqualTo((3, 5)));
+            Assert.That((disabledRating.Maximum, disabledRating.Score, disabledRating.IsEnabled), Is.EqualTo((7, 0, false)));
+            CustomDrawImage[] StarImages(RatingControl control)
+            {
+                Assert.That(root.TryGetLayoutBounds(control, out LayoutBox bounds), Is.True);
+                var context = new ControlDrawingCaptureContext(ContentBounds:
+                    new LogicalBounds(0, 0, bounds.ContentBox.Width, bounds.ContentBox.Height));
+                return ((CustomControlDrawing)control.CaptureDrawing(context)).Commands
+                    .OfType<CustomDrawImage>().ToArray();
+            }
+
+            CustomDrawImage[] emphasizedStars = StarImages(rating);
+            Assert.That(emphasizedStars, Has.Length.EqualTo(5));
+            Assert.That(emphasizedStars.Take(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbColor(180, 35, 24)));
+            Assert.That(emphasizedStars.Skip(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbColor(240, 163, 155)));
+            Assert.That(emphasizedStars[0].Bounds.Width, Is.EqualTo(28).Within(0.01));
+            Assert.That(emphasizedStars[1].Bounds.X - emphasizedStars[0].Bounds.Right, Is.EqualTo(8).Within(0.01));
+            CustomDrawImage[] disabledStars = StarImages(disabledRating);
+            Assert.That(disabledStars, Has.Length.EqualTo(7));
+            Assert.That(disabledStars.Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbColor(208, 213, 221)));
+
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox emphasizedRatingBounds), Is.True);
+            double previewX = emphasizedRatingBounds.ContentBox.X + 46;
+            double previewY = emphasizedRatingBounds.ContentBox.Y + emphasizedRatingBounds.ContentBox.Height / 2;
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            window.HandleInput(coordinator => coordinator.PointerMoved(previewX, previewY));
+            Assert.That(StarImages(rating).Take(2).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbColor(180, 35, 24)), "The same point previews the second star in the larger row.");
+            Assert.That(StarImages(rating)[2].Image.Foreground, Is.EqualTo(new RgbColor(240, 163, 155)),
+                "The hovered score is two while the committed score is three.");
+            rating.RemoveClass("rating-emphasis");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawImage[] defaultStars = StarImages(rating);
+            Assert.That(defaultStars[2].Image.Foreground, Is.EqualTo(new RgbColor(183, 121, 31)),
+                "The drawing is inspected before another pointer input can refresh the preview.");
+            Assert.That(defaultStars.Take(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbColor(183, 121, 31)));
+            Assert.That(defaultStars[0].Bounds.Width, Is.EqualTo(24).Within(0.01));
+            Assert.That(defaultStars[1].Bounds.X - defaultStars[0].Bounds.Right, Is.EqualTo(4).Within(0.01));
+
+            int geometryClickChanges = 0;
+            EventHandler geometryClickChanged = (_, _) => geometryClickChanges++;
+            rating.ScoreChanged += geometryClickChanged;
+            window.HandleInput(coordinator => coordinator.PointerMoved(previewX, previewY));
+            Assert.That(StarImages(rating)[0].Image.Foreground, Is.EqualTo(new RgbColor(183, 121, 31)),
+                "A new observation uses the current row without changing the committed score.");
+            Assert.That(StarImages(rating)[1].Image.Foreground, Is.EqualTo(new RgbColor(152, 162, 179)),
+                "The stationary point now previews the first cell in the smaller row.");
+            bool geometryPressAdmitted = false;
+            window.HandleInput(coordinator => geometryPressAdmitted = coordinator.PointerPressed(previewX, previewY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(previewX, previewY));
+            Assert.That(geometryPressAdmitted, Is.True, "The unchanged pointer point remains an admitted hosted press.");
+            Assert.That(rating.Score, Is.EqualTo(1));
+            Assert.That(geometryClickChanges, Is.EqualTo(1), "The same point uses the current smaller row and commits once.");
+            rating.ScoreChanged -= geometryClickChanged;
+            rating.Score = 3;
+
+            window.HandleInput(coordinator => coordinator.PointerMoved(previewX, previewY));
+            RgbColor previewFill = new(7, 82, 116);
+            rating.LocalStyle.Set(RatingControl.FilledColour, previewFill);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawImage[] colourUpdatedPreview = StarImages(rating);
+            Assert.That(colourUpdatedPreview[0].Image.Foreground, Is.EqualTo(previewFill),
+                "A colour-only change keeps the existing hovered preview.");
+            Assert.That(colourUpdatedPreview[1].Image.Foreground, Is.EqualTo(new RgbColor(152, 162, 179)));
+            rating.LocalStyle.Clear(RatingControl.FilledColour);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawImage[] clearedPreviewColour = StarImages(rating);
+            Assert.That(clearedPreviewColour[0].Image.Foreground, Is.EqualTo(new RgbColor(183, 121, 31)));
+            Assert.That(clearedPreviewColour[1].Image.Foreground, Is.EqualTo(new RgbColor(152, 162, 179)));
+            window.HandleInput(coordinator => coordinator.PointerLeft());
+
+            var ratingMeasurementContext = new ContentMeasurementContext(null, null, IsIntrinsicWidthRequest: true);
+            Assert.That(rating.MeasureContent(ratingMeasurementContext, 0).MaxContentWidth, Is.EqualTo(136).Within(0.01));
+            rating.LocalStyle.Set(LayoutProperties.ColumnGap, 8);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(rating.MeasureContent(ratingMeasurementContext, 0).MaxContentWidth, Is.EqualTo(152).Within(0.01));
+            rating.LocalStyle.Clear(LayoutProperties.ColumnGap);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(rating.MeasureContent(ratingMeasurementContext, 0).MaxContentWidth, Is.EqualTo(136).Within(0.01));
+
+            RgbColor localFilled = new(12, 34, 56);
+            RgbColor localEmpty = new(65, 43, 21);
+            rating.AddClass("rating-emphasis");
+            rating.LocalStyle.Set(RatingControl.FilledColour, localFilled);
+            rating.LocalStyle.Set(RatingControl.EmptyColour, localEmpty);
+            rating.LocalStyle.Set(RatingControl.StarSize, 22);
+            rating.LocalStyle.Set(LayoutProperties.ColumnGap, 3);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawImage[] locallyStyledStars = StarImages(rating);
+            Assert.That(locallyStyledStars.Take(3).Select(star => star.Image.Foreground), Is.All.EqualTo(localFilled));
+            Assert.That(locallyStyledStars.Skip(3).Select(star => star.Image.Foreground), Is.All.EqualTo(localEmpty));
+            Assert.That(locallyStyledStars[0].Bounds.Width, Is.EqualTo(22).Within(0.01));
+            Assert.That(locallyStyledStars[1].Bounds.X - locallyStyledStars[0].Bounds.Right, Is.EqualTo(3).Within(0.01));
+            Assert.That(StarImages(disabledRating).Select(star => star.Image.Foreground),
+                Is.EqualTo(disabledStars.Select(star => star.Image.Foreground)), "A local override on one instance does not change its neighbour.");
+
+            rating.RemoveClass("rating-emphasis");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawImage[] localAfterCssChange = StarImages(rating);
+            Assert.That(localAfterCssChange.Take(3).Select(star => star.Image.Foreground), Is.All.EqualTo(localFilled));
+            Assert.That(localAfterCssChange[0].Bounds.Width, Is.EqualTo(22).Within(0.01));
+            rating.AddClass("rating-emphasis");
+            rating.LocalStyle.Clear(RatingControl.FilledColour);
+            rating.LocalStyle.Clear(RatingControl.EmptyColour);
+            rating.LocalStyle.Clear(RatingControl.StarSize);
+            rating.LocalStyle.Clear(LayoutProperties.ColumnGap);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            CustomDrawImage[] clearedStars = StarImages(rating);
+            Assert.That(clearedStars.Take(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbColor(180, 35, 24)), "Clearing local values reveals the current CSS rule.");
+            Assert.That(clearedStars[0].Bounds.Width, Is.EqualTo(28).Within(0.01));
+            Assert.That(clearedStars[1].Bounds.X - clearedStars[0].Bounds.Right, Is.EqualTo(8).Within(0.01));
+            rating.RemoveClass("rating-emphasis");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            rating.AddClass("rating-font-relative");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(StarImages(rating)[0].Bounds.Width, Is.EqualTo(24).Within(0.01));
+            rating.LocalStyle.Set(StyleProperties.FontSize, 20);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(StarImages(rating)[0].Bounds.Width, Is.EqualTo(30).Within(0.01),
+                "The Rating remeasures a font-relative custom size after its font changes.");
+            rating.RemoveClass("rating-font-relative");
+            rating.LocalStyle.Clear(StyleProperties.FontSize);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            rating.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox narrowRatingBounds), Is.True);
+            Assert.That(narrowRatingBounds.ContentBox.Width, Is.EqualTo(100).Within(0.01));
+            Assert.That(narrowRatingBounds.ContentBox.Height, Is.EqualTo(16).Within(0.01));
+            CustomDrawImage[] narrowStars = StarImages(rating);
+            Assert.That(narrowStars, Has.Length.EqualTo(5));
+            Assert.That(narrowStars[0].Bounds.Width, Is.EqualTo(16).Within(0.01));
+            ControlInspectionSnapshot narrowInspection = rating.CaptureInspection(new LogicalBounds(0, 0, 100, 16));
+            ControlInspectionRegion firstStar = narrowInspection.Regions.Single(region => region.Name == "star-1");
+            ControlInspectionRegion lastStar = narrowInspection.Regions.Single(region => region.Name == "star-5");
+            Assert.That(firstStar.Bounds.X, Is.GreaterThan(0), "The fitted row leaves a blank margin before its first cell.");
+            Assert.That(lastStar.Bounds.Right, Is.LessThan(100), "The fitted row leaves a blank margin after its last cell.");
+
+            int narrowClickChanges = 0;
+            EventHandler narrowClickChanged = (_, _) => narrowClickChanges++;
+            rating.ScoreChanged += narrowClickChanged;
+            double narrowY = narrowRatingBounds.ContentBox.Y + narrowRatingBounds.ContentBox.Height / 2;
+            double blankMarginX = narrowRatingBounds.ContentBox.X + 1;
+            window.HandleInput(coordinator => coordinator.PointerMoved(blankMarginX, narrowY));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)), Is.EqualTo(3));
+            window.HandleInput(coordinator => coordinator.PointerPressed(blankMarginX, narrowY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(blankMarginX, narrowY));
+            Assert.That(rating.Score, Is.EqualTo(3), "A blank margin does not select a star.");
+            Assert.That(narrowClickChanges, Is.Zero);
+
+            double firstStarX = narrowRatingBounds.ContentBox.X + firstStar.Bounds.X + firstStar.Bounds.Width / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(firstStarX, narrowY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(firstStarX, narrowY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(firstStarX, narrowY));
+            Assert.That(rating.Score, Is.EqualTo(1));
+            double lastStarX = narrowRatingBounds.ContentBox.X + lastStar.Bounds.X + lastStar.Bounds.Width / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(lastStarX, narrowY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(lastStarX, narrowY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(lastStarX, narrowY));
+            Assert.That(rating.Score, Is.EqualTo(5));
+            Assert.That(narrowClickChanges, Is.EqualTo(2), "The first and last cells are reachable and each score change is published once.");
+            rating.ScoreChanged -= narrowClickChanged;
+            rating.Score = 3;
+            rating.LocalStyle.Clear(LayoutProperties.Width);
+            rating.LocalStyle.Clear(LayoutProperties.Height);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement appRoot = Find("app");
+            appRoot.AddClass("rating-empty-inherited");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(StarImages(rating).Skip(3).Select(star => star.Image.Foreground),
+                Is.All.EqualTo(new RgbColor(52, 64, 84)));
+            appRoot.RemoveClass("rating-empty-inherited");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            int scoreNotifications = 0;
+            int activations = 0;
+            EventHandler scoreChanged = (_, _) => scoreNotifications++;
+            EventHandler activated = (_, _) => activations++;
+            rating.ScoreChanged += scoreChanged;
+            rating.Activated += activated;
+
             object model = form.GetType().BaseType!.GetProperty("Model", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(form)!;
             PropertyInfo modelIsOn = model.GetType().GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
-            Assert.That((bool)isOn.GetValue(indicator)!, Is.True);
+            PropertyInfo modelScore = model.GetType().GetProperty("Score", BindingFlags.Instance | BindingFlags.Public)!;
+            Assert.That(indicator.IsOn, Is.True);
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(3));
+            modelScore.SetValue(model, 4);
+            Assert.That(rating.Score, Is.EqualTo(4));
+            rating.Score = 5;
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(5));
+            Assert.That(scoreNotifications, Is.EqualTo(2), "Each changed score notifies once in either binding direction.");
             modelIsOn.SetValue(model, false);
-            Assert.That((bool)isOn.GetValue(indicator)!, Is.False);
+            Assert.That(indicator.IsOn, Is.False);
 
             Assert.That(root.TryGetLayoutBounds(indicator, out LayoutBox indicatorBounds), Is.True);
             double indicatorX = indicatorBounds.BorderBox.X + indicatorBounds.BorderBox.Width / 2;
             double indicatorY = indicatorBounds.BorderBox.Y + indicatorBounds.BorderBox.Height / 2;
-            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
             window.HandleInput(coordinator => coordinator.PointerMoved(indicatorX, indicatorY));
             bool pointerPressAdmitted = false;
             window.HandleInput(coordinator => pointerPressAdmitted = coordinator.PointerPressed(indicatorX, indicatorY));
             window.HandleInput(coordinator => coordinator.PointerReleased(indicatorX, indicatorY));
             Assert.That(pointerPressAdmitted, Is.True, "The hosted IndicatorButton did not admit the real pointer press.");
-            Assert.That((bool)isOn.GetValue(indicator)!, Is.True,
+            Assert.That(indicator.IsOn, Is.True,
                 "The hosted IndicatorButton did not toggle on after its pointer release.");
             Assert.That((bool)modelIsOn.GetValue(model)!, Is.True);
 
-            TextBox entry = UiNode.EnumerateAllElements(tagEditor).OfType<TextBox>().Single();
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox ratingBounds), Is.True);
+            double ratingX = ratingBounds.BorderBox.X + ratingBounds.BorderBox.Width * 0.3;
+            double ratingY = ratingBounds.BorderBox.Y + ratingBounds.BorderBox.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(ratingX, ratingY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(ratingX, ratingY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(ratingX, ratingY));
+            Assert.That(rating.Score, Is.EqualTo(2),
+                "A real hosted click in the second fitted star commits that score.");
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(2));
+            Assert.That(scoreNotifications, Is.EqualTo(3));
+            window.HandleInput(coordinator => coordinator.PointerMoved(ratingX, ratingY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(ratingX, ratingY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(ratingX, ratingY));
+            Assert.That(scoreNotifications, Is.EqualTo(3), "Selecting the current score does not publish another value change.");
+            Assert.That(activations, Is.EqualTo(2), "Both accepted pointer releases use the inherited activation route.");
+            Label ratingLabel = (Label)Find("rating-label");
+            Assert.That(root.TryGetLayoutBounds(ratingLabel, out LayoutBox ratingLabelBounds), Is.True);
+            double labelX = ratingLabelBounds.BorderBox.X + ratingLabelBounds.BorderBox.Width / 2;
+            double labelY = ratingLabelBounds.BorderBox.Y + ratingLabelBounds.BorderBox.Height / 2;
+            Assert.That(window.TryFocus(combo), Is.True);
+            window.HandleInput(coordinator => coordinator.PointerMoved(labelX, labelY));
+            window.HandleInput(coordinator => coordinator.PointerPressed(labelX, labelY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(labelX, labelY));
+            Assert.That(window.Coordinator!.TestingFocusedControl, Is.SameAs(rating),
+                "Clicking the associated Rating label focuses that Rating from another field.");
+            bool keyHandled = false;
+            window.HandleInput(coordinator => keyHandled = coordinator.HandleFocusedKey(EditorKey.Right,
+                repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false));
+            Assert.That(keyHandled, Is.True);
+            Assert.That(rating.Score, Is.EqualTo(3));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(3));
+
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox hoveredRatingBounds), Is.True);
+            CustomDrawImage fifthStar = StarImages(rating)[4];
+            double stationaryPointerX = hoveredRatingBounds.ContentBox.X + fifthStar.Bounds.X +
+                fifthStar.Bounds.Width / 2;
+            double stationaryPointerY = hoveredRatingBounds.ContentBox.Y + fifthStar.Bounds.Y +
+                fifthStar.Bounds.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(stationaryPointerX, stationaryPointerY));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+                Is.EqualTo(5), "Hover previews the explicitly hovered fifth cell without changing the committed score.");
+            Assert.That(rating.Score, Is.EqualTo(3));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(3));
+
+            Assert.That(window.TryFocus(rating), Is.True);
+            keyHandled = false;
+            window.HandleInput(coordinator => keyHandled = coordinator.HandleFocusedKey(EditorKey.Right,
+                repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false));
+            Assert.That(keyHandled, Is.True);
+            Assert.That(rating.Score, Is.EqualTo(4));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(4));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+                Is.EqualTo(4), "The stationary pointer no longer overrides the score committed by keyboard input.");
+            Assert.That(scoreNotifications, Is.EqualTo(5));
+
+            rating.Maximum = 2;
+            Assert.That(rating.Score, Is.EqualTo(2));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(2));
+            Assert.That(scoreNotifications, Is.EqualTo(6), "Clamping the bound score publishes one current value.");
+            Assert.Throws<ArgumentOutOfRangeException>(() => rating.Score = 3);
+            Assert.That(rating.Score, Is.EqualTo(2));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(2));
+            Assert.That(scoreNotifications, Is.EqualTo(6), "A rejected score does not change the model or raise a notification.");
+            rating.Maximum = 5;
+
+            int addressNotifications = 0;
+            EventHandler addressChanged = (_, _) => addressNotifications++;
+            addressEditor.AddressChanged += addressChanged;
+            addressEditor.Address = new PostalAddress("12 Oak Road", "Leeds");
+            Assert.That(addressNotifications, Is.Zero, "Loading the composite value does not publish an edit.");
+            Label[] addressLabels = UiNode.EnumerateAllElements(addressEditor).OfType<Label>().ToArray();
+            Label streetLabel = addressLabels.Single(label => label.Text == "Street");
+            Label townLabel = addressLabels.Single(label => label.Text == "Town");
+            TextBox street = streetLabel.Target as TextBox
+                ?? throw new AssertionException("The address Street label does not target its TextBox.");
+            TextBox town = townLabel.Target as TextBox
+                ?? throw new AssertionException("The address Town label does not target its TextBox.");
+            Label addressLabel = (Label)Find("address-label");
+            Assert.That(window.TryFocus(combo), Is.True);
+            ClickLabel(addressLabel);
+            Assert.That(window.Coordinator!.TestingFocusedControl, Is.SameAs(street),
+                "The Address label focuses the first field from another control.");
+            Assert.That(window.TryFocus(combo), Is.True);
+            ClickLabel(townLabel);
+            Assert.That(window.Coordinator!.TestingFocusedControl, Is.SameAs(town),
+                "The Town label focuses its field from another control.");
+            Assert.That(window.TryFocus(combo), Is.True);
+            ClickLabel((Label)Find("tags-label"));
+            Assert.That(window.Coordinator.TestingFocusedControl, Is.SameAs(entry),
+                "The TagEditor label focuses its entry field from another control.");
+            street.Select(0, 2);
+            Assert.Throws<ArgumentException>(() =>
+                addressEditor.Address = new PostalAddress("88 Pine Road", "Bad\nTown"));
+            Assert.That(street.Text, Is.EqualTo("12 Oak Road"));
+            Assert.That(town.Text, Is.EqualTo("Leeds"));
+            Assert.That((street.SelectionStart, street.SelectionLength), Is.EqualTo((0, 2)),
+                "Rejecting the second address field preserves the existing Street selection.");
+            Assert.That(addressNotifications, Is.Zero);
+            town.Text = "York";
+            Assert.That(addressEditor.Address.Town, Is.EqualTo("York"));
+            Assert.That(addressNotifications, Is.EqualTo(1), "An ordinary field edit publishes one complete address value.");
+
             Button add = UiNode.EnumerateAllElements(tagEditor).OfType<Button>()
                 .Single(button => button.Id == "add-tag");
-            PropertyInfo tagsProperty = tagEditor.GetType().GetProperty("Tags", BindingFlags.Instance | BindingFlags.Public)!;
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+            Assert.That(tagEditor.Tags,
                 Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research"]));
 
             combo.SelectedIndex = 1;
-            object native = GetTestNativeWindow(window);
-            Type nativeType = native.GetType();
-            nativeType.GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public)!.Invoke(native, [470d, 500d]);
-            window.OnGeometryChanged();
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 470, 500);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
             Assert.That(root.TryGetLayoutBounds(header, out LayoutBox narrowHeader), Is.True);
@@ -392,10 +749,33 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(combo.Text, Is.EqualTo("Delivery"));
             Assert.That(combo.SelectedIndex, Is.EqualTo(1));
 
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox resizedRatingBounds), Is.True);
+            LogicalBounds resizedContentBounds = resizedRatingBounds.ContentBox;
+            ControlInspectionSnapshot ratingInspection = rating.CaptureInspection(new LogicalBounds(
+                0, 0, resizedContentBounds.Width, resizedContentBounds.Height));
+            ControlInspectionRegion fifthCell = ratingInspection.Regions.Single(region => region.Name == "star-5");
+            Assert.That(fifthCell.Bounds.X + fifthCell.Bounds.Width / 2,
+                Is.GreaterThan(resizedContentBounds.Width / 2), "The chosen region is visibly away from the whole-control centre.");
+            double fifthCellX = resizedContentBounds.X + fifthCell.Bounds.X + fifthCell.Bounds.Width / 2;
+            double fifthCellY = resizedContentBounds.Y + fifthCell.Bounds.Y + fifthCell.Bounds.Height / 2;
+            bool fifthCellPressAdmitted = false;
+            window.HandleInput(coordinator =>
+            {
+                coordinator.PointerMoved(fifthCellX, fifthCellY);
+                fifthCellPressAdmitted = coordinator.PointerPressed(fifthCellX, fifthCellY);
+                coordinator.PointerReleased(fifthCellX, fifthCellY);
+            });
+            Assert.That(fifthCellPressAdmitted, Is.True);
+            Assert.That(rating.Score, Is.EqualTo(5));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(5));
+            Assert.That(scoreNotifications, Is.EqualTo(7));
+            Assert.That((disabledRating.Maximum, disabledRating.Score, disabledRating.IsEnabled), Is.EqualTo((7, 0, false)),
+                "Rating input and binding changes leave the disabled peer alone.");
+
             entry.Text = "Casey";
             add.DispatchClick();
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+            Assert.That(tagEditor.Tags,
                 Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research", "Casey"]));
             UiElement[] groups = UiNode.EnumerateAllElements(tagEditor)
                 .Where(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal)).ToArray();
@@ -431,6 +811,7 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(secondGroupBounds.BorderBox.Right, Is.LessThanOrEqualTo(thirdGroupBounds.BorderBox.X));
             Assert.That(lastGroup.BorderBox.Y, Is.GreaterThan(firstGroupBounds.BorderBox.Y),
                 "The first three naturally sized groups fit on one line; Casey starts the next.");
+
             Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithTags), Is.True);
             UiElement fourthCaption = UiNode.EnumerateAllElements(groups[^1]).OfType<Label>().Single();
             Assert.That(root.TryGetLayoutBounds(fourthCaption, out LayoutBox fourthCaptionBounds), Is.True);
@@ -439,23 +820,23 @@ public sealed class SampleComponentAcceptanceTests
             window.HandleInput(coordinator => coordinator.PointerMoved(captionX, captionY));
             window.HandleInput(coordinator => coordinator.PointerPressed(captionX, captionY));
             window.HandleInput(coordinator => coordinator.PointerReleased(captionX, captionY));
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+            Assert.That(tagEditor.Tags,
                 Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research", "Casey"]));
             UiNode.EnumerateAllElements(groups[^1]).OfType<Button>().Single().DispatchClick();
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!,
+            Assert.That(tagEditor.Tags,
                 Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research"]));
             Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusAfterCasey), Is.True);
             Assert.That(statusAfterCasey.BorderBox.Y, Is.LessThan(statusWithTags.BorderBox.Y));
 
-            while (((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!).Count != 0)
+            while (tagEditor.Tags.Count != 0)
             {
                 UiElement firstGroup = UiNode.EnumerateAllElements(tagEditor)
                     .First(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal));
                 UiNode.EnumerateAllElements(firstGroup).OfType<Button>().Single().DispatchClick();
                 Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             }
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.Empty);
+            Assert.That(tagEditor.Tags, Is.Empty);
             AssertBounds(entry);
             Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithoutTags), Is.True);
             Assert.That(statusWithoutTags.BorderBox.Y, Is.LessThan(statusWithTags.BorderBox.Y));
@@ -463,13 +844,12 @@ public sealed class SampleComponentAcceptanceTests
             entry.Text = "Taylor";
             add.DispatchClick();
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            Assert.That((IReadOnlyList<string>)tagsProperty.GetValue(tagEditor)!, Is.EqualTo(["Taylor"]));
+            Assert.That(tagEditor.Tags, Is.EqualTo(["Taylor"]));
             Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithOneTag), Is.True);
             Assert.That(statusWithOneTag.BorderBox.Y, Is.GreaterThan(statusWithoutTags.BorderBox.Y));
 
             combo.Text = "Design draft";
-            nativeType.GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public)!.Invoke(native, [840d, 560d]);
-            window.OnGeometryChanged();
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 840, 560);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(root.TryGetLayoutBounds(left, out LayoutBox restoredLeft), Is.True);
             Assert.That(root.TryGetLayoutBounds(right, out LayoutBox restoredRight), Is.True);
@@ -478,9 +858,72 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(combo.Text, Is.EqualTo("Design draft"));
             Assert.That(combo.SelectedIndex, Is.EqualTo(-1));
 
+            Assert.That(tagEditor.AddTag("Repeated"), Is.True);
+            Assert.That(tagEditor.AddTag("Middle"), Is.True);
+            Assert.That(tagEditor.AddTag("Repeated"), Is.True);
+            UiElement[] duplicateGroups = UiNode.EnumerateAllElements(tagEditor)
+                .Where(element => element.Classes.Contains("tag-editor-tag", StringComparer.Ordinal)).ToArray();
+            Button lastDuplicateRemove = UiNode.EnumerateAllElements(duplicateGroups[^1]).OfType<Button>().Single();
+            lastDuplicateRemove.DispatchClick();
+            Assert.That(tagEditor.Tags, Is.EqualTo(["Taylor", "Repeated", "Middle"]),
+                "Removing the last duplicate leaves the earlier duplicate and the intervening tag.");
+
+            var neighbourAddress = new AddressEditor { Id = "address-neighbour" };
+            right.AddChild(neighbourAddress);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            double AddressRowGap(AddressEditor editor)
+            {
+                Label streetLabel = UiNode.EnumerateAllElements(editor).OfType<Label>()
+                    .Single(label => label.Text == "Street");
+                Label townLabel = UiNode.EnumerateAllElements(editor).OfType<Label>()
+                    .Single(label => label.Text == "Town");
+                TextBox streetField = streetLabel.Target as TextBox
+                    ?? throw new AssertionException("The Street label has no TextBox target.");
+                Assert.That(root.TryGetLayoutBounds(streetField, out LayoutBox streetBounds), Is.True);
+                Assert.That(root.TryGetLayoutBounds(townLabel, out LayoutBox townBounds), Is.True);
+                return townBounds.BorderBox.Y - streetBounds.BorderBox.Bottom;
+            }
+
+            double defaultAddressGap = AddressRowGap(addressEditor);
+            double neighbourAddressGap = AddressRowGap(neighbourAddress);
+            Assert.That(defaultAddressGap, Is.EqualTo(4).Within(0.01));
+            Assert.That(neighbourAddressGap, Is.EqualTo(4).Within(0.01));
+            addressEditor.AddClass("wide-address");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(AddressRowGap(addressEditor), Is.EqualTo(20).Within(0.01));
+            Assert.That(AddressRowGap(neighbourAddress), Is.EqualTo(neighbourAddressGap).Within(0.01));
+            addressEditor.RemoveClass("wide-address");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(AddressRowGap(addressEditor), Is.EqualTo(defaultAddressGap).Within(0.01));
+            Assert.That(AddressRowGap(neighbourAddress), Is.EqualTo(neighbourAddressGap).Within(0.01));
+
+            Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithAddress), Is.True);
+            addressEditor.AddClass("address-editor-hidden");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(root.TryGetLayoutBounds(status, out LayoutBox statusWithoutAddress), Is.True);
+            Assert.That(statusWithoutAddress.BorderBox.Y, Is.LessThan(statusWithAddress.BorderBox.Y));
+            addressEditor.RemoveClass("address-editor-hidden");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(root.TryGetLayoutBounds(status, out LayoutBox restoredStatus), Is.True);
+            Assert.That(restoredStatus.BorderBox.Y, Is.EqualTo(statusWithAddress.BorderBox.Y).Within(1));
+            Assert.That(addressEditor.Address, Is.EqualTo(new PostalAddress("12 Oak Road", "York")));
+
+            town.IsEnabled = false;
+            addressEditor.IsEnabled = false;
+            Assert.That(ControlEnabledState.IsEnabled(street), Is.False);
+            Assert.That(ControlEnabledState.IsEnabled(town), Is.False);
+            addressEditor.IsEnabled = true;
+            Assert.That(ControlEnabledState.IsEnabled(street), Is.True);
+            Assert.That(ControlEnabledState.IsEnabled(town), Is.False,
+                "Re-enabling AddressEditor preserves the Town field's local disabled choice.");
+            town.IsEnabled = true;
+
             window.RequestClose();
             Assert.That(tagEditor.IsDisposed, Is.True);
             Assert.That(indicator.IsDisposed, Is.True);
+            Assert.That(rating.IsDisposed, Is.True);
+            Assert.That(addressEditor.IsDisposed, Is.True);
+            Assert.That(neighbourAddress.IsDisposed, Is.True);
             Assert.That(combo.IsDisposed, Is.True);
 
             UiElement Find(string id) => UiNode.EnumerateAllElements(root).Single(element => element.Id == id);
@@ -490,20 +933,38 @@ public sealed class SampleComponentAcceptanceTests
                 Assert.That(bounds.BorderBox.Width, Is.GreaterThan(0));
                 Assert.That(bounds.BorderBox.Height, Is.GreaterThan(0));
             }
+            void ClickLabel(Label label)
+            {
+                Assert.That(root.TryGetLayoutBounds(label, out LayoutBox bounds), Is.True);
+                double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+                double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+                window.HandleInput(coordinator => coordinator.PointerMoved(x, y));
+                window.HandleInput(coordinator => coordinator.PointerPressed(x, y));
+                window.HandleInput(coordinator => coordinator.PointerReleased(x, y));
+            }
         });
-    }
-
-    private static object GetTestNativeWindow(UiWindow window)
-    {
-        Type nativeType = typeof(ShippingBillingBindingAcceptanceTests).GetNestedType("TestNativeWindow", BindingFlags.NonPublic)
-            ?? throw new AssertionException("The existing hosted form fixture has no test native window.");
-        MethodInfo getNative = typeof(UiWindow).GetMethod("GetOpenNativeWindow", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .MakeGenericMethod(nativeType);
-        return getNative.Invoke(window, null)!;
     }
 
     private sealed class SupersededButton : Button
     {
         public SupersededButton() : base(string.Empty) { }
+    }
+
+    private sealed class RatingBindingModel : INotifyPropertyChanged
+    {
+        private int _score;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public int Score
+        {
+            get => _score;
+            set
+            {
+                if (_score == value) return;
+                _score = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Score)));
+            }
+        }
     }
 }

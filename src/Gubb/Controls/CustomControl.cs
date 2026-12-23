@@ -224,13 +224,27 @@ public sealed class CustomDrawingBuilder
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The drawing capture has ended, is used from another thread or has no captured style values.</exception>
     public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor = false)
+        => DrawImageCore(image, bounds, tintWithCurrentColor, foreground: null);
+
+    /// <summary>Records an image using an explicit foreground colour for this draw.</summary>
+    /// <param name="image">The immutable SVG or PNG artwork to capture.</param>
+    /// <param name="bounds">The destination rectangle in logical pixels relative to the control's content origin.</param>
+    /// <param name="tintWithCurrentColor">Whether to replace source colours with <paramref name="foreground"/> while retaining their alpha.</param>
+    /// <param name="foreground">The colour used for SVG <c>currentColor</c> and, when tinting is enabled, the replacement RGB colour. The other overload uses the captured control colour.</param>
+    /// <remarks>The image keeps its proportions and is centred within the rectangle. Without tinting, explicit SVG colours and PNG pixels retain their source colours. The captured command keeps this colour for later frame replay.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="image"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The drawing capture has ended, is used from another thread or has no captured style values.</exception>
+    public void DrawImage(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbColor foreground) =>
+        DrawImageCore(image, bounds, tintWithCurrentColor, foreground);
+
+    private void DrawImageCore(IconImage image, LogicalBounds bounds, bool tintWithCurrentColor, RgbColor? foreground)
     {
         VerifyOpen();
         ArgumentNullException.ThrowIfNull(image);
         if (bounds.Width == 0 || bounds.Height == 0) return;
         CustomControlStyleSnapshot styles = _styles ??
             throw new InvalidOperationException("Captured image drawing requires the active control style values.");
-        DrawCapturedImage(image.Capture(styles.Color, tintWithCurrentColor), bounds);
+        DrawCapturedImage(image.Capture(foreground ?? styles.Color, tintWithCurrentColor), bounds);
     }
 
     /// <summary>Records an opaque rectangle.</summary>
@@ -296,7 +310,7 @@ public sealed class CustomDrawingBuilder
             throw new ArgumentOutOfRangeException(nameof(baseline), "A text baseline must be finite.");
         if (text.Length > 65_536 || _textLength > 65_536 - text.Length)
             throw new ArgumentOutOfRangeException(nameof(text), "Captured custom text is limited to 65,536 UTF-16 code units.");
-        TextBox.Validate(text);
+        TextBox.ValidateSingleLineText(text);
         if (text.Length == 0) return;
         if (_styles is null || _prepareTextBox is null)
             throw new InvalidOperationException("Captured text drawing requires the active control text preparer.");

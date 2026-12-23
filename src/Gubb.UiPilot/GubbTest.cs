@@ -558,6 +558,13 @@ public sealed class GubbTestWindow
     public Task PressAsync(GubbTestKey key, CancellationToken cancellationToken = default) =>
         _session.PressAsync(key, _dialogToken, cancellationToken);
 
+    internal Task PressTerminalEscapeAsync(CancellationToken cancellationToken = default)
+    {
+        if (_dialogToken is not null)
+            throw new NotSupportedException("Terminal Escape is available for the ordinary main window only.");
+        return _session.PressTerminalEscapeAsync(cancellationToken);
+    }
+
     /// <summary>Presses one chord supported by the selected driver on its current keyboard target.</summary>
     /// <param name="chord">A supported key combination.</param>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
@@ -1281,7 +1288,10 @@ public sealed class GubbTestListBox
         return _session.ReadListBoxRowAsync(_id, index, labelId, cancellationToken);
     }
 
-    /// <summary>Reads one occurrence's semantic text and visible geometry without requiring a hit.</summary>
+    /// <summary>Reads one occurrence's semantic text and visible geometry. Without a label ID, the text is the ListItem text and the bounds are the clipped row rectangle.</summary>
+    /// <param name="index">The zero-based occurrence to read.</param>
+    /// <param name="labelId">An optional card Label ID. When supplied, only that Label's text and visible bounds are returned.</param>
+    /// <param name="cancellationToken">Cancels the read before it completes.</param>
     public Task<GubbTestListBoxRow> ReadRowAsync(int index, string? labelId = null,
         CancellationToken cancellationToken = default)
     {
@@ -1301,7 +1311,7 @@ public sealed class GubbTestListBox
 public sealed record GubbTestListBoxState(long ListIdentity, long ListAttachment, int Count,
     IReadOnlyList<int> SelectedIndexes);
 
-/// <summary>Observed state for one ListBox occurrence.</summary>
+/// <summary>Observed state for one ListBox occurrence. Without a label ID, text and bounds describe the item and clipped row; with a label ID, they describe only that card Label. A read does not grant permission to click the row.</summary>
 public sealed record GubbTestListBoxRow(int Index, long Identity, bool Selected, bool Checked,
     bool Focused, bool Visible, string? LabelText, double? Left, double? Top,
     double? Width, double? Height, double? HitX, double? HitY);

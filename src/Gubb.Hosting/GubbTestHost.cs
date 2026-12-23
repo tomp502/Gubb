@@ -394,17 +394,23 @@ public static partial class GubbTestHost
     private static IEnumerable<(UiElement Element, bool Visible)> EnumerateLiveInspectionElements(
         UiElement root, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (root.IsDisposed || root.IsDetaching) yield break;
+
+        bool rootDisplayParticipates = IsInDisplayedBranch(root);
         var pending = new Stack<UiElement>();
         pending.Push(root);
-        while (pending.TryPop(out var current))
+        while (pending.TryPop(out UiElement? element))
         {
             token.ThrowIfCancellationRequested();
-            UiElement element = current;
             if (element.IsDisposed || element.IsDetaching) continue;
 
-            bool visible = IsStoredVisibleForInspection(element);
+            bool displayParticipates = ReferenceEquals(element, root)
+                ? rootDisplayParticipates
+                : element.StoredDisplay != LayoutDisplay.None;
+            bool visible = displayParticipates && element.StoredVisibility == VisibilityMode.Visible;
             yield return (element, visible);
-            if (!visible) continue;
+            if (!displayParticipates) continue;
 
             IReadOnlyList<UiNode> children = element.InternalChildren;
             for (int index = children.Count - 1; index >= 0; index--)
@@ -413,9 +419,11 @@ public static partial class GubbTestHost
         }
     }
 
-    private static bool IsStoredVisibleForInspection(UiElement element)
+    private static bool IsStoredVisibleForInspection(UiElement element) =>
+        element.StoredVisibility == VisibilityMode.Visible && IsInDisplayedBranch(element);
+
+    private static bool IsInDisplayedBranch(UiElement element)
     {
-        if (element.StoredVisibility != VisibilityMode.Visible) return false;
         for (UiNode? current = element; current is UiElement ancestor; current = current.Parent)
             if (ancestor.StoredDisplay == LayoutDisplay.None) return false;
         return true;

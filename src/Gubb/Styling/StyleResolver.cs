@@ -151,9 +151,9 @@ public sealed class StyleResolver
         internal Dictionary<IStyleProperty, Candidate> Deferred { get; } = new(ReferenceEqualityComparer.Instance);
     }
     private sealed record ComputedCustomValue(bool IsValid, string Text, CssAuthoredTokens? Tokens,
-        int ReferenceHeight = 0, string? InvalidReason = null)
+        int ReferenceHeight = 0, string? InvalidReason = null, StyleSource Source = default,
+        AuthoredCssDeclaration? Authored = null)
     {
-        internal static ComputedCustomValue Invalid { get; } = new(false, string.Empty, null, 0, "The custom property is invalid.");
         internal static ComputedCustomValue InvalidValue(string reason) => new(false, string.Empty, null, 0, reason);
     }
     private sealed class ResolutionBudget
@@ -177,7 +177,7 @@ public sealed class StyleResolver
         ArgumentNullException.ThrowIfNull(root);
         if (HasContainerWidthConditions(root.StyleSheets, root.ThemeStyleSheets))
             throw new InvalidOperationException("Container width rules require Update(root, viewportWidth) with the actual viewport width.");
-        return UpdateCore(root, null);
+        return UpdateCore(root, null, hasContainerWidthConditions: false);
     }
 
     /// <summary>Resolves styles using a viewport width for width-conditioned rules.</summary>
@@ -234,9 +234,11 @@ public sealed class StyleResolver
         bool hasContainerQueries = HasContainerWidthConditions(root.StyleSheets, root.ThemeStyleSheets);
         if (hasContainerQueries)
             return UpdateCore(root, viewportWidth, viewportHeight, pendingElements: null,
-                containerQueryPass: true, layoutViewportWidth: layoutViewportWidth ?? viewportWidth,
-                participatingOverride: !root.ResolveAllStyles);
-        if (root.ResolveAllStyles) return UpdateCore(root, viewportWidth, viewportHeight, null, null, pendingElements);
+                layoutViewportWidth: layoutViewportWidth ?? viewportWidth,
+                participatingOverride: !root.ResolveAllStyles, hasContainerWidthConditions: true);
+        if (root.ResolveAllStyles)
+            return UpdateCore(root, viewportWidth, viewportHeight, null, null, pendingElements,
+                hasContainerWidthConditions: false);
         return UpdateHostedCore(root, viewportWidth, viewportHeight, pendingElements);
     }
 
@@ -375,7 +377,7 @@ public sealed class StyleResolver
             boundariesToClear, useRegion, useRegion ? requestedRegion : null);
         return UpdateCore(root, viewportWidth, viewportHeight,
             useRegion ? requestedRegion : null, useRegion ? reuseCandidates : null,
-            pendingShortcut ? pendingElements : null, input);
+            pendingShortcut ? pendingElements : null, input, hasContainerWidthConditions: false);
     }
     internal static bool IsRawLocalGeometryWrite(LocalStyleMutation mutation) =>
         mutation.HadOldValue && mutation.HasNewValue && LocalGeometryProperties.Contains(mutation.Property) &&
@@ -553,18 +555,19 @@ public sealed class StyleResolver
         if (!double.IsFinite(viewportWidth) || viewportWidth < 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth));
         if (!double.IsFinite(viewportHeight) || viewportHeight < 0) throw new ArgumentOutOfRangeException(nameof(viewportHeight));
         if (HasContainerWidthConditions(root.StyleSheets, root.ThemeStyleSheets))
-            return UpdateCore(root, viewportWidth, viewportHeight, containerQueryPass: true,
+            return UpdateCore(root, viewportWidth, viewportHeight,
                 layoutViewportWidth: layoutViewportWidth ?? viewportWidth,
-                participatingOverride: !root.ResolveAllStyles);
+                participatingOverride: !root.ResolveAllStyles, hasContainerWidthConditions: true);
         if (!root.ResolveAllStyles)
             return UpdateHostedCore(root, viewportWidth, viewportHeight, null, region, reuseCandidates);
-        return UpdateCore(root, viewportWidth, viewportHeight, region, reuseCandidates);
+        return UpdateCore(root, viewportWidth, viewportHeight, region, reuseCandidates,
+            hasContainerWidthConditions: false);
     }
 
     private bool UpdateCore(UiRoot root, double? viewportWidth, double? viewportHeight = null, UiElement? requestedRegion = null,
         IReadOnlyList<StructuralReuseCandidate>? reuseCandidates = null, IReadOnlySet<UiElement>? pendingElements = null,
-        HostedPassInput? hostedInput = null, bool containerQueryPass = false, double? layoutViewportWidth = null,
-        bool? participatingOverride = null)
+        HostedPassInput? hostedInput = null, double? layoutViewportWidth = null,
+        bool? participatingOverride = null, bool? hasContainerWidthConditions = null)
     {
         StyleReuseSnapshot? previousSnapshot = _previousSuccessfulSnapshot;
         _previousSuccessfulSnapshot = null;
@@ -576,7 +579,8 @@ public sealed class StyleResolver
         using var passTiming = UiBenchmarkTrace.BeginStylePassTiming();
         var authorSheets = root.StyleSheets;
         var themeSheets = root.ThemeStyleSheets;
-        containerQueryPass |= HasContainerWidthConditions(authorSheets, themeSheets);
+        bool containerQueryPass = hasContainerWidthConditions ??
+            HasContainerWidthConditions(authorSheets, themeSheets);
         layoutViewportWidth ??= viewportWidth;
         if (!viewportWidth.HasValue || !viewportHeight.HasValue)
             VerifyViewportDimensions(authorSheets.Concat(themeSheets), viewportWidth, viewportHeight);
@@ -596,23 +600,8 @@ public sealed class StyleResolver
         if (hostedInput is null)
         foreach (var node in nodes)
         {
-            if (node is UiElement element)
-            {
-                AddFrameworkOwnerContributions(element, properties, null);
-                foreach (var property in element.EffectivePropertyKeys) properties.Add(property);
-                foreach (var declaration in element.InlineStyle.TypedDeclarations) properties.Add(declaration.PropertyUntyped);
-                foreach (var declaration in element.InlineStyle.AuthoredCssDeclarations)
-                {
-                    hasInlineAuthoredDeclarations = true;
-                    if (declaration.Kind == AuthoredCssDeclarationKind.DeferredLonghand && declaration.TargetProperty is { } inlineTarget)
-                        properties.Add(inlineTarget);
-                    else if (declaration.Kind == AuthoredCssDeclarationKind.DeferredShorthand && declaration.ShorthandTargets is { } targets)
-                        foreach (var target in targets) properties.Add(target.Property);
-                }
-                foreach (var pair in element.LocalStyle.Entries) properties.Add(pair.Key);
-            }
-            else if (node is UiText text)
-                foreach (var property in text.EffectivePropertyKeys) properties.Add(property);
+            if (node is UiElement element) AddFrameworkOwnerContributions(element, properties, null);
+            CollectNodeProperties(node, properties, ref hasInlineAuthoredDeclarations);
         }
         var frameworkRules = hostedInput?.FrameworkRules ?? CollectRules([FrameworkStyleDefaults.ControlDefaults], properties, viewportWidth, viewportHeight);
         var authorRules = hostedInput?.AuthorRules ?? CollectRules(authorSheets, properties, viewportWidth, viewportHeight);
@@ -742,8 +731,19 @@ public sealed class StyleResolver
             object? previousDisplayValue = previousDisplay?.ValueUntyped;
             Dictionary<IStyleProperty, PropertyStyleSnapshot>? stagedProperties = null;
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.ResolvePublish);
-            foreach (var (property, fixedEffect) in resolutionProperties)
+            (IStyleProperty Property, StyleEffect? FixedEffect)[] nodeResolutionProperties = resolutionProperties;
+            if (node is UiElement optedElement && optedElement.CssVariableProperties.Count != 0)
             {
+                IStyleProperty[] localInputs = optedElement.CssVariableProperties
+                    .Where(property => !properties.Contains(property)).ToArray();
+                if (localInputs.Length != 0)
+                    nodeResolutionProperties = [.. resolutionProperties,
+                        .. localInputs.Select(property => (property, (StyleEffect?)property.Effect))];
+            }
+            foreach (var (property, fixedEffect) in nodeResolutionProperties)
+            {
+                bool isCssVariableProperty = node is UiElement variableOwner &&
+                    variableOwner.IsCssVariableProperty(property);
                 bool wasAutoMargin = node is UiElement marginElementBefore && LayoutProperties.IsMarginProperty(property) &&
                     marginElementBefore.IsMarginAuto((StyleProperty<double>)property);
                 Candidate currentCandidate = default;
@@ -756,7 +756,7 @@ public sealed class StyleResolver
                 }
                 var hadPrevious = previous is not null;
                 IEffectiveStyle reusedStyle = default!;
-                bool reused = nodeCanReuse && fixedEffect.HasValue &&
+                bool reused = !isCssVariableProperty && nodeCanReuse && fixedEffect.HasValue &&
                     TryReuseEffective(node, property, currentCandidate, hasCandidate, previousNode!,
                         out reusedStyle);
                 object? previousValue = reused ? null : previous?.ValueUntyped;
@@ -764,6 +764,9 @@ public sealed class StyleResolver
                 if (reused) resolved = reusedStyle;
                 else if (hostedWork?.StagedDisplay is { } stagedDisplay && ReferenceEquals(property, LayoutProperties.Display))
                     resolved = stagedDisplay;
+                else if (isCssVariableProperty && node is UiElement cssVariableElement)
+                    resolved = ResolveCssVariable(cssVariableElement, property, winners!, customValues!,
+                        diagnostics, ref diagnosticsTruncated);
                 else
                     resolved = node is UiElement elementNode
                         ? ResolveWithDeferred(elementNode, property, fixedEffect.HasValue, winners!, customValues!, budgets,
@@ -794,10 +797,13 @@ public sealed class StyleResolver
                 if (resolvePendingElements && (!hadPrevious || autoMarginChanged || !reused && (!IsSafeReuseValue(previous!.ValueUntyped) ||
                     !IsSafeReuseValue(resolved.ValueUntyped) || !Equals(previous.ValueUntyped, resolved.ValueUntyped) ||
                     previous.Source != resolved.Source))) effectiveStyleChanged = true;
-                if (cacheEligible && !reused)
+                if (cacheEligible && !reused && !isCssVariableProperty)
                 {
+                    bool isCalculatedSpacing = hasCandidate && LayoutProperties.IsSpacingProperty(property) &&
+                        currentCandidate.Value is LayoutLength { Kind: LayoutLengthKind.Calculated };
                     bool canStore = IsReuseValue(resolved.ValueUntyped) &&
-                        (!hasCandidate || IsReuseValue(currentCandidate.Value) && currentCandidate.Authored is null);
+                        (!hasCandidate || IsReuseValue(currentCandidate.Value) && currentCandidate.Authored is null) &&
+                        !isCalculatedSpacing;
                     if (canStore || stagedProperties is not null || hasPreviousNode && previousNode!.Properties.ContainsKey(property))
                     {
                         stagedProperties ??= hasPreviousNode
@@ -896,9 +902,10 @@ public sealed class StyleResolver
     {
         if (node is UiElement element)
         {
-            foreach (IStyleProperty property in element.EffectivePropertyKeys) properties.Add(property);
+            foreach (IStyleProperty property in element.EffectivePropertyKeys)
+                if (!element.IsCssVariableProperty(property)) properties.Add(property);
             foreach (IStyleDeclaration declaration in element.InlineStyle.TypedDeclarations)
-                properties.Add(declaration.PropertyUntyped);
+                if (!element.IsCssVariableProperty(declaration.PropertyUntyped)) properties.Add(declaration.PropertyUntyped);
             foreach (AuthoredCssDeclaration declaration in element.InlineStyle.AuthoredCssDeclarations)
             {
                 hasInlineAuthoredDeclarations = true;
@@ -907,7 +914,8 @@ public sealed class StyleResolver
                 else if (declaration.Kind == AuthoredCssDeclarationKind.DeferredShorthand && declaration.ShorthandTargets is { } targets)
                     foreach (var shorthandTarget in targets) properties.Add(shorthandTarget.Property);
             }
-            foreach (var pair in element.LocalStyle.Entries) properties.Add(pair.Key);
+            foreach (var pair in element.LocalStyle.Entries)
+                if (!element.IsCssVariableProperty(pair.Key)) properties.Add(pair.Key);
         }
         else if (node is UiText text)
             foreach (IStyleProperty property in text.EffectivePropertyKeys) properties.Add(property);
@@ -1276,8 +1284,9 @@ public sealed class StyleResolver
         IReadOnlyList<StyleSheet> themeSheets = root.ThemeStyleSheets;
         VerifyViewportDimensions(authorSheets.Concat(themeSheets), width, height);
         var properties = new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance) { property };
-        bool resolveSpacingFont = LayoutProperties.IsSpacingProperty(property);
-        if (resolveSpacingFont) properties.Add(StyleProperties.FontSize);
+        bool resolveElementFont = LayoutProperties.IsSpacingProperty(property) ||
+            target is UiElement targetElement && targetElement.IsCssVariableProperty(property) && property is StyleProperty<double>;
+        if (resolveElementFont) properties.Add(StyleProperties.FontSize);
         var frameworkRules = CollectRules([FrameworkStyleDefaults.ControlDefaults], properties, width, height);
         var authorRules = CollectRules(authorSheets, properties, width, height);
         var themeRules = CollectRules(themeSheets, properties, width, height);
@@ -1294,11 +1303,11 @@ public sealed class StyleResolver
         var resolvedByElement = new Dictionary<UiElement, IEffectiveStyle>(ReferenceEqualityComparer.Instance);
         var fontByElement = new Dictionary<UiElement, double>(ReferenceEqualityComparer.Instance);
         var rootFontByElement = new Dictionary<UiElement, double>(ReferenceEqualityComparer.Instance);
-        IEffectiveStyle? ParentStyle(UiElement parent, IStyleProperty requestedProperty) =>
-            ReferenceEquals(requestedProperty, property) &&
-                resolvedByElement.TryGetValue(parent, out IEffectiveStyle? resolved)
-                    ? resolved
-                    : null;
+        IEffectiveStyle? ParentStyle(UiElement parent, IStyleProperty requestedProperty)
+        {
+            if (!ReferenceEquals(requestedProperty, property)) return null;
+            return resolvedByElement.TryGetValue(parent, out IEffectiveStyle? resolved) ? resolved : null;
+        }
         IEffectiveStyle? FontParentStyle(UiElement parent, IStyleProperty requestedProperty) =>
             ReferenceEquals(requestedProperty, StyleProperties.FontSize) && fontByElement.TryGetValue(parent, out double size)
                 ? new EffectiveStyle<double>(size, new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent))
@@ -1316,7 +1325,7 @@ public sealed class StyleResolver
             var shorthandResults = new Dictionary<AuthoredCssDeclaration, ShorthandResolution>(ReferenceEqualityComparer.Instance);
             double? currentFontSize = null;
             double? rootFontSize = null;
-            if (resolveSpacingFont)
+            if (resolveElementFont)
             {
                 var fontShorthandResults = new Dictionary<AuthoredCssDeclaration, ShorthandResolution>(ReferenceEqualityComparer.Instance);
                 IEffectiveStyle font = ResolveWithDeferred(element, StyleProperties.FontSize, true,
@@ -1327,10 +1336,13 @@ public sealed class StyleResolver
                     ? inheritedRootFont : currentFontSize;
                 rootFontByElement.Add(element, rootFontSize.Value);
             }
-            IEffectiveStyle resolved = ResolveWithDeferred(element, property,
-                property.GetType().IsConstructedGenericType && property.GetType().GetGenericTypeDefinition() == typeof(StyleProperty<>),
-                winners, custom, budgets, ref shorthandResults, diagnostics, ref diagnosticsTruncated, ParentStyle,
-                currentFontSize, rootFontSize, updateAutoMargin: false);
+            IEffectiveStyle resolved = element.IsCssVariableProperty(property)
+                ? ResolveCssVariable(element, property, winners, custom, diagnostics,
+                    ref diagnosticsTruncated, currentFontSize, rootFontSize, ParentStyle, updateAutoMargin: false)
+                : ResolveWithDeferred(element, property,
+                    property.GetType().IsConstructedGenericType && property.GetType().GetGenericTypeDefinition() == typeof(StyleProperty<>),
+                    winners, custom, budgets, ref shorthandResults, diagnostics, ref diagnosticsTruncated, ParentStyle,
+                    currentFontSize, rootFontSize, updateAutoMargin: false);
             resolvedByElement.Add(element, resolved);
         }
 
@@ -1610,6 +1622,65 @@ public sealed class StyleResolver
         return ResolveUnset(element, property, deferred.Source, parentStyle, updateAutoMargin);
     }
 
+    private static IEffectiveStyle ResolveCssVariable(UiElement element, IStyleProperty property,
+        CascadeWinners winners, Dictionary<string, ComputedCustomValue> customValues,
+        List<StyleResolutionDiagnostic> diagnostics, ref bool diagnosticsTruncated,
+        double? elementFontSize = null, double? rootFontSize = null,
+        Func<UiElement, IStyleProperty, IEffectiveStyle?>? parentStyle = null, bool updateAutoMargin = true)
+    {
+        if (winners.Typed.ContainsKey(property))
+            return Resolve(element, property, winners.Typed, hasFixedMetadata: true,
+                parentStyle: parentStyle, elementFontSize: elementFontSize, rootFontSize: rootFontSize,
+                updateAutoMargin: updateAutoMargin);
+
+        string propertyName = UiElement.GetCssVariableName(property);
+        if (!customValues.TryGetValue(propertyName, out ComputedCustomValue? customValue) || customValue is null)
+            return property.MakeEffective(property.InitialBoxed, new StyleSource(StyleOrigin.Initial));
+        if (!customValue.IsValid)
+            return property.MakeEffective(property.InitialBoxed, new StyleSource(StyleOrigin.Initial));
+
+        try
+        {
+            object value = property switch
+            {
+                StyleProperty<RgbColor> => ParseRgbColour(customValue.Text),
+                StyleProperty<double> length => ResolveCustomLength(length, customValue.Text,
+                    elementFontSize ?? GetElementFontSize(element), rootFontSize ?? GetRootFontSize(element)),
+                _ => throw new InvalidOperationException("Only RGB colour and numeric length properties can consume CSS variables.")
+            };
+            if (!property.IsValidBoxed(value))
+                throw new FormatException("The custom property value is outside the consuming style property's supported range.");
+            return property.MakeEffective(value, customValue.Source);
+        }
+        catch (Exception error) when (error is FormatException or ArgumentException or OverflowException or
+            InvalidDataException or CssSelectedValueParser.CssMathLimitException)
+        {
+            if (customValue.Authored is { } declaration)
+                AddDiagnostic(element, declaration, error.Message, diagnostics, ref diagnosticsTruncated);
+            return property.MakeEffective(property.InitialBoxed, new StyleSource(StyleOrigin.Initial));
+        }
+
+        static double ResolveCustomLength(StyleProperty<double> property, string text, double fontSize, double rootFontSize)
+        {
+            CompiledValue parsed = CssSelectedValueParser.ParseNonNegativeLength(property.Name, text);
+            double pixels = parsed.Value switch
+            {
+                double numeric => numeric,
+                LayoutLength length when IsSupportedCssVariableLength(length) => ResolveSpacingPixels(length, fontSize, rootFontSize),
+                _ => throw new FormatException("CSS variable lengths support non-negative px, em, rem and their supported math forms.")
+            };
+            if (!double.IsFinite(pixels) || pixels < 0)
+                throw new FormatException("The resolved CSS variable length must be finite and non-negative.");
+            return pixels;
+        }
+
+        static RgbColor ParseRgbColour(string text) => CssSelectedValueParser.Parse("color", text).Value is RgbColor colour
+            ? colour : throw new FormatException("The custom property is not an opaque CSS colour.");
+
+        static bool IsSupportedCssVariableLength(LayoutLength length) => !length.HasPercentageTerm &&
+            length.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Calculated;
+    }
+
     private static ShorthandResolution ResolveShorthand(AuthoredCssDeclaration authored,
         Dictionary<string, ComputedCustomValue> customValues, ResolutionBudget budget)
     {
@@ -1703,19 +1774,21 @@ public sealed class StyleResolver
             element.SetMarginAuto(spacing, isAuto);
         double fontSize = elementFontSize ?? GetElementFontSize(element);
         double resolvedRootFontSize = rootFontSize ?? GetRootFontSize(element);
-        double pixels = length.Kind switch
-        {
-            LayoutLengthKind.Pixels => length.Value,
-            LayoutLengthKind.Em => length.Value * fontSize,
-            LayoutLengthKind.Rem => length.Value * resolvedRootFontSize,
-            LayoutLengthKind.Calculated => length.ResolveCalculated(null, fontSize, resolvedRootFontSize) ?? double.NaN,
-            LayoutLengthKind.Auto => 0,
-            _ => throw new InvalidOperationException($"Unsupported spacing length {length.Kind}.")
-        };
+        double pixels = ResolveSpacingPixels(length, fontSize, resolvedRootFontSize);
         if (!double.IsFinite(pixels) || !LayoutProperties.IsMarginProperty(property) && pixels < 0)
             return property.MakeEffective(property.InitialBoxed, new StyleSource(StyleOrigin.Initial));
         return property.MakeEffective(pixels, source);
     }
+
+    private static double ResolveSpacingPixels(LayoutLength length, double fontSize, double rootFontSize) => length.Kind switch
+    {
+        LayoutLengthKind.Pixels => length.Value,
+        LayoutLengthKind.Em => length.Value * fontSize,
+        LayoutLengthKind.Rem => length.Value * rootFontSize,
+        LayoutLengthKind.Calculated => length.ResolveCalculated(null, fontSize, rootFontSize) ?? double.NaN,
+        LayoutLengthKind.Auto => 0,
+        _ => throw new InvalidOperationException($"Unsupported spacing length {length.Kind}.")
+    };
 
     private static double GetElementFontSize(UiElement element) =>
         element.TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> fontSize)
@@ -1825,7 +1898,8 @@ public sealed class StyleResolver
                     inheritedComputed, local, ResolveName, 0, new SubstitutionContext(), budget,
                     out string text, out int referenceHeight, out string? failure))
                 {
-                    try { result = new(true, text, CssAuthoredTokens.Create(text, 4_096, 16_384), referenceHeight); }
+                    try { result = new(true, text, CssAuthoredTokens.Create(text, 4_096, 16_384), referenceHeight,
+                        Source: candidate.Source, Authored: candidate.Authored); }
                     catch (FormatException error) { result = ComputedCustomValue.InvalidValue(error.Message); }
                 }
                 else result = ComputedCustomValue.InvalidValue(failure ?? $"Custom property '{name}' is invalid.");

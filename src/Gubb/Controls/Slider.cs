@@ -256,21 +256,16 @@ public class Slider : Control
             return false;
         _pendingPointerRelease = null;
         double thumbSize = EffectiveThumbSize;
-        LogicalBounds thumb = GetPointerThumbBounds(bounds);
-        bool onThumb = x >= thumb.X && x <= thumb.Right && y >= thumb.Y && y <= thumb.Bottom;
+        LogicalBounds thumb = GetPointerThumbBounds(bounds, thumbSize);
+        bool onThumb = SliderTrackGeometry.ContainsPoint(thumb, x, y);
         double grabOffset = onThumb ? x - thumb.X : thumbSize / 2;
         var gesture = new PointerGesture(identity, AttachmentVersion, _inputRevision, rootStamp, grabOffset, thumbSize);
         _pointerGesture = gesture;
         return onThumb || ApplyPointerGestureValue(gesture, ValueFromPoint(x, bounds, thumbSize), continuationCurrent);
     }
 
-    internal LogicalBounds GetPointerThumbBounds(LogicalBounds bounds)
-    {
-        double thumbSize = EffectiveThumbSize;
-        double centre = bounds.X + SliderTrackGeometry.ThumbCentre(_value, _minimum, _maximum, bounds.Width, thumbSize);
-        return new(centre - thumbSize / 2, bounds.Y + Math.Max(0, (bounds.Height - thumbSize) / 2),
-            thumbSize, Math.Min(thumbSize, bounds.Height));
-    }
+    internal LogicalBounds GetPointerThumbBounds(LogicalBounds bounds, double thumbSize) =>
+        SliderTrackGeometry.ThumbBounds(bounds, _value, _minimum, _maximum, thumbSize);
 
     internal override bool TryAdvancePointerGestureRevisions(long identity, InputPressRootStamp previousRootStamp,
         InputPressRootStamp currentRootStamp)
@@ -358,6 +353,15 @@ public class Slider : Control
         ApplyFocusedKeyCommand(root, key, isRepeat, shift, control, alt, super);
         return true;
     }
+
+    internal override MovementRepeatTarget GetMovementRepeatTarget(RangeControlKey key) =>
+        key is RangeControlKey.Left or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Down
+            ? MovementRepeatTarget.FocusedPart : MovementRepeatTarget.None;
+
+    internal override MovementRepeatTarget GetMovementRepeatTarget(Control focusedPart, EditorKey key) =>
+        key is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or
+            EditorKey.PageUp or EditorKey.PageDown
+            ? MovementRepeatTarget.FocusedPart : MovementRepeatTarget.None;
 
     internal bool ApplyFocusedKeyCommand(ControlCoordinator root, RangeControlKey key, bool isRepeat,
         bool shift, bool control, bool alt, bool super)

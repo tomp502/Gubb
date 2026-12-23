@@ -265,6 +265,79 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     }
 
     [Test]
+    public void RangeSliderKeyboardRepeatMovesTheActiveEndAndStopsPublishingAtItsLimit()
+    {
+        var root = new UiRoot();
+        var range = new RangeSlider();
+        range.SetRange(0, 10);
+        range.LowerValue = 2;
+        range.UpperValue = 5;
+        range.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        range.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        range.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(range);
+
+        using var coordinator = CreateCoordinator(root, 140, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(range), Is.True);
+
+        var changes = new List<(int Lower, int Upper)>();
+        range.SelectionChanged += (_, args) => changes.Add((args.LowerValue, args.UpperValue));
+
+        bool Press(EditorKey key, bool repeat = false) => coordinator.HandleFocusedKey(key, repeat, shift: false,
+            control: false, alt: false, super: false, shortcut: false);
+
+        Assert.That(Press(EditorKey.Down), Is.True);
+        Assert.That(range.GetMovementRepeatTarget(range, EditorKey.Down), Is.EqualTo(MovementRepeatTarget.None));
+        Assert.That(Press(EditorKey.Right), Is.True);
+        Assert.That(range.GetMovementRepeatTarget(range, EditorKey.Right), Is.EqualTo(MovementRepeatTarget.FocusedPart));
+        Assert.That(Press(EditorKey.Right, repeat: true), Is.True);
+        Assert.That(Press(EditorKey.Right, repeat: true), Is.True);
+        Assert.That(Press(EditorKey.Right, repeat: true), Is.True);
+
+        Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((5, 5)));
+        Assert.That(changes, Is.EqualTo(new[] { (3, 5), (4, 5), (5, 5) }),
+            "The repeated key moves the lower end, then further input at the upper end leaves the selection unchanged.");
+
+        Assert.That(Press(EditorKey.Up), Is.True);
+        Assert.That(range.GetMovementRepeatTarget(range, EditorKey.Up), Is.EqualTo(MovementRepeatTarget.None));
+        Assert.That(Press(EditorKey.Right), Is.True);
+        Assert.That(Press(EditorKey.Right, repeat: true), Is.True);
+
+        Assert.That((range.LowerValue, range.UpperValue), Is.EqualTo((5, 7)));
+        Assert.That(changes, Is.EqualTo(new[] { (3, 5), (4, 5), (5, 5), (5, 6), (5, 7) }));
+    }
+
+    [Test]
+    public void SliderNavigationOverrideReceivesRightRepeatWithoutStockMovement()
+    {
+        var root = new UiRoot();
+        var slider = new RightStepSlider();
+        slider.SetRange(0, 20);
+        slider.Value = 1;
+        slider.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        slider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        slider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(slider);
+
+        using var coordinator = CreateCoordinator(root, 100, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(slider), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(slider));
+        Assert.That(slider.GetMovementRepeatTarget(slider, EditorKey.Right),
+            Is.EqualTo(MovementRepeatTarget.FocusedPart));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false, ownerOnly: true), Is.True);
+        Assert.That(slider.Value, Is.EqualTo(3));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: true, shift: false,
+            control: false, alt: false, super: false, shortcut: false, ownerOnly: true), Is.True);
+        Assert.That(slider.Value, Is.EqualTo(7));
+        Assert.That(slider.NavigationRepeats, Is.EqualTo(new[] { false, true }));
+    }
+
+    [Test]
     public void SliderRefreshCallbackRetiresOldRangeKeyAndFreshFocusUsesReplacement()
     {
         var root = new UiRoot();
@@ -339,6 +412,31 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     }
 
     [Test]
+    public void SliderThumbBoundsUseTheEffectiveWidthAndInclusiveEdges()
+    {
+        var root = new UiRoot();
+        var slider = new Slider();
+        slider.LocalStyle.Set(StyleProperties.SliderThumbSize, 40d);
+        root.AddChild(slider);
+        using var coordinator = CreateCoordinator(root, 140, 60);
+        LogicalBounds sliderThumb = slider.GetPointerThumbBounds(new LogicalBounds(10, 20, 100, 30), slider.EffectiveThumbSize);
+        Assert.That(sliderThumb.Width, Is.EqualTo(40));
+        Assert.That(SliderTrackGeometry.ContainsPoint(sliderThumb, sliderThumb.X + 20, sliderThumb.Y + 15), Is.True);
+        Assert.That(SliderTrackGeometry.ContainsPoint(sliderThumb, sliderThumb.Right, sliderThumb.Bottom), Is.True);
+        Assert.That(SliderTrackGeometry.ContainsPoint(sliderThumb, sliderThumb.Right + 0.01, sliderThumb.Bottom), Is.False);
+
+        var range = new RangeSlider();
+        range.LocalStyle.Set(StyleProperties.SliderThumbSize, 12d);
+        var rangeRoot = new UiRoot();
+        rangeRoot.AddChild(range);
+        using var rangeCoordinator = CreateCoordinator(rangeRoot, 140, 60);
+        LogicalBounds rangeThumb = range.GetPointerThumbBounds(new LogicalBounds(10, 20, 100, 30), lower: true,
+            range.EffectiveThumbSize);
+        Assert.That(rangeThumb.Width, Is.EqualTo(12));
+        Assert.That(SliderTrackGeometry.ContainsPoint(rangeThumb, rangeThumb.X + 13, rangeThumb.Y + 6), Is.False);
+    }
+
+    [Test]
     public void SliderCaptureObservationRequiresTheCurrentExactOwnerAndAttachment()
     {
         var root = new UiRoot();
@@ -383,6 +481,20 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
         slider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
         slider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         return slider;
+    }
+
+    private sealed class RightStepSlider : Slider
+    {
+        internal List<bool> NavigationRepeats { get; } = [];
+
+        protected override bool OnNavigationKey(ControlNavigationKeyInput input)
+        {
+            if (input.Key != ControlNavigationKey.Right) return false;
+
+            NavigationRepeats.Add(input.IsRepeat);
+            Value += input.IsRepeat ? 4 : 2;
+            return true;
+        }
     }
 
     private static Button FocusButton()

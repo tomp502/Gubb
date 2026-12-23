@@ -410,18 +410,19 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         (Control? Control, long AttachmentVersion, long FocusRevision, long InteractionGeneration,
             ControlCoordinator.DisableRevisionStamp? DisableStamp) before,
         uint key, WaylandRepeatRoute route, UiElement owner, EditorKey? action, RangeControlKey? rangeAction,
-        ControlCoordinator.DisableRevisionStamp? ownerDisableStamp = null)
+        MovementRepeatTarget movementTarget, ControlCoordinator.DisableRevisionStamp? ownerDisableStamp = null)
     {
-        if (!CanRepeatKey(key) || before.Control is not { } target ||
+        if (!CanRepeatKey(key) || movementTarget == MovementRepeatTarget.None || before.Control is not { } target ||
             keymap.HasShiftModifier || keymap.HasShortcutModifier || keymap.HasLevelThreeModifier ||
             keymap.HasAltModifier || keymap.HasSuperModifier) return;
 
-        bool sameGrid = route == WaylandRepeatRoute.FocusedKey && owner is DataGrid;
-        ControlCoordinator.DisableRevisionStamp? repeatDisableStamp = sameGrid ? ownerDisableStamp : before.DisableStamp;
-        if (sameGrid && repeatDisableStamp is not { IsCurrent: true }) return;
-        if (!sameGrid && repeatDisableStamp is { IsCurrent: false }) return;
+        bool continuesWithinOwner = movementTarget == MovementRepeatTarget.Owner;
+        ControlCoordinator.DisableRevisionStamp? repeatDisableStamp = continuesWithinOwner
+            ? ownerDisableStamp : before.DisableStamp;
+        if (continuesWithinOwner && repeatDisableStamp is not { IsCurrent: true }) return;
+        if (!continuesWithinOwner && repeatDisableStamp is { IsCurrent: false }) return;
 
-        if (!sameGrid)
+        if (!continuesWithinOwner)
         {
             UiElement beforeOwner = target.ResolveFocusedInputOwner() ?? target;
             if (!ReferenceEquals(beforeOwner, owner)) return;
@@ -433,7 +434,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
 
         bool sameFocus = ReferenceEquals(currentTarget, target) && after.AttachmentVersion == before.AttachmentVersion &&
             after.FocusRevision == before.FocusRevision && after.InteractionGeneration == before.InteractionGeneration;
-        if (!sameFocus && !sameGrid) return;
+        if (!sameFocus && !continuesWithinOwner) return;
 
         UiElement afterOwner = currentTarget.ResolveFocusedInputOwner() ?? currentTarget;
         if (!ReferenceEquals(afterOwner, owner) ||
@@ -441,16 +442,18 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
 
         uint keySymbol = keymap.KeysymForKey(key);
         if (!source.IsMovementRepeatEligible(coordinator, key, keySymbol, after.FocusRevision,
-            route, owner, action, rangeAction)) return;
+            route, owner, action, rangeAction, movementTarget)) return;
         var verified = coordinator.CaptureTextRepeatTarget();
         if (!ReferenceEquals(verified.Control, currentTarget) || verified.AttachmentVersion != after.AttachmentVersion ||
             verified.FocusRevision != after.FocusRevision || verified.InteractionGeneration != after.InteractionGeneration ||
             repeatDisableStamp is { IsCurrent: false } ||
             !ReferenceEquals(verified.Control?.ResolveFocusedInputOwner() ?? verified.Control, owner)) return;
+        if (!source.IsMovementRepeatEligible(coordinator, key, keySymbol, verified.FocusRevision,
+            route, owner, action, rangeAction, movementTarget)) return;
 
         textRepeat = new(source, coordinator, currentTarget, verified.AttachmentVersion, verified.FocusRevision,
             verified.InteractionGeneration, repeatDisableStamp, key, keySymbol, false, null, null, action, false, false,
-            Environment.TickCount64 + Math.Max(0, repeatDelay), route, owner, rangeAction);
+            Environment.TickCount64 + Math.Max(0, repeatDelay), route, owner, rangeAction, movementTarget);
     }
     internal string TextForInputKey(WaylandNativeWindow source, uint key, ControlCoordinator? inputCoordinator = null)
     {
@@ -604,7 +607,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
             ReferenceEquals(keyboardTarget, repeat.Window) && repeat.Window.IsKeyboardFocused &&
             repeat.Window.IsKeyHeld(repeat.Key) && repeat.DisableStamp is not { IsCurrent: false } &&
             repeat.Window.IsMovementRepeatEligible(repeat.Coordinator, repeat.Key, repeat.KeySymbol,
-                focusRevision, repeat.Route, owner, repeat.Action, repeat.RangeAction);
+                focusRevision, repeat.Route, owner, repeat.Action, repeat.RangeAction, repeat.MovementTarget);
 
         if (!Eligible(repeat.FocusRevision)) return;
         if (!repeat.Window.RepeatMovementInput(repeat.Coordinator, owner, repeat.Route, repeat.FocusRevision,
@@ -772,7 +775,8 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
                             ? repeat.Window.IsRepeatEligible(repeat.Coordinator, repeat.Key, repeat.KeySymbol,
                                 repeat.IsText, repeat.Control, repeat.LevelThreeText, repeat.Shift, repeat.Action, repeat.Text)
                             : repeat.Window.IsMovementRepeatEligible(repeat.Coordinator, repeat.Key, repeat.KeySymbol,
-                                repeat.FocusRevision, repeat.Route, repeat.MovementOwner, repeat.Action, repeat.RangeAction);
+                                repeat.FocusRevision, repeat.Route, repeat.MovementOwner, repeat.Action, repeat.RangeAction,
+                                repeat.MovementTarget);
                         if (!string.Equals(keyText, repeat.KeyText, StringComparison.Ordinal) || !eligible)
                             textRepeat = null;
                     }
@@ -958,7 +962,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         uint Key, uint KeySymbol,
         bool IsText, string? Text, string? KeyText, EditorKey? Action, bool Shift, bool LevelThreeText, long DueAt,
         WaylandRepeatRoute Route = WaylandRepeatRoute.Text, UiElement? MovementOwner = null,
-        RangeControlKey? RangeAction = null);
+        RangeControlKey? RangeAction = null, MovementRepeatTarget MovementTarget = MovementRepeatTarget.None);
     private sealed record WaylandComposeTarget(WaylandNativeWindow Window, Control Control, long AttachmentVersion, long FocusRevision,
         long InteractionGeneration, ControlCoordinator.DisableRevisionStamp? DisableStamp, long OwnerModalInputRevision,
         long MenuOperationSerial);
@@ -2130,13 +2134,18 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 var repeatBefore = coordinator.CaptureTextRepeatTarget();
                 Control? pageFocus = coordinator.FocusedControlForOwner;
                 UiElement? pageOwner = pageFocus?.ResolveFocusedInputOwner() ?? pageFocus;
+                MovementRepeatTarget pageRepeatTarget = pageFocus is not null && pageOwner is not null
+                    ? pageOwner.GetMovementRepeatTarget(pageFocus, pageAction) : MovementRepeatTarget.None;
+                ControlCoordinator.DisableRevisionStamp? pageDisableStamp = pageRepeatTarget == MovementRepeatTarget.Owner
+                    ? ControlCoordinator.CaptureUiElementDisableRevisionStamp(pageOwner!) : null;
                 if (coordinator.KeyboardNavigationKeyPressed(pageAction, isRepeat: false, shiftDown,
                     controlDown, altDown, superDown))
                 {
                     CancelRepeatForConsumedInput(resetCompose: publicPopup);
                     if (!publicPopup && pageOwner is not null)
                         context.ArmMovementRepeat(this, coordinator, repeatBefore, key,
-                            WaylandRepeatRoute.PageNavigation, pageOwner, pageAction, null);
+                            WaylandRepeatRoute.PageNavigation, pageOwner, pageAction, null,
+                            pageRepeatTarget, pageDisableStamp);
                     return true;
                 }
             }
@@ -2153,12 +2162,17 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 var repeatBefore = coordinator.CaptureTextRepeatTarget();
                 Control? rangeFocus = coordinator.FocusedControlForOwner;
                 UiElement? rangeOwner = rangeFocus?.ResolveFocusedInputOwner() ?? rangeFocus;
+                MovementRepeatTarget rangeRepeatTarget = rangeOwner?.GetMovementRepeatTarget(rangeAction) ??
+                    MovementRepeatTarget.None;
+                ControlCoordinator.DisableRevisionStamp? rangeDisableStamp = rangeRepeatTarget == MovementRepeatTarget.Owner
+                    ? ControlCoordinator.CaptureUiElementDisableRevisionStamp(rangeOwner!) : null;
                 if (coordinator.RouteFocusedRangeKey(rangeAction, false, shiftDown, controlDown, altDown, superDown))
                 {
                     CancelRepeatForConsumedInput(resetCompose: publicPopup);
                     if (!publicPopup && rangeOwner is not null)
                         context.ArmMovementRepeat(this, coordinator, repeatBefore, key,
-                            WaylandRepeatRoute.RangeKey, rangeOwner, null, rangeAction);
+                            WaylandRepeatRoute.RangeKey, rangeOwner, null, rangeAction,
+                            rangeRepeatTarget, rangeDisableStamp);
                     return true;
                 }
                 if (!IsCurrent()) return true;
@@ -2373,6 +2387,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         bool focusedKeyHandled = false;
         ControlCoordinator? focusedRepeatCoordinator = null;
         ControlCoordinator.DisableRevisionStamp? focusedRepeatOwnerDisableStamp = null;
+        MovementRepeatTarget focusedRepeatTarget = MovementRepeatTarget.None;
         (Control? Control, long AttachmentVersion, long FocusRevision, long InteractionGeneration,
             ControlCoordinator.DisableRevisionStamp? DisableStamp) focusedRepeatBefore = default;
         UiElement? focusedRepeatOwner = null;
@@ -2391,8 +2406,10 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
                     c.KeyboardFocusRevisionForOwner);
                 focusedRepeatOwner = focused?.ResolveFocusedInputOwner() ?? focused;
-                if (focusedRepeatOwner is DataGrid grid)
-                    focusedRepeatOwnerDisableStamp = ControlCoordinator.CaptureUiElementDisableRevisionStamp(grid);
+                focusedRepeatTarget = focused is not null && focusedRepeatOwner is not null
+                    ? focusedRepeatOwner.GetMovementRepeatTarget(focused, ownerKey) : MovementRepeatTarget.None;
+                if (focusedRepeatTarget == MovementRepeatTarget.Owner)
+                    focusedRepeatOwnerDisableStamp = ControlCoordinator.CaptureUiElementDisableRevisionStamp(focusedRepeatOwner!);
                 focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat: false,
                     shiftDown || ownerKey == EditorKey.Tab && context.Keymap.IsBackTab(key),
                     controlDown, altDown, superDown, context.Keymap.HasShortcutModifier, ownerOnly: true);
@@ -2408,7 +2425,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             if (focusedRepeatCoordinator is not null && focusedRepeatOwner is not null)
                 context.ArmMovementRepeat(this, focusedRepeatCoordinator, focusedRepeatBefore, key,
                     WaylandRepeatRoute.FocusedKey, focusedRepeatOwner, focusedKey, null,
-                    focusedRepeatOwnerDisableStamp);
+                    focusedRepeatTarget, focusedRepeatOwnerDisableStamp);
             return;
         }
         if (focusedKeyOffer is not null && !DeclinedFocusOfferIsCurrent())
@@ -2562,7 +2579,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
 
     internal bool IsMovementRepeatEligible(ControlCoordinator coordinator, uint key, uint keySymbol,
         long focusRevision, WaylandRepeatRoute route, UiElement? owner, EditorKey? action,
-        RangeControlKey? rangeAction)
+        RangeControlKey? rangeAction, MovementRepeatTarget movementTarget)
     {
         if (owner is null) return false;
         if (!context.Keymap.IsRepeatable(key) || context.Keymap.KeysymForKey(key) != keySymbol ||
@@ -2583,27 +2600,25 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
 
         UiElement currentOwner = currentFocus.ResolveFocusedInputOwner() ?? currentFocus;
         if (!ReferenceEquals(currentOwner, owner) || owner.IsDisposed) return false;
-        if (owner is ScrollBar scrollBar && !scrollBar.HasScrollableRange) return false;
-
-        if (route == WaylandRepeatRoute.FocusedKey)
+        MovementRepeatTarget currentMovementTarget = route switch
         {
-            if (owner is DataGrid grid)
-                return !grid.HasPendingEdit &&
-                    (action is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down) && KeyMatches(action.Value, key);
-            if (owner is Slider)
-                return (action is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down) &&
-                    KeyMatches(action.Value, key);
-            if (owner is RangeSlider)
-                return (action is EditorKey.Left or EditorKey.Right) && KeyMatches(action.Value, key);
-            return false;
-        }
+            WaylandRepeatRoute.FocusedKey or WaylandRepeatRoute.PageNavigation when action is { } editorKey =>
+                owner.GetMovementRepeatTarget(currentFocus, editorKey),
+            WaylandRepeatRoute.RangeKey when rangeAction is { } rangeKey =>
+                owner.GetMovementRepeatTarget(rangeKey),
+            _ => MovementRepeatTarget.None
+        };
+        if (currentMovementTarget == MovementRepeatTarget.None || currentMovementTarget != movementTarget) return false;
 
-        if (route == WaylandRepeatRoute.RangeKey)
-            return (owner is Slider or RangeSlider or ScrollBar) && rangeAction is { } rangeKey &&
-                IsRepeatableRangeKey(owner, rangeKey) && RangeKeyMatches(rangeKey, key);
-
-        return route == WaylandRepeatRoute.PageNavigation && (owner is Slider or RangeSlider or ScrollBar) &&
-            (action is EditorKey.PageUp or EditorKey.PageDown) && KeyMatches(action.Value, key);
+        return route switch
+        {
+            WaylandRepeatRoute.FocusedKey when action is { } editorKey => KeyMatches(editorKey, key),
+            WaylandRepeatRoute.RangeKey when rangeAction is { } rangeKey => RangeKeyMatches(rangeKey, key),
+            WaylandRepeatRoute.PageNavigation when action is { } pageKey &&
+                pageKey is (EditorKey.PageUp or EditorKey.PageDown) =>
+                KeyMatches(pageKey, key),
+            _ => false
+        };
     }
 
     internal bool RepeatMovementInput(ControlCoordinator coordinator, UiElement owner, WaylandRepeatRoute route,
@@ -2638,14 +2653,6 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         nextFocusRevision = observedFocusRevision;
         return handled;
     }
-
-    private bool IsRepeatableRangeKey(UiElement owner, RangeControlKey key) => owner switch
-    {
-        RangeSlider => key is RangeControlKey.Left or RangeControlKey.Right,
-        Slider => key is RangeControlKey.Left or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Down,
-        ScrollBar => key is RangeControlKey.Left or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Down,
-        _ => false
-    };
 
     private bool RangeKeyMatches(RangeControlKey key, uint nativeKey) => key switch
     {

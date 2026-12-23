@@ -89,14 +89,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Type formType = CompileHostedFormFixture(componentFailure: true);
         var form = (UiForm)Activator.CreateInstance(formType, "valid", null, null, null, null, true)!;
         Exception primary = (Exception)formType.GetProperty("ComponentFactoryError")!.GetValue(form)!;
-        MethodInfo prepare = typeof(UiForm).GetMethod("PrepareContent", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        TargetInvocationException invocation = Assert.Throws<TargetInvocationException>(() => prepare.Invoke(form, null))!;
-        UiRoot root = (UiRoot)typeof(UiForm).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
-        root.Dispose();
+        InvalidDataException failure = Assert.Throws<InvalidDataException>(() =>
+            RunActualForm(form, _ => Assert.Fail("A rejected component factory must not open a window.")))!;
 
-        Assert.That(invocation.InnerException, Is.SameAs(primary));
-        Assert.That(invocation.InnerException!.Message, Is.EqualTo("Application component key was rejected by its own policy."));
+        Assert.That(failure, Is.SameAs(primary));
+        Assert.That(failure.Message, Is.EqualTo("Application component key was rejected by its own policy."));
+        Assert.That(ReadFixtureInt(form, "LoadCalls"), Is.Zero);
     }
 
     [Test]
@@ -104,13 +103,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
     {
         Type formType = CompileHostedFormFixture(missingComponentRegistration: true);
         var form = (UiForm)Activator.CreateInstance(formType, "valid", null, null, null, null, false)!;
-        MethodInfo prepare = typeof(UiForm).GetMethod("PrepareContent", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        TargetInvocationException invocation = Assert.Throws<TargetInvocationException>(() => prepare.Invoke(form, null))!;
-        UiRoot root = (UiRoot)typeof(UiForm).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
-        root.Dispose();
-
-        InvalidDataException error = (InvalidDataException)invocation.InnerException!;
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+            RunActualForm(form, _ => Assert.Fail("A missing component must fail before the window opens.")))!;
         Assert.That(error.Message, Does.Contain("Form 'FixtureForm' resource 'FormLifetime.Form.gubb'"));
         Assert.That(error.Message, Does.Contain("sample.failure"));
         Assert.That(error.Message, Does.Contain("failed-reference"));
@@ -1802,7 +1797,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
             var authorInk = new RgbColor(38, 71, 94);
             var authorSheet = new StyleSheet([
                 new StyleRule(".menu-item", new StyleDeclaration<RgbColor>(StyleProperties.Color,
-                    StyleValue<RgbColor>.From(authorInk)))
+                    StyleValue<RgbColor>.From(authorInk))),
+                new StyleRule(".menu-item.menu-submenu", new StyleDeclaration<CssArtworkImage?>(StyleProperties.ButtonArtworkImage,
+                    StyleValue<CssArtworkImage?>.From(null)))
             ]);
             window.Content.Root.SetStyleSheets([authorSheet]);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
@@ -1872,23 +1869,34 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Assert.That(effectiveBackground.Value, Is.EqualTo(selectedBackground));
         Assert.That(effectiveBackground.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
 
-        ButtonDrawing drawing = (ButtonDrawing)row.CaptureDrawing();
-        Assert.That(drawing.Foreground, Is.EqualTo(foreground));
-        Assert.That(drawing.BackgroundColor, Is.EqualTo(selectedBackground));
-        Assert.That(drawing.IsMenuSubmenu, Is.EqualTo(isSubmenu));
-        Assert.That(drawing.Caption, Is.EqualTo(isSubmenu ? "More" : "Run"));
+        ContextMenuSession.MenuItemDrawing drawing = (ContextMenuSession.MenuItemDrawing)row.CaptureDrawing();
+        Assert.That(drawing.Button.Foreground, Is.EqualTo(foreground));
+        Assert.That(drawing.Button.BackgroundColor, Is.EqualTo(selectedBackground));
+        Assert.That(drawing.IsSubmenu, Is.EqualTo(isSubmenu));
+        Assert.That(drawing.Button.Caption, Is.EqualTo(isSubmenu ? "More" : "Run"));
 
         if (isSubmenu)
         {
-            Assert.That(drawing.MenuSubmenuArtwork, Is.Not.Null);
-            Assert.That(drawing.MenuSubmenuArtwork!.Value.Foreground, Is.EqualTo(foreground));
-            Assert.That(drawing.MenuSubmenuArtwork.Value.TintWithCurrentColor, Is.True);
-            Assert.That(drawing.ButtonArtworkExtent, Is.Null,
-                "The submenu marker uses the menu row's trailing slot rather than the button's leading icon slot.");
+            if (author)
+            {
+                Assert.That(drawing.SubmenuArtwork, Is.Null,
+                    "An authored removal leaves the caption intact and selects the separate arrow fallback.");
+                var fallback = new TestDrawingRecorder();
+                drawing.Draw(fallback, 180, 22);
+                Assert.That(fallback.Texts.Select(text => text.Text), Is.EqualTo(new[] { "More", "›" }));
+            }
+            else
+            {
+                Assert.That(drawing.SubmenuArtwork, Is.Not.Null);
+                Assert.That(drawing.SubmenuArtwork!.Value.Foreground, Is.EqualTo(foreground));
+                Assert.That(drawing.SubmenuArtwork.Value.TintWithCurrentColor, Is.True);
+                Assert.That(drawing.Button.ButtonArtworkExtent, Is.Null,
+                    "The submenu marker uses the menu row's trailing slot rather than the button's leading icon slot.");
+            }
         }
         else
         {
-            Assert.That(drawing.MenuSubmenuArtwork, Is.Null);
+            Assert.That(drawing.SubmenuArtwork, Is.Null);
         }
         CapturedBoxDecoration decoration = DrawingStyleCapture.CaptureBoxDecoration(row)!;
         Assert.That(decoration.BackgroundImage, Is.EqualTo(selectedGradient));
@@ -3071,38 +3079,47 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Type sampleType = playground.GetType("Gubb.Playground.TextEditorThemesFormSample", throwOnError: true)!;
         object sample = Activator.CreateInstance(sampleType, BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, args: [false, true, directory.FullName, null], culture: null)!;
-        using IDisposable sampleLifetime = (IDisposable)sample;
 
+        UiWindow? owner = null;
+        UiWindow? pickerChild = null;
         try
         {
+            using IDisposable sampleLifetime = (IDisposable)sample;
             UiRoot root = (UiRoot)Field(sample, "Root");
+            UiInstance instance = root.Children.OfType<UiInstance>().Single();
+            TextEditor editor = instance.Find<TextEditor>("text-editor-theme-editor")!;
+            Button saveAs = instance.Find<Button>("text-editor-save-as")!;
+            Label status = instance.Find<Label>("text-editor-theme-status")!;
             MethodInfo attachWindow = sampleType.GetMethod("AttachWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var native = new TestNativeContext((window, _) =>
             {
+                owner = window;
                 Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-                TextEditor editor = (TextEditor)Field(sample, "_editor");
-                Label status = (Label)Field(sample, "_status");
                 const string savedSnapshotText = "The copy keeps this text.";
                 const string laterEditorText = "This edit remains in the editor.";
                 string destination = Path.Combine(directory.FullName, "copy.txt");
                 byte[] savedSnapshot = new UTF8Encoding(false, true).GetBytes(savedSnapshotText);
 
                 editor.Text = savedSnapshotText;
-                long savedRevision = (long)Field(sample, "_editorRevision");
-                sampleType.GetMethod("WriteTextFile", BindingFlags.Static | BindingFlags.NonPublic)!
-                    .Invoke(null, [destination, savedSnapshot, false, CancellationToken.None]);
+                Assert.That(window.TryInvoke(saveAs), Is.True);
+
+                (UiWindow child, long revision) = GetCurrentPickerChild(window);
+                pickerChild = child;
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+
                 editor.Text = laterEditorText;
+                TextBox fileName = PickerPart<TextBox>(window, child, revision, "FileName", null);
+                fileName.Text = "copy.txt";
+                Button save = PickerPart<Button>(window, child, revision, "ButtonLabel", "Save");
+                Assert.That(child.TryInvoke(save), Is.True);
 
-                var cancellation = new CancellationTokenSource();
-                sampleType.GetField("_fileOperationCancellation", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(sample, cancellation);
-                sampleType.GetMethod("CompleteFileOperation", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(sample, [window, cancellation, "Saved copy.txt.", null, savedRevision]);
+                DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
+                DrainPickerUntil(window, () => status.Text ==
+                    "Saved copy.txt. The text was edited after saving started." && saveAs.IsEnabled);
 
-                Assert.That(status.Text, Is.EqualTo("Saved copy.txt. The text was edited after saving started."));
                 Assert.That(editor.Text, Is.EqualTo(laterEditorText));
                 Assert.That(File.ReadAllBytes(destination), Is.EqualTo(savedSnapshot));
-                Close(window);
             }, independentLoopFailure: null, captureNativeFailures: false, nativeShowObserved: null,
                 clipboardNative: false, fileDropNative: false);
             using var context = new UiContext(native, new UiRendering(new TestRenderFactory()),
@@ -3112,7 +3129,12 @@ public sealed class ShippingBillingBindingAcceptanceTests
             attachWindow.Invoke(sample, [window]);
             context.Run();
         }
-        finally { directory.Delete(recursive: true); }
+        finally
+        {
+            if (pickerChild is { State: UiWindowState.Open }) pickerChild.RequestClose();
+            if (owner is { State: UiWindowState.Open }) owner.RequestClose();
+            directory.Delete(recursive: true);
+        }
     }
 
     [Test]
@@ -3808,16 +3830,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
     {
         Type formType = HostedFormFixture.Value;
         object form = Activator.CreateInstance(formType, "unused-invalid", null, null, null, null)!;
-        MethodInfo prepare = typeof(UiForm).GetMethod("PrepareContent", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        UiRoot? root = null;
-        try
+        RunActualForm((UiForm)form, window =>
         {
-            prepare.Invoke(form, null);
-            root = (UiRoot)typeof(UiForm).GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
             Assert.That(ReadFixtureInt(form, "HandlerMapCalls"), Is.EqualTo(1));
-            Assert.That(root.Children.OfType<UiInstance>().Count(), Is.EqualTo(1));
-        }
-        finally { root?.Dispose(); }
+            Assert.That(window.Content.Root.Children.OfType<UiInstance>().Count(), Is.EqualTo(1));
+        });
+        Assert.That(ReadFixtureInt(form, "HandlerMapCalls"), Is.EqualTo(1));
+        Assert.That(ReadFixtureInt(form, "LoadCalls"), Is.EqualTo(1));
     }
 
     [Test]
@@ -5755,6 +5774,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error.InnerException).Throw();
             throw;
         }
+    }
+
+    internal static void ResizeHostedTestWindow(UiWindow window, double width, double height)
+    {
+        TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+        native.Resize(width, height);
+        window.OnGeometryChanged();
     }
 
     private static void RunWorkbench(DirectoryInfo fixtureRoot, Action<UiWindow> exercise) =>

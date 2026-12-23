@@ -15,6 +15,22 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     private static readonly CancellationToken NoCancellation = CancellationToken.None;
 
     [Test]
+    public void SliderAdmissionRequiresMatchingFiniteThumbWidthAndInclusiveOffset()
+    {
+        static TestingSliderActionAdmission Admission(double? width, double? offset) =>
+            new TestingSliderActionAdmission("ok", true, 1, 1, 20, 60)
+            { ThumbWidth = width, GrabOffset = offset };
+
+        Assert.That(GubbTestSession.HasValidSliderThumbAdmission(Admission(40, 20)), Is.True);
+        Assert.That(GubbTestSession.HasValidSliderThumbAdmission(Admission(40, 40)), Is.True);
+        Assert.That(GubbTestSession.HasValidSliderThumbAdmission(Admission(12, 13)), Is.False);
+        Assert.That(GubbTestSession.HasValidSliderThumbAdmission(Admission(null, 1)), Is.False);
+        Assert.That(GubbTestSession.HasValidSliderThumbAdmission(Admission(0, 0)), Is.False);
+        Assert.That(GubbTestSession.HasValidSliderThumbAdmission(Admission(double.NaN, 0)), Is.False);
+        Assert.That(GubbTestSession.HasValidSliderThumbAdmission(Admission(40, double.PositiveInfinity)), Is.False);
+    }
+
+    [Test]
     public void AttachReceipt_keeps_first_completed_arrow_action_when_same_exception_is_reused()
     {
         var error = new InvalidOperationException("The later assertion failed.");
@@ -39,6 +55,30 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         Assert.That(attached!.Steps.Single().Phase, Is.EqualTo("arrow"));
         Assert.That(attached.Steps.Single().AttemptedInputEvents, Is.EqualTo(2));
         Assert.That(attached.Steps.Single().InsertedInputEvents, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task Terminal_escape_records_one_input_action_and_requests_close_after_delivery()
+    {
+        var session = new ScriptedSession { AcceptPresses = true };
+
+        await new GubbTestWindow(session).PressTerminalEscapeAsync(NoCancellation);
+
+        Assert.That(session.LastPressedKey, Is.EqualTo(GubbTestKey.Escape));
+        Assert.That(session.LastPressedCode, Is.EqualTo((ushort)0x1B));
+        Assert.That(session.TerminalCloseAttemptedDuringPress, Is.True);
+        Assert.That(session.TerminalCloseRequestedDuringPress, Is.False);
+        Assert.That(session.UserCloseAttempted, Is.True);
+        Assert.That(session.UserCloseRequested, Is.True);
+        Assert.That(session.Steps(), Has.Count.EqualTo(1));
+        Assert.That(session.Steps().Single(), Is.EqualTo(new GubbTestStep("press", "Escape")
+        {
+            Phase = "complete",
+            Status = "user-close-requested",
+            AttemptedInputEvents = 2,
+            InsertedInputEvents = 2
+        }));
+        session.VerifyScriptComplete();
     }
 
     [Test]
@@ -79,6 +119,80 @@ internal sealed class ManagedGubbTestSessionCoverageTests
 
         Assert.That(GubbTest.GetReceipt(resetBoundaryArrow), Is.SameAs(arrowAfterReset));
         Assert.That(resetBoundaryArrow.Message, Does.Contain("phase=missing"));
+    }
+
+    [Test]
+    public void Stale_tag_action_requires_a_delivered_click_and_normal_child_close()
+    {
+        Assembly runner = Assembly.Load("Gubb.UiPilot.Runner");
+        Type sampleActions = runner.GetType("SampleActionsCase", throwOnError: true)!;
+        MethodInfo check = sampleActions.GetMethod("IsExpectedStaleTagAction", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        GubbTestStep[] steps =
+        [
+            new GubbTestStep("click inspected target", "remove-tag-2")
+            {
+                Phase = "complete",
+                Status = "ok",
+                ElementKind = "Button",
+                AttemptedInputEvents = 2,
+                InsertedInputEvents = 2
+            },
+            new GubbTestStep("inspect live window", "tag-editor") { Phase = "complete", Status = "ok" },
+            new GubbTestStep("click inspected target", "remove-tag-2")
+            {
+                Phase = "locate click target",
+                Status = "stale"
+            }
+        ];
+        GubbTestReceipt receipt = new("failed", "script", "The old exact target was stale.",
+            "gallery.exe", "D:/gallery", 42, 0, null, steps, true, false, [], "", "");
+        bool Expected(GubbTestReceipt candidate) => check.Invoke(null, [candidate]) is true;
+
+        Assert.That(Expected(receipt), Is.True);
+        Assert.That(Expected(receipt with { CloseRequested = false }), Is.False);
+        Assert.That(Expected(receipt with { UserCloseRequested = true }), Is.False);
+        Assert.That(Expected(receipt with { ForcedTermination = true }), Is.False);
+        Assert.That(Expected(receipt with { ChildExitCode = 1 }), Is.False);
+        Assert.That(Expected(receipt with { Outcome = "passed" }), Is.False);
+        Assert.That(Expected(receipt with { Phase = "cleanup" }), Is.False);
+
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0] with { Status = "stale" }, steps[1], steps[2]]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0], steps[1], steps[2] with { Phase = "complete" }]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0], steps[1], steps[2] with { Status = "ok" }]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0] with { Locator = "different-remove" }, steps[1], steps[2]]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0] with { InsertedInputEvents = 1 }, steps[1], steps[2]]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0] with { AttemptedInputEvents = 0, InsertedInputEvents = 0 }, steps[1], steps[2]]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0], steps[1] with { Locator = "other-scope" }, steps[2]]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0], steps[1], steps[2] with { Locator = "different-remove" }]
+        }), Is.False);
+        Assert.That(Expected(receipt with
+        {
+            Steps = [steps[0], steps[1], steps[2] with { AttemptedInputEvents = 2, InsertedInputEvents = 0 }]
+        }), Is.False);
     }
 
     private static GubbTestStep[] SliderArrowSteps(int count) => Enumerable.Range(0, count)
@@ -2096,6 +2210,125 @@ internal sealed class ManagedGubbTestSessionCoverageTests
             { step.AttemptedInputEvents, step.InsertedInputEvents }), Is.All.Zero);
     }
 
+    [Test]
+    public void Layout_wait_requires_the_explicit_not_ready_flag_and_ignores_detail_text()
+    {
+        Assert.That(ScriptedSession.IsLayoutWaitReply(new TestingObservation("not-ready",
+            Detail: "different diagnostic wording") { LayoutWaitAllowed = true }), Is.True);
+        Assert.That(ScriptedSession.IsLayoutWaitReply(new TestingObservation("not-ready",
+            Detail: "Waiting for completed window layout.")), Is.False);
+        Assert.That(ScriptedSession.IsLayoutWaitReply(new TestingObservation("not-ready")
+        {
+            LayoutWaitAllowed = false
+        }), Is.False);
+        Assert.That(ScriptedSession.IsLayoutWaitReply(new TestingObservation("ok")
+        {
+            LayoutWaitAllowed = true
+        }), Is.False);
+    }
+
+    [Test]
+    public async Task TreeView_locator_waits_only_for_marked_layout_then_validates_the_ready_protocol()
+    {
+        const string treeId = "files";
+        string[] path = ["Documents", "notes.txt"];
+        TestingWindow window = Window("main", 41, "Files") with { Host = "Win32" };
+        TestingTreeViewActionGeometry geometry = new(12, 28, 180, 22, 0, 0, 400, 300, 80, 39, 7);
+        var ready = new TestingObservation("ok", window,
+            new TestingElement(treeId, "TreeView", null, true, true, false, null, false,
+                null, null, 12, 28, 180, 160))
+        {
+            TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName,
+            TreeViewAction = new TestingTreeViewActionState(5, 6, 7, path, 8, 9, geometry, true)
+        };
+        var session = new ScriptedSession(
+            new TestingObservation("not-ready", Detail: "Waiting for completed window layout.")
+            {
+                LayoutWaitAllowed = true
+            },
+            ready);
+
+        GubbTestTreeViewLeafLocator locator = await session.ReadTreeViewLeafLocatorAsync(treeId, path, NoCancellation);
+
+        Assert.That(locator.Id, Is.EqualTo(treeId));
+        Assert.That(locator.Path, Is.EqualTo(path));
+        Assert.That(locator.WindowId, Is.EqualTo(window.Id));
+        Assert.That(locator.Geometry, Is.EqualTo(geometry));
+        Assert.That(session.Requests, Has.Count.EqualTo(2));
+        Assert.That(session.Requests[0].TreeViewActionProtocol,
+            Is.EqualTo(TestingProtocol.TreeViewActionProtocolName));
+        Assert.That(session.Steps().SelectMany(step => new[]
+            { step.AttemptedInputEvents, step.InsertedInputEvents }), Is.All.Zero);
+        session.VerifyScriptComplete();
+
+        var refused = new ScriptedSession(new TestingObservation("not-ready", Detail: "A different operation is pending.")
+        {
+            TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName
+        });
+        InvalidOperationException? refusal = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await refused.ReadTreeViewLeafLocatorAsync(treeId, path, NoCancellation));
+        Assert.That(refused.Requests, Has.Count.EqualTo(1));
+        Assert.That(refused.Steps().SelectMany(step => new[]
+            { step.AttemptedInputEvents, step.InsertedInputEvents }), Is.All.Zero);
+        InvalidOperationException? retainedRefusal = Assert.Throws<InvalidOperationException>(refused.VerifyScriptComplete);
+        Assert.That(retainedRefusal, Is.SameAs(refusal));
+    }
+
+    [Test]
+    public void Initial_layout_wait_rejects_unexpected_observation_facts()
+    {
+        const long popupRootIdentity = 19;
+        var bareWait = new TestingObservation("not-ready", Detail: "the layout is still pending")
+        {
+            LayoutWaitAllowed = true,
+            AnchoredPopupRootIdentity = popupRootIdentity
+        };
+
+        Assert.That(ScriptedSession.IsInitialLayoutWaitReply(bareWait, popupRootIdentity), Is.True);
+        Assert.That(ScriptedSession.IsInitialLayoutWaitReply(bareWait with { Detail = "different wording" }, popupRootIdentity), Is.True);
+        Assert.That(ScriptedSession.IsInitialLayoutWaitReply(bareWait, popupRootIdentity + 1), Is.False);
+        Assert.That(ScriptedSession.IsInitialLayoutWaitReply(bareWait with
+        {
+            Element = new TestingElement("unexpected", "Button", null, true, true, false, null, false,
+                null, null, null, null, null, null)
+        }, popupRootIdentity), Is.False);
+        Assert.That(ScriptedSession.IsInitialLayoutWaitReply(bareWait with
+        {
+            ExactTargetProtocol = TestingProtocol.ExactTargetProtocolName
+        }, popupRootIdentity), Is.False);
+    }
+
+    [Test]
+    public void Headerless_menu_admission_checks_the_exact_selected_state()
+    {
+        var unselected = new TestingMenuSnapshot(null, 3, 5, false,
+            [new TestingMenuRow(0, 0, "Save", "action", true, false, false)])
+        {
+            EscapeAdmission = true
+        };
+        var selected = unselected with
+        {
+            Rows = [new TestingMenuRow(0, 0, "Save", "action", true, false, true)]
+        };
+
+        Assert.That(ScriptedSession.HasHeaderlessAction(unselected, unselected, "Save", requireSelected: false), Is.True);
+        Assert.That(ScriptedSession.HasHeaderlessAction(unselected, unselected, "Save", requireSelected: true), Is.False);
+        Assert.That(ScriptedSession.HasHeaderlessAction(selected, unselected, "Save", requireSelected: true), Is.True);
+        Assert.That(ScriptedSession.HasHeaderlessAction(selected, unselected, "Save", requireSelected: false), Is.False);
+        Assert.That(ScriptedSession.HasHeaderlessAction(unselected with
+        {
+            Rows = [new TestingMenuRow(0, 0, "Save", "action", false, false, false)]
+        }, unselected, "Save", requireSelected: false), Is.False);
+        Assert.That(ScriptedSession.HasHeaderlessAction(unselected with
+        {
+            Rows =
+            [
+                new TestingMenuRow(0, 0, "Save", "action", true, false, false),
+                new TestingMenuRow(1, 0, "Save", "action", true, false, false)
+            ]
+        }, unselected, "Save", requireSelected: false), Is.False);
+    }
+
     private static TestingElement Element(string id) =>
         new(id, "TabView", null, true, true, false, null, false, null, null, 0, 0, 100, 30);
 
@@ -2124,7 +2357,17 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         internal bool ResolveClickRequests { get; set; }
         internal List<string> RetiredTokens { get; } = [];
         internal (string Id, long Handle)? ExpectedWindowIdentity { get; init; }
+        internal GubbTestKey? LastPressedKey { get; private set; }
+        internal ushort? LastPressedCode { get; private set; }
+        internal bool TerminalCloseAttemptedDuringPress { get; private set; }
+        internal bool TerminalCloseRequestedDuringPress { get; private set; }
+        internal bool AcceptPresses { get; set; }
         internal nint ReadDialogHandle(string token) => base.DialogHandle(token);
+        internal static bool IsLayoutWaitReply(TestingObservation observation) => IsLayoutWait(observation);
+        internal static bool IsInitialLayoutWaitReply(TestingObservation observation, long? popupRootIdentity) =>
+            IsInitialLayoutWait(observation, popupRootIdentity);
+        internal static bool HasHeaderlessAction(TestingMenuSnapshot? current, TestingMenuSnapshot expected,
+            string label, bool requireSelected) => HasHeaderlessMenuAction(current, expected, label, requireSelected);
         internal static TestingRequest MakeElementRequest(string id, string part, string? label) =>
             ElementRequest(id, part, label);
 
@@ -2194,7 +2437,17 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         protected override Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell,
             string text, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
         protected override Task PressAsync(GubbTestKey key, ushort code, string? dialogToken,
-            ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+            ActionAttempt attempt, CancellationToken token, Action? beforeDelivery = null)
+        {
+            if (!AcceptPresses) throw Unsupported();
+            LastPressedKey = key;
+            LastPressedCode = code;
+            beforeDelivery?.Invoke();
+            TerminalCloseAttemptedDuringPress = UserCloseAttempted;
+            TerminalCloseRequestedDuringPress = UserCloseRequested;
+            RecordInsertion(attempt, 2, 2);
+            return Task.CompletedTask;
+        }
         protected override Task PressChordAsync(GubbTestChord chord, string? dialogToken,
             ActionAttempt attempt, CancellationToken token) => throw Unsupported();
         protected override Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,

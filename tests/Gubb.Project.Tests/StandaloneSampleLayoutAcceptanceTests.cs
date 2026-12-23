@@ -146,6 +146,7 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
     {
         const int width = 960;
         const int height = 600;
+        var viewport = new LogicalBounds(0, 0, width, height);
         IReadOnlyList<IReadOnlyList<string>> rows = PriceSimulation.CreateRows(64);
         using var dashboard = new DashboardView();
         dashboard.SetRows(rows);
@@ -165,13 +166,28 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         static LabelDrawing DrawingFor(CapturedControl capture) =>
             (LabelDrawing)capture.Drawing!;
 
+        static bool EmittedText(TestDrawingRecorder context, string text) =>
+            context.Texts.Any(entry => entry.Text == text);
+
         using ControlFrame initialFrame = coordinator.CaptureForPresentation();
         CapturedControl initialCapture = CapturedLabel(initialFrame, firstPrice);
         Assert.That(DrawingFor(initialCapture).Text, Is.EqualTo(initialText));
+        Assert.That(rows.Select(row => row[1]).Count(text => text == initialText), Is.EqualTo(1));
+        var initialReplay = new TestDrawingRecorder();
+        initialFrame.Draw(initialReplay, viewport);
+        Assert.That(EmittedText(initialReplay, initialText), Is.True);
 
         Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
         using (ControlFrame unchangedFrame = coordinator.CaptureForPresentation())
+        {
             Assert.That(DrawingFor(CapturedLabel(unchangedFrame, firstPrice)).Text, Is.EqualTo(initialText));
+            var unchangedReplay = new TestDrawingRecorder();
+            unchangedFrame.Draw(unchangedReplay, viewport);
+            Assert.That(EmittedText(unchangedReplay, initialText), Is.True);
+        }
+
+        string updatedText = PriceSimulation.FormatPrice(PriceSimulation.InitialCents(0, 0) + 1_234);
+        Assert.That(rows.SelectMany(row => row.Skip(1)), Does.Not.Contain(updatedText));
 
         scrollPanel.Viewport.ScrollTo(double.MaxValue);
         Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
@@ -180,18 +196,25 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         {
             CapturedControl clippedCapture = CapturedLabel(clippedFrame, firstPrice);
             Assert.That(clippedCapture.Bounds.Intersect(clippedCapture.Clip)
-                .Intersects(new LogicalBounds(0, 0, width, height)), Is.False,
+                .Intersects(viewport), Is.False,
                 "The offscreen label remains a capture record without prepared text, but its clipped drawing is not replayed.");
+            var clippedReplay = new TestDrawingRecorder();
+            clippedFrame.Draw(clippedReplay, viewport);
+            Assert.That(EmittedText(clippedReplay, initialText), Is.False);
+            Assert.That(EmittedText(clippedReplay, updatedText), Is.False);
         }
 
-        string updatedText = PriceSimulation.FormatPrice(PriceSimulation.InitialCents(0, 0) + 1_234);
         dashboard.SetPrice(0, 0, updatedText);
         Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
         using (ControlFrame stillClippedFrame = coordinator.CaptureForPresentation())
         {
             CapturedControl updatedClippedCapture = CapturedLabel(stillClippedFrame, firstPrice);
             Assert.That(updatedClippedCapture.Bounds.Intersect(updatedClippedCapture.Clip)
-                .Intersects(new LogicalBounds(0, 0, width, height)), Is.False);
+                .Intersects(viewport), Is.False);
+            var updatedClippedReplay = new TestDrawingRecorder();
+            stillClippedFrame.Draw(updatedClippedReplay, viewport);
+            Assert.That(EmittedText(updatedClippedReplay, initialText), Is.False);
+            Assert.That(EmittedText(updatedClippedReplay, updatedText), Is.False);
         }
 
         scrollPanel.Viewport.ScrollTo(0);
@@ -199,14 +222,22 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         using (ControlFrame restoredFrame = coordinator.CaptureForPresentation())
         {
             CapturedControl restoredCapture = CapturedLabel(restoredFrame, firstPrice);
+            var restoredReplay = new TestDrawingRecorder();
+            restoredFrame.Draw(restoredReplay, viewport);
             Assert.Multiple(() =>
             {
                 Assert.That(DrawingFor(restoredCapture).Text, Is.EqualTo(updatedText));
+                Assert.That(EmittedText(restoredReplay, updatedText), Is.True);
                 Assert.That(restoredCapture.Bounds, Is.EqualTo(initialCapture.Bounds));
                 Assert.That(DrawingFor(initialCapture).Text, Is.EqualTo(initialText),
                     "A retained presentation frame keeps the drawing captured before the price changed.");
             });
         }
+
+        var retainedReplay = new TestDrawingRecorder();
+        initialFrame.Draw(retainedReplay, viewport);
+        Assert.That(EmittedText(retainedReplay, initialText), Is.True);
+        Assert.That(EmittedText(retainedReplay, updatedText), Is.False);
 
         host.CloseNormally();
     }

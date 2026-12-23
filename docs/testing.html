@@ -187,26 +187,19 @@ if (score.Status != GubbTestInspectionLookupStatus.Available || score.Value is n
 <p>The supplied <code>IndicatorButton</code> contributes its <code>IsOnProperty</code> Boolean from the same override. A consumer reads it with <code>details.GetBoolean("IsOn")</code>; false is still an available value. These values describe current control state, not a saved application record. A Rating control may show a temporary hover preview; only committed <code>Score</code> is returned. The application decides when to save it.</p>
 <h2>Click a named part of a control</h2>
 <p>Use the same control-local rectangles for painting, pointer selection and inspection. An equal-cell Rating divides the complete content width by <code>Maximum</code>. Its draw path and pointer calculation call the same helper; <code>DescribeInspection</code> publishes the full selectable cell rectangles, including padding around the star artwork:</p>
-<pre><code class="language-csharp">private IEnumerable&lt;(string Key, int Score, LogicalBounds Bounds)&gt; StarCells(double width, double height)
-{
-    double cellWidth = width / Maximum;
-    for (int index = 0; index &lt; Maximum; index++)
-        yield return ($"star-{index + 1}", index + 1,
-            new LogicalBounds(index * cellWidth, 0, cellWidth, height));
-}
-
-protected override void DescribeInspection(ControlInspection inspection)
+<pre><code class="language-csharp">protected override void DescribeInspection(ControlInspection inspection)
 {
     base.DescribeInspection(inspection);
     inspection.Add(ScoreProperty);
     inspection.Add(nameof(Maximum), Maximum);
 
-    if (inspection.ContentBounds is not { } content)
+    if (inspection.ContentBounds is not { } content || content.Width &lt;= 0 || content.Height &lt;= 0)
         return;
-    foreach (var (key, _, bounds) in StarCells(content.Width, content.Height))
-        inspection.AddRegion(key, bounds);
+    for (int index = 0; index &lt; Maximum; index++)
+        inspection.AddRegion($"star-{index + 1}",
+            GetCellBounds(index, Maximum, content.Width, content.Height));
 }</code></pre>
-<p>Pass each content-local cell rectangle directly to <code>drawing.DrawImage</code>; <code>CustomControlDrawing</code> applies the content-origin translation. The pointer path compares its content-local position against the same cells. <code>ContentBounds</code> is the full control-local logical content box and is null when there is no committed content placement. The rectangles are not cut to the visible fragment or renumbered when clipped.</p>
+<p><code>BuildContentDrawing</code> and pointer selection call <code>GetCellBounds</code> directly; they do not create inspection keys or enumerate a temporary collection. Pass each content-local cell rectangle directly to <code>drawing.DrawImage</code>; <code>CustomControlDrawing</code> applies the content-origin translation. Pointer selection uses the current pointer width. <code>ContentBounds</code> is the full control-local logical content box and is null when there is no committed content placement. The rectangles are not cut to the visible fragment or renumbered when clipped.</p>
 <p>After discovery, click through the exact target returned with the detail read:</p>
 <pre><code class="language-csharp">GubbTestControlDetails rating = await window.ById("rating").ReadDetailsAsync(token);
 GubbTestControlDetailRegion star = rating.Regions.Single(region =&gt; region.Name == "star-3");

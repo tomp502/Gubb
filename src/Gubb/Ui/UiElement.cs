@@ -8,6 +8,7 @@ using System.Text;
 namespace Gubb.Ui;
 
 internal readonly record struct InputPressRootStamp(long InputRevision, long FocusRevision);
+internal enum MovementRepeatTarget { None, FocusedPart, Owner }
 internal interface IScrollBarViewportOperation
 {
     bool IsCurrent(long inputRevision, long focusRevision, long interactionGeneration);
@@ -97,6 +98,7 @@ public class UiElement : UiNode
     private int _tableRowSpan = 1;
     private readonly HashSet<string> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<object, IEffectiveStyle> _effective = new(ReferenceEqualityComparer.Instance);
+    private List<IStyleProperty>? _cssVariableProperties;
     private readonly HashSet<IStyleProperty> _automaticMargins = new(ReferenceEqualityComparer.Instance);
     private IStyleDeclaration[]? _installedFrameworkStyleDefaults;
     private bool _discoverFrameworkLayoutProperties;
@@ -336,6 +338,9 @@ public class UiElement : UiNode
     internal virtual bool AllowsDescendantScrollBarKeyboardFocus => true;
     internal virtual bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
         bool shift, bool control, bool alt, bool super) => false;
+    internal virtual MovementRepeatTarget GetMovementRepeatTarget(Control focusedPart, EditorKey key) =>
+        MovementRepeatTarget.None;
+    internal virtual MovementRepeatTarget GetMovementRepeatTarget(RangeControlKey key) => MovementRepeatTarget.None;
     internal virtual bool CanFocusOwnedButton(Button button) => true;
     internal virtual Control ResolveOwnedButtonTabTarget(Button button) => button;
     internal virtual bool IsOwnedButtonMenuBarHeaderCandidate(Button button) => true;
@@ -1799,6 +1804,72 @@ public class UiElement : UiNode
         ArgumentNullException.ThrowIfNull(input);
         return input.BaseMeasurement;
     }
+
+    /// <summary>Declares that this element consumes the CSS custom property with the same name as a typed colour property.</summary>
+    /// <param name="property">The non-inherited style property that supplies the colour default and paint effect.</param>
+    /// <remarks>Call from the constructor before attachment. A missing variable uses the property’s initial value; application CSS can set it on this element or an ancestor.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The property name is not a CSS custom-property name, the property inherits, or it does not use the paint effect.</exception>
+    /// <exception cref="InvalidOperationException">The element is attached, disposed or already declares a different property with the same name.</exception>
+    protected void UseCssVariable(StyleProperty<RgbColor> property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        RegisterCssVariable(property, StyleEffect.Paint);
+    }
+
+    /// <summary>Declares that this element consumes the CSS custom property with the same name as a typed length property.</summary>
+    /// <param name="property">The non-inherited style property that supplies the non-negative length default and layout effect.</param>
+    /// <remarks>Call from the constructor before attachment. Supported pixel, em and rem lengths are resolved for this element before the value is stored.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The property name is not a CSS custom-property name, the property inherits, or its default or effect is unsuitable.</exception>
+    /// <exception cref="InvalidOperationException">The element is attached, disposed or already declares a different property with the same name.</exception>
+    protected void UseCssVariable(StyleProperty<double> property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        RegisterCssVariable(property, StyleEffect.Layout);
+    }
+
+    private void RegisterCssVariable(IStyleProperty property, StyleEffect requiredEffect)
+    {
+        VerifyOwnerThread();
+        if (OwnerThreadId is not null || IsDetaching)
+            throw new InvalidOperationException("CSS variable inputs must be declared before the element is attached.");
+        string name = GetCssVariableName(property);
+        if (!CssAuthoredTokens.IsCustomPropertyName(name) || property.Inherited || property.Effect != requiredEffect)
+            throw new ArgumentException("A CSS variable input requires a non-inherited custom-property name and its matching paint or layout effect.", nameof(property));
+        if (property is StyleProperty<double> length && (!double.IsFinite(length.InitialValue) || length.InitialValue < 0))
+            throw new ArgumentException("A CSS variable length input requires a finite, non-negative initial value.", nameof(property));
+
+        if (_cssVariableProperties is not null)
+        {
+            foreach (IStyleProperty existing in _cssVariableProperties)
+            {
+                if (ReferenceEquals(existing, property)) return;
+                if (string.Equals(GetCssVariableName(existing), name, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"CSS variable '{name}' already has a different typed input on this element.");
+            }
+        }
+
+        (_cssVariableProperties ??= []).Add(property);
+    }
+
+    internal static string GetCssVariableName(IStyleProperty property) => property switch
+    {
+        StyleProperty<RgbColor> colour => colour.Name,
+        StyleProperty<double> length => length.Name,
+        _ => throw new ArgumentException("Only RGB colour and numeric length properties can consume CSS variables.", nameof(property))
+    };
+
+    internal bool IsCssVariableProperty(IStyleProperty property)
+    {
+        if (_cssVariableProperties is null) return false;
+        foreach (IStyleProperty declared in _cssVariableProperties)
+            if (ReferenceEquals(declared, property)) return true;
+        return false;
+    }
+
+    internal IReadOnlyList<IStyleProperty> CssVariableProperties => _cssVariableProperties is { } properties
+        ? properties : Array.Empty<IStyleProperty>();
 
     /// <summary>Records content drawing for this element.</summary>
     /// <param name="input">The captured content bounds and visual state.</param>

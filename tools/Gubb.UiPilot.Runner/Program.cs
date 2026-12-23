@@ -8,6 +8,7 @@ int separator = Array.IndexOf(args, "--");
 string[] runnerArguments = separator < 0 ? args : args[..separator];
 string[] childArguments = separator < 0 ? [] : args[(separator + 1)..];
 GubbTestReceipt? lastEmittedReceipt = null;
+string? componentLayoutScreenshotPath = null;
 
 void EmitReceipt(GubbTestReceipt receipt)
 {
@@ -80,7 +81,8 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["search-field-tag-retirement"] = SampleActionsCase.RunTagRetirementAsync,
     ["search-field-actions"] = (app, token) => SampleActionsCase.RunSearchFieldAsync(app, token,
         viewportEditor: childArguments is ["--viewport-editor"],
-        componentLayout: childArguments is ["--component-layout"] or ["--component-layout-csharp"]),
+        componentLayout: childArguments is ["--component-layout"] or ["--component-layout-csharp"],
+        componentLayoutScreenshotPath: componentLayoutScreenshotPath),
     ["calculator-navigation"] = CalculatorXpCaptionCase.RunNavigationAsync,
     ["quote-tooltip"] = ToolTipCase.RunAsync,
     ["sample-startup"] = (app, token) => SampleStartupCase.RunAsync(app,
@@ -95,6 +97,13 @@ if (!OperatingSystem.IsLinux() && caseName == "context-menu-overflow" &&
     runnerArguments is [_, "--app", _, "--output", var screenshotBasePath])
 {
     contextMenuScreenshotBasePath = screenshotBasePath;
+    runnerArguments = runnerArguments[..3];
+}
+if (caseName == "search-field-actions" &&
+    runnerArguments is [_, "--app", _, "--output", var ratingScreenshotPath] &&
+    (childArguments is ["--component-layout"] or ["--component-layout-csharp"]))
+{
+    componentLayoutScreenshotPath = ratingScreenshotPath;
     runnerArguments = runnerArguments[..3];
 }
 if (caseName == "counter-inspect" && !OperatingSystem.IsLinux())
@@ -1066,12 +1075,8 @@ catch (Exception error)
     if (GubbTest.GetReceipt(error) is { } receipt)
     {
         EmitReceipt(receipt);
-        if (caseName == "shipping-billing-replace" &&
-            ShippingBillingKeyboardCase.IsExpectedEscapeClose(error, receipt))
-            return 0;
-
-        if (caseName == "search-field-tag-retirement" &&
-            SampleActionsCase.IsExpectedStaleTagAction(error, receipt))
+        if (error is InvalidOperationException && caseName == "search-field-tag-retirement" &&
+            SampleActionsCase.IsExpectedStaleTagAction(receipt))
             return 0;
 
         if (receipt.Outcome == "passed" || !string.Equals(error.Message, receipt.Error, StringComparison.Ordinal))
@@ -1374,6 +1379,7 @@ static void WriteUsage(TextWriter output)
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, calculator-theme, calculator-xp-caption, button-semantics, button-space, button-posted-work, progress-bar-form, clipboard-form, clipboard-shortcuts, picker-fields, status-bar-band, collections-acceptance, property-grid-form, combined-gallery, popup-controls, popup-grid-tab, xp-win7-controls, gallery-themes, gallery-link, tabs-themes, tabs-close, text-editor-themes, text-editor-csharp-startup, text-editor-middle-scroll, shipping-billing-keyboard, retained-tab-command, retained-tab-drag, textarea, textarea-key, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, data-grid-wheel, slider-values, list-view-resize, colour-picker-channel, sample-startup, catalogue-startup, combo-box-popup, calendar-date, context-menu-overflow, quote-tooltip, message-box, text-editor-shared-picker, text-editor-multiple-picker, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, tool-window-caption, jobs-desk-quantity, gallery-split, search-field-actions, search-field-tag-retirement, workbench, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-id-rename, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-run-compiled, window-screenshot, rounded-renderer-pixels, text-editor-caret-clip, paint-actions, live-dashboard-actions)");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calculator-navigation, quote-actions, search-field-actions, shipping-billing-replace, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, popup-controls, popup-grid-tab, gallery-themes, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, contacts, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-wheel, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, textarea-key, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-workspace-toolbox-rating, designer-id-rename, designer-run-compiled, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup, paint-actions, live-dashboard-actions)");
     output.WriteLine("search-field-actions also accepts -- --viewport-editor, --component-layout or --component-layout-csharp; designer-run-autofocus creates a temporary compiled form with an authored second-field focus target.");
+    output.WriteLine("       search-field-actions --app <published-exe> --output <rating-after-keys.png> -- --component-layout (also accepts --component-layout-csharp); also writes -wrapped-tags.png and -resized-rating.png, plus Win32-only -centre-hover.png and -hover-cleared.png.");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner context-menu-overflow --app <published-exe> --output <root-menu.png> -- --context-menu-form --short-initial --theme xp-blue|windows7 --renderer gdi|vulkan (also writes -submenu-open.png)");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|gallery-themes|status-bar-band|clipboard-form|clipboard-shortcuts|retained-tab-command> --app <published-exe> --left-third [-- <child-arguments...>]");

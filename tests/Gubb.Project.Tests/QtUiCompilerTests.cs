@@ -260,26 +260,10 @@ public sealed class QtUiCompilerTests
     [Test]
     public void Compiled_asset_host_reports_text_placeholder_and_action_slots_for_shared_validation()
     {
-        const string source = """
-            <ui version="4.0">
-             <class>SearchForm</class>
-             <widget class="QWidget" name="searchForm">
-              <property name="gubbModelType"><string>Example.SearchModel</string></property>
-              <layout class="QGridLayout" name="grid">
-               <item row="0" column="0">
-                <widget class="QWidget" name="searchBox">
-                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
-                 <property name="gubbSource"><string>controls/SearchBox.gubb</string></property>
-                 <property name="gubbBindQueryText"><string>Query</string></property>
-                 <property name="gubbBindHint"><string>Hint</string></property>
-                 <property name="gubbBindSubmit"><string>SearchCommand</string></property>
-                </widget>
-               </item>
-              </layout>
-             </widget>
-             <connections/>
-            </ui>
-            """;
+        string source = SearchBindingForm("controls/SearchBox.gubb",
+            "<property name=\"gubbBindQueryText\"><string>Query</string></property>",
+            "<property name=\"gubbBindHint\"><string>Hint</string></property>",
+            "<property name=\"gubbBindSubmit\"><string>SearchCommand</string></property>");
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
 
         var (description, result) = QtUiCompiler.CompileForBuild(input, "forms/Search.ui", "project",
@@ -307,6 +291,92 @@ public sealed class QtUiCompilerTests
             QtUiCompiler.CompileForBuild(invalidInput, "forms/Search.ui", "project",
                 componentDeclarations: new GubbComponentDeclarations([])))!;
         Assert.That(error.Message, Does.Contain("'default' is reported only when no mode is supplied"));
+
+        string conflictingModes = source.Replace(
+            "<property name=\"gubbBindQueryText\"><string>Query</string></property>",
+            "<property name=\"gubbBindQueryText\"><string>Query</string></property>" +
+            "<property name=\"gubbBindMode\"><string>one-way</string></property>" +
+            "<property name=\"gubbBindQueryTextMode\"><string>one-way</string></property>",
+            StringComparison.Ordinal);
+        using var conflictingInput = new MemoryStream(Encoding.UTF8.GetBytes(conflictingModes));
+        XmlException conflict = Assert.Throws<XmlException>(() => QtUiCompiler.CompileForBuild(conflictingInput,
+            "forms/Search.ui", "project", componentDeclarations: new GubbComponentDeclarations([])))!;
+        Assert.That(conflict.Message, Does.Contain("gubbBindQueryTextMode cannot be combined with gubbBindMode"));
+        int modeOffset = conflictingModes.IndexOf("<property name=\"gubbBindQueryTextMode\"", StringComparison.Ordinal);
+        Assert.That(conflict.LineNumber, Is.EqualTo(conflictingModes[..modeOffset].Count(character => character == '\n') + 1));
+    }
+
+    [Test]
+    public void Compiled_asset_export_ending_in_Mode_and_its_other_binding_modes_are_resolved()
+    {
+        string source = SearchBindingForm("SearchBox.gubb",
+            "<property name=\"gubbBindQueryTextMode\"><string>one-way</string></property>",
+            "<property name=\"gubbBindChangeMode\"><string>SearchCommand</string></property>",
+            "<property name=\"gubbBindQueryText\"><string>Query</string></property>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        var (description, result) = QtUiCompiler.CompileForBuild(input, "forms/Search.ui", "project",
+            componentDeclarations: new GubbComponentDeclarations([]));
+
+        Assert.That(result.Bindings!.Declarations.Select(binding => (binding.Slot, binding.PropertyName, binding.Mode)),
+            Is.EquivalentTo(new[] { ("query-text", "Query", "one-way"), ("change-mode", "SearchCommand", "default") }));
+
+        CompiledUiDescription component = new(
+        [
+            new CompiledNodeDefinition("element", id: "root", tag: "div", content:
+                [CompiledContent.Child(1), CompiledContent.Child(2)]),
+            new CompiledNodeDefinition("textbox", id: "query", properties:
+                [new("component-property-value", CompiledValue.From("QueryText"))]),
+            new CompiledNodeDefinition("button", id: "change", properties:
+                [new("component-action-click", CompiledValue.From("ChangeMode"))])
+        ]);
+        HtmlBindingPlan plan = result.ValidateAndCreateBindingPlan(description,
+            resolveComponentResource: _ => component)!;
+
+        Assert.That(plan.Declarations.Select(binding => (binding.TargetKind, binding.PropertyName, binding.Mode)),
+            Is.EquivalentTo(new[] { ("textbox", "Query", "one-way"), ("button-command", "SearchCommand", "one-way") }));
+    }
+
+    [Test]
+    public void Compiled_asset_rejects_a_mode_suffix_that_targets_another_mode()
+    {
+        string source = SearchBindingForm("SearchBox.gubb",
+            "<property name=\"gubbBindQueryTextModeMode\"><string>bogus</string></property>",
+            "<property name=\"gubbBindQueryTextMode\"><string>two-way</string></property>",
+            "<property name=\"gubbBindQueryText\"><string>Query</string></property>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        XmlException error = Assert.Throws<XmlException>(() => QtUiCompiler.CompileForBuild(input,
+            "forms/Search.ui", "project", componentDeclarations: new GubbComponentDeclarations([])))!;
+
+        Assert.That(error.Message, Does.Contain("gubbBindQueryTextModeMode cannot modify another binding mode"));
+        int modeOffset = source.IndexOf("<property name=\"gubbBindQueryTextModeMode\"", StringComparison.Ordinal);
+        Assert.That(error.LineNumber, Is.EqualTo(source[..modeOffset].Count(character => character == '\n') + 1));
+    }
+
+    [Test]
+    public void Compiled_asset_unknown_suffix_export_remains_in_shared_export_validation()
+    {
+        string source = SearchBindingForm("SearchBox.gubb",
+            "<property name=\"gubbBindRenameMode\"><string>RenameCommand</string></property>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        var (description, result) = QtUiCompiler.CompileForBuild(input, "forms/Search.ui", "project",
+            componentDeclarations: new GubbComponentDeclarations([]));
+        CompiledUiDescription component = new(
+        [
+            new CompiledNodeDefinition("element", id: "root", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("button", id: "change", properties:
+                [new("component-action-click", CompiledValue.From("ChangeMode"))])
+        ]);
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            result.ValidateAndCreateBindingPlan(description, resolveComponentResource: _ => component))!;
+
+        Assert.That(error.Message, Does.Contain("Compiled component does not declare export 'rename-mode'"));
+        Assert.That(error.File, Is.EqualTo("forms/Search.ui"));
+        int bindingLine = source[..source.IndexOf("<property name=\"gubbBindRenameMode\"", StringComparison.Ordinal)]
+            .Count(character => character == '\n') + 1;
+        Assert.That(error.Line, Is.EqualTo(bindingLine));
     }
 
     [Test]
@@ -844,6 +914,30 @@ public sealed class QtUiCompilerTests
             Is.EquivalentTo(new[] { ("is-on", "Selected", "one-way"), ("value", "Count", "one-way"), ("enabled", "CanEnable", "one-way") }));
     }
 
+    [Test]
+    public void Declared_component_properties_reject_both_binding_mode_attributes()
+    {
+        var declarations = new GubbComponentDeclarations(
+        [
+            new GubbComponentDeclaration("example.indicator", "Example.Controls", "Example.Controls.IndicatorButton",
+                [new ComponentMarkupName("qt", "QIndicatorButton")],
+                [new GubbBindableProperty("IsOn", null)])
+        ]);
+        string source = Form.Replace("<widget class=\"QPushButton\" name=\"left\">",
+                "<widget class=\"QIndicatorButton\" name=\"left\"><property name=\"gubbBindMode\"><string>one-way</string></property>")
+            .Replace("<property name=\"text\"><string>Left</string></property>",
+                "<property name=\"gubbBindIsOn\"><string>Selected</string></property><property name=\"gubbBindIsOnMode\"><string>one-way</string></property>")
+            .Replace("<tabstop>right</tabstop><tabstop>left</tabstop>", "<tabstop>right</tabstop>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        XmlException error = Assert.Throws<XmlException>(() => QtUiCompiler.CompileForBuild(input, "Actions.ui",
+            projectRoot: null, includeSourceMap: false, componentDeclarations: declarations))!;
+
+        Assert.That(error.Message, Does.Contain("gubbBindIsOnMode cannot be combined with gubbBindMode"));
+        int modeOffset = source.IndexOf("<property name=\"gubbBindIsOnMode\"", StringComparison.Ordinal);
+        Assert.That(error.LineNumber, Is.EqualTo(source[..modeOffset].Count(character => character == '\n') + 1));
+    }
+
     [TestCase("", new string[0])]
     [TestCase(" primary   primary active ", new[] { "primary", "active" })]
     public void Optional_class_tokens_match_the_other_form_compilers(string classes, string[] expected)
@@ -938,4 +1032,23 @@ public sealed class QtUiCompilerTests
         Assert.That(error.LineNumber, Is.GreaterThan(1));
         Assert.That(error.LinePosition, Is.Positive);
     }
+
+    private static string SearchBindingForm(string resource, params string[] bindingProperties) => $$"""
+        <ui version="4.0">
+         <class>SearchForm</class>
+         <widget class="QWidget" name="searchForm">
+          <property name="gubbModelType"><string>Example.SearchModel</string></property>
+          <layout class="QGridLayout" name="grid">
+           <item row="0" column="0">
+            <widget class="QWidget" name="searchBox">
+             <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+             <property name="gubbSource"><string>{{resource}}</string></property>
+        {{string.Join(Environment.NewLine, bindingProperties.Select(property => "             " + property))}}
+            </widget>
+           </item>
+          </layout>
+         </widget>
+         <connections/>
+        </ui>
+        """;
 }

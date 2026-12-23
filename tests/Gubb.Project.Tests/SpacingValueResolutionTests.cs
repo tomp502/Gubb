@@ -18,7 +18,7 @@ internal sealed class SpacingValueResolutionTests
         const string source = """
             <style>
               :root { font-size: 20px; }
-              #parent { font-size: 10px; margin: -2em 1rem; padding: 1em; gap: 2rem; }
+              #parent { font-size: 10px; margin: -2em 1rem; padding: 1em; padding-left: calc(1em - 2px - 1em + 6px); gap: 2rem; }
               #variable { --space: 1.5em; padding-left: var(--space); }
               #automatic { margin-left: auto; margin-right: 0; }
             </style>
@@ -47,6 +47,8 @@ internal sealed class SpacingValueResolutionTests
         Assert.That(right.Value, Is.EqualTo(20));
         Assert.That(parent.TryGetEffectiveStyle(LayoutProperties.PaddingTop, out EffectiveStyle<double> padding), Is.True);
         Assert.That(padding.Value, Is.EqualTo(10));
+        Assert.That(parent.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> foldedPadding), Is.True);
+        Assert.That(foldedPadding.Value, Is.EqualTo(4));
         Assert.That(parent.TryGetEffectiveStyle(LayoutProperties.Gap, out EffectiveStyle<double> gap), Is.True);
         Assert.That(gap.Value, Is.EqualTo(40));
         Assert.That(variable.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> variablePadding), Is.True);
@@ -59,41 +61,62 @@ internal sealed class SpacingValueResolutionTests
     public void Font_changes_and_parent_auto_to_zero_are_reflected_by_the_next_style_pass()
     {
         const string source = """
-            <div id="parent"><div id="child"></div></div>
+            <div id="form"><div id="parent"><div id="child"></div></div></div>
             """;
         CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "spacing-invalidation.html");
         using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
         using var root = new UiRoot();
         root.AddChild(prepared.Instance);
-        root.SetStyleSheets([MakeSheet(10, automatic: true)]);
+        root.LocalStyle.Set(StyleProperties.FontSize, 20);
+        StyleSheet sheet = MakeSheet();
+        root.SetStyleSheets([sheet]);
         var resolver = new StyleResolver();
         resolver.Update(root);
 
         UiElement parent = prepared.Instance.Find<UiElement>("parent")!;
         UiElement child = prepared.Instance.Find<UiElement>("child")!;
+        Assert.That(parent.IsMarginAuto(LayoutProperties.MarginLeft), Is.True);
         Assert.That(child.IsMarginAuto(LayoutProperties.MarginLeft), Is.True);
         Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> firstPadding), Is.True);
-        Assert.That(firstPadding.Value, Is.EqualTo(10));
+        Assert.That(firstPadding.Value, Is.EqualTo(12));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> firstRootPadding), Is.True);
+        Assert.That(firstRootPadding.Value, Is.EqualTo(22));
 
-        root.SetStyleSheets([MakeSheet(20, automatic: true)]);
+        parent.LocalStyle.Set(StyleProperties.FontSize, 20);
         resolver.Update(root);
         Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> resizedPadding), Is.True);
-        Assert.That(resizedPadding.Value, Is.EqualTo(20));
+        Assert.That(resizedPadding.Value, Is.EqualTo(22));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> unchangedRootPadding), Is.True);
+        Assert.That(unchangedRootPadding.Value, Is.EqualTo(22));
         Assert.That(child.IsMarginAuto(LayoutProperties.MarginLeft), Is.True);
 
-        root.SetStyleSheets([MakeSheet(20, automatic: false)]);
+        root.LocalStyle.Set(StyleProperties.FontSize, 30);
+        resolver.Update(root);
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> parentFontPadding), Is.True);
+        Assert.That(parentFontPadding.Value, Is.EqualTo(22));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> rootFontPadding), Is.True);
+        Assert.That(rootFontPadding.Value, Is.EqualTo(32));
+        parent.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Pixels(0));
         resolver.Update(root);
         Assert.That(parent.IsMarginAuto(LayoutProperties.MarginLeft), Is.False);
         Assert.That(child.IsMarginAuto(LayoutProperties.MarginLeft), Is.False);
 
-        static StyleSheet MakeSheet(double fontSize, bool automatic) => new([
+        Assert.That(resolver.Update(root), Is.False, "An equal spacing and font update does not invalidate layout.");
+        var freshResolver = new StyleResolver();
+        freshResolver.Update(root);
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> freshlyResolved), Is.True);
+        Assert.That(freshlyResolved.Value, Is.EqualTo(parentFontPadding.Value));
+        Assert.That(child.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> freshlyResolvedRoot), Is.True);
+        Assert.That(freshlyResolvedRoot.Value, Is.EqualTo(rootFontPadding.Value));
+
+        static StyleSheet MakeSheet() => new([
             new StyleRule("#parent",
-                new SpacingDeclaration(LayoutProperties.MarginLeft,
-                    automatic ? LayoutLength.Auto : LayoutLength.Pixels(0)),
-                new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(fontSize))),
+                new SpacingDeclaration(LayoutProperties.MarginLeft, LayoutLength.Auto),
+                new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(10))),
             new StyleRule("#child",
                 new StyleDeclaration<double>(LayoutProperties.MarginLeft, StyleValue<double>.Inherit),
-                new SpacingDeclaration(LayoutProperties.PaddingLeft, LayoutLength.Em(1)))
+                new SpacingDeclaration(LayoutProperties.PaddingLeft, LayoutLength.Calc(pixels: 2, em: 1)),
+                new SpacingDeclaration(LayoutProperties.PaddingRight, LayoutLength.Calc(pixels: 2, rem: 1)))
         ]);
     }
 

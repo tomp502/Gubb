@@ -73,20 +73,23 @@ if (Test-Path -LiteralPath $runDirectory) {
     throw "Artifact directory already exists: $runDirectory"
 }
 
+$selectedWindowsAppPaths = @{}
 if ($Platform -eq 'Windows') {
     if ([string]::IsNullOrWhiteSpace($UiPilotRunnerPath) -or
         -not (Test-Path -LiteralPath $UiPilotRunnerPath -PathType Leaf)) {
         throw "Windows runs require an existing UiPilot runner executable: $UiPilotRunnerPath"
     }
-    foreach ($row in $selectedRows) {
-        $appPath = switch ($row.App) {
-            'gallery' { $PlaygroundPath }
-            'jobs' { $JobsDeskPath }
-            'paint' { $PaintPath }
-        }
+    $windowsAppPathByName = @{
+        gallery = $PlaygroundPath
+        jobs = $JobsDeskPath
+        paint = $PaintPath
+    }
+    foreach ($appName in @($selectedRows | Select-Object -ExpandProperty App -Unique)) {
+        $appPath = $windowsAppPathByName[$appName]
         if ([string]::IsNullOrWhiteSpace($appPath) -or -not (Test-Path -LiteralPath $appPath -PathType Leaf)) {
-            throw "Windows case '$($row.Name)' requires an existing $($row.App) apphost: $appPath"
+            throw "Windows cases require an existing $appName apphost: $appPath"
         }
+        $selectedWindowsAppPaths[$appName] = (Resolve-Path -LiteralPath $appPath).Path
     }
 } else {
     if ([string]::IsNullOrWhiteSpace($VmRunnerPath) -or -not (Test-Path -LiteralPath $VmRunnerPath -PathType Leaf)) {
@@ -135,12 +138,7 @@ foreach ($row in $selectedRows) {
 
     try {
         if ($Platform -eq 'Windows') {
-            $appPath = switch ($row.App) {
-                'gallery' { $PlaygroundPath }
-                'jobs' { $JobsDeskPath }
-                'paint' { $PaintPath }
-            }
-            $targetAppPath = (Resolve-Path -LiteralPath $appPath).Path
+            $targetAppPath = $selectedWindowsAppPaths[$row.App]
             $invocationArguments = @($row.Name, '--app', $targetAppPath)
             if ($childArguments.Count -gt 0) { $invocationArguments += '--'; $invocationArguments += $childArguments }
             $executablePath = (Resolve-Path -LiteralPath $UiPilotRunnerPath).Path

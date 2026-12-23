@@ -6,6 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Gubb.Html/ComponentBindingSpelling.cs" Link="ComponentBindingSpelling.cs" />
     <ProjectReference Include="../../src/Gubb.Html/Gubb.Html.csproj" Condition="'$(GubbCompilerSdkVersion)' == ''" />
     <PackageReference Include="Gubb.FormCompiler.Sdk" VersionOverride="$(GubbCompilerSdkVersion)"
                       Condition="'$(GubbCompilerSdkVersion)' != '' and '$(ManagePackageVersionsCentrally)' == 'true'" />

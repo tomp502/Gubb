@@ -37,7 +37,7 @@ internal sealed class PopupControlsSample
     internal PopupControlsSample()
     {
         Size(_open, 200, 36);
-        Block(_result, 700, 42);
+        Size(_result, 700, 42);
         Size(_readback, 700, 36);
         Root.AddChild(_open);
         Root.AddChild(_result);
@@ -96,7 +96,7 @@ internal sealed class PopupControlsSample
         return content;
     }
 
-    private Controls BuildControls(UiElement parent, Action<Controls> apply)
+    private void BuildControls(UiElement parent, Action<Controls> apply)
     {
         var field = new TextBox { Id = "popup-controls-text-box", Text = "0123456789abcdefghijklmnopqrst" };
         Size(field, 320, 36);
@@ -150,7 +150,6 @@ internal sealed class PopupControlsSample
         parent.AddChild(editor);
         parent.AddChild(scroll);
         parent.AddChild(applyButton);
-        return controls;
     }
 
     private void ApplyOrdinary(Controls controls) => Publish(Capture(controls));
@@ -192,6 +191,4 @@ internal sealed class PopupControlsSample
         element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
         element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
     }
-
-    private static void Block(UiElement element, double width, double height) => Size(element, width, height);
 }

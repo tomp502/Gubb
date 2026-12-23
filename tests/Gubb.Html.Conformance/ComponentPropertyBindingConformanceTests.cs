@@ -114,6 +114,20 @@ public sealed class ComponentPropertyBindingConformanceTests
         Assert.That(error.Message, Does.Contain("Template.html(1,"));
     }
 
+    [Test]
+    public void Compiled_template_fields_reject_general_and_text_modes_together()
+    {
+        const string source = "<div data-gubb-template=\"true\"><label id=\"name\" data-gubb-bind-text=\"Name\" data-gubb-bind-mode=\"one-way\" data-gubb-bind-text-mode=\"one-way\"></label></div>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.CompileWithBindings(source, "Template.html", includeSourceMap: true, bindings: null))!;
+
+        Assert.That(error.Message, Does.Contain("data-gubb-bind-text-mode cannot be combined with data-gubb-bind-mode"));
+        const string modeName = "data-gubb-bind-text-mode";
+        int modeValueOffset = source.IndexOf(modeName, StringComparison.Ordinal) + modeName.Length + 2;
+        Assert.That(error.Column, Is.EqualTo(modeValueOffset + 1));
+    }
+
     [TestCase("Enabled")]
     [TestCase("IsEnabled")]
     public void Compiled_template_inputs_reject_enabled_exports_at_the_shared_boundary(string exportName)
@@ -133,18 +147,85 @@ public sealed class ComponentPropertyBindingConformanceTests
     [Test]
     public void External_form_can_bind_enabled_and_a_separate_exported_action()
     {
-        CompiledUiDescription host = CreateComponentResourceHost();
+        CompiledUiDescription singleHost = CreateComponentResourceHost();
         var source = new FormSourceLocation("External.form.json", 1, 1);
-        var result = new FormBuildResult([], new FormBindings("Sample.Model", source,
+        var existingBindings = new FormBuildResult([], new FormBindings("Sample.Model", source,
             [new("control", "enabled", "CanRun", "one-way", source),
              new("control", "save", "SaveCommand", "one-way", source)]));
 
-        HtmlBindingPlan plan = result.ValidateAndCreateBindingPlan(host,
+        HtmlBindingPlan existingPlan = existingBindings.ValidateAndCreateBindingPlan(singleHost,
             resolveComponentResource: _ => CreateActionComponent("Save"))!;
 
-        Assert.That(plan.Declarations.Select(declaration => declaration.TargetKind),
+        Assert.That(existingPlan.Declarations.Select(declaration => declaration.TargetKind),
             Is.EqualTo(new[] { "enabled", "button-command" }));
+
+        CompiledUiDescription host = CreateSiblingActionComponentResourceHost();
+        CompiledUiDescription component = CreateActionComponent("Save");
+        var firstPlacementSource = new FormSourceLocation("FirstPlacement.form.json", 2, 3);
+        var secondPlacementSource = new FormSourceLocation("SecondPlacement.form.json", 4, 5);
+        CompiledUiDescription? Resolve(string resourceName) => resourceName == "Example.Action.gubb" ? component : null;
+
+        InvalidDataException missingWithoutBindingData = Assert.Throws<InvalidDataException>(() =>
+            new FormBuildResult([]).ValidateAndCreateBindingPlan(host, resolveComponentResource: Resolve))!;
+        Assert.That(missingWithoutBindingData.Message, Does.Contain("target 'control'"));
+
+        var noDeclarations = new FormBuildResult([], new FormBindings("Sample.Model", source, []));
+        HtmlCompilationException missingWithoutDeclarations = Assert.Throws<HtmlCompilationException>(() =>
+            noDeclarations.ValidateAndCreateBindingPlan(host, resolveComponentResource: Resolve))!;
+        Assert.That(missingWithoutDeclarations.Message, Does.Contain("External.form.json(1,1)"));
+        Assert.That(missingWithoutDeclarations.Message, Does.Contain("target 'control'"));
+
+        FormBindingPlacement secondAction = ActionPlacement("secondScope", secondPlacementSource);
+        var oneWiredSibling = new FormBuildResult([], new FormBindings("Sample.Model", source,
+            [new("status", "text", "Status", "one-way", source)])
+        {
+            Placements = [ActionPlacement("firstScope", firstPlacementSource, bindAction: false), secondAction]
+        });
+        HtmlCompilationException missingBesideWiredSibling = Assert.Throws<HtmlCompilationException>(() =>
+            oneWiredSibling.ValidateAndCreateBindingPlan(host, resolveComponentResource: Resolve))!;
+        Assert.That(missingBesideWiredSibling.Message, Does.Contain("FirstPlacement.form.json(2,3)"));
+        Assert.That(missingBesideWiredSibling.Message, Does.Contain("target 'control'"));
+
+        var firstWiredSibling = new FormBuildResult([], new FormBindings("Sample.Model", source,
+            [new("status", "text", "Status", "one-way", source)])
+        {
+            Placements = [ActionPlacement("firstScope", firstPlacementSource),
+                ActionPlacement("secondScope", secondPlacementSource, bindAction: false)]
+        });
+        HtmlCompilationException missingAtSecondSibling = Assert.Throws<HtmlCompilationException>(() =>
+            firstWiredSibling.ValidateAndCreateBindingPlan(host, resolveComponentResource: Resolve))!;
+        Assert.That(missingAtSecondSibling.Message, Does.Contain("SecondPlacement.form.json(4,5)"));
+        Assert.That(missingAtSecondSibling.Message, Does.Contain("target 'control'"));
+
+        var bothActionsWired = new FormBuildResult([], new FormBindings("Sample.Model", source,
+            [new("status", "text", "Status", "one-way", source)])
+        {
+            Placements = [ActionPlacement("firstScope", firstPlacementSource), secondAction]
+        });
+        HtmlBindingPlan plan = bothActionsWired.ValidateAndCreateBindingPlan(host, resolveComponentResource: Resolve)!;
+
+        Assert.That(plan.Declarations.Select(declaration => declaration.TargetId), Is.EqualTo(new[] { "status" }));
+        Assert.That(plan.Partials.SelectMany(partial => partial.Declarations)
+            .Select(declaration => (declaration.TargetId, declaration.TargetKind)),
+            Is.EqualTo(new[] { ("control", "button-command"), ("control", "button-command") }));
     }
+
+    private static FormBindingPlacement ActionPlacement(string instanceId, FormSourceLocation source, bool bindAction = true) =>
+        new(instanceId, instanceId + "Model", source, "Sample.Model", source,
+            bindAction ? [new("control", "save", "SaveCommand", "one-way", source)] : []);
+
+    private static CompiledUiDescription CreateSiblingActionComponentResourceHost() => new(
+    [
+        new CompiledNodeDefinition("element", id: "form", tag: "div", content:
+            [CompiledContent.Child(1), CompiledContent.Child(2), CompiledContent.Child(4)]),
+        new CompiledNodeDefinition("label", id: "status", tag: "label", content: [CompiledContent.TextRun("Ready")]),
+        new CompiledNodeDefinition("element", id: "firstScope", tag: "div", content: [CompiledContent.Child(3)], isInstanceBoundary: true),
+        new CompiledNodeDefinition("element", id: "control", properties:
+            [new("component-resource", CompiledValue.From("Example.Action.gubb"))]),
+        new CompiledNodeDefinition("element", id: "secondScope", tag: "div", content: [CompiledContent.Child(5)], isInstanceBoundary: true),
+        new CompiledNodeDefinition("element", id: "control", properties:
+            [new("component-resource", CompiledValue.From("Example.Action.gubb"))])
+    ]);
 
     private static CompiledUiDescription CreateActionComponent(string actionName) => new(
     [
@@ -175,6 +256,27 @@ public sealed class ComponentPropertyBindingConformanceTests
         Assert.That(result.Description.Nodes.Single(node => node.Id == "control").Properties
             .Single(property => property.Key == "component-key").Value.Value, Is.EqualTo("sample.library-control"));
         Assert.That(plan!.GenerateCSharp("Example.XamlComponentBindings"), Does.Contain($"global::{ComponentType}.ValueProperty"));
+    }
+
+    [Test]
+    public void Xaml_rejects_general_and_property_modes_together_at_the_property_mode()
+    {
+        using var project = new TemporaryProject();
+        const string source = "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Sample.Model'><TextBox x:Name='name' BindValue='Name' BindMode='one-way' BindValueMode='one-way'/></View>";
+        string path = project.Write("Form.xaml", source);
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            XamlUiCompiler.CompileRelativeXamlFile(path, "Form.xaml", includeSourceMap: true,
+                projectRoot: project.Root))!;
+
+        Assert.That(error.Message, Does.Contain("BindValueMode cannot be combined with BindMode"));
+        Assert.That(error.Column, Is.EqualTo(source.IndexOf("BindValueMode", StringComparison.Ordinal) + 1));
+
+        string orphanPath = project.Write("Orphan.xaml", "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'><TextBox x:Name='name' BindMode='one-way'/></View>");
+        HtmlCompilationException orphan = Assert.Throws<HtmlCompilationException>(() =>
+            XamlUiCompiler.CompileRelativeXamlFile(orphanPath, "Orphan.xaml", includeSourceMap: true,
+                projectRoot: project.Root))!;
+        Assert.That(orphan.Message, Does.Contain("BindMode requires a binding declaration"));
     }
 
     [Test]

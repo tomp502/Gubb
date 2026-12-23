@@ -328,6 +328,7 @@ public sealed partial class UiWindow
         {
             TestingObservation notReady = new TestingObservation("not-ready", Detail: "Waiting for completed window layout.")
             {
+                LayoutWaitAllowed = true,
                 MenuProtocol = SupportedMenuProtocol(request.MenuProtocol),
                 ControlStateProtocol = request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName
                     ? TestingProtocol.ControlStateProtocolName : null,

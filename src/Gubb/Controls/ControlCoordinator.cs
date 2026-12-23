@@ -1985,23 +1985,20 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool TryGetSliderTestingContentBounds(Control control, long attachmentVersion, out LogicalBounds contentBounds,
-        out LogicalBounds clipBounds, out double thumbSize)
+        out LogicalBounds clipBounds)
     {
         VerifyOwnerThread(); ThrowIfDisposed();
         if (!(control is Slider || control is RangeSlider) || !IsCurrent(control, attachmentVersion) ||
             !TryGetDisplayPlacement(control, out _, out clipBounds, completedLayoutOnly: true))
         {
             contentBounds = clipBounds = default;
-            thumbSize = 0;
             return false;
         }
 
         contentBounds = GetContentBounds(control);
-        thumbSize = control.TryGetEffectiveStyle(StyleProperties.SliderThumbSize, out EffectiveStyle<double> size)
-            ? size.Value : FrameworkStyleDefaults.SliderThumbSizeValue;
         return double.IsFinite(contentBounds.X) && double.IsFinite(contentBounds.Y) &&
             double.IsFinite(contentBounds.Width) && double.IsFinite(contentBounds.Height) &&
-            contentBounds.Width >= 0 && contentBounds.Height >= 0 && double.IsFinite(thumbSize) && thumbSize > 0;
+            contentBounds.Width >= 0 && contentBounds.Height >= 0;
     }
 
     internal bool TryGetCurrentSliderCapture(Control control, long attachmentVersion,
@@ -7784,12 +7781,11 @@ internal sealed class ControlCoordinator : IDisposable
                 UiElement? previousOwner = _activeLayoutPreparationOwner;
                 _activeLayoutPreparationOwner = grid;
                 bool layoutChanged;
-                bool rowsChanged;
                 bool expectedChangesOnly;
                 try
                 {
                     layoutChanged = grid.PrepareAllocatedLayout(height, _focusedControl,
-                        _focusedAttachmentVersion, allowStyleReuse, out expectedChangesOnly, out rowsChanged);
+                        _focusedAttachmentVersion, allowStyleReuse, out expectedChangesOnly);
                 }
                 finally
                 {
@@ -7805,7 +7801,7 @@ internal sealed class ControlCoordinator : IDisposable
                 {
                     if (_modelRevision != revisionBefore || _blockChangeVersion != changeVersionBefore)
                         throw new LayoutPreparationDeferredException();
-                    return rowsChanged;
+                    return false;
                 }
 
                 changedLayoutOwners.Add(grid);

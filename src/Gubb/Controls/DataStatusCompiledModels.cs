@@ -87,7 +87,7 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
             CompiledModelJson.RequireKeys(column, "header", "width");
             string header = CompiledModelJson.ReadString(column, "header");
             double width = CompiledModelJson.ReadFiniteNumber(column.GetProperty("width"));
-            try { TextBox.Validate(header); }
+            try { TextBox.ValidateSingleLineText(header); }
             catch (ArgumentException error) { throw new InvalidDataException("Invalid DataGrid header.", error); }
             if (width <= 0 || !double.IsFinite(totalWidth + width))
                 throw CompiledModelJson.InvalidModel();
@@ -110,7 +110,7 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
                 if (cell.ValueKind != JsonValueKind.String)
                     throw CompiledModelJson.InvalidModel();
                 string text = cell.GetString()!;
-                try { TextBox.Validate(text); }
+                try { TextBox.ValidateSingleLineText(text); }
                 catch (ArgumentException error) { throw new InvalidDataException("Invalid DataGrid cell.", error); }
                 cells[columnIndex++] = text;
             }

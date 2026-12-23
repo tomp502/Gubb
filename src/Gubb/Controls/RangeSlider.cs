@@ -52,7 +52,7 @@ public class RangeSlider : Control
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override UiElement? ResolveInputFocusTarget() => this;
 
-    private double EffectiveThumbSize => TryGetEffectiveStyle(StyleProperties.SliderThumbSize, out EffectiveStyle<double> value)
+    internal double EffectiveThumbSize => TryGetEffectiveStyle(StyleProperties.SliderThumbSize, out EffectiveStyle<double> value)
         ? value.Value : FrameworkStyleDefaults.SliderThumbSizeValue;
     private double EffectiveTrackThickness => TryGetEffectiveStyle(StyleProperties.SliderTrackThickness, out EffectiveStyle<double> value)
         ? value.Value : FrameworkStyleDefaults.SliderTrackThicknessValue;
@@ -198,11 +198,12 @@ public class RangeSlider : Control
         if (_pointerGesture is not null || IsDisposed || !IsAttached || !double.IsFinite(x) || !double.IsFinite(y)) return false;
         _pendingRelease = null;
         double thumb = EffectiveThumbSize;
-        double lowerX = bounds.X + SliderTrackGeometry.ThumbCentre(_lowerValue, _minimum, _maximum, bounds.Width, thumb);
-        double upperX = bounds.X + SliderTrackGeometry.ThumbCentre(_upperValue, _minimum, _maximum, bounds.Width, thumb);
-        double top = bounds.Y + Math.Max(0, (bounds.Height - thumb) / 2);
-        bool lowerHit = InsideThumb(x, y, lowerX, top, thumb, bounds.Height);
-        bool upperHit = InsideThumb(x, y, upperX, top, thumb, bounds.Height);
+        LogicalBounds lowerBounds = GetPointerThumbBounds(bounds, lower: true, thumb);
+        LogicalBounds upperBounds = GetPointerThumbBounds(bounds, lower: false, thumb);
+        double lowerX = lowerBounds.X + lowerBounds.Width / 2;
+        double upperX = upperBounds.X + upperBounds.Width / 2;
+        bool lowerHit = SliderTrackGeometry.ContainsPoint(lowerBounds, x, y);
+        bool upperHit = SliderTrackGeometry.ContainsPoint(upperBounds, x, y);
         End end = ChooseEnd(x, lowerX, upperX, lowerHit, upperHit);
         double centre = end == End.Lower ? lowerX : upperX;
         double grab = lowerHit || upperHit ? x - (centre - thumb / 2) : thumb / 2;
@@ -216,8 +217,9 @@ public class RangeSlider : Control
         return ApplyPointerValue(gesture, value, continuationCurrent, out _);
     }
 
-    private static bool InsideThumb(double x, double y, double centre, double top, double size, double height) =>
-        x >= centre - size / 2 && x <= centre + size / 2 && y >= top && y <= top + Math.Min(size, height);
+    internal LogicalBounds GetPointerThumbBounds(LogicalBounds bounds, bool lower, double thumbSize) =>
+        SliderTrackGeometry.ThumbBounds(bounds, lower ? _lowerValue : _upperValue,
+            _minimum, _maximum, thumbSize);
 
     private End ChooseEnd(double x, double lower, double upper, bool lowerHit, bool upperHit)
     {
@@ -377,6 +379,10 @@ public class RangeSlider : Control
         SetActiveValue(_activeEnd, next);
         return true;
     }
+
+    internal override MovementRepeatTarget GetMovementRepeatTarget(Control focusedPart, EditorKey key) =>
+        key is EditorKey.Left or EditorKey.Right or EditorKey.PageUp or EditorKey.PageDown
+            ? MovementRepeatTarget.FocusedPart : MovementRepeatTarget.None;
     private bool IsCurrent(PointerGesture gesture) => ReferenceEquals(_pointerGesture, gesture) && !IsDisposed && IsAttached &&
         AttachmentVersion == gesture.Attachment && _inputRevision == gesture.Revision && EffectiveThumbSize == gesture.ThumbSize;
 

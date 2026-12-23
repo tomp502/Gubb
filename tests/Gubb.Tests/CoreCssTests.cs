@@ -29,10 +29,45 @@ public sealed class CoreCssValueParserTests
         Assert.That(sum.Kind, Is.EqualTo(CssSelectedValueParser.CssMathKind.Calculated));
         Assert.That(sum.Length!.Value.ResolveCalculated(null, 16, 16), Is.EqualTo(17));
 
+        var minimum = CssSelectedValueParser.ParseMathExpression("min(4px, 9em)");
+        Assert.That(minimum.Kind, Is.EqualTo(CssSelectedValueParser.CssMathKind.Calculated));
+        Assert.That(minimum.Length!.Value.ResolveCalculated(null, 16, 16), Is.EqualTo(4));
+
+        var maximum = CssSelectedValueParser.ParseMathExpression("max(4px, 9em)");
+        Assert.That(maximum.Kind, Is.EqualTo(CssSelectedValueParser.CssMathKind.Calculated));
+        Assert.That(maximum.Length!.Value.ResolveCalculated(null, 16, 16), Is.EqualTo(144));
+
+        var calculatedOperand = CssSelectedValueParser.ParseMathExpression("min(calc(1px + 1em), 30px)");
+        Assert.That(calculatedOperand.Kind, Is.EqualTo(CssSelectedValueParser.CssMathKind.Calculated));
+        Assert.That(calculatedOperand.Length!.Value.ResolveCalculated(null, 16, 16), Is.EqualTo(17));
+
         var clamped = CssSelectedValueParser.ParseMathExpression("clamp(4px, 9em, 20px)");
         Assert.That(clamped.Kind, Is.EqualTo(CssSelectedValueParser.CssMathKind.Calculated));
         Assert.That(clamped.Length!.Value.ResolveCalculated(null, 16, 16), Is.EqualTo(20));
         Assert.That(clamped.Length.Value.ResolveCalculated(null, 2, 2), Is.EqualTo(18));
+    }
+
+    [Test]
+    public void Invalid_length_literal_guidance_stays_distinct_from_conversion_and_math_errors()
+    {
+        FormatException invalid = Assert.Throws<FormatException>(() =>
+            CssSelectedValueParser.Parse("width", "not-a-length"))!;
+        StringAssert.Contains("Invalid value 'not-a-length' for 'width'", invalid.Message);
+        StringAssert.Contains("140px", invalid.Message);
+
+        FormatException conversion = Assert.Throws<FormatException>(() =>
+            CssSelectedValueParser.Parse("width", "1e308in"))!;
+        StringAssert.Contains("conversion is outside the supported numeric range", conversion.Message);
+        Assert.That(conversion.Message, Does.Not.Contain("Invalid value"));
+
+        FormatException math = Assert.Throws<FormatException>(() =>
+            CssSelectedValueParser.Parse("width", "calc(1px + 1)"))!;
+        StringAssert.Contains("Expected a supported finite CSS math expression", math.Message);
+        Assert.That(math.Message, Does.Not.Contain("140px"));
+
+        FormatException directNumber = Assert.Throws<FormatException>(() =>
+            CssSelectedValueParser.Parse("border-radius", "bad"))!;
+        StringAssert.Contains("Expected a non-negative px number", directNumber.Message);
     }
 
     [Test]
@@ -41,6 +76,23 @@ public sealed class CoreCssValueParserTests
         var width = (LayoutLength)CssSelectedValueParser.Parse("width", "clamp(20px, 25px, 30px)").Value!;
         Assert.That(width, Is.EqualTo(LayoutLength.Pixels(25)));
         Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("width", "calc(2px - 5px)"));
+    }
+
+    [Test]
+    public void Length_math_folds_signed_single_terms_before_checking_the_final_dimension()
+    {
+        LayoutLength padding = (LayoutLength)CssSelectedValueParser.Parse("padding-left",
+            "calc(1em - 2px - 1em + 6px)").Value!;
+        LayoutLength scaledPadding = (LayoutLength)CssSelectedValueParser.Parse("padding-left",
+            "calc(2px * -1 + 6px)").Value!;
+        LayoutLength negativeMargin = (LayoutLength)CssSelectedValueParser.Parse("margin-left",
+            "calc(1em - 2px - 1em - 1px)").Value!;
+
+        Assert.That(padding, Is.EqualTo(LayoutLength.Pixels(4)));
+        Assert.That(scaledPadding, Is.EqualTo(LayoutLength.Pixels(4)));
+        Assert.That(negativeMargin, Is.EqualTo(LayoutLength.Spacing(LayoutLengthKind.Pixels, -3)));
+        Assert.Throws<FormatException>(() => CssSelectedValueParser.Parse("width", "calc(1em - 2px - 1em - 1px)"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LayoutLength.Calc(pixels: -2));
     }
 
     [Test]

@@ -602,7 +602,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { Phase = "prepare one verified title-bar activation click" });
             observation = await ObserveAsync(new TestingRequest(), attempt, token,
                 allowUnsupported: true, recordText: false, allowBlocked: true).ConfigureAwait(false);
-            if (observation != new TestingObservation("not-ready", Detail: "Waiting for completed window layout."))
+            if (!IsInitialLayoutWait(observation, attempt.AnchoredPopupRootIdentity))
                 break;
 
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
@@ -2344,7 +2344,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         first.PixelWidth == second.PixelWidth && first.PixelHeight == second.PixelHeight;
 
     protected override async Task PressAsync(GubbTestKey testKey, ushort key, string? dialogToken,
-        ActionAttempt attempt, CancellationToken token)
+        ActionAttempt attempt, CancellationToken token, Action? beforeDelivery = null)
     {
         if (dialogToken is not null)
             _ = await ObserveAsync(new TestingRequest(), attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
@@ -2366,6 +2366,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         {
             VerifyCanSendInput(token);
             _ = TargetWindow(dialogToken);
+            beforeDelivery?.Invoke();
             Win32TestDesktop.Press(targetWindow, processId, key,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted), ownerWindow);
         }
@@ -2433,7 +2434,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingSliderActionAdmission realisedAdmission = RequireAdmittedSlider(realised, expected, target);
         if (!SameGeometry(candidate.Window!, realised.Window!) || realisedAdmission.StartX != admittedStart.LogicalX ||
             realisedAdmission.StartY != admittedStart.LogicalY || realisedAdmission.EndX != admittedEnd.LogicalX ||
-            realisedAdmission.EndY != admittedEnd.LogicalY)
+            realisedAdmission.EndY != admittedEnd.LogicalY || realisedAdmission.ThumbWidth != admitted.ThumbWidth)
             throw new InvalidOperationException("The physical-pixel Slider points are not reachable; no pointer event was sent.");
 
         Update(attempt, step => step with { Phase = "move pointer to admitted Slider thumb" });
@@ -2450,7 +2451,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingSliderActionAdmission exactAdmission = RequireAdmittedSlider(exact, expected, target);
         if (!SameGeometry(candidate.Window!, exact.Window!) || exactAdmission.StartX != admittedStart.LogicalX ||
             exactAdmission.StartY != admittedStart.LogicalY || exactAdmission.EndX != admittedEnd.LogicalX ||
-            exactAdmission.EndY != admittedEnd.LogicalY)
+            exactAdmission.EndY != admittedEnd.LogicalY || exactAdmission.ThumbWidth != admitted.ThumbWidth)
             throw new InvalidOperationException("The Slider thumb or requested drag point changed before pointer input; no pointer event was sent.");
 
         Update(attempt, step => step with { Phase = "native admitted Slider thumb drag" });
@@ -2474,7 +2475,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             }
             TestingSliderActionAdmission capture = await WaitForSliderCaptureAsync(id, realisedTarget,
                 expected, admittedStart.LogicalX, admittedStart.LogicalY,
-                admittedEnd.LogicalX, admittedEnd.LogicalY, exactAdmission.GrabOffset!.Value,
+                admittedEnd.LogicalX, admittedEnd.LogicalY, exactAdmission.GrabOffset!.Value, exactAdmission.ThumbWidth!.Value,
                 captureGeneration: null, previousX: null, previousY: null, attempt, token).ConfigureAwait(false);
             if (!capture.CaptureActive || capture.CaptureX != admittedStart.LogicalX ||
                 capture.CaptureY != admittedStart.LogicalY)
@@ -2483,7 +2484,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             Update(attempt, step => step with { Phase = "recheck Slider capture and destination before move" });
             _ = await WaitForSliderCaptureAsync(id, realisedTarget, expected,
                 admittedStart.LogicalX, admittedStart.LogicalY, admittedEnd.LogicalX, admittedEnd.LogicalY,
-                exactAdmission.GrabOffset!.Value, capture.CaptureGeneration, admittedStart.LogicalX, admittedStart.LogicalY,
+                exactAdmission.GrabOffset!.Value, exactAdmission.ThumbWidth!.Value, capture.CaptureGeneration, admittedStart.LogicalX, admittedStart.LogicalY,
                 attempt, token).ConfigureAwait(false);
             lock (InputGate)
             {
@@ -2496,7 +2497,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             }
             _ = await WaitForSliderCaptureAsync(id, realisedTarget, expected,
                 admittedEnd.LogicalX, admittedEnd.LogicalY, admittedEnd.LogicalX, admittedEnd.LogicalY,
-                exactAdmission.GrabOffset!.Value, capture.CaptureGeneration, admittedStart.LogicalX, admittedStart.LogicalY,
+                exactAdmission.GrabOffset!.Value, exactAdmission.ThumbWidth!.Value, capture.CaptureGeneration, admittedStart.LogicalX, admittedStart.LogicalY,
                 attempt, token).ConfigureAwait(false);
         }
         catch (Exception error) { failure = error; }
@@ -3113,7 +3114,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
 
     private async Task<TestingSliderActionAdmission> WaitForSliderCaptureAsync(string id,
         TestingSliderActionTarget expectedTarget, GubbTestControlState expectedState,
-        double captureX, double captureY, double endX, double endY, double grabOffset,
+        double captureX, double captureY, double endX, double endY, double grabOffset, double thumbWidth,
         long? captureGeneration, double? previousX, double? previousY,
         ActionAttempt attempt, CancellationToken token)
     {
@@ -3141,7 +3142,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 continue;
             }
             TestingSliderActionAdmission admission = RequireCurrentSliderCapture(observation,
-                expectedState, continuation, endX, endY);
+                expectedState, continuation, endX, endY, thumbWidth);
             return admission;
         }
     }
@@ -3176,14 +3177,14 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             admission.TargetValue != target.TargetValue || admission.StartX is not { } startX || !double.IsFinite(startX) ||
             admission.StartY is not { } startY || !double.IsFinite(startY) ||
             admission.EndX is not { } endX || !double.IsFinite(endX) ||
-            admission.EndY is not { } endY || !double.IsFinite(endY) ||
-            admission.GrabOffset is not { } grabOffset || !double.IsFinite(grabOffset) || grabOffset < 0 || grabOffset > 16)
+            admission.EndY is not { } endY || !double.IsFinite(endY))
             throw new InvalidOperationException($"The {expectedKind} thumb drag was not admitted. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail ?? "No pointer event was sent."}");
+        RequireSliderThumbAdmission(admission);
         return admission;
     }
 
     private static TestingSliderActionAdmission RequireCurrentSliderCapture(TestingObservation observation,
-        GubbTestControlState expected, TestingSliderActionTarget target, double endX, double endY)
+        GubbTestControlState expected, TestingSliderActionTarget target, double endX, double endY, double thumbWidth)
     {
         string expectedKind = target.OtherValue.HasValue ? "RangeSlider" : "Slider";
         if (observation is not { Status: "ok", Window: { Host: "Win32", InputBlocked: true },
@@ -3200,6 +3201,9 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             admission.CaptureGeneration is not { } generation || generation <= 0 ||
             admission.EndX != endX || admission.EndY != endY)
             throw new InvalidOperationException($"The exact {expectedKind} capture or bounded destination changed. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail ?? "No further pointer movement was sent."}");
+        RequireSliderThumbAdmission(admission);
+        if (admission.ThumbWidth != thumbWidth)
+            throw new InvalidOperationException($"The exact {expectedKind} thumb width changed during capture; the drag cannot continue.");
         return admission;
     }
 
@@ -3300,19 +3304,15 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 allowComboBoxEditorKeyboard: allowComboBoxEditorKeyboard).ConfigureAwait(false);
             if (observation.Status == "not-ready")
             {
+                bool layoutWaitAllowed = IsLayoutWait(observation);
                 bool ordinaryInitialLayoutTransient = attempt.ExactTarget is null && offset == 0 &&
                     initialTarget is null && dialogToken is null && dialogPart is null && dialogLabel is null &&
-                    observation == new TestingObservation("not-ready", Detail: "Waiting for completed window layout.")
-                    {
-                        AnchoredPopupRootIdentity = attempt.AnchoredPopupRootIdentity
-                    };
-                bool exactInitialLayoutTransient = attempt.ExactTarget is { } exactTarget && offset == 0 &&
+                    IsInitialLayoutWait(observation, attempt.AnchoredPopupRootIdentity);
+                bool exactInitialLayoutTransient = layoutWaitAllowed && attempt.ExactTarget is { } exactTarget && offset == 0 &&
                     initialTarget is null && dialogToken is null && dialogPart is null && dialogLabel is null &&
-                    observation.Detail == "Waiting for completed window layout." &&
                     observation.ExactTargetProtocol == TestingProtocol.ExactTargetProtocolName &&
                     observation.ExactTarget == exactTarget;
-                bool exactEditorLayoutTransient = ordinaryEditorContinuation &&
-                    observation.Detail == "Waiting for completed window layout.";
+                bool exactEditorLayoutTransient = layoutWaitAllowed && ordinaryEditorContinuation;
                 if (ordinaryInitialLayoutTransient || exactInitialLayoutTransient)
                 {
                     await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
@@ -3337,7 +3337,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                     throw new InvalidOperationException($"The ordinary TextEditor continuation was refused by the host (status={observation.Status}, detail={observation.Detail ?? "none"}); remaining text was not sent.");
                 if (ordinaryTextBoxContinuation &&
                     observation.ControlStateProtocol == TestingProtocol.ControlStateProtocolName &&
-                    observation.Detail == "Waiting for completed window layout.")
+                    layoutWaitAllowed)
                 {
                     await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                     continue;
@@ -3544,8 +3544,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         bool requireSelected = key == GubbTestKey.Enter;
         TestingObservation initial = await ReadMenuObservationAsync(attempt, token).ConfigureAwait(false);
         if (initial is not { Status: "ok", Window: { Handle: not 0, KeyboardFocused: true } window } ||
-            !HasHeaderlessMenuAction(initial.Menu, expected, exactRowLabel, requireSelected) ||
-            key == GubbTestKey.Down && initial.Menu!.Rows.Single(row => row.Level == 0 && row.Label == exactRowLabel).Selected)
+            !HasHeaderlessMenuAction(initial.Menu, expected, exactRowLabel, requireSelected))
             throw new InvalidOperationException("The expected headerless menu row has no current Win32 keyboard admission.");
 
         nint targetWindow = TargetWindow(null);
@@ -3555,8 +3554,8 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
 
         TestingObservation exact = await ReadMenuObservationAsync(attempt, token).ConfigureAwait(false);
         if (exact is not { Status: "ok", Window: { Handle: not 0, KeyboardFocused: true } exactWindow } ||
-            exactWindow.Handle != window.Handle || !HasHeaderlessMenuAction(exact.Menu, expected, exactRowLabel, requireSelected) ||
-            key == GubbTestKey.Down && exact.Menu!.Rows.Single(row => row.Level == 0 && row.Label == exactRowLabel).Selected)
+            exactWindow.Handle != window.Handle ||
+            !HasHeaderlessMenuAction(exact.Menu, expected, exactRowLabel, requireSelected))
             throw new InvalidOperationException("The expected menu or selected row changed before Win32 keyboard input.");
 
         Update(attempt, step => step with { Phase = $"native headerless menu {key}" });

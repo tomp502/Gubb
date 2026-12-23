@@ -4,6 +4,7 @@
 
 ### Bindings
 
+- HTML, XAML and Qt forms cannot set both a general binding mode and the matching property mode, even when the values match. Remove the general mode or keep only the property-specific mode.
 - `UiBindingProperty<TTarget, TValue>` now has a four-argument constructor for targets whose setter notifies listeners for every effective change, including nested edits. The five-argument form remains available when a binding must distinguish repeated or out-of-order notifications about the same change.
 - `UiBindingProperty` subscription delegates now return the action that removes their listener instead of an `IDisposable` wrapper. Library authors defining custom two-way properties must update and rebuild those descriptors; application calls to `UiBinding.BindTwoWay` and the returned binding `IDisposable` are unchanged.
 
@@ -29,6 +30,7 @@
 - UiPilot's `ReadGeometryAsync` now reads committed main-window geometry on Win32 and Wayland. Wayland checks use the local desktop and require the source-built Linux runner; no Linux UiPilot package is provided.
 - The Linux UiPilot runner checks dialog ownership before delivering input, uses the current Wayland keymap for key input, and includes assertion failures alongside the run receipt. These routes still require a local Wayland desktop; this source change is not a runtime acceptance claim.
 - UiPilot keeps the completed input receipt when a later assertion fails, so the attempted and inserted input counts remain available with the failure.
+- UiPilot `ListBox.ReadRowAsync(index)` without a label ID now returns the item text and the visible clipped row bounds. A read does not grant click permission; guarded row clicks still require a named card Label.
 - Public workflow files now define a portable Project test job on Ubuntu and classified sample build/publish checks for Windows and Ubuntu. These are CI configuration changes; no hosted result is claimed here.
 
 ### Performance

@@ -82,6 +82,44 @@ public static class CompiledUiCodec
         return (minimum, maximum, Math.Clamp(lower, minimum, maximum), Math.Clamp(upper, minimum, maximum));
     }
 
+    internal static (double? ViewportHeight, bool HorizontalScrollBar) ReadScrollPanelProperties(CompiledNodeDefinition node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+
+        double? viewportHeight = null;
+        bool horizontalScrollBar = false;
+        bool hasHorizontalScrollBar = false;
+        foreach (CompiledPropertyValue? property in node.Properties)
+        {
+            if (property is null)
+                throw new InvalidDataException("A ScrollPanel property cannot be null.");
+
+            if (property.Key == "viewport-height")
+            {
+                if (viewportHeight.HasValue || property.Value is not { Kind: CompiledValueKind.Number, Value: double height } ||
+                    !double.IsFinite(height) || height <= 0)
+                    throw new InvalidDataException("A ScrollPanel viewport-height property must be a finite positive Number and appear once.");
+
+                viewportHeight = height;
+                continue;
+            }
+
+            if (property.Key == "horizontal-scroll-bar")
+            {
+                if (hasHorizontalScrollBar || property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool enabled })
+                    throw new InvalidDataException("A ScrollPanel horizontal-scroll-bar property must be a Boolean and appear once.");
+
+                hasHorizontalScrollBar = true;
+                horizontalScrollBar = enabled;
+                continue;
+            }
+
+            throw new InvalidDataException("A ScrollPanel accepts only viewport-height and horizontal-scroll-bar properties.");
+        }
+
+        return (viewportHeight, horizontalScrollBar);
+    }
+
     internal static bool TryParseCanonicalTime(string value, out TimeOnly time)
     {
         time = default;
@@ -992,41 +1030,9 @@ public static class CompiledUiCodec
             throw new InvalidDataException("The reserved ScrollPanel viewport-height property must be registered as a Number.");
         if (!registry.Properties.TryGetValue(("scrollpanel", "horizontal-scroll-bar"), out var horizontalDefinition) || horizontalDefinition.Kind != CompiledValueKind.Boolean)
             throw new InvalidDataException("The reserved ScrollPanel horizontal-scroll-bar property must be registered as a Boolean.");
-        bool hasHeight = false;
-        bool hasHorizontalScrollBar = false;
-        bool validProperties = true;
-        foreach (CompiledPropertyValue? property in node.Properties)
-        {
-            if (property is null)
-            {
-                validProperties = false;
-                continue;
-            }
-            if (property.Key == "viewport-height")
-            {
-                if (hasHeight || property.Value is not { Kind: CompiledValueKind.Number, Value: double fixedHeight } ||
-                    !double.IsFinite(fixedHeight) || fixedHeight <= 0)
-                {
-                    validProperties = false;
-                    continue;
-                }
-                hasHeight = true;
-                continue;
-            }
-            if (property.Key == "horizontal-scroll-bar")
-            {
-                if (hasHorizontalScrollBar || property.Value is not { Kind: CompiledValueKind.Boolean, Value: bool })
-                {
-                    validProperties = false;
-                    continue;
-                }
-                hasHorizontalScrollBar = true;
-                continue;
-            }
-            validProperties = false;
-        }
+        _ = ReadScrollPanelProperties(node);
         if (index == rootIndex || node.IsInstanceBoundary || !string.Equals(node.Tag, "div", StringComparison.Ordinal) ||
-            string.IsNullOrWhiteSpace(node.Id) || !validProperties || node.Events.Count != 0 ||
+            string.IsNullOrWhiteSpace(node.Id) || node.Events.Count != 0 ||
             node.Content.Any(content => content is not CompiledContent.Node))
             throw new InvalidDataException("A compiled ScrollPanel requires a nested div, id, an optional finite positive viewport-height Number and horizontal-scroll-bar Boolean, no events or instance boundary, and node-only content.");
     }

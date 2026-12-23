@@ -73,7 +73,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
     }
 
     internal static string? TemplateExportNameConflict(string exportName)
-        => CanonicalBindingSlot(ComponentBindingName(exportName)) == "enabled"
+        => CanonicalBindingSlot(ComponentBindingSpelling.ToBindingName(exportName)) == "enabled"
             ? $"Compiled component export '{exportName}' conflicts with the inherited enabled binding. Rename the export."
             : null;
 
@@ -125,7 +125,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
     }
 
     internal static string TemplateActionBindingSlot(string actionName)
-        => ComponentBindingName(actionName);
+        => ComponentBindingSpelling.ToBindingName(actionName);
 
     internal static IReadOnlyList<string> MissingTemplateActionSlots(CompiledUiDescription description,
         IReadOnlySet<string> providedSlots)
@@ -177,22 +177,6 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         }
         slot = "";
         return false;
-    }
-
-    internal static string ComponentBindingName(string propertyName)
-    {
-        var result = new System.Text.StringBuilder(propertyName.Length + 8);
-        for (int index = 0; index < propertyName.Length; index++)
-        {
-            char character = propertyName[index];
-            if (char.IsUpper(character))
-            {
-                if (index != 0) result.Append('-');
-                result.Append(char.ToLowerInvariant(character));
-            }
-            else result.Append(character);
-        }
-        return result.ToString();
     }
 
     internal static string CanonicalBindingSlot(string slot) => slot == "is-enabled" ? "enabled" : slot;
@@ -650,6 +634,13 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
 
         string MissingPartialScopeMessage(Partial partial)
         {
+            if (partial.Declarations.Count == 0)
+            {
+                string emptyMessage = "Expected exactly one partial binding scope '" + partial.RootId +
+                    "' for model member '" + partial.ModelMember + "' of type " + partial.ModelType + ".";
+                return Literal(emptyMessage);
+            }
+
             Declaration declaration = partial.Declarations[0];
             string message = "Expected exactly one partial binding scope '" + partial.RootId + "' containing target '" +
                 declaration.TargetId + "' of type " + ControlType(declaration) + " for model member '" +
@@ -752,25 +743,21 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             for (int i = 0; i < Declarations.Count; i++)
             {
                 Declaration declaration = Declarations[i];
-                if (declaration.Export is not null)
-                {
-                    b.Append("            var templateHost_").Append(i).Append(" = form.Find<global::Gubb.Ui.UiElement>(").Append(Literal(declaration.TargetId))
-                        .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingComponentHostMessage(declaration, RootId, partial: false)).AppendLine(");");
-                    b.Append("            var templateScopes_").Append(i).Append(" = global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.OfType<global::Gubb.Ui.UiInstance>(templateHost_").Append(i).AppendLine(".Children));");
-                    b.Append("            if (templateScopes_").Append(i).Append(".Length != 1) throw new global::System.InvalidOperationException(").Append(MissingComponentScopeMessage(declaration, RootId, partial: false)).AppendLine(");");
-                    b.Append("            var templateScope_").Append(i).Append(" = templateScopes_").Append(i).AppendLine("[0];");
-                    b.Append("            var target_").Append(i).Append(" = templateScope_").Append(i).Append(".Find<").Append(ControlType(declaration)).Append(">(").Append(Literal(declaration.Export.TargetId))
-                        .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingTargetMessage(declaration, RootId, partial: false)).AppendLine(");");
-                }
-                else b.Append("            var target_").Append(i).Append(" = form.Find<").Append(ControlType(declaration)).Append(">(").Append(Literal(declaration.TargetId))
-                    .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingTargetMessage(declaration, RootId, partial: false)).AppendLine(");");
+                string suffix = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string target = "target_" + suffix;
+                if (declaration.Export is null)
+                    AppendDirectTargetLookup(b, "            ", target, "form", declaration, RootId, partial: false);
+                else
+                    AppendComponentTargetLookup(b, "            ", target, "form", declaration, RootId, partial: false,
+                        "templateHost_" + suffix, "templateScopes_" + suffix, "templateScope_" + suffix);
             }
             for (int i = 0; i < Declarations.Count; i++)
             {
                 Declaration declaration = Declarations[i];
-                if (declaration.Export is not null)
-                    b.Append("            var targetCapture_").Append(i).Append(" = global::Gubb.Ui.GeneratedBindingCapture.Capture(templateScope_").Append(i).Append(", target_").Append(i).Append(", ").Append(Literal(declaration.Export.TargetId)).AppendLine(");");
-                else b.Append("            var targetCapture_").Append(i).Append(" = global::Gubb.Ui.GeneratedBindingCapture.Capture(form, target_").Append(i).Append(", ").Append(Literal(declaration.TargetId)).AppendLine(");");
+                string suffix = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string captureOwner = declaration.Export is null ? "form" : "templateScope_" + suffix;
+                AppendTargetCapture(b, "            ", "targetCapture_" + suffix, captureOwner, "target_" + suffix,
+                    declaration.Export?.TargetId ?? declaration.TargetId);
             }
             for (int p = 0; p < Partials.Count; p++)
             {
@@ -782,23 +769,18 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 {
                     Declaration declaration = partial.Declarations[i];
                     string target = "partialTarget_" + p + "_" + i;
-                    if (declaration.Export is not null)
-                    {
-                        b.Append("            var partialTemplateHost_").Append(p).Append('_').Append(i).Append(" = scopes_").Append(p).Append("[0].Find<global::Gubb.Ui.UiElement>(").Append(Literal(declaration.TargetId))
-                            .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingComponentHostMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                        b.Append("            var partialTemplateScopes_").Append(p).Append('_').Append(i).Append(" = global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.OfType<global::Gubb.Ui.UiInstance>(partialTemplateHost_").Append(p).Append('_').Append(i).AppendLine(".Children));");
-                        b.Append("            if (partialTemplateScopes_").Append(p).Append('_').Append(i).Append(".Length != 1) throw new global::System.InvalidOperationException(").Append(MissingComponentScopeMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                        b.Append("            var partialTemplateScope_").Append(p).Append('_').Append(i).Append(" = partialTemplateScopes_").Append(p).Append('_').Append(i).AppendLine("[0];");
-                        b.Append("            var ").Append(target).Append(" = partialTemplateScope_").Append(p).Append('_').Append(i).Append(".Find<").Append(ControlType(declaration)).Append(">(").Append(Literal(declaration.Export.TargetId))
-                            .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingTargetMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                        b.Append("            var partialTargetCapture_").Append(p).Append('_').Append(i).Append(" = global::Gubb.Ui.GeneratedBindingCapture.Capture(partialTemplateScope_").Append(p).Append('_').Append(i).Append(", ").Append(target).Append(", ").Append(Literal(declaration.Export.TargetId)).AppendLine(");");
-                    }
+                    string partialIndex = p.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    string declarationIndex = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    string suffix = partialIndex + "_" + declarationIndex;
+                    string scopeExpression = "scopes_" + partialIndex + "[0]";
+                    if (declaration.Export is null)
+                        AppendDirectTargetLookup(b, "            ", target, scopeExpression, declaration, partial.RootId, partial: true);
                     else
-                    {
-                        b.Append("            var ").Append(target).Append(" = scopes_").Append(p).Append("[0].Find<").Append(ControlType(declaration)).Append(">(").Append(Literal(declaration.TargetId))
-                            .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingTargetMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                        b.Append("            var partialTargetCapture_").Append(p).Append('_').Append(i).Append(" = global::Gubb.Ui.GeneratedBindingCapture.Capture(scopes_").Append(p).Append("[0], ").Append(target).Append(", ").Append(Literal(declaration.TargetId)).AppendLine(");");
-                    }
+                        AppendComponentTargetLookup(b, "            ", target, scopeExpression, declaration, partial.RootId, partial: true,
+                            "partialTemplateHost_" + suffix, "partialTemplateScopes_" + suffix, "partialTemplateScope_" + suffix);
+                    string captureOwner = declaration.Export is null ? scopeExpression : "partialTemplateScope_" + suffix;
+                    AppendTargetCapture(b, "            ", "partialTargetCapture_" + suffix, captureOwner, target,
+                        declaration.Export?.TargetId ?? declaration.TargetId);
                 }
             }
             for (int p = 0; p < Partials.Count; p++)
@@ -948,23 +930,14 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 Declaration declaration = partial.Declarations[i];
                 string target = "target_" + i;
                 string capture = "targetCapture_" + i;
-                if (declaration.Export is not null)
-                {
-                    b.Append("            var templateHost_").Append(i).Append(" = scope.Find<global::Gubb.Ui.UiElement>(").Append(Literal(declaration.TargetId))
-                        .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingComponentHostMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                    b.Append("            var templateScopes_").Append(i).Append(" = global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.OfType<global::Gubb.Ui.UiInstance>(templateHost_").Append(i).AppendLine(".Children));");
-                    b.Append("            if (templateScopes_").Append(i).Append(".Length != 1) throw new global::System.InvalidOperationException(").Append(MissingComponentScopeMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                    b.Append("            var templateScope_").Append(i).Append(" = templateScopes_").Append(i).AppendLine("[0];");
-                    b.Append("            var ").Append(target).Append(" = templateScope_").Append(i).Append(".Find<").Append(ControlType(declaration)).Append(">(").Append(Literal(declaration.Export.TargetId))
-                        .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingTargetMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                    b.Append("            var ").Append(capture).Append(" = global::Gubb.Ui.GeneratedBindingCapture.Capture(templateScope_").Append(i).Append(", ").Append(target).Append(", ").Append(Literal(declaration.Export.TargetId)).AppendLine(");");
-                }
+                string suffix = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (declaration.Export is null)
+                    AppendDirectTargetLookup(b, "            ", target, "scope", declaration, partial.RootId, partial: true);
                 else
-                {
-                    b.Append("            var ").Append(target).Append(" = scope.Find<").Append(ControlType(declaration)).Append(">(").Append(Literal(declaration.TargetId))
-                        .Append(") ?? throw new global::System.InvalidOperationException(").Append(MissingTargetMessage(declaration, partial.RootId, partial: true)).AppendLine(");");
-                    b.Append("            var ").Append(capture).Append(" = global::Gubb.Ui.GeneratedBindingCapture.Capture(scope, ").Append(target).Append(", ").Append(Literal(declaration.TargetId)).AppendLine(");");
-                }
+                    AppendComponentTargetLookup(b, "            ", target, "scope", declaration, partial.RootId, partial: true,
+                        "templateHost_" + suffix, "templateScopes_" + suffix, "templateScope_" + suffix);
+                string captureOwner = declaration.Export is null ? "scope" : "templateScope_" + suffix;
+                AppendTargetCapture(b, "            ", capture, captureOwner, target, declaration.Export?.TargetId ?? declaration.TargetId);
             }
             b.Append("            ").Append(ensureScopeName).Append("(form, scopes, scopeCapture, ").Append(Literal(partial.RootId)).Append("); owner.EnsureCurrent(generation, ").Append(Literal(group)).AppendLine(", scopeGeneration);");
             foreach (int i in BindingOrder(partial.Declarations))
@@ -1003,6 +976,46 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             b.AppendLine("    }");
         }
         b.AppendLine("}");
+
+        void AppendDirectTargetLookup(StringBuilder builder, string indent, string targetName, string ownerExpression,
+            Declaration declaration, string scopeRoot, bool partial)
+        {
+            builder.Append(indent).Append("var ").Append(targetName).Append(" = ").Append(ownerExpression)
+                .Append(".Find<").Append(ControlType(declaration)).Append(">(").Append(Literal(declaration.TargetId))
+                .Append(") ?? throw new global::System.InvalidOperationException(")
+                .Append(MissingTargetMessage(declaration, scopeRoot, partial)).AppendLine(");");
+        }
+
+        void AppendComponentTargetLookup(StringBuilder builder, string indent, string targetName, string ownerExpression,
+            Declaration declaration, string scopeRoot, bool partial, string hostName, string childScopesName,
+            string componentScopeName)
+        {
+            builder.Append(indent).Append("var ").Append(hostName).Append(" = ").Append(ownerExpression)
+                .Append(".Find<global::Gubb.Ui.UiElement>(").Append(Literal(declaration.TargetId))
+                .Append(") ?? throw new global::System.InvalidOperationException(")
+                .Append(MissingComponentHostMessage(declaration, scopeRoot, partial)).AppendLine(");");
+            builder.Append(indent).Append("var ").Append(childScopesName)
+                .Append(" = global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.OfType<global::Gubb.Ui.UiInstance>(")
+                .Append(hostName).AppendLine(".Children));");
+            builder.Append(indent).Append("if (").Append(childScopesName)
+                .Append(".Length != 1) throw new global::System.InvalidOperationException(")
+                .Append(MissingComponentScopeMessage(declaration, scopeRoot, partial)).AppendLine(");");
+            builder.Append(indent).Append("var ").Append(componentScopeName).Append(" = ")
+                .Append(childScopesName).AppendLine("[0];");
+            builder.Append(indent).Append("var ").Append(targetName).Append(" = ").Append(componentScopeName)
+                .Append(".Find<").Append(ControlType(declaration)).Append(">(")
+                .Append(Literal(declaration.Export!.TargetId)).Append(") ?? throw new global::System.InvalidOperationException(")
+                .Append(MissingTargetMessage(declaration, scopeRoot, partial)).AppendLine(");");
+        }
+
+        static void AppendTargetCapture(StringBuilder builder, string indent, string captureName, string ownerExpression,
+            string targetName, string targetId)
+        {
+            builder.Append(indent).Append("var ").Append(captureName)
+                .Append(" = global::Gubb.Ui.GeneratedBindingCapture.Capture(").Append(ownerExpression).Append(", ")
+                .Append(targetName).Append(", ").Append(Literal(targetId)).AppendLine(");");
+        }
+
         return b.ToString();
     }
 

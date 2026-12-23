@@ -118,14 +118,11 @@ internal static class ContactsCase
             GubbTestWindowGeometry after = await window.ResizeRightEdgeAsync(before.ContentWidth - 140, token);
             Require(after.Id == before.Id && after.Handle == before.Handle && after.ContentWidth < before.ContentWidth &&
                 after.Revision > before.Revision, $"Resize did not publish fresh geometry: before={before}; after={after}.");
-            GubbTestScopedLabelState? detailsName = await window.ReadScopedLabelAsync("selected-contact", "name", token);
-            GubbTestScopedLabelState? detailsEmail = await window.ReadScopedLabelAsync("selected-contact", "email", token);
-            Require(detailsName is { Visible: true, Text: "Zoe Morgan", Left: double nameLeft, Width: double nameWidth, Height: > 0 } &&
-                nameLeft >= 0 && nameLeft + nameWidth <= after.ContentWidth,
-                $"The selected name details were clipped or changed after resize: {detailsName}; geometry={after}.");
-            Require(detailsEmail is { Visible: true, Text: "zoe.morgan@example.test", Left: double emailLeft, Width: double emailWidth, Height: > 0 } &&
-                emailLeft >= 0 && emailLeft + emailWidth <= after.ContentWidth,
-                $"The selected email details were clipped or changed after resize: {detailsEmail}; geometry={after}.");
+            IReadOnlyList<GubbTestInspectionElement> details = await window.InspectAsync("selected-contact", token);
+            GubbTestInspectionElement detailsName = details.Single(element => element.Id == "name");
+            GubbTestInspectionElement detailsEmail = details.Single(element => element.Id == "email");
+            RequireFullyVisibleDetailsLabel(detailsName, "Zoe Morgan", after);
+            RequireFullyVisibleDetailsLabel(detailsEmail, "zoe.morgan@example.test", after);
             GubbTestListBoxRow row = await contacts.ReadRowAsync(12, "email", token);
             Require(row.Visible && row.Width is > 0 && row.Height is > 0,
                 $"The email Label has no visible clipped area after resize: {row}.");
@@ -138,6 +135,14 @@ internal static class ContactsCase
             Require(first.Visible && first.HitX is not null && first.HitY is not null,
                 $"Home did not reveal a clickable first row before removal: {first}.");
         });
+
+        static void RequireFullyVisibleDetailsLabel(GubbTestInspectionElement label, string expectedCaption,
+            GubbTestWindowGeometry geometry)
+        {
+            Require(label.Kind == "Label" && label.Visible && label.Caption == expectedCaption &&
+                label.Bounds is { Width: > 0, Height: > 0 } && label.ClippedBounds == label.Bounds,
+                $"The selected-contact {label.Id} Label was clipped or changed after resize: {label}; geometry={geometry}.");
+        }
 
         await StepAsync("Remove through empty and Add one contact back", async () =>
         {

@@ -1,13 +1,28 @@
 #app {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 100%;
-  padding: 16px;
+  height: 100%;
+  min-height: 0px;
+  padding: 14px;
   flex-grow: 0;
   flex-shrink: 0;
+}
+
+.component-scroll {
+  display: flex;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+  min-height: 0px;
+}
+
+.component-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px;
 }
 
 #header {
@@ -44,9 +59,36 @@
   min-width: 0px;
 }
 
+.wide-tag-gap {
+  gap: 20px;
+}
+
 #team {
   width: 100%;
   min-width: 0px;
+}
+
+.rating-emphasis {
+  --rating-filled: #b42318;
+  --rating-empty: #f0a39b;
+  --rating-star-size: 28px;
+  column-gap: 8px;
+}
+
+.rating-font-relative {
+  --rating-star-size: 1.5em;
+}
+
+.wide-address {
+  gap: 20px;
+}
+
+.address-editor-hidden {
+  display: none;
+}
+
+#app.rating-empty-inherited {
+  --rating-empty: #344054;
 }
 
 @media (max-width: 650px) {

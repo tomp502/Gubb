@@ -272,6 +272,64 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void Flex_cross_auto_margins_share_spare_space_in_wrapped_lines_and_stay_zero_on_overflow()
+    {
+        var rowRoot = new UiRoot();
+        var row = Flex(100, 100);
+        row.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        row.LocalStyle.Set(LayoutProperties.AlignContent, FlexAlignContent.FlexStart);
+        var tallRowItem = FlexItem(50, 50);
+        var shortRowItem = FlexItem(50, 20);
+        shortRowItem.LocalStyle.SetSpacing(LayoutProperties.MarginTop, LayoutLength.Auto);
+        shortRowItem.LocalStyle.SetSpacing(LayoutProperties.MarginBottom, LayoutLength.Auto);
+        row.AddChild(tallRowItem);
+        row.AddChild(shortRowItem);
+        rowRoot.AddChild(row);
+
+        BlockLayoutResult wrappedRow = Layout(rowRoot, 100, 100);
+
+        Assert.That(Box(wrappedRow, shortRowItem).BorderBox,
+            Is.EqualTo(new LogicalBounds(50, 15, 50, 20)));
+        Assert.That(Box(wrappedRow, shortRowItem).MarginBox,
+            Is.EqualTo(new LogicalBounds(50, 0, 50, 50)));
+
+        var columnRoot = new UiRoot();
+        var column = Flex(100, 100);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+        column.LocalStyle.Set(LayoutProperties.AlignContent, FlexAlignContent.FlexStart);
+        var wideColumnItem = FlexItem(80, 50);
+        var narrowColumnItem = FlexItem(40, 50);
+        narrowColumnItem.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Auto);
+        narrowColumnItem.LocalStyle.SetSpacing(LayoutProperties.MarginRight, LayoutLength.Auto);
+        column.AddChild(wideColumnItem);
+        column.AddChild(narrowColumnItem);
+        columnRoot.AddChild(column);
+
+        BlockLayoutResult wrappedColumn = Layout(columnRoot, 100, 100);
+
+        Assert.That(Box(wrappedColumn, narrowColumnItem).BorderBox,
+            Is.EqualTo(new LogicalBounds(20, 50, 40, 50)));
+        Assert.That(Box(wrappedColumn, narrowColumnItem).MarginBox,
+            Is.EqualTo(new LogicalBounds(0, 50, 80, 50)));
+
+        var overflowRoot = new UiRoot();
+        var overflowRow = Flex(100, 40);
+        var oversized = FlexItem(20, 60);
+        oversized.LocalStyle.SetSpacing(LayoutProperties.MarginTop, LayoutLength.Auto);
+        oversized.LocalStyle.SetSpacing(LayoutProperties.MarginBottom, LayoutLength.Auto);
+        overflowRow.AddChild(oversized);
+        overflowRoot.AddChild(overflowRow);
+
+        BlockLayoutResult overflow = Layout(overflowRoot, 100, 40);
+
+        Assert.That(Box(overflow, oversized).BorderBox,
+            Is.EqualTo(new LogicalBounds(0, 0, 20, 60)));
+        Assert.That(Box(overflow, oversized).MarginBox,
+            Is.EqualTo(new LogicalBounds(0, 0, 20, 60)));
+    }
+
+    [Test]
     public void Flex_auto_margins_do_not_become_negative_when_items_overflow()
     {
         var root = new UiRoot();
@@ -822,6 +880,33 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void FixedColumnSizingKeepsMinimumAndMaximumWhenItsHeightChanges()
+    {
+        var root = new UiRoot();
+        var column = Flex(100, 100);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        var capped = Block(height: 60);
+        capped.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        capped.LocalStyle.Set(LayoutProperties.MaxHeight, LayoutLength.Pixels(40));
+        var flexible = Block(height: 60);
+        flexible.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        column.AddChild(capped);
+        column.AddChild(flexible);
+        root.AddChild(column);
+
+        BlockLayoutResult first = Layout(root, 100, 100);
+
+        Assert.That(Box(first, capped).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 40)));
+        Assert.That(Box(first, flexible).BorderBox, Is.EqualTo(new LogicalBounds(0, 40, 100, 60)));
+
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        BlockLayoutResult resized = Layout(root, 100, 100);
+
+        Assert.That(Box(resized, capped).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 40)));
+        Assert.That(Box(resized, flexible).BorderBox, Is.EqualTo(new LogicalBounds(0, 40, 100, 40)));
+    }
+
+    [Test]
     public void BaselineFlexRowsAlignPaddedTextAndTextlessControlsPerWrappedLine()
     {
         static double BaselineAt(LayoutBox box, double lineBaseline) => box.ContentBox.Y + lineBaseline;
@@ -902,6 +987,16 @@ public sealed class BlockLayoutCoverageTests
         Assert.That(Box(wrappedResult, labels[3]).ContentBox.Y + sizes[3] * 0.7,
             Is.EqualTo(secondLineBaseline).Within(0.001));
         Assert.That(secondLineBaseline, Is.GreaterThan(firstLineBaseline));
+
+        wrapped.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(99));
+        BlockLayoutResult resizedWrapped = Layout(wrappedRoot, 110, MeasureWithBaselines);
+        Assert.That(Box(resizedWrapped, labels[0]).BorderBox.Width, Is.EqualTo(50));
+        Assert.That(Box(resizedWrapped, labels[1]).BorderBox.Y,
+            Is.GreaterThan(Box(resizedWrapped, labels[0]).BorderBox.Y));
+        Assert.That(Box(resizedWrapped, labels[2]).BorderBox.Y,
+            Is.GreaterThan(Box(resizedWrapped, labels[1]).BorderBox.Y));
+
+        wrapped.LocalStyle.Clear(LayoutProperties.Width);
 
         LayoutBox firstSmallBefore = Box(wrappedResult, labels[0]);
         LayoutBox firstLargeBefore = Box(wrappedResult, labels[1]);

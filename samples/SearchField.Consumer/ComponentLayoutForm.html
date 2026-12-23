@@ -1,22 +1,32 @@
 <link rel="stylesheet" href="ComponentLayoutForm.css" />
 <div id="app" class="component-layout" data-gubb-model="Gubb.SearchField.Consumer.ComponentLayoutFormModel">
-  <div id="header" class="component-header">
-    <h1 id="heading">Work item</h1>
-    <label id="header-note">This form keeps a long description and its controls readable while the window changes size, even when the available width is too small for the header and the rest of the form to remain on one line.</label>
-  </div>
-  <div id="sample-grid" class="component-grid">
-    <section id="settings" class="component-column">
-      <label id="indicator-label">Indicator preference</label>
-      <example-indicator-button id="indicator" data-gubb-bind-is-on="IsOn"></example-indicator-button>
-    </section>
-    <section id="details" class="component-column">
-      <label id="combo-label">Editable team</label>
-      <div id="team" data-gubb-combobox="true" data-gubb-text="Design" data-gubb-suggestions="true">
-        <option>Design</option><option>Delivery</option><option>Research</option>
+  <div id="component-scroll" data-gubb-scrollpanel="true" class="component-scroll">
+    <div id="component-content" class="component-content">
+      <div id="header" class="component-header">
+        <h1 id="heading">Work item</h1>
+        <label id="header-note">This form keeps a long description and its controls readable while the window changes size, even when the available width is too small for the header and the rest of the form to remain on one line.</label>
       </div>
-    </section>
+      <div id="sample-grid" class="component-grid">
+        <section id="settings" class="component-column">
+          <label id="indicator-label" for="indicator">Indicator preference</label>
+          <example-indicator-button id="indicator" data-gubb-bind-is-on="IsOn"></example-indicator-button>
+          <label id="rating-label" for="rating">Work item rating</label>
+          <example-rating id="rating" class="rating-emphasis" data-gubb-param-maximum="5" data-gubb-bind-score="Score"></example-rating>
+          <label for="rating-disabled">Unreviewed</label>
+          <example-rating id="rating-disabled" data-gubb-param-maximum="7" data-gubb-param-score="0"></example-rating>
+        </section>
+        <section id="details" class="component-column">
+          <label id="combo-label" for="team">Editable team</label>
+          <div id="team" data-gubb-combobox="true" data-gubb-text="Design" data-gubb-suggestions="true">
+            <option>Design</option><option>Delivery</option><option>Research</option>
+          </div>
+          <label id="address-label" for="address-editor">Address</label>
+          <example-address-editor id="address-editor"></example-address-editor>
+        </section>
+      </div>
+      <label id="tags-label" for="tag-editor">People on this work item</label>
+      <example-tag-editor id="tag-editor"></example-tag-editor>
+      <label id="status">The tag editor keeps each Remove button with its tag.</label>
+    </div>
   </div>
-  <label id="tags-label">People on this work item</label>
-  <example-tag-editor id="tag-editor"></example-tag-editor>
-  <label id="status">The tag editor keeps each Remove button with its tag.</label>
 </div>

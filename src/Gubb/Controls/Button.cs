@@ -57,9 +57,6 @@ public class Button : Control
     internal bool? CheckState { get; set; }
     internal bool IsTreeDisclosure { get; set; }
     internal bool UseButtonArtworkSlot { get; set; }
-    internal bool IsContextMenuRow { get; set; }
-    internal bool IsContextMenuSubmenu { get; set; }
-    internal double? ContextMenuDividerPosition { get; set; }
     private bool _menuBarHeaderRole;
     private bool _menuBarHeaderOpen;
     private MenuBarPressReceipt? _menuBarPressReceipt;
@@ -1048,6 +1045,10 @@ public class Button : Control
     }
 
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
+        => MeasureContentCore(context, availableWidth, artworkReplacesCaption: true);
+
+    internal ContentMeasurement MeasureContentCore(ContentMeasurementContext context, double availableWidth,
+        bool artworkReplacesCaption)
     {
         VerifyOwnerThread();
         string caption = DisplayCaption(GetPlainTextContent());
@@ -1058,7 +1059,7 @@ public class Button : Control
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
         bool includeBaseline = context.NeedsFirstBaseline && caption.Length != 0 && !SuppressCaptionDrawing;
-        if (includeBaseline && UsesButtonArtwork(out _)) includeBaseline = false;
+        if (includeBaseline && artworkReplacesCaption && UsesButtonArtwork(out _)) includeBaseline = false;
         (double captionAdvance, double lineHeight, TextBaselineMetrics? captionBaseline) = MeasureFirstLine(context.MeasureText, caption,
             EffectiveFontFamily, fontSize, EffectiveFontWeight, includeBaseline,
             "Button intrinsic sizing requires a text measurement provider.");
@@ -1100,7 +1101,7 @@ public class Button : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
         CaptureDrawingCore(context, captureChoiceArtwork: true);
 
-    private ControlDrawing CaptureDrawingCore(ControlDrawingCaptureContext context, bool captureChoiceArtwork)
+    internal ControlDrawing CaptureDrawingCore(ControlDrawingCaptureContext context, bool captureChoiceArtwork)
     {
         VerifyOwnerThread();
         RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color) ? color.Value : FrameworkStyleDefaults.Foreground;
@@ -1122,24 +1123,17 @@ public class Button : Control
         bool usesButtonArtwork = UsesButtonArtwork(out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
         if (usesButtonArtwork && buttonArtworkStyle.Value is { } artwork)
             buttonArtworkImage = artwork.Capture(foreground);
-        bool hasMenuArtworkSlot = HasMenuCheckArtwork();
-        bool isMenuSubmenu = IsContextMenuSubmenu;
-        double? menuDividerPosition = ContextMenuDividerPosition;
-        CapturedIcon? menuSubmenuArtwork = null;
-        if (isMenuSubmenu && buttonArtworkStyle.Value is { } submenuArtwork)
-            menuSubmenuArtwork = submenuArtwork.Capture(foreground);
         return new ButtonDrawing(caption, foreground, fontSize,
             context.SeparateBlockDecoration ? null : background, EffectiveFontFamily,
             alignment, CheckState,
             EffectiveFontWeight,
             icon, captionAdvance, reserveIconSlot,
-            captureChoiceArtwork && (CheckState.HasValue || hasMenuArtworkSlot)
+            captureChoiceArtwork && CheckState.HasValue
                 ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false,
-                    markImageUsesForeground: hasMenuArtworkSlot) : null,
+                    markImageUsesForeground: false) : null,
             iconSlotWidth, iconSlotHeight,
             leadingArtwork, buttonArtworkImage, usesButtonArtwork,
-            UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null,
-            hasMenuArtworkSlot, isMenuSubmenu, menuSubmenuArtwork, menuDividerPosition);
+            UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null);
     }
 
     internal virtual ButtonLeadingArtwork? GetLeadingArtwork(RgbColor? foreground) => null;
@@ -1287,11 +1281,7 @@ public class Button : Control
     private bool UsesButtonArtwork(out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle)
     {
         bool hasButtonArtworkStyle = TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage, out buttonArtworkStyle);
-        return !SuppressCaptionDrawing && !IsContextMenuSubmenu && (HasClass(ButtonArtworkRoleClassName) ||
+        return !SuppressCaptionDrawing && (HasClass(ButtonArtworkRoleClassName) ||
             hasButtonArtworkStyle && buttonArtworkStyle.Source.Origin != StyleOrigin.Initial);
     }
-
-    private bool HasMenuCheckArtwork() => IsContextMenuRow &&
-        TryGetEffectiveStyle(StyleProperties.ChoiceMarkImage, out EffectiveStyle<IconImage?> markImage) &&
-        markImage.Value is not null && markImage.Source.Origin != StyleOrigin.Initial;
 }

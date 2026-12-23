@@ -43,10 +43,16 @@ public static partial class GubbTestHost
             return new TestingSliderActionAdmission("no-op", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The target is already the current Slider value.");
         if (!enabled || !visible || !coordinator.TryGetSliderTestingContentBounds(control, attachment,
-                out LogicalBounds content, out LogicalBounds contentClip, out double thumbSize) ||
+                out LogicalBounds content, out LogicalBounds contentClip) ||
             contentClip.Width <= 0 || contentClip.Height <= 0)
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The Slider is disabled, hidden, clipped or has no committed content bounds.");
+
+        double thumbSize = control is Slider sliderControl
+            ? sliderControl.EffectiveThumbSize : ((RangeSlider)control).EffectiveThumbSize;
+        if (!double.IsFinite(thumbSize) || thumbSize <= 0)
+            return new TestingSliderActionAdmission("blocked", false, identity, attachment,
+                target.CurrentValue, target.TargetValue, Detail: "The Slider thumb width is invalid.");
 
         if (target.ContinueCapture)
         {
@@ -102,7 +108,8 @@ public static partial class GubbTestHost
                 CaptureX = captureX,
                 CaptureY = captureY,
                 CaptureGeneration = captureGeneration,
-                GrabOffset = target.ExpectedGrabOffset
+                GrabOffset = target.ExpectedGrabOffset,
+                ThumbWidth = thumbSize
             };
         }
 
@@ -115,31 +122,26 @@ public static partial class GubbTestHost
         if (!double.IsFinite(travel) || travel <= 0 || valueRange <= 0 || content.Height <= 0)
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The Slider has no usable thumb track.");
-        int thumbValue = currentValue;
-        double centreX = content.X + SliderTrackGeometry.ThumbCentre(thumbValue, minimum, maximum, content.Width, thumbSize);
-        double thumbTop = content.Y + Math.Max(0, (content.Height - thumbSize) / 2);
-        LogicalBounds thumb = new(centreX - thumbSize / 2, thumbTop, thumbSize, Math.Min(thumbSize, content.Height));
-        double thumbLeft = thumb.X;
+        LogicalBounds thumb = control is Slider selectedSlider
+            ? selectedSlider.GetPointerThumbBounds(content, thumbSize)
+            : ((RangeSlider)control).GetPointerThumbBounds(content, target.LowerThumb, thumbSize);
+        double centreX = thumb.X + thumb.Width / 2;
         double startX = target.ExpectedStartX ?? centreX;
         double hitY = target.ExpectedStartY ?? thumb.Y + thumb.Height / 2;
         double endX = target.ExpectedEndX ?? content.X + SliderTrackGeometry.ThumbCentre(
             target.TargetValue, minimum, maximum, content.Width, thumbSize);
         double endY = target.ExpectedEndY ?? content.Y + content.Height / 2;
-        bool startOnThumb = startX >= thumb.X && startX <= thumb.Right &&
-            hitY >= thumb.Y && hitY <= thumb.Bottom;
+        bool startOnThumb = SliderTrackGeometry.ContainsPoint(thumb, startX, hitY);
         if (isRangeSlider && otherValue is { } distinctOtherValue && currentValue != distinctOtherValue)
         {
-            double otherCentreX = content.X + SliderTrackGeometry.ThumbCentre(
-                distinctOtherValue, minimum, maximum, content.Width, thumbSize);
-            double otherLeft = otherCentreX - thumbSize / 2;
-            bool startAlsoHitsOtherThumb = startX >= otherLeft && startX <= otherLeft + thumbSize &&
-                hitY >= thumb.Y && hitY <= thumb.Bottom;
+            LogicalBounds otherThumb = ((RangeSlider)control).GetPointerThumbBounds(content, !target.LowerThumb, thumbSize);
+            bool startAlsoHitsOtherThumb = SliderTrackGeometry.ContainsPoint(otherThumb, startX, hitY);
             if (startAlsoHitsOtherThumb)
                 return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                     target.CurrentValue, target.TargetValue,
                     Detail: "The RangeSlider start point also hits the other thumb.");
         }
-        double grabOffset = startX - thumbLeft;
+        double grabOffset = startX - thumb.X;
         double valueX = endX - grabOffset + thumbSize / 2;
         bool reachableValue = SliderTrackGeometry.ValueFromPoint(valueX, content, thumbSize,
             minimum, maximum, currentValue) == target.TargetValue;
@@ -150,7 +152,7 @@ public static partial class GubbTestHost
         return startHit && endHit && reachableValue
             ? new TestingSliderActionAdmission("ok", true, identity, attachment,
                 target.CurrentValue, target.TargetValue, startX, hitY, endX, endY)
-            { GrabOffset = grabOffset }
+            { GrabOffset = grabOffset, ThumbWidth = thumbSize }
             : new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue,
                 Detail: "The realised thumb or target point is not admitted, or it cannot produce the requested integer value.");

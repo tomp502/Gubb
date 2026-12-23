@@ -164,6 +164,47 @@ public sealed class HtmlBindingPlanConformanceTests
             "form.html", includeSourceMap: false, bindings: null));
     }
 
+    [TestCase("data-gubb-bind-mode=\"one-way\" data-gubb-bind-value-mode=\"one-way\"")]
+    [TestCase("data-gubb-bind-value-mode=\"one-way\" data-gubb-bind-mode=\"one-way\"")]
+    public void Html_binding_modes_reject_matching_general_and_property_modes(string modes)
+    {
+        string source = $"<div id=\"form\" data-gubb-model=\"Sample.Model\"><input id=\"name\" type=\"text\" data-gubb-bind-value=\"Name\" {modes}></div>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.CompileWithBindings(source, "Form.html", includeSourceMap: true, bindings: null))!;
+
+        Assert.That(error.Message, Does.Contain("data-gubb-bind-value-mode cannot be combined with data-gubb-bind-mode"));
+        const string modeName = "data-gubb-bind-value-mode";
+        int modeValueOffset = source.IndexOf(modeName, StringComparison.Ordinal) + modeName.Length + 2;
+        Assert.That(error.Column, Is.EqualTo(modeValueOffset + 1));
+    }
+
+    [Test]
+    public void Html_property_mode_without_a_model_reports_its_missing_binding()
+    {
+        const string source = "<div id=\"form\"><input id=\"name\" type=\"text\" data-gubb-bind-value-mode=\"one-way\" /></div>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.CompileWithBindings(source, "Form.html", includeSourceMap: false, bindings: null))!;
+
+        Assert.That(error.Message, Does.Contain("data-gubb-bind-value-mode requires data-gubb-bind-value"));
+        Assert.That((error.File, error.Line, error.Column), Is.EqualTo(("Form.html", 1,
+            source.IndexOf("one-way", StringComparison.Ordinal) + 1)));
+    }
+
+    [Test]
+    public void Html_template_rejects_an_unrelated_property_mode_at_its_attribute()
+    {
+        const string source = "<div data-gubb-template=\"true\"><label id=\"name\" data-gubb-bind-text=\"Name\" data-gubb-bind-value-mode=\"two-way\"></label></div>";
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.CompileWithBindings(source, "Template.html", includeSourceMap: false, bindings: null))!;
+
+        Assert.That(error.Message, Does.Contain("data-gubb-bind-value-mode requires data-gubb-bind-value"));
+        Assert.That((error.File, error.Line, error.Column), Is.EqualTo(("Template.html", 1,
+            source.IndexOf("two-way", StringComparison.Ordinal) + 1)));
+    }
+
     [Test]
     public void Html_button_bindings_reject_split_buttons_and_accept_button_inputs()
     {
@@ -181,11 +222,7 @@ public sealed class HtmlBindingPlanConformanceTests
     [Test]
     public void Html_compiled_template_bindings_share_one_asset_and_generate_items_before_selection()
     {
-        CompiledUiDescription template = new(
-        [
-            new CompiledNodeDefinition("element", id: "card", content: [CompiledContent.Child(1)]),
-            new CompiledNodeDefinition("label", id: "name", properties: [new CompiledPropertyValue("text-field", CompiledValue.From("Name"))])
-        ]);
+        CompiledUiDescription template = CreateContactTemplate();
         var resolutions = new List<(string File, string Reference)>();
         HtmlBindingPlan? plan = null;
         const string source = "<div id=\"form\" data-gubb-model=\"Samples.ContactsModel\"><ul id=\"contacts\" data-gubb-listbox=\"true\" data-gubb-item-template=\"ContactCard.gubb\" data-gubb-item-text=\"Name\" data-gubb-bind-selected-item=\"SelectedContact\" data-gubb-bind-items=\"Contacts\"></ul><div id=\"details\" data-gubb-src=\"ContactCard.gubb\" data-gubb-bind-item=\"SelectedContact\"></div></div>";
@@ -206,6 +243,31 @@ public sealed class HtmlBindingPlanConformanceTests
         Assert.That(generated, Does.Contain("item => new global::System.Collections.Generic.Dictionary<string, string> { [\"Name\"] = item.Name }"));
         Assert.That(generated, Does.Contain("BindTemplate(target_2, model, \"SelectedContact\""));
     }
+
+    [TestCase("data-gubb-item-template=\"ContactCard.gubb\"", "data-gubb-item-template", "data-gubb-item-text")]
+    [TestCase("data-gubb-item-text=\"Name\"", "data-gubb-item-text", "data-gubb-item-template")]
+    public void Bound_listbox_reports_the_present_attribute_when_its_template_partner_is_missing(
+        string presentAttribute, string presentName, string missingName)
+    {
+        string source = $"<div id=\"form\" data-gubb-model=\"Samples.ContactsModel\"><ul id=\"contacts\" data-gubb-listbox=\"true\" {presentAttribute} data-gubb-bind-items=\"Contacts\"></ul></div>";
+        int valuePosition = source.IndexOf(presentName, StringComparison.Ordinal) + presentName.Length + 2;
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.CompileWithBindings(source, "forms/contacts.html", includeSourceMap: false,
+                bindings: null,
+                resolveAsset: (_, _) => ("forms.ContactCard", CreateContactTemplate())))!;
+
+        Assert.That(error.File, Is.EqualTo("forms/contacts.html"));
+        Assert.That(error.Column, Is.EqualTo(valuePosition + 1));
+        Assert.That(error.Message, Does.Contain(presentName));
+        Assert.That(error.Message, Does.Contain(missingName));
+    }
+
+    private static CompiledUiDescription CreateContactTemplate() => new(
+    [
+        new CompiledNodeDefinition("element", id: "card", content: [CompiledContent.Child(1)]),
+        new CompiledNodeDefinition("label", id: "name", properties: [new CompiledPropertyValue("text-field", CompiledValue.From("Name"))])
+    ]);
 
     [Test]
     public void Xaml_bindings_allow_multiple_button_properties_and_share_html_binding_generation()

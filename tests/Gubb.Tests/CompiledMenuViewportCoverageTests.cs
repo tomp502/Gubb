@@ -96,8 +96,27 @@ public sealed class CompiledMenuViewportCoverageTests
     [Test]
     public void Authored_menu_reader_keeps_the_incoming_byte_limit()
     {
-        string json = "{" + new string(' ', AuthoredMenuModel.MaximumBytes) + "}";
-        Assert.That(() => AuthoredMenuModel.Parse(json), Throws.TypeOf<InvalidDataException>());
+        string validMenu = EquivalentMenuJson().Replace("\"label\":\"Report\"", "\"label\":\"Café\"", StringComparison.Ordinal);
+        string atLimit = validMenu + new string(' ', AuthoredMenuModel.MaximumBytes -
+            System.Text.Encoding.UTF8.GetByteCount(validMenu));
+        string overLimit = atLimit + " ";
+
+        Assert.That(System.Text.Encoding.UTF8.GetByteCount(atLimit), Is.EqualTo(AuthoredMenuModel.MaximumBytes));
+        Assert.That(atLimit.Length, Is.LessThan(AuthoredMenuModel.MaximumBytes));
+        Assert.That(AuthoredMenuModel.IsBoundedJsonString(atLimit), Is.True);
+        AuthoredMenuModel parsed = AuthoredMenuModel.Parse(atLimit);
+        Assert.That(parsed.Headers, Has.Count.EqualTo(1));
+        Assert.That(parsed.Headers.Single().Items.OfType<AuthoredMenuSubmenu>().Single().Items
+            .OfType<AuthoredMenuAction>().Single().Label, Is.EqualTo("Café"));
+        CompiledUiDescription roundTrip = RoundTrip(MenuDescription(atLimit));
+        using (PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip))
+            Assert.That(prepared.AuthoredMenus, Has.Count.EqualTo(1));
+
+        Assert.That(System.Text.Encoding.UTF8.GetByteCount(overLimit), Is.EqualTo(AuthoredMenuModel.MaximumBytes + 1));
+        Assert.That(overLimit.Length, Is.EqualTo(AuthoredMenuModel.MaximumBytes));
+        Assert.That(AuthoredMenuModel.IsBoundedJsonString(overLimit), Is.False);
+        Assert.That(() => AuthoredMenuModel.Parse(overLimit), Throws.TypeOf<InvalidDataException>());
+        Assert.That(() => RoundTrip(MenuDescription(overLimit)), Throws.TypeOf<InvalidDataException>());
     }
 
     private static string ValidMenuJson() => """
@@ -278,7 +297,7 @@ public sealed class CompiledMenuViewportCoverageTests
                     : "{\"displayMonth\":\"2025-03-01\",\"selectedDate\":null}"))])
     ]);
 
-    private static string EquivalentMenuJson() => """
+    private static string EquivalentMenuJson() => " " + """
         { "headers" : [ { "items" : [
           { "command":"file.open", "label":"Op\u0065n", "type":"action" },
           { "type":"separator" },

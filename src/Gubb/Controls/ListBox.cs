@@ -2485,23 +2485,11 @@ public partial class ListBox : UiElement
                     throw new InvalidOperationException("The ListBox primary text labels must be non-associated Labels in the returned instance.");
                 var templateRow = new TemplateRowButton(item, content, textLabels, textLabelIds);
                 stagedRow = templateRow;
-                templateRow.CollectionOwner = this;
-                templateRow.SetFrameworkThemeFace(false);
-                templateRow.AddClass("listbox-item");
+                ConfigureBoundRow(templateRow, item);
                 templateRow.AddClass("listbox-template-row");
-                templateRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-                templateRow.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-                templateRow.IsTabStop = false;
-                templateRow.CheckState = _checkBoxes ? item.RawIsChecked : null;
                 templateRow.AddChild(content);
                 templateRow.UpdateText(item.RawText);
                 templateRow.ValidateLayoutContent();
-                templateRow.OwnerClick += (_, _) =>
-                {
-                    if (!Owns(item)) return;
-                    var pointerSelection = ConsumePointerSelection(item, templateRow);
-                    FocusAndSelect(item, pointerSelection.Shift, pointerSelection.Control, pointerSelection.Shift && pointerSelection.Control);
-                };
                 ownContent = false;
                 stagedRow = null;
                 return templateRow;
@@ -2537,6 +2525,12 @@ public partial class ListBox : UiElement
             }
         }
         var row = new DecoratedRowButton(item);
+        ConfigureBoundRow(row, item);
+        return row;
+    }
+
+    private void ConfigureBoundRow(Button row, ListItem item)
+    {
         row.CollectionOwner = this;
         row.SetFrameworkThemeFace(false);
         row.AddClass("listbox-item");
@@ -2546,12 +2540,10 @@ public partial class ListBox : UiElement
         row.CheckState = _checkBoxes ? item.RawIsChecked : null;
         row.OwnerClick += (_, _) =>
         {
-            ListItem clickedItem = row.Item;
-            if (!Owns(clickedItem)) return;
-            var pointerSelection = ConsumePointerSelection(clickedItem, row);
-            FocusAndSelect(clickedItem, pointerSelection.Shift, pointerSelection.Control, pointerSelection.Shift && pointerSelection.Control);
+            if (!Owns(item)) return;
+            var pointerSelection = ConsumePointerSelection(item, row);
+            FocusAndSelect(item, pointerSelection.Shift, pointerSelection.Control, pointerSelection.Shift && pointerSelection.Control);
         };
-        return row;
     }
 
     private static bool SelectionEquals(IReadOnlyList<ListItem> left, IReadOnlyList<ListItem> right) =>

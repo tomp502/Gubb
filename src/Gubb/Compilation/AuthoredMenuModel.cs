@@ -66,7 +66,7 @@ internal sealed class AuthoredMenuModel
         catch (InvalidDataException) { return false; }
     }
 
-    public static bool IsBoundedJsonString(string? json) => json is not null && json.Length != 0 && json[0] == '{' &&
+    public static bool IsBoundedJsonString(string? json) => json is not null && json.Length != 0 &&
         System.Text.Encoding.UTF8.GetByteCount(json) <= MaximumBytes;
 
     private void Validate()

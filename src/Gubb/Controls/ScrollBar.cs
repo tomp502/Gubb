@@ -205,12 +205,10 @@ public class ScrollBar : Control
 
     private bool IsCurrentOperation(PointerOperation operation, ControlCoordinator root, bool requireCurrentGeometry)
     {
-        PointerGesture? gesture = operation.Gesture;
-        if (!ReferenceEquals(_pointerOperation, operation) || gesture is null ||
+        if (!ReferenceEquals(_pointerOperation, operation) ||
             IsDisposed || !IsAttached || AttachmentVersion != operation.Capture.TargetAttachment || !IsEnabled ||
             operation.Capture.DisableStamp is not { IsCurrent: true } || !operation.Capture.OwnerDisableStamp.IsCurrent ||
             !root.IsCurrentPhysicalPointerCapture(this, operation, this, operation.Capture) ||
-            gesture.Identity != operation.Identity ||
             !IsPointerGestureCurrent(operation.Identity, operation.RootStamp)) return false;
         return !requireCurrentGeometry || root.TryGetScrollBarGeometry(this, out PointerGeometry current) && current == operation.Geometry;
     }
@@ -462,7 +460,6 @@ public class ScrollBar : Control
     {
         VerifyOwnerThread();
         long identity = pointerOperation.Identity;
-        InputPressRootStamp rootStamp = pointerOperation.RootStamp;
         PointerGeometry geometry = pointerOperation.Geometry;
         if (pointerOperation.Gesture is not null || IsDisposed || !IsAttached ||
             geometry.BarAttachmentVersion != AttachmentVersion || geometry.ViewportAttachmentVersion != _viewport.AttachmentVersion ||
@@ -519,8 +516,7 @@ public class ScrollBar : Control
         VerifyOwnerThread();
         PointerGesture? gesture = _pointerOperation?.Gesture;
         PointerOperation? operation = _pointerOperation;
-        if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || gesture.Identity != identity ||
-            operation is null || operation.Identity != identity || operation.RootStamp != currentRootStamp ||
+        if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || operation is null ||
             operation.Geometry != currentGeometry ||
             !IsPointerGestureCurrent(identity, currentRootStamp)) return false;
         if (!gesture.Dragging)
@@ -637,6 +633,18 @@ public class ScrollBar : Control
 
     internal override bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
         bool shift, bool control, bool alt, bool super) => HandleRangeKey(root, key, shift, control, alt, super);
+
+    internal override MovementRepeatTarget GetMovementRepeatTarget(RangeControlKey key)
+    {
+        bool alongTrack = Orientation == ScrollBarOrientation.Vertical
+            ? key is RangeControlKey.Up or RangeControlKey.Down
+            : key is RangeControlKey.Left or RangeControlKey.Right;
+        return HasScrollableRange && alongTrack ? MovementRepeatTarget.FocusedPart : MovementRepeatTarget.None;
+    }
+
+    internal override MovementRepeatTarget GetMovementRepeatTarget(Control focusedPart, EditorKey key) =>
+        HasScrollableRange && key is (EditorKey.PageUp or EditorKey.PageDown)
+            ? MovementRepeatTarget.FocusedPart : MovementRepeatTarget.None;
 
     internal override bool HandleDocumentPageNavigation(ControlCoordinator root, EditorKey key,
         bool shift, bool control, bool alt, bool super)

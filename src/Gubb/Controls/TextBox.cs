@@ -240,7 +240,7 @@ public class TextBox : Control
         set
         {
             VerifyOwnerThread();
-            Validate(value);
+            ValidateSingleLineText(value);
             if (string.Equals(_placeholder, value, StringComparison.Ordinal)) return;
             bool wasPlaceholderShown = IsPlaceholderShown;
             _placeholder = value;
@@ -326,7 +326,7 @@ public class TextBox : Control
         set
         {
             VerifyOwnerThread();
-            Validate(value);
+            ValidateSingleLineText(value);
             if (_fixedDigitMask is { } mask)
             {
                 if (value.Length == 0) value = mask.Empty;
@@ -648,7 +648,7 @@ public class TextBox : Control
                     bool hasContent = value.Length != 0;
                     value = value.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
                     if (hasContent && value.Length == 0) { reportCompletion(true); return; }
-                    try { Validate(value); } catch (ArgumentException error) { Fail(error.Message); reportCompletion(true); return; }
+                    try { ValidateSingleLineText(value); } catch (ArgumentException error) { Fail(error.Message); reportCompletion(true); return; }
                     if (ReplaceRange(Math.Min(pasteAnchor, pasteCaret), Math.Max(pasteAnchor, pasteCaret), value,
                             EditKind.Atomic, preflightHistory: true))
                         afterAcceptedEdit?.Invoke();
@@ -1146,7 +1146,7 @@ public class TextBox : Control
     {
         if (!ordinaryInputIsCurrent()) return false;
         if (_isReadOnly) return false;
-        try { Validate(text); } catch (ArgumentException error) { Fail(error.Message); return false; }
+        try { ValidateSingleLineText(text); } catch (ArgumentException error) { Fail(error.Message); return false; }
         if (text.Length == 0) return false;
         int oldAnchor = _anchor, oldCaret = _caret;
         string oldText = _text;
@@ -1185,7 +1185,7 @@ public class TextBox : Control
     internal void SetTextFromOwner(string value, EditTransition transition)
     {
         VerifyOwnerThread();
-        Validate(value);
+        ValidateSingleLineText(value);
         if (!ReferenceEquals(_editOwner, transition.Participant) || !ReferenceEquals(transition.Editor, this) ||
             !ReferenceEquals(transition.Participant.Editor, this) || !transition.Participant.IsCurrent)
             throw new InvalidOperationException("The current owner no longer owns this editor.");
@@ -1417,7 +1417,7 @@ public class TextBox : Control
         VerifyOwnerThread();
         int oldAnchor = _anchor, oldCaret = _caret;
         if (!applicationEdit && _isReadOnly) return false;
-        Validate(inserted);
+        ValidateSingleLineText(inserted);
         int? maskedCaret = null;
         if (_fixedDigitMask is { } mask)
         {
@@ -1508,7 +1508,7 @@ public class TextBox : Control
             _inputRevision == inputRevision;
         if (value is null || value.Length == 0 || !Current() || !(stillCurrent?.Invoke() ?? true) || !Current()) return;
         value = value.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
-        try { Validate(value); } catch (ArgumentException error) { Fail(error.Message); return; }
+        try { ValidateSingleLineText(value); } catch (ArgumentException error) { Fail(error.Message); return; }
         if (value.Length != 0) Replace(value, EditKind.Atomic);
     }
 
@@ -1532,15 +1532,32 @@ public class TextBox : Control
         NotifyChanged(kind);
     }
 
-    internal static void Validate(string value)
+    /// <summary>Validates text accepted by a single-line <see cref="TextBox"/>.</summary>
+    /// <param name="value">The text to validate. Empty text is valid.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> contains malformed UTF-16, a control character or a Unicode line separator.</exception>
+    public static void ValidateSingleLineText(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
+
         for (int i = 0; i < value.Length; i++)
         {
             char c = value[i];
-            if (char.IsHighSurrogate(c)) { if (i + 1 >= value.Length || !char.IsLowSurrogate(value[++i])) throw new ArgumentException("Text must contain well-formed UTF-16.", nameof(value)); }
-            else if (char.IsLowSurrogate(c)) throw new ArgumentException("Text must contain well-formed UTF-16.", nameof(value));
-            else if (char.IsControl(c) || c is '\u2028' or '\u2029') throw new ArgumentException("TextBox does not accept control characters or Unicode line separators.", nameof(value));
+            if (char.IsHighSurrogate(c))
+            {
+                bool hasFollowingCodeUnit = i + 1 < value.Length;
+                if (!hasFollowingCodeUnit || !char.IsLowSurrogate(value[i + 1]))
+                    throw new ArgumentException("Text must contain well-formed UTF-16.", nameof(value));
+
+                i++;
+                continue;
+            }
+
+            if (char.IsLowSurrogate(c))
+                throw new ArgumentException("Text must contain well-formed UTF-16.", nameof(value));
+
+            if (char.IsControl(c) || c is '\u2028' or '\u2029')
+                throw new ArgumentException("TextBox does not accept control characters or Unicode line separators.", nameof(value));
         }
     }
 }

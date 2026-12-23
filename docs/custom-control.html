@@ -145,6 +145,14 @@ root.AddChild(badge);</code></pre>
 <figure><img src="assets/14-searchfield-lit.png" alt="the SearchField component app after activation with the label “Indicator is on”"><figcaption>the SearchField component app after activation with the label “Indicator is on”</figcaption></figure>
 <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>CustomControl</code> element. A C# class name is not a new XAML element. Use C# or a registered HTML component.</p>
 
+<h2>Draw an image with separate colours</h2>
+<p>The existing three-argument <code>DrawImage</code> overload uses the control's captured CSS colour. Use the four-argument overload when one control draws the same artwork with different colours. The explicit colour is captured for that command; it does not change the control's style or another call.</p>
+<pre><code class="language-csharp">drawing.DrawImage(filledStar, filledBounds,
+    tintWithCurrentColor: false, foreground: filledColour);
+drawing.DrawImage(emptyStar, emptyBounds,
+    tintWithCurrentColor: false, foreground: emptyColour);</code></pre>
+<p>The chosen colour supplies SVG <code>currentColor</code>. With tint enabled, it replaces source RGB while keeping alpha, including partially transparent PNG edges. Without tint, fixed SVG paints and PNG pixels retain their authored colours. Each captured frame keeps its own colours during later replay.</p>
+
 <h2>Extend a TextEditor</h2>
 <p>When the stock editor already handles text, selection and scrolling, derive from <code>TextEditor</code> and add only the drawing you need. <code>ViewportLabelEditor</code> calls the base hook first, then puts one number beside each logical line using the editor's existing visible-row geometry:</p>
 <pre><code class="language-csharp">using System;
@@ -179,6 +187,34 @@ public sealed class ViewportLabelEditor : TextEditor
 <pre><code class="language-powershell">dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj `
   -c Release -r win-x64 -- --viewport-editor</code></pre>
 <p>This uses the checkout's source project references. The opt-in adds the supplied <code>EditorPanel</code>, with a multiline <code>ViewportLabelEditor</code> and a <code>NotifyingButton</code>. Its Save click raises <code>AfterClick</code>; the consumer handles that event by reporting the current line count. It does not write a file. See <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">SearchFieldForm.OnLoad</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.css">SearchFieldForm.css</a>.</p>
+
+<h2>Let a control consume its own CSS variables</h2>
+<p>A drawn control can declare typed values that it reads from CSS custom properties. Use a non-inherited <code>StyleProperty&lt;T&gt;</code> named for the exact custom property. Declare colour properties with <code>StyleEffect.Paint</code> and numeric length properties with <code>StyleEffect.Layout</code> in the control constructor, before attachment:</p>
+<pre><code class="language-csharp">private static readonly StyleProperty&lt;RgbColor&gt; FilledInk =
+    new("--rating-filled", new RgbColor(230, 120, 40), inherited: false, StyleEffect.Paint);
+private static readonly StyleProperty&lt;RgbColor&gt; EmptyInk =
+    new("--rating-empty", new RgbColor(100, 110, 120), inherited: false, StyleEffect.Paint);
+private static readonly StyleProperty&lt;double&gt; StarSize =
+    new("--rating-star-size", 24, inherited: false, StyleEffect.Layout,
+        value =&gt; double.IsFinite(value) &amp;&amp; value &gt; 0);
+
+public RatingDrawingControl()
+{
+    UseCssVariable(FilledInk);
+    UseCssVariable(EmptyInk);
+    UseCssVariable(StarSize);
+}</code></pre>
+<p>Set values on a parent or a single instance. The same CSS is used by a C# form and a compiled component created by the control's ordinary factory:</p>
+<pre><code class="language-css">.ratings {
+    --rating-filled: #e67828;
+    --rating-empty: #647080;
+    --rating-star-size: 1.5em;
+}
+
+#compact-rating { --rating-star-size: 20px; }</code></pre>
+<p>Read the typed properties with <code>TryGetEffectiveStyle</code> while measuring or drawing. A colour change needs a repaint; a length change follows the property's layout effect. <code>LocalStyle.Set</code> remains an explicit C# override and takes precedence. Removing it reveals the current CSS value. Removing the variable uses the property's initial value.</p>
+<p>Numeric custom lengths accept non-negative <code>px</code>, <code>em</code>, <code>rem</code> and supported <code>calc()</code>, <code>min()</code>, <code>max()</code> or <code>clamp()</code> forms. They have no percentage reference box. Unsupported or wrong-type values use the initial value. A present value that fails its consuming property's validation produces the ordinary style diagnostic.</p>
+<p>Only the element that calls <code>UseCssVariable</code> consumes that key. A same-named typed property elsewhere does not make other elements resolve or store the library value. Variable inheritance, fallbacks, themes and compiled forms use the existing resolver; the app does not register the variable with Gubb.</p>
 
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/IndicatorButton.cs">IndicatorButton drawing and compiled style asset</a>. See the <a href="api/Gubb.Controls.CustomControl.html">CustomControl API</a> for member details.</p>

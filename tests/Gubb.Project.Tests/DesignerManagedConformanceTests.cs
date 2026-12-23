@@ -2205,6 +2205,28 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(saved, Does.Contain("data-gubb-viewport-height=\"120\""));
     }
 
+    [Test]
+    public void ScrollPanel_writer_rejects_duplicate_false_and_invalid_property_records()
+    {
+        static CompiledUiDescription ScrollPanelWith(params CompiledPropertyValue[] properties) => new(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("scrollpanel", id: "results", tag: "div", properties: properties)
+        ]);
+
+        CompiledUiDescription[] invalidDescriptions =
+        [
+            ScrollPanelWith(new CompiledPropertyValue("viewport-height", CompiledValue.From(0d))),
+            ScrollPanelWith(new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(1d))),
+            ScrollPanelWith(
+                new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(false)),
+                new CompiledPropertyValue("horizontal-scroll-bar", CompiledValue.From(false)))
+        ];
+
+        foreach (CompiledUiDescription description in invalidDescriptions)
+            Assert.Throws<InvalidDataException>(() => Program.HtmlSourceWriter.Write(description));
+    }
+
     private static int IndexOf(CompiledUiDescription model, string? id) =>
         model.Nodes.Select((node, index) => (node, index)).Single(pair => pair.node.Id == id).index;
 

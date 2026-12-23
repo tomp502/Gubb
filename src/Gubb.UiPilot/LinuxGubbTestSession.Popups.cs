@@ -179,9 +179,7 @@ internal sealed partial class LinuxGubbTestSession
                 ownerSurfaceId = currentSurfaceId;
             }
             if (currentWindowId != ownerWindowId || currentSurfaceId != ownerSurfaceId) return false;
-
-            TestingMenuRow row = observation.Menu!.Rows.Single(item => item.Level == 0 && item.Label == exactRowLabel);
-            return key != GubbTestKey.Down || !row.Selected;
+            return true;
         }
 
         await SendTypedKeyAsync(key, request, IsCurrent, allowBlockedAfterInput: true,

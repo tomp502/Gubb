@@ -178,7 +178,10 @@ if (args.Length > 0 && args[0] == "preflight-html")
             using FileStream declarationStream = File.OpenRead(declarationPaths[0]);
             componentDeclarations = GubbComponentDeclarations.Read(declarationStream);
         }
-        var embeddedResources = ReadEmbeddedResourceMap(embeddedResourcesFile);
+        string? fullEmbeddedResourcesFile = embeddedResourcesFile is null
+            ? null
+            : Path.GetFullPath(embeddedResourcesFile);
+        var embeddedResources = ReadEmbeddedResourceMap(fullEmbeddedResourcesFile);
         var projectCompiler = new StarterFormProjectCompiler(preflightProjectRoot, intermediateRoot, rootNamespace,
             requests, embeddedResources, componentDeclarations);
         IReadOnlyList<StarterFormCompiled> compiledForms = projectCompiler.CompileAll();
@@ -216,6 +219,9 @@ if (args.Length > 0 && args[0] == "preflight-html")
         }
         if (fullLooseAssetsManifest is not null)
         {
+            if (fullEmbeddedResourcesFile is not null &&
+                FilePathIdentity.PathsAlias(fullEmbeddedResourcesFile, fullLooseAssetsManifest))
+                conflicts.Add($"Embedded resource map '{fullEmbeddedResourcesFile}' aliases the loose asset manifest '{fullLooseAssetsManifest}'.");
             foreach (var output in outputs)
                 if (FilePathIdentity.PathsAlias(fullLooseAssetsManifest, output.Path))
                     conflicts.Add($"Loose asset manifest '{fullLooseAssetsManifest}' aliases a form output '{output.Path}'.");
@@ -224,6 +230,11 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 if (FilePathIdentity.PathsAlias(fullLooseAssetsManifest, input.Path))
                     conflicts.Add($"Loose asset manifest '{fullLooseAssetsManifest}' aliases {input.Kind} '{input.Path}'.");
         }
+
+        if (fullEmbeddedResourcesFile is not null)
+        foreach (var output in outputs)
+            if (FilePathIdentity.PathsAlias(fullEmbeddedResourcesFile, output.Path))
+                conflicts.Add($"Embedded resource map '{fullEmbeddedResourcesFile}' aliases form output '{output.Path}' for GubbStarterForm Identity='{output.Form.DeclaredInput}'.");
 
         foreach (var outputForm in forms)
         {
@@ -296,12 +307,12 @@ if (args.Length > 0 && args[0] == "preflight-html")
         if (bindingPath is not null) yield return bindingPath;
     }
 
-    static IReadOnlyDictionary<string, string> ReadEmbeddedResourceMap(string? mapPath)
+    static IReadOnlyDictionary<string, string> ReadEmbeddedResourceMap(string? fullMapPath)
     {
         var resources = new Dictionary<string, string>(OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        if (mapPath is null) return resources;
-        string path = Path.GetFullPath(mapPath);
+        if (fullMapPath is null) return resources;
+        string path = fullMapPath;
         if (!File.Exists(path)) throw new FileNotFoundException("Embedded resource map was not found.", path);
         foreach (string line in File.ReadLines(path))
         {

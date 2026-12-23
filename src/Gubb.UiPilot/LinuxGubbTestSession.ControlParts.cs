@@ -600,7 +600,7 @@ internal sealed partial class LinuxGubbTestSession
         TestingSliderActionAdmission exactAdmission = RequireSliderAdmission(exact, expected, target);
         if (exact.Window?.Id != window.Id || exact.Wayland?.Geometry != movedWayland.Geometry ||
             exact.Window?.PointerX != startX || exact.Window?.PointerY != startY ||
-            exact.Wayland?.InputSequence != movedWayland.InputSequence ||
+            exact.Wayland?.InputSequence != movedWayland.InputSequence || exactAdmission.ThumbWidth != admitted.ThumbWidth ||
             Math.Abs(exactAdmission.StartX!.Value - startX) > 1 || Math.Abs(exactAdmission.StartY!.Value - startY) > 1)
             throw new InvalidOperationException("The exact Slider thumb changed before pointer input.");
 
@@ -624,7 +624,7 @@ internal sealed partial class LinuxGubbTestSession
 
             TestingSliderActionAdmission captured = await WaitForSliderCaptureAsync(id, realisedTarget, expected,
                 startX, startY, exactAdmission.EndX!.Value, exactAdmission.EndY!.Value,
-                exactAdmission.GrabOffset!.Value, null, null, null, attempt, token).ConfigureAwait(false);
+                exactAdmission.GrabOffset!.Value, exactAdmission.ThumbWidth!.Value, null, null, null, attempt, token).ConfigureAwait(false);
             TestingWaylandObservation currentWayland = _wayland ?? movedWayland;
             (int endInputX, int endInputY) = map.ToInput(captured.EndX!.Value, captured.EndY!.Value, currentWayland.Geometry);
             (TestingObservation atEnd, TestingWaylandInputReceipt _) = await MoveAndObserveAsync(endInputX, endInputY,
@@ -635,7 +635,7 @@ internal sealed partial class LinuxGubbTestSession
                 throw new InvalidOperationException("The Wayland pointer did not reach the admitted Slider destination.");
 
             _ = await WaitForSliderCaptureAsync(id, realisedTarget, expected,
-                endX, endY, endX, endY, captured.GrabOffset!.Value, captured.CaptureGeneration,
+                endX, endY, endX, endY, captured.GrabOffset!.Value, captured.ThumbWidth!.Value, captured.CaptureGeneration,
                 startX, startY, attempt, token).ConfigureAwait(false);
 
             TestingWaylandObservation beforeUp = _wayland ?? endWayland;
@@ -693,9 +693,9 @@ internal sealed partial class LinuxGubbTestSession
             admission.TargetValue != target.TargetValue || admission.StartX is not { } startX || !double.IsFinite(startX) ||
             admission.StartY is not { } startY || !double.IsFinite(startY) ||
             admission.EndX is not { } endX || !double.IsFinite(endX) ||
-            admission.EndY is not { } endY || !double.IsFinite(endY) ||
-            admission.GrabOffset is not { } grabOffset || !double.IsFinite(grabOffset) || grabOffset < 0 || grabOffset > 16)
+            admission.EndY is not { } endY || !double.IsFinite(endY))
             throw new InvalidOperationException($"The {expectedKind} thumb drag was not admitted. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail ?? "No pointer event was sent."}");
+        RequireSliderThumbAdmission(admission);
         return admission;
     }
 
@@ -703,11 +703,12 @@ internal sealed partial class LinuxGubbTestSession
         TestingSliderActionAdmission second) => first.Identity == second.Identity &&
         first.Attachment == second.Attachment && first.CurrentValue == second.CurrentValue &&
         first.TargetValue == second.TargetValue && first.StartX == second.StartX && first.StartY == second.StartY &&
-        first.EndX == second.EndX && first.EndY == second.EndY && first.GrabOffset == second.GrabOffset;
+        first.EndX == second.EndX && first.EndY == second.EndY && first.GrabOffset == second.GrabOffset &&
+        first.ThumbWidth == second.ThumbWidth;
 
     private async Task<TestingSliderActionAdmission> WaitForSliderCaptureAsync(string id,
         TestingSliderActionTarget expectedTarget, GubbTestControlState expectedState,
-        double captureX, double captureY, double endX, double endY, double grabOffset,
+        double captureX, double captureY, double endX, double endY, double grabOffset, double thumbWidth,
         long? captureGeneration, double? previousX, double? previousY,
         ActionAttempt attempt, CancellationToken token)
     {
@@ -748,6 +749,9 @@ internal sealed partial class LinuxGubbTestSession
                 admission.EndX != endX || admission.EndY != endY || admission.GrabOffset != grabOffset ||
                 admission.CaptureGeneration is not > 0)
                 throw new InvalidOperationException($"The exact {expectedKind} did not own the expected native capture. {observation.ControlState?.SliderAction?.Detail ?? observation.Detail}");
+            RequireSliderThumbAdmission(admission);
+            if (admission.ThumbWidth != thumbWidth)
+                throw new InvalidOperationException($"The exact {expectedKind} thumb width changed during capture; the drag cannot continue.");
             return admission;
         }
     }

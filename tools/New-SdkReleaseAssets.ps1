@@ -10,6 +10,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'Make-NewNuGet.Verify.ps1')
 
 if ($Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw 'Version must be stable x.y.z.'
@@ -379,12 +380,10 @@ if ($Draft) {
         $manifestReader = [IO.StreamReader]::new($starterEntry.Open())
         try { $toolManifest = $manifestReader.ReadToEnd() | ConvertFrom-Json } finally { $manifestReader.Dispose() }
         $projectReader = [IO.StreamReader]::new($projectEntry.Open())
-        try { $projectText = $projectReader.ReadToEnd() } finally { $projectReader.Dispose() }
+        try { [xml] $starterProject = $projectReader.ReadToEnd() } finally { $projectReader.Dispose() }
         if ($readme -notmatch ('(?m)^# Gubb SDK ' + [regex]::Escape($Version) + '\r?$')) { throw 'SDK README version differs from the selected release.' }
         if ($toolManifest.tools.'Gubb.Build'.version -cne $Version) { throw 'Starter tool version differs from the selected release.' }
-        foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {
-            if ($projectText -notmatch ('Include="' + [regex]::Escape($id) + '" Version="\[' + [regex]::Escape($Version) + '\]"')) { throw "Starter project does not pin $id to $Version." }
-        }
+        Test-GubbStarterProjectPin -Project $starterProject -Version $Version
     }
     finally { $archive.Dispose() }
 }

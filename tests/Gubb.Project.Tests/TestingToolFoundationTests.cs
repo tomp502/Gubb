@@ -200,6 +200,8 @@ public sealed class NotificationGeneratorTests
     [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [Command] public void Run(dynamic value) { } }", "GUBBNTF008")]
     [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [Command(CanExecute = null)] public void Run() { } }", "GUBBNTF009")]
     [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { public int RunCommand => 0; [Command] public void Run() { } }", "GUBBNTF010")]
+    [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [Command] public void Foo() { } [Command] public void _Foo() { } }", "GUBBNTF010")]
+    [TestCase("using Gubb.Notifications; [NotifyChanges] public partial class Bad { [Command] public void _Foo() { } [Command] public void Foo() { } }", "GUBBNTF010")]
     [TestCase("using Gubb.Notifications; public partial class Bad { [Command] public void Run() { } }", "GUBBNTF011")]
     public void InvalidSourcesReportGeneratorDiagnosticsWithoutEmittingClass(string source, string diagnosticId)
     {

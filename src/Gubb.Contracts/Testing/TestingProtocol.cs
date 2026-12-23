@@ -298,6 +298,9 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
     TestingElement? Element = null, string? Detail = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LayoutWaitAllowed { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExactTargetProtocol { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -686,6 +689,7 @@ internal sealed record TestingSliderActionAdmission(string Status, bool Admitted
     public double? CaptureY { get; init; }
     public long? CaptureGeneration { get; init; }
     public double? GrabOffset { get; init; }
+    public double? ThumbWidth { get; init; }
 }
 
 internal sealed record TestingListViewResizeTarget(long Identity, long Attachment, int ColumnIndex,

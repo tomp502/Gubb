@@ -4120,35 +4120,20 @@ public static class BlockLayout
                         item.Node = measured;
                     return measured.Height;
                 }
-                if (row)
+
+                double NaturalMinimum()
                 {
-                    FlexContentLengthResolver resolve = (property, percentageBasis, itemEdges, automatic, floor) =>
-                        ContentLength(child, property, percentageBasis, itemEdges, automatic, floor);
-                    SetFlexItemSizing(item, true, mainBasis, sizingEdge, specified, basis, resolve,
-                        NaturalMain,
-                        () => boundedRowIntrinsic?.Min ?? Intrinsic(child).Min);
+                    if (row)
+                        return boundedRowIntrinsic?.Min ?? Intrinsic(child).Min;
+
+                    return allocatedVerticalOverflowPane ? 0 : NaturalMain();
                 }
-                else
-                {
-                    item.Basis = basis ?? NaturalMain();
-                }
+
+                FlexContentLengthResolver resolveLength = (property, percentageBasis, itemEdges, automatic, floor) =>
+                    ContentLength(child, property, percentageBasis, itemEdges, automatic, floor);
+                SetFlexItemSizing(item, row, mainBasis, sizingEdge, specified, basis, resolveLength,
+                    NaturalMain, NaturalMinimum);
                 item.AssignedHeightIsDefinite = childHeightBasis.HasValue || !row && basis.HasValue;
-                double autoMin = 0;
-                if (Get(child, minProperty).IsAuto && !row)
-                {
-                    if (allocatedVerticalOverflowPane) autoMin = 0;
-                    else autoMin = NaturalMain();
-                    if (specified.HasValue) autoMin = Math.Min(autoMin, specified.Value);
-                    double? maximum = ContentLength(child, maxProperty, mainBasis, sizingEdge);
-                    if (maximum.HasValue) autoMin = Math.Min(autoMin, maximum.Value);
-                }
-                if (!row)
-                {
-                    item.Minimum = ContentLength(child, minProperty, mainBasis, sizingEdge, autoMin) ?? autoMin;
-                    item.Maximum = Math.Max(item.Minimum, ContentLength(child, maxProperty, mainBasis, sizingEdge) ?? double.PositiveInfinity);
-                    item.Hypothetical = Math.Max(item.Minimum, Math.Min(Math.Max(0, item.Basis), item.Maximum));
-                    item.Target = item.Basis;
-                }
                 items.Add(item);
             }
             double EdgeAndMargin(FlexItem i) => row ? i.Edge.Horizontal + i.Margin.Horizontal : i.Edge.Vertical + i.Margin.Vertical;
@@ -4213,12 +4198,8 @@ public static class BlockLayout
                 }
                 var node = item.Node!; double spare = lineCross - (row ? node.OuterHeight : node.OuterWidth);
                 double crossOffset;
-                if (hasCrossAutoMargin)
+                if (ResolveFlexCrossAutoMargins(item, node, row, spare))
                 {
-                    int autoCount = AutoMarginCount(item.Element, horizontal: !row);
-                    double share = spare > 0 ? Finite(spare / autoCount) : 0;
-                    item.Margin = ShareAutoMargins(item.Element, item.Margin, !row, share);
-                    node.Margin = item.Margin;
                     crossOffset = 0;
                 }
                 else
@@ -4352,14 +4333,9 @@ public static class BlockLayout
                 {
                     var node = item.Node!; var align = Alignment(item.Element, container.Element);
                     double spare = lineCross - (row ? node.OuterHeight : node.OuterWidth);
-                    bool hasCrossAutoMargin = HasAutoMargin(item.Element, horizontal: !row);
                     double crossOffset;
-                    if (hasCrossAutoMargin)
+                    if (ResolveFlexCrossAutoMargins(item, node, row, spare))
                     {
-                        int autoCount = AutoMarginCount(item.Element, horizontal: !row);
-                        double share = spare > 0 ? Finite(spare / autoCount) : 0;
-                        item.Margin = ShareAutoMargins(item.Element, item.Margin, !row, share);
-                        node.Margin = item.Margin;
                         crossOffset = 0;
                     }
                     else
@@ -5012,6 +4988,18 @@ public static class BlockLayout
             element.IsMarginAuto(LayoutProperties.MarginTop) ? share : margin.Top,
             margin.Right,
             element.IsMarginAuto(LayoutProperties.MarginBottom) ? share : margin.Bottom);
+    }
+
+    private static bool ResolveFlexCrossAutoMargins(FlexItem item, Node node, bool row, double spare)
+    {
+        bool horizontal = !row;
+        int autoCount = AutoMarginCount(item.Element, horizontal);
+        if (autoCount == 0) return false;
+
+        double share = double.IsFinite(spare) && spare > 0 ? spare / autoCount : 0;
+        item.Margin = ShareAutoMargins(item.Element, item.Margin, horizontal, share);
+        node.Margin = item.Margin;
+        return true;
     }
 
     private static Edges ResolveBlockAutoMargins(UiElement element, Edges margin, Edges edges,

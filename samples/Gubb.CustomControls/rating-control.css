@@ -1,0 +1,14 @@
+.rating-control {
+  display: block;
+  min-width: 0px;
+  column-gap: 4px;
+}
+
+.rating-control:focus {
+  outline: 2px solid #1570ef;
+}
+
+.rating-control:disabled {
+  --rating-filled: #98a2b3;
+  --rating-empty: #d0d5dd;
+}

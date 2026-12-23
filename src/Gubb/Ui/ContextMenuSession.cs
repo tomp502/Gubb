@@ -35,7 +35,7 @@ internal sealed class ContextMenuSession : IDisposable
     private readonly record struct MenuMetrics(double RowStride, double ButtonFaceHeight, PopupInsets PanePadding,
         double PreferredPaneWidth, double ScrollbarWidth, double SeparatorLeftInset, double SeparatorRightInset,
         double SeparatorHeight, double SeparatorThickness, double PaneBorderHorizontal, double PaneBorderVertical,
-        double? DividerPosition, bool HasSubmenuArtwork)
+        double? DividerPosition)
     {
         internal static bool TryCapture(LogicalBounds viewport, IReadOnlyList<StyleSheet> themes,
             IReadOnlyList<StyleSheet> authors, out MenuMetrics metrics)
@@ -64,7 +64,6 @@ internal sealed class ContextMenuSession : IDisposable
                 var item = new Button("");
                 item.SetFrameworkThemeFace(false);
                 item.AddClass("menu-item");
-                item.AddClass("menu-submenu");
                 item.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
                 item.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
                 item.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
@@ -113,9 +112,6 @@ internal sealed class ContextMenuSession : IDisposable
                     if (!TryNonNegative(item, StyleProperties.IconSlotWidth, out double iconSlotWidth)) return false;
                     dividerPosition = OrdinaryRowHorizontalInset + iconSlotWidth;
                 }
-                bool hasSubmenuArtwork = item.TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage,
-                    out EffectiveStyle<CssArtworkImage?> submenuArtwork) &&
-                    submenuArtwork.Value is not null && submenuArtwork.Source.Origin == StyleOrigin.Theme;
                 double rowStride = buttonFaceHeight + itemGap;
                 (double paneBorderHorizontal, double paneBorderVertical) = BlockLayout.BorderExtents(pane);
                 if (!double.IsFinite(rowStride) || rowStride < buttonFaceHeight ||
@@ -125,7 +121,7 @@ internal sealed class ContextMenuSession : IDisposable
                 double separatorHeight = authoredSeparatorHeight ?? rowStride;
                 metrics = new(rowStride, buttonFaceHeight, panePadding, preferredPaneWidth, scrollbarWidth,
                     separatorLeftInset, separatorRightInset, separatorHeight, separatorThickness, paneBorderHorizontal,
-                    paneBorderVertical, dividerPosition, hasSubmenuArtwork);
+                    paneBorderVertical, dividerPosition);
                 return true;
             }
             finally { root.Dispose(); }
@@ -184,6 +180,99 @@ internal sealed class ContextMenuSession : IDisposable
                 dividerPosition = panePosition - padding.Value;
             return new MenuSeparatorDrawing(foreground, metrics.SeparatorThickness, gutterColour, dividerPosition);
         }
+    }
+
+    private sealed class MenuItemControl(string caption, bool isSubmenu) : Button(caption)
+    {
+        internal double? DividerPosition { get; set; }
+
+        internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth) =>
+            MeasureContentCore(context, availableWidth, artworkReplacesCaption: !isSubmenu);
+
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
+        {
+            var button = (ButtonDrawing)CaptureDrawingCore(context, captureChoiceArtwork: false);
+            bool hasCheckArtwork = TryGetEffectiveStyle(StyleProperties.ChoiceMarkImage,
+                out EffectiveStyle<IconImage?> markImage) && markImage.Value is not null &&
+                markImage.Source.Origin != StyleOrigin.Initial;
+            ChoiceArtworkState? choiceArtwork = button.CheckState.HasValue || hasCheckArtwork
+                ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false,
+                    markImageUsesForeground: hasCheckArtwork)
+                : null;
+            CapturedIcon? submenuArtwork = isSubmenu && button.UsesButtonArtwork
+                ? button.ButtonArtworkImage
+                : null;
+            ButtonDrawing textButton = isSubmenu
+                ? button with { ButtonArtworkImage = null, UsesButtonArtwork = false }
+                : button;
+            return new MenuItemDrawing(textButton, hasCheckArtwork, isSubmenu, DividerPosition,
+                choiceArtwork, submenuArtwork);
+        }
+    }
+
+    internal sealed record MenuItemDrawing(ButtonDrawing Button, bool HasCheckArtwork, bool IsSubmenu,
+        double? DividerPosition, ChoiceArtworkState? ChoiceArtwork, CapturedIcon? SubmenuArtwork) : ControlDrawing
+    {
+        internal override void Draw(IControlDrawingContext context, double width, double height)
+        {
+            if (Button.BackgroundColor is { } background)
+                context.FillRectangle(new LogicalBounds(0, 0, width, height), background);
+
+            double checkSlotWidth = HasCheckArtwork
+                ? Button.IconSlotWidth
+                : Button.CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(width) : 0;
+            LogicalBounds markerBounds = HasCheckArtwork
+                ? CheckMarkerGeometry.Bounds(new LogicalBounds(0, 0, DividerPosition ?? checkSlotWidth, height))
+                : Button.CheckState.HasValue ? CheckMarkerGeometry.Bounds(new LogicalBounds(0, 0, width, height)) : default;
+            if (HasCheckArtwork && ChoiceArtwork is { FarEdge: { } gutterColour } &&
+                DividerPosition is { } dividerPosition && dividerPosition > 0 && dividerPosition < width)
+                context.FillRectangle(new LogicalBounds(dividerPosition, 0, 1, height), gutterColour);
+
+            if (Button.CheckState is { } checkedValue)
+            {
+                if (HasCheckArtwork)
+                {
+                    if (checkedValue && ChoiceArtwork is { HasMarkImage: true, MarkImage: { } mark } &&
+                        context.SupportsRasterImages)
+                    {
+                        double extent = Math.Min(Button.IconSlotHeight, Math.Min(markerBounds.Width, markerBounds.Height));
+                        if (extent > 0)
+                        {
+                            double x = markerBounds.X + (markerBounds.Width - extent) / 2;
+                            double y = markerBounds.Y + (markerBounds.Height - extent) / 2;
+                            context.DrawImage(mark, LabelDrawingGeometry.FitIcon(mark, x, y, extent));
+                        }
+                    }
+                }
+                else
+                {
+                    new CheckBoxDrawing(checkedValue, false, false, Button.Foreground,
+                        new RgbColor(80, 160, 220), null, ChoiceArtwork)
+                        .DrawAt(context, markerBounds);
+                }
+            }
+
+            double textGap = HasCheckArtwork ? DividerPosition.HasValue ? 6 : 3 : 0;
+            double captionLeft = checkSlotWidth + textGap;
+            double trailingWidth = IsSubmenu ? 16 : 0;
+            LogicalBounds captionBounds = new(captionLeft, 0,
+                Math.Max(0, width - captionLeft - trailingWidth), height);
+            Button.DrawCaption(context, captionBounds, Button.Alignment, verticalCenter: true);
+
+            if (IsSubmenu)
+            {
+                double extent = Math.Min(16, Math.Max(0, height));
+                double x = Math.Max(0, width - extent);
+                double y = (height - extent) / 2;
+                if (SubmenuArtwork is { } artwork && context.SupportsRasterImages)
+                    context.DrawImage(artwork, LabelDrawingGeometry.FitIcon(artwork, x, y, extent));
+                else
+                    context.DrawText("›", Button.FontFamily, Button.FontSize, Button.Foreground,
+                        new LogicalBounds(x, y, extent, extent), alignment: TextAlignment.Center,
+                        fontWeight: Button.Weight, verticalCenter: true);
+            }
+        }
+
     }
 
     private sealed record MenuSeparatorDrawing(RgbColor Foreground, double Thickness, RgbColor? GutterColour,
@@ -1078,19 +1167,15 @@ internal sealed class ContextMenuSession : IDisposable
         {
             MenuAction action = actions[i];
             bool isSubmenu = showSubmenuChevron && action.IsSubmenu;
-            bool hasSubmenuArtwork = isSubmenu && metrics.HasSubmenuArtwork;
-            string caption = isSubmenu && !hasSubmenuArtwork ? $"{action.Label}  ›" : action.Label;
-            Control row = action.IsSeparator ? new MenuSeparatorControl(metrics) : new Button(caption);
+            Control row = action.IsSeparator ? new MenuSeparatorControl(metrics) : new MenuItemControl(action.Label, isSubmenu);
             double rowInset = Math.Min(OrdinaryRowHorizontalInset, innerWidth / 2);
-            if (row is Button button)
+            if (row is MenuItemControl button)
             {
                 button.SetFrameworkThemeFace(false);
                 button.IsEnabled = action.Enabled;
                 button.CheckState = action.IsCheckable || action.IsChecked ? action.IsChecked : null;
-                button.IsContextMenuRow = true;
-                button.IsContextMenuSubmenu = hasSubmenuArtwork;
                 if (isSubmenu) button.AddClass("menu-submenu");
-                button.ContextMenuDividerPosition = metrics.DividerPosition is { } panePosition
+                button.DividerPosition = metrics.DividerPosition is { } panePosition
                     ? panePosition - rowInset
                     : null;
                 button.OwnerClick += (_, _) => onClick(button);

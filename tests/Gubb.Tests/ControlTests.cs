@@ -272,6 +272,12 @@ public sealed class ControlTests
     [Test]
     public void TextBoxValidatesSingleLineUtf16AndInvalidAssignmentsPreserveValue()
     {
+        Assert.DoesNotThrow(() => TextBox.ValidateSingleLineText("café £ 😀"));
+        Assert.DoesNotThrow(() => TextBox.ValidateSingleLineText(string.Empty));
+        Assert.That(() => TextBox.ValidateSingleLineText("line\nbreak"), Throws.ArgumentException);
+        Assert.That(() => TextBox.ValidateSingleLineText("\ud800"), Throws.ArgumentException);
+        Assert.That(() => TextBox.ValidateSingleLineText(null!), Throws.ArgumentNullException);
+
         var textBox = new TextBox { Text = "a z~" };
         var button = new Button();
         var changes = 0;

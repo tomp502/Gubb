@@ -174,7 +174,8 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
             TryGetLinear(right, out double rp, out double rpercent, out double rem, out double rr))
         {
             double sign = subtract ? -1 : 1;
-            return Linear(lp + sign * rp, lpercent + sign * rpercent, lem + sign * rem, lrem + sign * rr);
+            return Linear(lp + sign * rp, lpercent + sign * rpercent, lem + sign * rem, lrem + sign * rr,
+                allowSignedSingleTerm: true);
         }
         return Combine(subtract ? LayoutLengthOperation.Subtract : LayoutLengthOperation.Add, [left, right]);
     }
@@ -184,7 +185,8 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
         length = RequireCalculatedInput(length);
         if (!double.IsFinite(factor)) throw new ArgumentOutOfRangeException(nameof(factor));
         if (TryGetLinear(length, out double pixels, out double percentage, out double em, out double rem))
-            return Linear(pixels * factor, percentage * factor, em * factor, rem * factor);
+            return Linear(pixels * factor, percentage * factor, em * factor, rem * factor,
+                allowSignedSingleTerm: true);
         return Combine(LayoutLengthOperation.Scale, [length], factor);
     }
 
@@ -214,7 +216,8 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
         return new LayoutLength(new LengthCalculation(LayoutLengthOperation.Linear, pixels, percentage, em, rem));
     }
 
-    private static LayoutLength Linear(double pixels, double percentage, double em, double rem)
+    private static LayoutLength Linear(double pixels, double percentage, double em, double rem,
+        bool allowSignedSingleTerm = false)
     {
         if (!double.IsFinite(pixels) || !double.IsFinite(percentage) || !double.IsFinite(em) || !double.IsFinite(rem))
             throw new ArgumentOutOfRangeException(nameof(pixels), "Calculated length coefficients must be finite.");
@@ -222,14 +225,20 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
         int units = (pixels != 0 ? 1 : 0) + (percentage != 0 ? 1 : 0) + (em != 0 ? 1 : 0) + (rem != 0 ? 1 : 0);
         if (units <= 1)
         {
-            if (pixels != 0 || units == 0) return Pixels(pixels);
-            if (percentage != 0) return Percentage(percentage);
-            if (em != 0) return Em(em);
-            return Rem(rem);
+            if (pixels != 0 || units == 0) return MakeLinearTerm(LayoutLengthKind.Pixels, pixels, allowSignedSingleTerm);
+            if (percentage != 0) return MakeLinearTerm(LayoutLengthKind.Percentage, percentage, allowSignedSingleTerm);
+            if (em != 0) return MakeLinearTerm(LayoutLengthKind.Em, em, allowSignedSingleTerm);
+            return MakeLinearTerm(LayoutLengthKind.Rem, rem, allowSignedSingleTerm);
         }
 
         return new LayoutLength(new LengthCalculation(LayoutLengthOperation.Linear,
             pixels, percentage, em, rem));
+    }
+
+    private static LayoutLength MakeLinearTerm(LayoutLengthKind kind, double value, bool allowSigned)
+    {
+        if (value < 0 && allowSigned) return SignedTerm(kind, value);
+        return Numeric(kind, value);
     }
 
     private static LayoutLength Combine(LayoutLengthOperation operation, IReadOnlyList<LayoutLength> values,
@@ -272,6 +281,24 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
             case LayoutLengthKind.Rem: rem = value.Value; return true;
             default: return false;
         }
+    }
+
+    internal bool TryGetSingleLinearTerm(out LayoutLengthKind kind, out double value)
+    {
+        kind = default;
+        value = 0;
+        if (Kind != LayoutLengthKind.Calculated || _calculation is not { Operation: LayoutLengthOperation.Linear } calculation)
+            return false;
+
+        int terms = (calculation.Pixels != 0 ? 1 : 0) + (calculation.Percentage != 0 ? 1 : 0) +
+            (calculation.Em != 0 ? 1 : 0) + (calculation.Rem != 0 ? 1 : 0);
+        if (terms != 1) return false;
+
+        if (calculation.Pixels != 0) (kind, value) = (LayoutLengthKind.Pixels, calculation.Pixels);
+        else if (calculation.Percentage != 0) (kind, value) = (LayoutLengthKind.Percentage, calculation.Percentage);
+        else if (calculation.Em != 0) (kind, value) = (LayoutLengthKind.Em, calculation.Em);
+        else (kind, value) = (LayoutLengthKind.Rem, calculation.Rem);
+        return true;
     }
 
     internal LengthCalculation? Calculation => _calculation;
@@ -998,12 +1025,21 @@ public static class LayoutProperties
     internal static bool IsValidSpacingValue(StyleProperty<double> property, LayoutLength value)
     {
         if (!IsSpacingProperty(property)) return false;
-        if (value.Kind == LayoutLengthKind.Auto) return IsMarginProperty(property);
+        bool allowMarginValues = IsMarginProperty(property);
+        return IsValidSpacingLength(value, allowAuto: allowMarginValues, allowNegative: allowMarginValues);
+    }
+
+    internal static bool IsValidNonNegativeSpacingLength(LayoutLength value) =>
+        IsValidSpacingLength(value, allowAuto: false, allowNegative: false);
+
+    private static bool IsValidSpacingLength(LayoutLength value, bool allowAuto, bool allowNegative)
+    {
+        if (value.Kind == LayoutLengthKind.Auto) return allowAuto;
         if (value.Kind == LayoutLengthKind.Calculated)
             return value.IsValidCalculated && !value.HasPercentageTerm;
         if (value.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) || !double.IsFinite(value.Value))
             return false;
-        return IsMarginProperty(property) || value.Value >= 0;
+        return allowNegative || value.Value >= 0;
     }
 
     private static StyleProperty<double> Number(string name, double initial = 0, bool allowNegative = false) =>

@@ -82,7 +82,7 @@ public sealed class GubbComponentDeclarations
         ArgumentException.ThrowIfNullOrEmpty(bindingName);
         GubbBindableProperty[] matches = component.Properties.Where(candidate =>
             StringComparer.OrdinalIgnoreCase.Equals(candidate.Name, bindingName) ||
-            StringComparer.Ordinal.Equals(ToBindingName(candidate.Name), bindingName) ||
+            StringComparer.Ordinal.Equals(ComponentBindingSpelling.ToBindingName(candidate.Name), bindingName) ||
             candidate.Name == "IsEnabled" && bindingName is ("enabled" or "Enabled")).ToArray();
         property = null;
         mode = "one-way";
@@ -110,22 +110,6 @@ public sealed class GubbComponentDeclarations
         }
         error = null;
         return true;
-
-        static string ToBindingName(string propertyName)
-        {
-            var result = new System.Text.StringBuilder(propertyName.Length + 8);
-            for (int index = 0; index < propertyName.Length; index++)
-            {
-                char character = propertyName[index];
-                if (char.IsUpper(character))
-                {
-                    if (index != 0) result.Append('-');
-                    result.Append(char.ToLowerInvariant(character));
-                }
-                else result.Append(character);
-            }
-            return result.ToString();
-        }
     }
 
     /// <summary>Applies application aliases before the catalogue is passed to form compilers.</summary>
@@ -263,8 +247,8 @@ public sealed class GubbComponentDeclarations
                     CustomAttribute attribute = reader.GetCustomAttribute(attributeHandle);
                     if (GetAttributeName(reader, attribute.Constructor) != "Gubb.Compilation.GubbBindableAttribute") continue;
                     string propertyName = reader.GetString(property.Name);
-                    if (setterHandle.IsNil || (reader.GetMethodDefinition(setterHandle).Attributes & System.Reflection.MethodAttributes.Public) == 0)
-                        throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' must have a public setter.");
+                    if (setterHandle.IsNil || !HasWritablePublicSetter(reader, property, setterHandle))
+                        throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' must have a public, non-static setter, no index parameters and no init-only modifier.");
                     string? descriptorName = ReadOptionalStringArgument(reader, attribute);
                     if (descriptorName is not null && !Gubb.Html.HtmlBindingPlan.IsIdentifier(descriptorName))
                         throw new InvalidDataException($"Bindable property '{typeName}.{propertyName}' in '{path}' names invalid descriptor member '{descriptorName}'.");
@@ -277,6 +261,53 @@ public sealed class GubbComponentDeclarations
             yield return new GubbComponentDeclaration(key, assemblyName, typeName,
                 Array.AsReadOnly(names.ToArray()), Array.AsReadOnly(properties.ToArray()));
         }
+    }
+
+    private static bool HasWritablePublicSetter(MetadataReader reader, PropertyDefinition property,
+        MethodDefinitionHandle setterHandle)
+    {
+        MethodDefinition setter = reader.GetMethodDefinition(setterHandle);
+        if ((setter.Attributes & System.Reflection.MethodAttributes.MemberAccessMask) != System.Reflection.MethodAttributes.Public ||
+            (setter.Attributes & System.Reflection.MethodAttributes.Static) != 0)
+            return false;
+
+        var provider = MetadataTypeNameProvider.Instance;
+        MethodSignature<string> propertySignature = property.DecodeSignature(provider, genericContext: null);
+        MethodSignature<string> setterSignature = setter.DecodeSignature(provider, genericContext: null);
+        return propertySignature.ParameterTypes.Length == 0 &&
+            setterSignature.ParameterTypes.Length == 1 &&
+            !setterSignature.ReturnType.Contains("System.Runtime.CompilerServices.IsExternalInit", StringComparison.Ordinal);
+    }
+
+    private sealed class MetadataTypeNameProvider : ISignatureTypeProvider<string, object?>
+    {
+        internal static MetadataTypeNameProvider Instance { get; } = new();
+
+        public string GetArrayType(string elementType, ArrayShape shape) => elementType + "[]";
+        public string GetByReferenceType(string elementType) => elementType + "&";
+        public string GetFunctionPointerType(MethodSignature<string> signature) => "function pointer";
+        public string GetGenericInstantiation(string genericType, System.Collections.Immutable.ImmutableArray<string> typeArguments) =>
+            $"{genericType}<{string.Join(",", typeArguments)}>";
+        public string GetGenericMethodParameter(object? genericContext, int index) => $"!!{index}";
+        public string GetGenericTypeParameter(object? genericContext, int index) => $"!{index}";
+        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) =>
+            isRequired ? $"modreq({modifier}) {unmodifiedType}" : $"modopt({modifier}) {unmodifiedType}";
+        public string GetPinnedType(string elementType) => elementType;
+        public string GetPointerType(string elementType) => elementType + "*";
+        public string GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode.ToString();
+        public string GetSZArrayType(string elementType) => elementType + "[]";
+        public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) =>
+            GetTypeName(reader, handle);
+        public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
+        {
+            TypeReference type = reader.GetTypeReference(handle);
+            string ns = reader.GetString(type.Namespace);
+            string name = reader.GetString(type.Name);
+            return ns.Length == 0 ? name : $"{ns}.{name}";
+        }
+        public string GetTypeFromSpecification(MetadataReader reader, object? genericContext,
+            TypeSpecificationHandle handle, byte rawTypeKind) =>
+            reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
     }
 
     private static bool IsPubliclyAccessible(MetadataReader reader, TypeDefinitionHandle handle)
