@@ -3889,7 +3889,7 @@ public sealed class ControlDrawingReplayTests
         FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() =>
             coordinator.CaptureForPresentation())!;
         Assert.That(error.Message, Does.Contain("Inline text-run owners do not support background images"));
-        Assert.That(error.Message, Does.Contain("Element 'span', property 'background-image'"));
+        Assert.That(error.Message, Does.Contain("Element UiElement<span>, property 'background-image'."));
     }
 
     [Test]

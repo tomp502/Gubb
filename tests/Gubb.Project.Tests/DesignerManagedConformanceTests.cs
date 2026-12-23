@@ -43,7 +43,7 @@ public sealed class DesignerManagedConformanceTests
 
         string childrenMessage = FormatSourceError(childrenError, childrenDescription);
         Assert.That(childrenMessage, Does.StartWith($"{htmlPath}(2,"));
-        Assert.That(childrenMessage, Does.Contain("Element 'pane'"));
+        Assert.That(childrenMessage, Does.Contain("Element UiElement#pane, property 'children'."));
 
         string cssPath = Path.Combine(directory.Path, "form.css");
         const string cssSource = """
@@ -64,7 +64,7 @@ public sealed class DesignerManagedConformanceTests
 
         string cssMessage = FormatSourceError(cssError, cssDescription);
         Assert.That(cssMessage, Does.StartWith($"{cssPath}(2,"));
-        Assert.That(cssMessage, Does.Contain("Element 'content', property 'min-height'"));
+        Assert.That(cssMessage, Does.Contain("Element UiElement#content, property 'min-height'."));
 
         CompiledUiDescription unannotatedDescription = HtmlUiCompiler.Compile(childrenSource, htmlPath,
             includeSourceMap: false);
