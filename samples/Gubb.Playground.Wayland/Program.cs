@@ -224,12 +224,13 @@ if (args.Contains("--combined-themes", StringComparer.Ordinal))
 }
 if (args.Contains("--popup-controls", StringComparer.Ordinal))
 {
-    if (args is not ["--popup-controls"])
+    bool heldKeyProof = args is ["--popup-controls", "--held-key-proof"];
+    if (args is not ["--popup-controls"] && !heldKeyProof)
     {
-        Console.Error.WriteLine("Use --popup-controls by itself.");
+        Console.Error.WriteLine("Use --popup-controls by itself, or with --held-key-proof for the held-key journey.");
         return 2;
     }
-    var sample = new PopupControlsSample();
+    var sample = new PopupControlsSample(heldKeyProof);
     return WaylandHostedProgram.RunAutomatic("Gubb popup controls", sample.Root, width: 800, height: 760,
         frame: UiFrameMode.GubbDrawn, opened: sample.Attach);
 }

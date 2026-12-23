@@ -5,7 +5,8 @@ internal static class ComboBoxPopupCase
     private const string InitialSelection = "Text: \"\"; SelectedIndex: -1";
     private const string CommittedSelection = "Text: \"Beta\"; SelectedIndex: 3";
 
-    internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken token)
+    internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken token,
+        bool heldKey)
     {
         GubbTestComboBoxPopupActionResult? staleAction = null;
         GubbTestComboBoxActionResult? scopeAction = null;
@@ -168,7 +169,44 @@ internal static class ComboBoxPopupCase
             if (afterDismissal is not { SelectedIndex: -1, SelectedItem: null })
                 throw new InvalidDataException("Escape changed the uncommitted Al draft into a committed item.");
 
+            if (OperatingSystem.IsLinux() && heldKey)
+            {
+                string heldBackspaceDraft = new('z', 40);
+                await window.PressChordAsync(GubbTestChord.ControlA, cancellation);
+                await primaryEditor.TypeTextAsync(heldBackspaceDraft, cancellation);
+                await primaryEditor.ExpectFocusedAsync(cancellation);
+                await selection.ExpectTextAsync($"Text: \"{heldBackspaceDraft}\"; SelectedIndex: -1", cancellation);
+
+                await window.HoldKeyAsync(GubbTestKey.Backspace, TimeSpan.FromMilliseconds(1200), cancellation);
+                await primaryEditor.ExpectFocusedAsync(cancellation);
+
+                GubbTestTextState afterBackspace = await primaryEditor.ReadTextStateAsync(cancellation);
+                if (afterBackspace.Text is not { } shortenedDraft ||
+                    shortenedDraft.Length < 1 || shortenedDraft.Length > heldBackspaceDraft.Length - 2 ||
+                    !heldBackspaceDraft.StartsWith(shortenedDraft, StringComparison.Ordinal))
+                    throw new InvalidDataException("Held Backspace did not remove at least two characters and leave a draft in the editable ComboBox.");
+
+                await selection.ExpectTextAsync($"Text: \"{shortenedDraft}\"; SelectedIndex: -1", cancellation);
+                await Task.Delay(TimeSpan.FromMilliseconds(150), cancellation);
+                GubbTestTextState stableAfterRelease = await primaryEditor.ReadTextStateAsync(cancellation);
+                if (stableAfterRelease.Text != shortenedDraft)
+                    throw new InvalidDataException("The editable ComboBox draft changed after the held Backspace was released.");
+            }
+
         }, new GubbTestOptions { Arguments = ["--combo-box"], AllowInitialCaptionClick = true }, token);
+
+        bool heldBackspaceReceiptValid = !heldKey;
+        if (OperatingSystem.IsLinux() && heldKey)
+        {
+            GubbTestStep? heldBackspace = receipt.Steps.SingleOrDefault(step =>
+                step.Action == "hold key" && step.Locator == nameof(GubbTestKey.Backspace));
+            GubbTestWaylandInput? heldInput = heldBackspace?.WaylandInput;
+            heldBackspaceReceiptValid = heldBackspace is
+                { Status: "ok", AttemptedInputEvents: 2, InsertedInputEvents: 2 } &&
+                heldInput is { Status: "confirmed" } && heldInput.Events.Count == 2 &&
+                heldInput.Events[0] is { Kind: "keyboard-key", Down: true } down &&
+                heldInput.Events[1] is { Kind: "keyboard-key", Down: false } up && down.Code == up.Code;
+        }
 
         if (receipt.Outcome != "passed" || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
             staleAction is not { InputSent: false, Status: "refused-stale-generation" } ||
@@ -180,7 +218,7 @@ internal static class ComboBoxPopupCase
             !receipt.Steps.Any(step => step is { Action: "private ComboBox popup row click", Status: "refused-stale-generation",
                 AttemptedInputEvents: 0, InsertedInputEvents: 0 }) ||
             !receipt.Steps.Any(step => step is { Action: "private ComboBox popup key Escape", Status: "ok",
-                AttemptedInputEvents: 2, InsertedInputEvents: 2 }))
+                AttemptedInputEvents: 2, InsertedInputEvents: 2 }) || !heldBackspaceReceiptValid)
         {
             var error = new InvalidDataException("The ComboBox popup case did not retain its stale refusal, successor dismissal and normal child close receipts.");
             GubbTest.AttachReceipt(error, receipt);

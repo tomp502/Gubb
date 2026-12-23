@@ -22,6 +22,7 @@ internal sealed class LinuxUInputDevice : IDisposable
     private LinuxUInputDevice(FileStream stream) => _stream = stream;
     internal bool IsPointerButtonDown => _buttonDown;
     internal bool IsMiddleButtonDown => _middleButtonDown;
+    internal bool IsKeyDown(uint code) => _heldKeys.Contains(code);
 
     internal static LinuxUInputDevice Create()
     {
@@ -185,6 +186,23 @@ internal sealed class LinuxUInputDevice : IDisposable
                 throw;
             }
         }
+    }
+
+    internal void KeyDown(uint code, Action<int, int> recordInsertion)
+    {
+        if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
+        _ = checked((int)code);
+        _heldKeys.Add(code);
+        WriteInputEvent(EvKey, checked((int)code), 1, recordInsertion);
+        WriteEvent(EvSyn, 0, 0);
+    }
+
+    internal void KeyUp(uint code, Action<int, int> recordInsertion)
+    {
+        if (!_heldKeys.Contains(code)) throw new InvalidOperationException("The Linux virtual key is not held.");
+        WriteInputEvent(EvKey, checked((int)code), 0, recordInsertion);
+        WriteEvent(EvSyn, 0, 0);
+        _heldKeys.Remove(code);
     }
 
     private void ReleaseHeldKeySequence(IReadOnlyList<uint> codes, Action<int, int> recordInsertion)

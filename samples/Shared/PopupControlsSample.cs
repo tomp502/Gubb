@@ -28,20 +28,33 @@ internal sealed class PopupControlsSample
 
     private readonly Button _open = new("Open popup controls") { Id = "popup-controls-open" };
     private readonly Button _openGridPopup = new("Open grid popup") { Id = "popup-controls-grid-open" };
+    private readonly Button _armHeldSliderFocusChange = new("Arm held Slider focus change")
+        { Id = "popup-controls-arm-held-slider-focus-change" };
     private readonly Label _result = new() { Id = "popup-controls-result", Text = "No controls applied" };
     private readonly TextBox _readback = new() { Id = "popup-controls-readback", IsReadOnly = true, Text = "No controls applied" };
+    private readonly bool _heldKeyProof;
     private int _applyCount;
+    private UiWindow? _window;
+    private Slider? _heldSlider;
+    private bool _moveFocusOnSliderChange;
+    private int _sliderChangesBeforeFocusTransfer;
 
     internal UiRoot Root { get; } = new();
 
-    internal PopupControlsSample()
+    internal PopupControlsSample(bool heldKeyProof = false)
     {
+        _heldKeyProof = heldKeyProof;
         Size(_open, 200, 36);
         Size(_result, 700, 42);
         Size(_readback, 700, 36);
         Root.AddChild(_open);
         Root.AddChild(_result);
         Root.AddChild(_readback);
+        if (_heldKeyProof)
+        {
+            Size(_armHeldSliderFocusChange, 240, 36);
+            Root.AddChild(_armHeldSliderFocusChange);
+        }
         BuildControls(Root, ApplyOrdinary);
         Size(_openGridPopup, 200, 36);
         Root.AddChild(_openGridPopup);
@@ -49,6 +62,18 @@ internal sealed class PopupControlsSample
 
     internal void Attach(UiWindow window)
     {
+        _window = window;
+        if (_heldKeyProof)
+        {
+            _armHeldSliderFocusChange.Click += (_, _) =>
+            {
+                _moveFocusOnSliderChange = true;
+                _sliderChangesBeforeFocusTransfer = 0;
+                if (_heldSlider is not { } slider || !window.TryFocus(slider))
+                    throw new InvalidOperationException("The held-key proof Slider could not receive focus.");
+            };
+        }
+
         _open.Click += (_, _) => window.TryOpenPopup(_open, 540, 500, popup =>
         {
             var content = new UiElement { Id = "popup-controls-content", Tag = "div" };
@@ -101,9 +126,16 @@ internal sealed class PopupControlsSample
         var field = new TextBox { Id = "popup-controls-text-box", Text = "0123456789abcdefghijklmnopqrst" };
         Size(field, 320, 36);
         var slider = new Slider { Id = "popup-controls-slider", Value = 40, SmallChange = 2, LargeChange = 12 };
+        if (_heldKeyProof)
+        {
+            slider.SetRange(0, 10_000);
+            slider.Value = 4_000;
+            if (ReferenceEquals(parent, Root)) _heldSlider = slider;
+        }
         Size(slider, 320, 36);
         var range = new RangeSlider { Id = "popup-controls-range", SmallChange = 2, LargeChange = 12 };
-        range.SetSelection(20, 60);
+        range.SetRange(0, _heldKeyProof ? 10_000 : 100);
+        range.SetSelection(_heldKeyProof ? 2_000 : 20, _heldKeyProof ? 6_000 : 60);
         Size(range, 320, 36);
         var editor = new TextEditor
         {
@@ -117,11 +149,13 @@ internal sealed class PopupControlsSample
         Size(editor, 320, 96);
 
         var scroll = new ScrollPanel(146, horizontalScrollBar: true) { Id = "popup-controls-scroll" };
+        if (_heldKeyProof) scroll.VerticalScrollBar.Id = "popup-controls-scroll-bar";
         scroll.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(460));
         scroll.Content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(640));
         var counts = new InputCounts();
         var wheel = new WheelTotals();
-        for (int index = 0; index < 10; index++)
+        int rowCount = _heldKeyProof ? 100 : 10;
+        for (int index = 0; index < rowCount; index++)
         {
             var row = new Label { Id = $"popup-controls-scroll-row-{index}", Text = $"Scrollable row {index}" };
             row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -136,7 +170,22 @@ internal sealed class PopupControlsSample
         }
 
         field.Submitted += (_, _) => counts.TextBoxSubmits++;
-        slider.ValueChanged += (_, _) => counts.SliderChanges++;
+        slider.ValueChanged += (_, _) =>
+        {
+            counts.SliderChanges++;
+            if (!_heldKeyProof || !_moveFocusOnSliderChange || _window is not { } window)
+                return;
+
+            // Move focus during the first repeated Slider change to test repeat cancellation.
+            _sliderChangesBeforeFocusTransfer++;
+            if (_sliderChangesBeforeFocusTransfer < 2)
+                return;
+
+            _moveFocusOnSliderChange = false;
+            field.Select(0, 0);
+            if (!window.TryFocus(field))
+                throw new InvalidOperationException("The held-key proof TextBox could not receive focus after the Slider changed.");
+        };
         range.SelectionChanged += (_, _) => counts.RangeSliderChanges++;
         editor.TextChanged += (_, _) => counts.TextEditorChanges++;
         var applyButton = new Button("Apply") { Id = "popup-controls-apply" };

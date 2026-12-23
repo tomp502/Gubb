@@ -558,6 +558,14 @@ public sealed class GubbTestWindow
     public Task PressAsync(GubbTestKey key, CancellationToken cancellationToken = default) =>
         _session.PressAsync(key, _dialogToken, cancellationToken);
 
+    /// <summary>Holds one supported key on the current keyboard target for a bounded duration.</summary>
+    /// <param name="key">A key supported by the native Wayland driver.</param>
+    /// <param name="duration">How long to hold the key, from greater than zero through three seconds. The action timeout still bounds the complete operation.</param>
+    /// <param name="cancellationToken">Cancels the action and releases the key if it has been pressed.</param>
+    /// <remarks>The driver checks authenticated keyboard focus before pressing and while holding. This operation is currently supported only by the native Wayland driver.</remarks>
+    public Task HoldKeyAsync(GubbTestKey key, TimeSpan duration, CancellationToken cancellationToken = default) =>
+        _session.HoldKeyAsync(key, duration, _dialogToken, cancellationToken);
+
     internal Task PressTerminalEscapeAsync(CancellationToken cancellationToken = default)
     {
         if (_dialogToken is not null)
@@ -1493,7 +1501,9 @@ public enum GubbTestKey
     /// <summary>Page down.</summary>
     PageDown,
     /// <summary>The Z key.</summary>
-    Z
+    Z,
+    /// <summary>Backspace.</summary>
+    Backspace
 }
 
 /// <summary>A bounded read-only snapshot of a live TextBox or TextEditor.</summary>

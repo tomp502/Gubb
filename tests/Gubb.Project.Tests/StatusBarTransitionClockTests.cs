@@ -2246,6 +2246,17 @@ public sealed class StatusBarTransitionClockTests
         Assert.That((popupHit.Element?.HitX, popupHit.Element?.HitY), Is.EqualTo((hitX, hitY)));
         Assert.That(popupHit.Window?.InputBlocked, Is.False);
 
+        ControlCoordinator firstCoordinator = firstSession.Controls!;
+        var firstRepeatTarget = firstCoordinator.CaptureTextRepeatTarget();
+        Assert.That(firstRepeatTarget.Control, Is.SameAs(firstEditor));
+        firstEditor.Select(firstEditor.Text.Length, 0);
+        Assert.That(fixture.Window.RepeatPopupTextInput(firstCoordinator, firstEditor,
+            firstRepeatTarget.AttachmentVersion, firstRepeatTarget.FocusRevision,
+            firstRepeatTarget.InteractionGeneration, "x", key: null, shift: false,
+            static () => true, firstRepeatTarget.DisableStamp), Is.True);
+        Assert.That(firstEditor.Text, Is.EqualTo("popup valuex"),
+            "The captured text target accepts a repeat while its popup is current.");
+
         Assert.That(fixture.Window.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
         TextBox secondEditor = OpenPopup();
         TestingObservation oldIdentity = fixture.Window.ObserveForTesting("test-window",
@@ -2268,6 +2279,18 @@ public sealed class StatusBarTransitionClockTests
             }, CancellationToken.None);
         Assert.That(newIdentity.Status, Is.EqualTo("ok"));
         Assert.That(newIdentity.TextState?.Text, Is.EqualTo(secondEditor.Text));
+
+        string successorText = secondEditor.Text;
+        Assert.That(fixture.Window.RepeatPopupTextInput(firstCoordinator, firstEditor,
+            firstRepeatTarget.AttachmentVersion, firstRepeatTarget.FocusRevision,
+            firstRepeatTarget.InteractionGeneration, "stale", key: null, shift: false,
+            static () => true, firstRepeatTarget.DisableStamp), Is.False);
+        Assert.That(secondEditor.Text, Is.EqualTo(successorText),
+            "A repeat captured from the retired popup cannot edit the replacement with the same ID.");
+
+        Assert.That(fixture.Window.RoutePopupText("fresh", repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(secondEditor.Text, Is.EqualTo(successorText + "fresh"),
+            "Fresh input still reaches the replacement popup editor.");
     }
 
     [Test]

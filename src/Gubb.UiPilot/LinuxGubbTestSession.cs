@@ -1,5 +1,6 @@
 using Gubb.UiPilot.Protocol;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 
 namespace Gubb.UiPilot;
 
@@ -816,6 +817,179 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             .ConfigureAwait(false);
     }
 
+    protected override async Task HoldKeyCoreAsync(GubbTestKey key, TimeSpan duration, string? dialogToken,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        if (dialogToken is not null)
+            throw new NotSupportedException("Held key input is currently supported only for the main Wayland window.");
+
+        TestingObservation before = await ObserveKeyboardReadyAsync(null, attempt, token).ConfigureAwait(false);
+        TestingWaylandObservation wayland = before.Wayland!;
+        uint evdev = ResolveKey(key, wayland.Keyboard!);
+        var evidence = new GubbTestWaylandInput("unconfirmed", wayland.InputSequence, evdev, null, []);
+        Exception? failure = null;
+        Task holdTimer;
+        Task? pendingAdmission = null;
+
+        try
+        {
+            lock (InputGate)
+            {
+                VerifyCanSendInput(token);
+                VerifySameSurface(wayland);
+                input.KeyDown(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                holdTimer = Task.Delay(duration, token);
+                Update(attempt, step => step with { Phase = "local Linux uinput held key down", WaylandInput = evidence });
+            }
+
+            long receiptAfter = wayland.InputSequence;
+            while (true)
+            {
+                if (holdTimer.IsCompleted)
+                {
+                    ReleaseHeldKey(evdev, attempt);
+                    break;
+                }
+
+                Task admission = VerifyHeldKeyAdmissionAsync(wayland, evdev, receiptAfter, holdTimer, attempt, token);
+                Task completed = await Task.WhenAny(holdTimer, admission).ConfigureAwait(false);
+                if (completed == holdTimer)
+                {
+                    pendingAdmission = admission;
+                    ReleaseHeldKey(evdev, attempt);
+                    pendingAdmission = null;
+                }
+
+                await admission.ConfigureAwait(false);
+                if (completed == holdTimer) break;
+
+                Task pollInterval = Task.Delay(ObservationInterval, token);
+                completed = await Task.WhenAny(holdTimer, pollInterval).ConfigureAwait(false);
+                if (completed == holdTimer)
+                {
+                    ReleaseHeldKey(evdev, attempt);
+                    break;
+                }
+
+                await pollInterval.ConfigureAwait(false);
+            }
+
+            await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
+                [(evdev, true), (evdev, false)]).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            failure = error;
+        }
+        finally
+        {
+            if (input.IsKeyDown(evdev))
+            {
+                try
+                {
+                    lock (InputGate)
+                    {
+                        Update(attempt, step => step with { Phase = "release Linux uinput key after held-key failure" });
+                        input.KeyUp(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                    }
+                }
+                catch (Exception releaseError)
+                {
+                    failure = failure is null
+                        ? releaseError
+                        : new AggregateException("Wayland held-key input and key release both failed.", failure, releaseError);
+                }
+            }
+
+            if (pendingAdmission is { } admissionToDrain)
+            {
+                try
+                {
+                    await admissionToDrain.ConfigureAwait(false);
+                }
+                catch (Exception admissionError)
+                {
+                    failure = failure is null
+                        ? admissionError
+                        : new AggregateException("Wayland held-key input and its pending observation both failed.",
+                            failure, admissionError);
+                }
+            }
+        }
+
+        if (failure is not null)
+            ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private void ReleaseHeldKey(uint heldKey, ActionAttempt attempt)
+    {
+        lock (InputGate)
+        {
+            if (input.IsKeyDown(heldKey))
+            {
+                Update(attempt, step => step with { Phase = "local Linux uinput held key up" });
+                input.KeyUp(heldKey, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+            }
+        }
+    }
+
+    private async Task VerifyHeldKeyAdmissionAsync(TestingWaylandObservation expected, uint heldKey,
+        long receiptAfter, Task holdTimer, ActionAttempt attempt, CancellationToken token)
+    {
+        var request = new TestingRequest
+        {
+            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
+            AfterInputSequence = receiptAfter
+        };
+        TestingObservation observation = await ObserveAsync(request, attempt, token).ConfigureAwait(false);
+        bool allowedLayoutWait = observation.Status == "not-ready" && observation.LayoutWaitAllowed == true;
+        bool usableStatus = observation.Status == "ok" || allowedLayoutWait;
+        if (!usableStatus || observation.Wayland is not
+            { KeyboardEntered: true, Keyboard: { } keyboard } wayland)
+            throw new InvalidOperationException("The authenticated Wayland window lost keyboard admission while the key was held.");
+
+        if (observation.Status == "ok")
+        {
+            if (observation.Window is not
+                { Host: "Wayland", KeyboardFocused: true, InputBlocked: false } readyWindow || readyWindow.Id != _windowId)
+                throw new InvalidOperationException("The authenticated Wayland window lost keyboard admission while the key was held.");
+        }
+
+        if (allowedLayoutWait && observation.Window is { } waitingWindow)
+        {
+            if (waitingWindow is not { Host: "Wayland", KeyboardFocused: true, InputBlocked: false } ||
+                waitingWindow.Id != _windowId)
+                throw new InvalidOperationException("The authenticated Wayland window changed during a layout wait while the key was held.");
+        }
+
+        VerifySameSurfaceIdentity(expected);
+        if (observation.Wayland.Input is not { Status: "ok" })
+            throw new InvalidOperationException("Ordered Wayland input receipts were unavailable while the key was held.");
+
+        TestingWaylandInputReceipt[] receipts = ReadBatch(observation, receiptAfter);
+        int keyDownCount = 0;
+
+        foreach (TestingWaylandInputReceipt receipt in receipts)
+        {
+            if (receipt.Kind is "keyboard-enter" or "keyboard-leave")
+                throw new InvalidOperationException(
+                    $"Wayland receipt '{receipt.Kind}' code {receipt.Code} arrived while a key was held.");
+            if (receipt.Kind == "keyboard-key")
+            {
+                if (receipt.Code != heldKey || receipt.Down != true && !holdTimer.IsCompleted)
+                    throw new InvalidOperationException(
+                        $"Unexpected Wayland keyboard receipt code {receipt.Code} arrived while a key was held.");
+                if (receipt.Down == true) keyDownCount++;
+            }
+        }
+
+        if (keyDownCount > 1)
+            throw new InvalidOperationException("Wayland reported more than one key-down while the key was held.");
+
+        if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
+            throw new InvalidOperationException("A Wayland keyboard modifier changed while the key was held.");
+    }
+
     private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token,
         string? dialogToken = null, string? dialogPart = null, string? dialogLabel = null, string? dialogPartIdentity = null,
         string? textTargetKind = null, TestingControlState? expectedControlState = null,
@@ -904,6 +1078,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             GubbTestKey.Down => (0xFF54, null), GubbTestKey.Home => (0xFF50, null),
             GubbTestKey.End => (0xFF57, null), GubbTestKey.F2 => (0xFFBF, null),
             GubbTestKey.PageUp => (0xFF55, null), GubbTestKey.PageDown => (0xFF56, null),
+            GubbTestKey.Backspace => (0xFF08, null),
             GubbTestKey.F3 => (0xFFC0, null), GubbTestKey.F6 => (0xFFC3, null),
             GubbTestKey.F8 => (0xFFC5, null),
             _ => throw new NotSupportedException($"Local Linux key '{key}' is not supported; no key was sent.")

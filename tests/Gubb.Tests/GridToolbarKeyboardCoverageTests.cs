@@ -69,6 +69,18 @@ public sealed class GridToolbarKeyboardCoverageTests
                 alt: false, super: false, shortcut: false), Is.True);
 
             TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+            Assert.That(grid.GetMovementRepeatTarget(editor, EditorKey.Down), Is.EqualTo(MovementRepeatTarget.None));
+            editor.Select(2, 0);
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Down, repeat: true, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.False,
+                "The grid leaves Down unhandled while the cell editor owns the draft.");
+            Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)),
+                "Repeating the idle grid's Down key while editing keeps the draft on its current cell.");
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+            Assert.That(editor.CaretIndex, Is.EqualTo(2));
+            Assert.That(editor.Text, Is.EqualTo("abcd"));
+            Assert.That(grid.HasPendingEdit, Is.True);
+
             Assert.That(grid.GetMovementRepeatTarget(editor, EditorKey.Left), Is.EqualTo(MovementRepeatTarget.None));
             editor.Select(2, 0);
             Assert.That(coordinator.HandleFocusedKey(EditorKey.Left, repeat: true, shift: false, control: false,

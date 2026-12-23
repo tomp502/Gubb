@@ -728,6 +728,19 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             anchoredPopupRootIdentity);
     }
 
+    internal Task HoldKeyAsync(GubbTestKey key, TimeSpan duration, string? dialogToken, CancellationToken token)
+    {
+        if (key is not (GubbTestKey.Left or GubbTestKey.Right or GubbTestKey.Up or GubbTestKey.Down or
+            GubbTestKey.PageUp or GubbTestKey.PageDown or GubbTestKey.Backspace))
+            throw new ArgumentOutOfRangeException(nameof(key), "Held input is supported for movement keys and Backspace.");
+        if (duration <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(duration));
+        if (duration > TimeSpan.FromSeconds(3))
+            throw new ArgumentOutOfRangeException(nameof(duration), "A held key is limited to three seconds.");
+
+        return StartActionAsync(new GubbTestStep("hold key", key.ToString()),
+            (attempt, deadline) => HoldKeyCoreAsync(key, duration, dialogToken, attempt, deadline), token);
+    }
+
     internal Task PressTerminalEscapeAsync(CancellationToken token) =>
         StartActionAsync(new GubbTestStep("press", GubbTestKey.Escape.ToString()), async (attempt, deadline) =>
         {
@@ -758,6 +771,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             GubbTestKey.End => 0x23,
             GubbTestKey.PageUp => 0x21,
             GubbTestKey.PageDown => 0x22,
+            GubbTestKey.Backspace => 0x08,
             _ => throw new ArgumentOutOfRangeException(nameof(key))
         };
 
@@ -3163,6 +3177,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         string text, ActionAttempt attempt, CancellationToken token);
     protected abstract Task PressAsync(GubbTestKey key, ushort code, string? dialogToken, ActionAttempt attempt,
         CancellationToken token, Action? beforeDelivery = null);
+    protected virtual Task HoldKeyCoreAsync(GubbTestKey key, TimeSpan duration, string? dialogToken,
+        ActionAttempt attempt, CancellationToken token) =>
+        Task.FromException(new NotSupportedException("Held key input is currently supported only by the native Wayland test driver."));
     protected virtual Task PressValueControlKeyCoreAsync(string id, string kind, GubbTestKey key,
         GubbTestControlState expected, ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Selected Slider and NumericUpDown arrow input is currently supported only on Win32.");
