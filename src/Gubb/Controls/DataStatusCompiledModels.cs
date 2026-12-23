@@ -72,7 +72,13 @@ internal sealed record PropertyGridCompiledModel(PropertyGridCompiledItem[] Item
 
 internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][] Rows)
 {
-    internal static DataGridCompiledModel Parse(string json) => CompiledModelJson.ParseModel(json, root =>
+    internal static DataGridCompiledModel Parse(string json) => ParseCore(json, allowBoundAuthoring: false).Model;
+
+    internal static (DataGridCompiledModel Model, string?[] ColumnBindings) ParseBoundAuthoring(string json) =>
+        ParseCore(json, allowBoundAuthoring: true);
+
+    private static (DataGridCompiledModel Model, string?[] ColumnBindings) ParseCore(string json, bool allowBoundAuthoring) =>
+        CompiledModelJson.ParseModel(json, root =>
     {
         CompiledModelJson.RequireKeys(root, "columns", "rows");
         JsonElement columnArray = root.GetProperty("columns");
@@ -81,20 +87,32 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
             throw CompiledModelJson.InvalidModel();
 
         var columns = new List<DataGridColumn>();
+        List<string?>? columnBindings = allowBoundAuthoring ? [] : null;
         double totalWidth = 0;
         foreach (JsonElement column in columnArray.EnumerateArray())
         {
-            CompiledModelJson.RequireKeys(column, "header", "width");
+            bool hasBinding = allowBoundAuthoring &&
+                column.ValueKind == JsonValueKind.Object &&
+                column.TryGetProperty("binding", out _);
+            if (hasBinding)
+                CompiledModelJson.RequireKeys(column, "header", "width", "binding");
+            else
+                CompiledModelJson.RequireKeys(column, "header", "width");
             string header = CompiledModelJson.ReadString(column, "header");
             double width = CompiledModelJson.ReadFiniteNumber(column.GetProperty("width"));
+            string? binding = hasBinding ? CompiledModelJson.ReadString(column, "binding") : null;
             try { TextBox.ValidateSingleLineText(header); }
             catch (ArgumentException error) { throw new InvalidDataException("Invalid DataGrid header.", error); }
             if (width <= 0 || !double.IsFinite(totalWidth + width))
                 throw CompiledModelJson.InvalidModel();
             totalWidth += width;
             columns.Add(new DataGridColumn(header, width));
+            columnBindings?.Add(binding);
         }
         if (columns.Count == 0)
+            throw CompiledModelJson.InvalidModel();
+
+        if (allowBoundAuthoring && rowArray.GetArrayLength() != 0)
             throw CompiledModelJson.InvalidModel();
 
         var rows = new List<string[]>();
@@ -117,7 +135,8 @@ internal sealed record DataGridCompiledModel(DataGridColumn[] Columns, string[][
             rows.Add(cells);
         }
 
-        return new DataGridCompiledModel(columns.ToArray(), rows.ToArray());
+        var model = new DataGridCompiledModel(columns.ToArray(), rows.ToArray());
+        return (model, columnBindings?.ToArray() ?? []);
     });
 
     internal static bool IsValid(string json)

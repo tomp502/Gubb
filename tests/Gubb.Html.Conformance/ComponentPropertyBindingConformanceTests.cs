@@ -259,6 +259,83 @@ public sealed class ComponentPropertyBindingConformanceTests
     }
 
     [Test]
+    public void Xaml_visible_binding_uses_the_existing_owned_hide_and_preserves_component_properties()
+    {
+        using var project = new TemporaryProject();
+        string path = project.Write("Form.xaml", "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Sample.Model'><Label x:Name='status' BindVisible='Shown'/><ScrollPanel x:Name='pane' ViewportHeight='120' BindVisible='Shown' BindVisibleMode='one-way'><Label x:Name='inside'/></ScrollPanel><Component x:Name='control' Key='library-control' BindVisible='Shown'/><Component x:Name='declared' Key='visibility-control' BindVisible='Shown'/></View>");
+        HtmlBindingPlan? plan = null;
+        var declarations = new GubbComponentDeclarations(
+        [
+            new("sample.library-control", "Example", ComponentType, [], [new("Caption", null)]),
+            new("sample.visibility-control", "Example", ComponentType, [], [new("Visible", "VisibilityProperty")])
+        ]);
+
+        _ = XamlUiCompiler.CompileRelativeXamlFile(path, "Form.xaml", includeSourceMap: true,
+            projectRoot: project.Root, bindings: bindingPlan => plan = bindingPlan,
+            componentDeclarations: declarations);
+
+        Assert.That(plan!.Declarations.Select(binding => (binding.TargetId, binding.TargetKind, binding.PropertyName, binding.Mode)),
+            Is.EqualTo(new[]
+            {
+                ("status", "visible", "Shown", "one-way"),
+                ("pane", "visible", "Shown", "one-way"),
+                ("control", "visible", "Shown", "one-way"),
+                ("declared", "component-property", "Shown", "two-way")
+            }));
+        string generated = plan.GenerateCSharp("Example.XamlVisibilityBindings");
+        Assert.That(generated, Does.Contain("UiBinding.BindVisibleOwned"));
+        Assert.That(generated, Does.Contain("VisibilityProperty"));
+
+        const string twoWaySource = "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Sample.Model'><Label x:Name='status' BindVisible='Shown' BindVisibleMode='two-way'/></View>";
+        string twoWay = project.Write("TwoWay.xaml", twoWaySource);
+        HtmlCompilationException modeError = Assert.Throws<HtmlCompilationException>(() =>
+            XamlUiCompiler.CompileRelativeXamlFile(twoWay, "TwoWay.xaml", includeSourceMap: true, projectRoot: project.Root))!;
+        Assert.That(modeError.Message, Does.Contain("does not support BindVisible in two-way mode"));
+        Assert.That(modeError.Column, Is.EqualTo(twoWaySource.IndexOf("BindVisibleMode", StringComparison.Ordinal) + 1));
+
+        var readOnlyVisible = new GubbComponentDeclarations(
+        [new("sample.readonly-visible", "Example", ComponentType, [], [new("Visible", null)])]);
+        const string componentModeSource = "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Sample.Model'><Component x:Name='control' Key='readonly-visible' BindVisible='Shown' BindVisibleMode='two-way'/></View>";
+        string componentModePath = project.Write("ComponentMode.xaml", componentModeSource);
+        HtmlCompilationException componentModeError = Assert.Throws<HtmlCompilationException>(() =>
+            XamlUiCompiler.CompileRelativeXamlFile(componentModePath, "ComponentMode.xaml", includeSourceMap: true,
+                projectRoot: project.Root, componentDeclarations: readOnlyVisible))!;
+        Assert.That(componentModeError.Message, Does.Contain("has no two-way binding descriptor"));
+        Assert.That(componentModeError.Column, Is.EqualTo(componentModeSource.IndexOf("BindVisibleMode", StringComparison.Ordinal) + 1));
+
+        const string missingNameSource = "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Sample.Model'><Label BindVisible='Shown'/></View>";
+        string missingName = project.Write("MissingName.xaml", missingNameSource);
+        HtmlCompilationException nameError = Assert.Throws<HtmlCompilationException>(() =>
+            XamlUiCompiler.CompileRelativeXamlFile(missingName, "MissingName.xaml", includeSourceMap: true, projectRoot: project.Root))!;
+        Assert.That(nameError.Message, Does.Contain("requires x:Name"));
+
+        string missingScope = project.Write("MissingScope.xaml", "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form'><Label x:Name='status' BindVisible='Shown'/></View>");
+        HtmlCompilationException scopeError = Assert.Throws<HtmlCompilationException>(() =>
+            XamlUiCompiler.CompileRelativeXamlFile(missingScope, "MissingScope.xaml", includeSourceMap: true, projectRoot: project.Root))!;
+        Assert.That(scopeError.Message, Does.Contain("Bindings require Model"));
+
+        string unregisteredPath = project.Write("Unregistered.xaml", "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Sample.Model'><Component x:Name='control' Key='example.unregistered' BindVisible='Shown'/></View>");
+        HtmlBindingPlan? unregisteredPlan = null;
+        _ = XamlUiCompiler.CompileRelativeXamlFile(unregisteredPath, "Unregistered.xaml", includeSourceMap: false,
+            projectRoot: project.Root, bindings: bindingPlan => unregisteredPlan = bindingPlan);
+        Assert.That(unregisteredPlan!.Declarations.Single().TargetKind, Is.EqualTo("visible"));
+
+        CompiledUiDescription asset = new(
+        [
+            new CompiledNodeDefinition("element", id: "private-root", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("textbox", id: "private-value", properties:
+                [new("component-property-value", CompiledValue.From("Visible"))])
+        ]);
+        string exportedPath = project.Write("Exported.xaml", "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Sample.Model'><Component x:Name='control' Source='VisibleControl.gubb' BindVisible='Shown'/></View>");
+        HtmlBindingPlan? exportedPlan = null;
+        _ = XamlUiCompiler.CompileRelativeXamlFile(exportedPath, "Exported.xaml", includeSourceMap: false,
+            projectRoot: project.Root, bindings: bindingPlan => exportedPlan = bindingPlan,
+            resolveAsset: (_, _) => ("Example.VisibleControl", asset));
+        Assert.That(exportedPlan!.Declarations.Single().TargetKind, Is.EqualTo("textbox"));
+        Assert.That(exportedPlan.Declarations.Single().Export?.Name, Is.EqualTo("Visible"));
+    }
+
+    [Test]
     public void Xaml_rejects_general_and_property_modes_together_at_the_property_mode()
     {
         using var project = new TemporaryProject();

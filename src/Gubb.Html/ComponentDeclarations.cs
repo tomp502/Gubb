@@ -77,6 +77,10 @@ public sealed class GubbComponentDeclarations
     /// <returns>True when one property and a supported direction were resolved.</returns>
     public static bool TryResolveBinding(GubbComponentDeclaration component, string bindingName, string? requestedMode,
         out GubbBindableProperty? property, out string mode, out string? error)
+        => TryResolveBinding(component, bindingName, requestedMode, out property, out mode, out error, out _);
+
+    internal static bool TryResolveBinding(GubbComponentDeclaration component, string bindingName, string? requestedMode,
+        out GubbBindableProperty? property, out string mode, out string? error, out bool declared)
     {
         ArgumentNullException.ThrowIfNull(component);
         ArgumentException.ThrowIfNullOrEmpty(bindingName);
@@ -86,6 +90,7 @@ public sealed class GubbComponentDeclarations
             candidate.Name == "IsEnabled" && bindingName is ("enabled" or "Enabled")).ToArray();
         property = null;
         mode = "one-way";
+        declared = matches.Length != 0;
         if (matches.Length == 0)
         {
             error = $"Component '{component.Key}' does not declare bindable property '{bindingName}'.";

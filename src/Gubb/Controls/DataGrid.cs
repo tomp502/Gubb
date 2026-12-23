@@ -282,7 +282,8 @@ public partial class DataGrid : UiElement
         int VisibleFirst, int First, int End, long TabRowIdentity,
         int TabColumn, RowState? PinnedRow);
     private sealed record DraftFocusHandoff(TextBox Source, long FocusAttachment, long DetachedAttachment, long RowIdentity,
-        int Column, long RowGeneration, long EditGeneration, CellDisplay Target, long TargetAttachment)
+        int Column, long RowGeneration, long EditGeneration, CellDisplay Target, long TargetAttachment,
+        string SubmittedText, string CommittedText)
     {
         internal ControlCoordinator.MenuInputState? RootFocusCompletion { get; set; }
     }
@@ -482,11 +483,14 @@ public partial class DataGrid : UiElement
         internal int Index;
         internal readonly bool[] ReadOnly = new bool[values.Length];
         internal readonly long[] LockGenerations = new long[values.Length];
+        internal object? BoundItem;
         internal UiElement? Element;
         internal CellDisplay[] Displays = [];
         internal TextBox? DraftEditor;
         internal int DraftColumn = -1;
     }
+
+    private readonly record struct RowValueUpdate(RowState Row, string[] Values, string[] PreviousValues);
 
     private sealed record IdleTabTraversalCapture(Control? EffectiveCell);
 
@@ -783,15 +787,19 @@ public partial class DataGrid : UiElement
         if (rowKey.Length == 0) throw new ArgumentException("A DataGrid row key cannot be empty.", nameof(rowKey));
         if ((uint)column >= (uint)_columns.Count) throw new ArgumentOutOfRangeException(nameof(column));
         if (!_keyedRowsActive || !_rowsByKey.TryGetValue(rowKey, out RowState? row)) return false;
+        return TrySelectRow(row, column);
+    }
+
+    private bool TrySelectRow(RowState row, int column)
+    {
         if (_selected is { } current && ReferenceEquals(current.Row, row) && current.Column == column) return true;
         if (_draftCell is not null) return false;
-
         SelectionSnapshot previous = CaptureSelection();
         _keyedMutationRevision++;
         _selected = (row, column);
-        long selectionRevision = _keyedMutationRevision;
-        RefreshTabStops(selectionRevision);
-        if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previous);
+        long revision = _keyedMutationRevision;
+        RefreshTabStops(revision);
+        if (_keyedMutationRevision == revision) RaiseSelectionChangedIfNeeded(previous);
         return true;
     }
 
@@ -815,7 +823,8 @@ public partial class DataGrid : UiElement
     {
         if (_selected is not { } selected) return new(null, -1, -1, null);
         int row = IndexOf(selected.Row);
-        return row < 0 ? new(null, -1, -1, null) : new(selected.Row, row, selected.Column, selected.Row.Key);
+        return row < 0 ? new(null, -1, -1, null) :
+            new(selected.Row, row, selected.Column, selected.Row.Key);
     }
 
     private bool RaiseSelectionChangedIfNeeded(SelectionSnapshot previous)
@@ -854,6 +863,7 @@ public partial class DataGrid : UiElement
     public void SetCellText(int row, int column, string text)
     {
         VerifyOwnerThread();
+        ThrowIfRowsAreBound(nameof(SetCellText));
         ValidateCellIndex(row, column);
         TextBox.ValidateSingleLineText(text);
         RowState state = _rows[row];
@@ -875,6 +885,7 @@ public partial class DataGrid : UiElement
     public void SetRows(IEnumerable<IReadOnlyList<string>> rows)
     {
         VerifyOwnerThread();
+        ThrowIfRowsAreBound(nameof(SetRows));
         SelectionSnapshot previousSelection = CaptureSelection();
         List<RowState> replacement = CopyRows(rows, _columns.Count);
         _pendingDraftFocusReceipt = null;
@@ -911,6 +922,7 @@ public partial class DataGrid : UiElement
     public void AddRow(IReadOnlyList<string> values)
     {
         VerifyOwnerThread();
+        ThrowIfRowsAreBound(nameof(AddRow));
         if (_keyedRowsActive)
             throw new InvalidOperationException("Use AddRow(key, values) when the DataGrid is keyed.");
         List<RowState> addition = CopyRows([values], _columns.Count);
@@ -934,6 +946,7 @@ public partial class DataGrid : UiElement
     public void AddRow(string key, IReadOnlyList<string> values)
     {
         VerifyOwnerThread();
+        ThrowIfRowsAreBound(nameof(AddRow));
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(values);
         if (key.Length == 0) throw new ArgumentException("A DataGrid row key cannot be empty.", nameof(key));
@@ -972,6 +985,7 @@ public partial class DataGrid : UiElement
     public bool TrySetKeyedRows(IEnumerable<DataGridKeyedRow> snapshot)
     {
         VerifyOwnerThread();
+        ThrowIfRowsAreBound(nameof(TrySetKeyedRows));
         ArgumentNullException.ThrowIfNull(snapshot);
 
         long mutationRevision = _keyedMutationRevision;
@@ -1003,7 +1017,7 @@ public partial class DataGrid : UiElement
         bool enteringKeyedMode = !_keyedRowsActive;
         var nextByKey = new Dictionary<string, RowState>(incoming.Count, StringComparer.Ordinal);
         var nextRows = new List<RowState>(incoming.Count);
-        var valueUpdates = new List<(RowState Row, string[] Values, string[] PreviousValues)>();
+        var valueUpdates = new List<RowValueUpdate>();
         foreach (DataGridKeyedRow input in incoming)
         {
             RowState row;
@@ -1012,7 +1026,7 @@ public partial class DataGrid : UiElement
                 row = retained;
                 string[] values = input.Values.ToArray();
                 if (!row.Values.SequenceEqual(values, StringComparer.Ordinal))
-                    valueUpdates.Add((row, values, (string[])row.Values.Clone()));
+                    valueUpdates.Add(new RowValueUpdate(row, values, (string[])row.Values.Clone()));
             }
             else
             {
@@ -1032,28 +1046,37 @@ public partial class DataGrid : UiElement
         SelectionSnapshot previousSelection = CaptureSelection();
         RowState? selectedRow = _selected?.Row;
         int selectedColumn = _selected?.Column ?? -1;
+        selectedRow = !enteringKeyedMode && selectedRow is not null && nextRows.Contains(selectedRow) ? selectedRow : null;
+        return PublishRows(nextRows, nextByKey, keyed: true, previousSelection, selectedRow,
+            selectedColumn, valueUpdates, incrementRowGeneration: true, publishAssociations: null);
+    }
+
+    private bool PublishRows(List<RowState> nextRows, Dictionary<string, RowState> nextByKey, bool keyed,
+        SelectionSnapshot previousSelection, RowState? selectedRow, int selectedColumn,
+        IReadOnlyList<RowValueUpdate> valueUpdates, bool incrementRowGeneration, Action? publishAssociations)
+    {
         _keyedMutationRevision++;
-        _rowGeneration++;
+        if (incrementRowGeneration) _rowGeneration++;
         for (int index = 0; index < nextRows.Count; index++) nextRows[index].Index = index;
-        foreach (var update in valueUpdates)
+        foreach (RowValueUpdate update in valueUpdates)
             Array.Copy(update.Values, update.Row.Values, update.Values.Length);
+        publishAssociations?.Invoke();
         _rows = nextRows;
         _rowsByKey = nextByKey;
-        _keyedRowsActive = true;
-        _selected = !enteringKeyedMode && selectedRow is not null && nextRows.Contains(selectedRow)
-            ? (selectedRow, selectedColumn) : null;
+        _keyedRowsActive = keyed;
+        _selected = selectedRow is not null && nextRows.Contains(selectedRow) ? (selectedRow, selectedColumn) : null;
 
         long publishedRevision = _keyedMutationRevision;
         List<Exception>? errors = null;
         try
         {
-            foreach ((RowState row, string[] values, string[] previousValues) in valueUpdates)
+            foreach (RowValueUpdate update in valueUpdates)
             {
-                for (int column = 0; column < values.Length; column++)
+                for (int column = 0; column < update.Values.Length; column++)
                 {
-                    if (string.Equals(values[column], previousValues[column], StringComparison.Ordinal) ||
-                        (row.DraftEditor is not null && row.DraftColumn == column)) continue;
-                    if ((uint)column < (uint)row.Displays.Length) row.Displays[column].Text = values[column];
+                    if (string.Equals(update.Values[column], update.PreviousValues[column], StringComparison.Ordinal) ||
+                        IsDraftCell(update.Row, column)) continue;
+                    if ((uint)column < (uint)update.Row.Displays.Length) update.Row.Displays[column].Text = update.Values[column];
                     if (_keyedMutationRevision != publishedRevision) break;
                 }
                 if (_keyedMutationRevision != publishedRevision) break;
@@ -1066,15 +1089,13 @@ public partial class DataGrid : UiElement
             try { UpdateRealisedRows(expectedKeyedMutationRevision: publishedRevision); }
             catch (Exception error) { (errors ??= []).Add(error); }
         }
-
         if (_keyedMutationRevision == publishedRevision)
         {
             try { RaiseSelectionChangedIfNeeded(previousSelection); }
             catch (Exception error) { (errors ??= []).Add(error); }
         }
 
-        if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
-        if (errors is { Count: > 1 }) throw new AggregateException("DataGrid keyed row refresh committed with display or realisation errors.", errors);
+        ThrowBoundUpdateErrors(errors);
         return true;
     }
 
@@ -1089,6 +1110,7 @@ public partial class DataGrid : UiElement
     public void RemoveRow(int row)
     {
         VerifyOwnerThread();
+        ThrowIfRowsAreBound(nameof(RemoveRow));
         if ((uint)row >= (uint)_rows.Count) throw new ArgumentOutOfRangeException(nameof(row));
         SelectionSnapshot previousSelection = CaptureSelection();
         RowState removed = _rows[row]; bool selectedRemoved = _selected is { } s && ReferenceEquals(s.Row, removed);
@@ -1140,8 +1162,10 @@ public partial class DataGrid : UiElement
     {
         VerifyOwnerThread();
         ValidateCellIndex(row, column);
-        return _rows[row].ReadOnly[column];
+        return IsCellReadOnly(_rows[row], column);
     }
+    private bool IsCellReadOnly(RowState row, int column) => row.ReadOnly[column] ||
+        _itemsOwner is not null && !IsBoundColumnWritable(_itemsOwner, column);
     /// <summary>Validates and commits the current edit draft.</summary>
     /// <returns><see langword="true"/> when there is no draft or the commit remains current through notification; <see langword="false"/> when validation rejects or invalidates the commit, including after a changed value has been written.</returns>
     /// <remarks>A validation rejection leaves the current draft available for correction unless the validation callback cancels it or makes its cell read-only. The callback can change the draft before this method returns. A changed draft is written before <see cref="CellChanged"/> is raised; a handler that removes the row or starts another edit can make this method return <see langword="false"/> after that write, so <see langword="false"/> does not mean the value was rolled back.</remarks>
@@ -1162,7 +1186,7 @@ public partial class DataGrid : UiElement
         if (_draftCell is not { } draft || _draftText is null) return true;
         if (_validating) return false;
         int row = IndexOf(draft.Row), column = draft.Column;
-        if (row < 0 || draft.Row.ReadOnly[column]) { CancelEditCore(); return false; }
+        if (row < 0 || IsCellReadOnly(draft.Row, column)) { CancelEditCore(); return false; }
         string old = draft.Row.Values[column];
         string value = _draftText;
         long generation = _editGeneration;
@@ -1177,29 +1201,59 @@ public partial class DataGrid : UiElement
         if (_editGeneration != generation || !ReferenceEquals(_draftCell?.Row, draft.Row) || _draftCell?.Column != column ||
             !string.Equals(_draftText, value, StringComparison.Ordinal)) return false;
         row = IndexOf(draft.Row);
-        if (row < 0 || draft.Row.ReadOnly[column]) return false;
+        if (row < 0 || IsCellReadOnly(draft.Row, column)) return false;
         if (args.IsRejected)
         {
             SetValidationMessage(args.RejectionReason ?? string.Empty, draft.Row);
             return false;
+        }
+        string committedText = value;
+        if (_itemsOwner is not null)
+        {
+            DataGridBoundEditResult result;
+            _validating = true;
+            try
+            {
+                result = TryCommitBoundEdit(draft.Row, column, value, () =>
+                    !IsDisposed && _editGeneration == generation && ReferenceEquals(_draftCell?.Row, draft.Row) &&
+                    _draftCell?.Column == column && string.Equals(_draftText, value, StringComparison.Ordinal) &&
+                    continuationCurrent?.Invoke() != false);
+            }
+            finally { _validating = false; }
+            if (!result.Accepted)
+            {
+                if (result.Error is not null) SetValidationMessage(result.Error, draft.Row);
+                return false;
+            }
+            committedText = result.DisplayText;
+            valueChanged = result.DisplayChanged;
         }
         _keyedMutationRevision++;
         _pendingDraftFocusReceipt = null;
         _draftCell = null; _draftText = null; _editGeneration++;
         if (valueChanged)
         {
-            draft.Row.Values[column] = value;
-            if ((uint)column < (uint)draft.Row.Displays.Length) draft.Row.Displays[column].Text = value;
+            if (_itemsOwner is null)
+            {
+                draft.Row.Values[column] = committedText;
+                if ((uint)column < (uint)draft.Row.Displays.Length) draft.Row.Displays[column].Text = committedText;
+            }
         }
-        ReplaceDraftWithDisplay(draft.Row, column, out focusHandoff);
+        ReplaceDraftWithDisplay(draft.Row, column, out focusHandoff, value, committedText);
+        CancelBoundEdit(draft.Row, column);
         SetValidationMessage(string.Empty);
         ApplyCellState(draft.Row, column, IsSelectedCell(draft.Row, column));
         long committedGeneration = _editGeneration;
         if (valueChanged)
         {
-            OnCellChanged(new DataGridCellChangedEventArgs(row, column, old, value));
+            OnCellChanged(new DataGridCellChangedEventArgs(row, column, old, committedText));
+            AfterBoundEditEnded();
             if (IndexOf(draft.Row) < 0 || _editGeneration != committedGeneration || _draftCell is not null ||
                 continuationCurrent?.Invoke() == false) return false;
+        }
+        else
+        {
+            AfterBoundEditEnded();
         }
         return true;
     }
@@ -1729,9 +1783,12 @@ public partial class DataGrid : UiElement
             return !source.IsDisposed && ReferenceEquals(draft.Row, selected.Row) && draft.Column == column && _editGeneration == editGeneration &&
                 ReferenceEquals(CurrentCellControl(selected.Row, column), source) &&
                 string.Equals(_draftText, expectedDraftText, StringComparison.Ordinal);
+        DraftFocusHandoff? handoff = _draftFocusHandoff;
         return _editGeneration == editGeneration + 1 && selected.Row.Displays.Length > column &&
             ReferenceEquals(CurrentCellControl(selected.Row, column), selected.Row.Displays[column]) &&
-            string.Equals(selected.Row.Values[column], expectedDraftText, StringComparison.Ordinal);
+            handoff is { } completed && completed.RowIdentity == rowIdentity && completed.Column == column &&
+            string.Equals(completed.SubmittedText, expectedDraftText, StringComparison.Ordinal) &&
+            string.Equals(selected.Row.Values[column], completed.CommittedText, StringComparison.Ordinal);
     }
     internal bool IsExpectedDraftHandoff(Control previousTarget, long rowIdentity, int column, long editGeneration)
     {
@@ -1765,7 +1822,8 @@ public partial class DataGrid : UiElement
             selected.Row.Identity == rowIdentity && selected.Column == column && IndexOf(selected.Row) >= 0 &&
             ReferenceEquals(CurrentCellControl(selected.Row, column), handoff.Target) && !handoff.Target.IsDisposed &&
             handoff.Target.AttachmentVersion == handoff.TargetAttachment &&
-            string.Equals(selected.Row.Values[column], committedText, StringComparison.Ordinal) &&
+            string.Equals(handoff.SubmittedText, committedText, StringComparison.Ordinal) &&
+            string.Equals(selected.Row.Values[column], handoff.CommittedText, StringComparison.Ordinal) &&
             selected.Row.Element is { } rowElement && ReferenceEquals(rowElement.Parent, _rowsContainer) &&
             ReferenceEquals(handoff.Target.Parent, rowElement);
     }
@@ -2222,7 +2280,7 @@ public partial class DataGrid : UiElement
             currentCell.OwnerThreadId == OwnerThreadId && ReferenceEquals(currentCell.Parent, currentRow) &&
             currentCell.IsTabStop == IsEffectiveTabCell(target, column) && currentCell.HasClass("datagrid-cell-selected") &&
             currentCell.HasClass("datagrid-cell-draft") == IsDraftCell(target, column) &&
-            (currentCell is not TextBox currentEditor || currentEditor.IsReadOnly == (target.ReadOnly[column] || !IsDraftCell(target, column))))
+            (currentCell is not TextBox currentEditor || currentEditor.IsReadOnly == (IsCellReadOnly(target, column) || !IsDraftCell(target, column))))
         {
             return true;
         }
@@ -2299,7 +2357,7 @@ public partial class DataGrid : UiElement
             if (!IsSelectionCurrent()) return false;
         }
         long notificationRevision = selectionRevision;
-        if (beginEdit && !target.ReadOnly[column])
+        if (beginEdit && !IsCellReadOnly(target, column))
         {
             notificationRevision = unchecked(_keyedMutationRevision + 1);
             BeginEdit(target, column);
@@ -2590,7 +2648,8 @@ public partial class DataGrid : UiElement
             ReferenceEquals(CurrentCellControl(targetRow, column), targetDisplay))
         {
             var handoff = new DraftFocusHandoff(sourceEditor, sourceFocusAttachment, sourceEditor.AttachmentVersion,
-                targetRow.Identity, column, _rowGeneration, _editGeneration, targetDisplay, targetAttachment);
+                targetRow.Identity, column, _rowGeneration, _editGeneration, targetDisplay, targetAttachment,
+                targetRow.Values[column], targetRow.Values[column]);
             _draftFocusHandoff = handoff;
             TrackPendingFocusRepair(handoff, sourceEditor, sourceFocusAttachment);
             _pointerFocusHandoff = true;
@@ -2601,7 +2660,8 @@ public partial class DataGrid : UiElement
 
     private void BeginEdit(RowState row, int column, Control? pinnedControl = null)
     {
-        if (row.ReadOnly[column]) return;
+        if (IsCellReadOnly(row, column)) return;
+        BeginBoundEdit(row, column);
         SelectionSnapshot previousSelection = CaptureSelection();
         _pendingDraftFocusReceipt = null;
         _draftFocusHandoff = null;
@@ -2621,12 +2681,14 @@ public partial class DataGrid : UiElement
         _pendingDraftFocusReceipt = null;
         if (_draftCell is not { } draft) return;
         _draftCell = null; _draftText = null; _editGeneration++;
+        CancelBoundEdit(draft.Row, draft.Column);
         if (IndexOf(draft.Row) >= 0)
         {
             ApplyCellState(draft.Row, draft.Column, IsSelectedCell(draft.Row, draft.Column));
             ReplaceDraftWithDisplay(draft.Row, draft.Column);
         }
         SetValidationMessage(string.Empty);
+        AfterBoundEditEnded();
     }
     private void RefreshTabStops(long? expectedMutationRevision = null)
     {
@@ -2667,7 +2729,7 @@ public partial class DataGrid : UiElement
         bool selected = IsSelectedCell(row, column);
         cell.IsTabStop = tabStop;
         if (continueCurrent?.Invoke() == false) return;
-        if (cell is TextBox editor) editor.IsReadOnly = row.ReadOnly[column] || !editing;
+        if (cell is TextBox editor) editor.IsReadOnly = IsCellReadOnly(row, column) || !editing;
         if (continueCurrent?.Invoke() == false) return;
         SetCellStateClass(cell, "datagrid-cell-selected", selected);
         if (continueCurrent?.Invoke() == false) return;
@@ -2698,7 +2760,8 @@ public partial class DataGrid : UiElement
     private void ReplaceDraftWithDisplay(RowState row, int column) =>
         ReplaceDraftWithDisplay(row, column, out _);
 
-    private void ReplaceDraftWithDisplay(RowState row, int column, out DraftFocusHandoff? focusHandoff)
+    private void ReplaceDraftWithDisplay(RowState row, int column, out DraftFocusHandoff? focusHandoff,
+        string? submittedText = null, string? committedText = null)
     {
         focusHandoff = null;
         TextBox? editor = row.DraftEditor;
@@ -2709,10 +2772,12 @@ public partial class DataGrid : UiElement
         rowElement.RemoveChild(editor);
         row.DraftEditor = null;
         row.DraftColumn = -1;
+        row.Displays[column].Text = row.Values[column];
         if (index >= 0) rowElement.InsertChild(index, row.Displays[column]);
         editor.Dispose();
         DraftFocusHandoff handoff = new(editor, focusAttachment, editor.AttachmentVersion, row.Identity, column,
-            _rowGeneration, _editGeneration, row.Displays[column], row.Displays[column].AttachmentVersion);
+            _rowGeneration, _editGeneration, row.Displays[column], row.Displays[column].AttachmentVersion,
+            submittedText ?? row.Values[column], committedText ?? row.Values[column]);
         focusHandoff = handoff;
         _draftFocusHandoff = handoff;
         TrackPendingFocusRepair(handoff, editor, focusAttachment);
@@ -3304,6 +3369,7 @@ public partial class DataGrid : UiElement
     }
     internal override void ReleaseOwnedResources()
     {
+        DisconnectBoundItems();
         ControlCoordinator? inputCoordinator = _inputCoordinator;
         long inputCoordinatorAttachment = _inputCoordinatorAttachment;
         if (inputCoordinator is not null)
@@ -3317,6 +3383,7 @@ public partial class DataGrid : UiElement
     }
     internal override void OnDetaching()
     {
+        DisconnectBoundItems();
         ControlCoordinator? inputCoordinator = _inputCoordinator;
         long inputCoordinatorAttachment = _inputCoordinatorAttachment;
         if (inputCoordinator is not null)

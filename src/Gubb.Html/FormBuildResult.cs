@@ -318,6 +318,10 @@ public sealed record FormBuildResult(IReadOnlyList<string> Inputs, FormBindings?
             string bindingKind = bindsElementProperty || bindsElementVisibility ? "element" : kind;
             if (!HtmlBindingPlan.TryResolveTargetKind(slot, bindingKind, declaration.Mode, out string targetKind))
                 throw error(declaration.Source, $"Binding slot '{slot}' is not supported for control kind '{kind}' and mode '{declaration.Mode}'.");
+            if (targetKind is "dropdown-items" or "dropdown-selection-item" or "dropdown-selection-value")
+                throw error(declaration.Source, "DropDownList bindings require option projection metadata from the built-in HTML or XAML compiler.");
+            if (targetKind is "datagrid-items" or "datagrid-selection-item" or "datagrid-selection-row-key")
+                throw error(declaration.Source, "DataGrid bindings require column and row-key metadata from the built-in HTML or XAML compiler.");
             if (targetKind is "listbox-items" or "listbox-selection" or "template-item")
                 throw error(declaration.Source, "Compiled template bindings require template field metadata from the built-in HTML compiler.");
             if (targetKind == "button-command" && target.Events.Any(static binding => binding.EventKey == "Click"))

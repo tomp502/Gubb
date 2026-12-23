@@ -16,21 +16,29 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
 
     internal sealed record TemplateFieldBinding(string FieldName, string PropertyName);
     internal sealed record TemplateProjection(string PrimaryField, IReadOnlyList<TemplateFieldBinding> Fields);
+    internal sealed record OptionProjection(string? TextMember, string? ValueMember, string? SelectorMember);
+    internal sealed record DataGridProjection(string ColumnsMember, string? RowKeyMember, string?[] ColumnBindings);
     internal sealed record TemplateExport(string Name, string TargetId, string ControlKind, string Property, string TargetKind);
     internal sealed record Declaration(string TargetId, string TargetKind, string PropertyName, string Mode,
         string File, int Line, int Column, TemplateProjection? Projection = null, TemplateExport? Export = null,
-        string? ComponentPropertyName = null, string? ComponentTypeName = null, string? ComponentDescriptorName = null);
+        string? ComponentPropertyName = null, string? ComponentTypeName = null, string? ComponentDescriptorName = null,
+        OptionProjection? Options = null, DataGridProjection? Grid = null);
     internal sealed record Partial(string RootId, string ModelMember, string ModelType, string ModelFile, int ModelLine, int ModelColumn,
         string SelectorFile, int SelectorLine, int SelectorColumn, IReadOnlyList<Declaration> Declarations);
 
     internal static bool TryResolveTemplateExport(CompiledUiDescription description, string slot,
         out TemplateExport? export, out string? error)
+        => TryResolveTemplateExport(description, slot, out export, out error, out _);
+
+    internal static bool TryResolveTemplateExport(CompiledUiDescription description, string slot,
+        out TemplateExport? export, out string? error, out bool declared)
     {
         ArgumentNullException.ThrowIfNull(description);
         if (!IsTemplateBindingSlot(slot))
         {
             export = null;
             error = $"Binding slot '{slot}' is not a lowercase kebab-case name.";
+            declared = false;
             return false;
         }
         var matches = description.Nodes.SelectMany(node => node.Properties.Where(property =>
@@ -38,6 +46,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             .Select(property => (Node: node, Name: (string)property.Value.Value!)))
             .Where(item => string.Equals(TemplateActionBindingSlot(item.Name), slot, StringComparison.Ordinal)).ToArray();
         string exportName = matches.Length == 1 ? matches[0].Name : slot;
+        declared = matches.Length != 0;
         if (matches.Length != 1)
         {
             export = null;
@@ -148,6 +157,12 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             ("command-parameter", "button", "one-way") => "button-command-parameter",
             ("items", "listbox", "one-way") => "listbox-items",
             ("selected-item", "listbox", "two-way") => "listbox-selection",
+            ("items", "select", "one-way") => "dropdown-items",
+            ("selected-item", "select", "two-way") => "dropdown-selection-item",
+            ("selected-value", "select", "two-way") => "dropdown-selection-value",
+            ("items", "datagrid", "one-way") => "datagrid-items",
+            ("selected-item", "datagrid", "two-way") => "datagrid-selection-item",
+            ("selected-row-key", "datagrid", "two-way") => "datagrid-selection-row-key",
             ("item", "template", "one-way") => "template-item",
             ("enabled", _, "one-way") => "enabled",
             ("text", "label", "one-way") => "label",
@@ -163,7 +178,8 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         return targetKind.Length != 0;
     }
 
-    internal static string DefaultModeForSlot(string slot) => slot is "value" or "checked" or "selected-item" ? "two-way" : "one-way";
+    internal static string DefaultModeForSlot(string slot) =>
+        slot is "value" or "checked" or "selected-item" or "selected-value" or "selected-row-key" ? "two-way" : "one-way";
 
     internal static bool TryGetBindingSlot(string attributeName, out string slot)
     {
@@ -184,6 +200,10 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
     internal static bool TryResolveComponentBinding(GubbComponentDeclaration component, string bindingName,
         string? requestedMode, out GubbBindableProperty? property, out string mode, out string? error)
         => GubbComponentDeclarations.TryResolveBinding(component, bindingName, requestedMode, out property, out mode, out error);
+
+    internal static bool TryResolveComponentBinding(GubbComponentDeclaration component, string bindingName,
+        string? requestedMode, out GubbBindableProperty? property, out string mode, out string? error, out bool declared)
+        => GubbComponentDeclarations.TryResolveBinding(component, bindingName, requestedMode, out property, out mode, out error, out declared);
 
     internal static bool IsBindingName(string value)
     {
@@ -237,17 +257,26 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             (Partial: partial, Method: UniqueName("AttachPartial_" + SafeIdentifier(partial.RootId), generatedNames),
                 ReplaceMethod: UniqueName("TryReplacePartial_" + SafeIdentifier(partial.ModelMember), generatedNames),
                 Group: "partial:" + partial.RootId)).ToArray();
-        var listBindingNames = new Dictionary<(string ScopeRoot, string TargetId), string>();
+        var itemsBindingNames = new Dictionary<(string ScopeRoot, string TargetId), string>();
         for (int i = 0; i < Declarations.Count; i++)
-            if (Declarations[i].TargetKind == "listbox-items")
-                listBindingNames.Add((RootId, Declarations[i].TargetId), "templateItems_root_" + i);
+            if (IsItemsBinding(Declarations[i].TargetKind))
+                itemsBindingNames.Add((RootId, Declarations[i].TargetId), ItemsBindingVariable(Declarations[i].TargetKind, "root", i));
         for (int p = 0; p < Partials.Count; p++)
         for (int i = 0; i < Partials[p].Declarations.Count; i++)
-            if (Partials[p].Declarations[i].TargetKind == "listbox-items")
-                listBindingNames.Add((Partials[p].RootId, Partials[p].Declarations[i].TargetId), "templateItems_partial_" + p + "_" + i);
+            if (IsItemsBinding(Partials[p].Declarations[i].TargetKind))
+                itemsBindingNames.Add((Partials[p].RootId, Partials[p].Declarations[i].TargetId),
+                    ItemsBindingVariable(Partials[p].Declarations[i].TargetKind, "partial_" + p, i));
 
         static IEnumerable<int> BindingOrder(IReadOnlyList<Declaration> items)
-            => Enumerable.Range(0, items.Count).OrderBy(index => items[index].TargetKind == "listbox-items" ? 0 : 1);
+            => Enumerable.Range(0, items.Count).OrderBy(index => IsItemsBinding(items[index].TargetKind) ? 0 : 1);
+        static bool IsItemsBinding(string targetKind) => targetKind is "listbox-items" or "dropdown-items" or "datagrid-items";
+        static string ItemsBindingVariable(string targetKind, string scope, int index) => targetKind switch
+        {
+            "listbox-items" => "templateItems_" + scope + "_" + index,
+            "dropdown-items" => "dropDownItems_" + scope + "_" + index,
+            "datagrid-items" => "gridItems_" + scope + "_" + index,
+            _ => throw new InvalidOperationException("An items binding variable requires an items target.")
+        };
         static string ControlType(Declaration declaration) => declaration.TargetKind == "component-property"
             ? "global::" + string.Join('.', declaration.ComponentTypeName!.Split('.').Select(EscapeIdentifier))
             : declaration.TargetKind switch
@@ -258,6 +287,12 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 "button-command-parameter" => "global::Gubb.Controls.Button",
                 "listbox-items" => "global::Gubb.Controls.ListBox",
                 "listbox-selection" => "global::Gubb.Controls.ListBox",
+                "dropdown-items" => "global::Gubb.Controls.DropDownList",
+                "dropdown-selection-item" => "global::Gubb.Controls.DropDownList",
+                "dropdown-selection-value" => "global::Gubb.Controls.DropDownList",
+                "datagrid-items" => "global::Gubb.Controls.DataGrid",
+                "datagrid-selection-item" => "global::Gubb.Controls.DataGrid",
+                "datagrid-selection-row-key" => "global::Gubb.Controls.DataGrid",
                 "template-item" => "global::Gubb.Ui.UiElement",
                 "enabled" => "global::Gubb.Ui.UiElement",
                 "visible" => "global::Gubb.Ui.UiElement",
@@ -591,10 +626,45 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             b.AppendLine("            #line default");
         }
 
-        string ListBindingName(string scopeRoot, string targetId)
-            => listBindingNames.TryGetValue((scopeRoot, targetId), out string? name)
+        string ItemsBindingName(string scopeRoot, string targetId)
+            => itemsBindingNames.TryGetValue((scopeRoot, targetId), out string? name)
                 ? name
-                : throw new InvalidOperationException($"ListBox '{targetId}' has no compiled item binding.");
+                : throw new InvalidOperationException($"Control '{targetId}' has no compiled items binding.");
+
+        string OptionProjectionExpression(OptionProjection? options, string model)
+        {
+            if (options is null) throw new InvalidOperationException("A DropDownList items binding requires option projection metadata.");
+            if (options.SelectorMember is not null) return model + "." + EscapeIdentifier(options.SelectorMember);
+
+            string text = "item." + EscapeIdentifier(options.TextMember!);
+            if (options.ValueMember is null || options.ValueMember == options.TextMember)
+                return "item => { var caption = " + text + "; return new global::Gubb.Controls.DropDownOption(caption, caption); }";
+            string value = "item." + EscapeIdentifier(options.ValueMember);
+            return "item => new global::Gubb.Controls.DropDownOption(" + text + ", " + value + ")";
+        }
+
+        string GridColumnsVariable(string scopeRoot, string targetId) => ItemsBindingName(scopeRoot, targetId) + "_columns";
+
+        string GridColumnsStatements(DataGridProjection? grid, string model, string variable)
+        {
+            if (grid is null) throw new InvalidOperationException("A DataGrid items binding requires column metadata.");
+
+            string source = model + "." + EscapeIdentifier(grid.ColumnsMember);
+            if (!grid.ColumnBindings.Any(static binding => binding is not null))
+                return $"var {variable} = {source};";
+
+            string countError = Literal("DataGrid column binding count does not match the authored columns.");
+            var lines = new StringBuilder();
+            lines.Append("var ").Append(variable).Append("Source = ").Append(source).AppendLine(";");
+            lines.Append("if (").Append(variable).Append("Source is null || ").Append(variable).Append("Source.Count != ").Append(grid.ColumnBindings.Length)
+                .Append(") throw new global::System.InvalidOperationException(").Append(countError).AppendLine(");");
+            lines.Append("var ").Append(variable).Append(" = global::System.Linq.Enumerable.ToArray(").Append(variable).AppendLine("Source);");
+            for (int i = 0; i < grid.ColumnBindings.Length; i++)
+                if (grid.ColumnBindings[i] is { } replacement)
+                    lines.Append(variable).Append('[').Append(i).Append("] = ").Append(model).Append('.')
+                        .Append(EscapeIdentifier(replacement)).AppendLine(";");
+            return lines.ToString();
+        }
 
         string ProjectValues(TemplateProjection? projection)
         {
@@ -655,17 +725,58 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             if (declaration.TargetKind == "listbox-items")
             {
                 string property = EscapeIdentifier(declaration.PropertyName);
-                string bindingName = ListBindingName(scopeRoot, declaration.TargetId);
+                string bindingName = ItemsBindingName(scopeRoot, declaration.TargetId);
                 expression = $"global::Gubb.Controls.UiBinding.BindTemplateItems({target}, {model}.{property}, {ProjectValues(declaration.Projection)})";
                 AppendPropertyStatement(declaration, $"            var {bindingName} = {expression};");
                 AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, new BindingCleanup({bindingName}.DisposeAndClearItems));");
                 return;
             }
+            if (declaration.TargetKind == "dropdown-items")
+            {
+                string property = EscapeIdentifier(declaration.PropertyName);
+                string bindingName = ItemsBindingName(scopeRoot, declaration.TargetId);
+                expression = $"global::Gubb.Controls.UiBinding.BindItemsOwned({target}, {model}, {Literal(declaration.PropertyName)}, m => m.{property}, {OptionProjectionExpression(declaration.Options, model)}, {ownerCurrent}, {faultCallback})";
+                AppendPropertyStatement(declaration, $"            var {bindingName} = {expression};");
+                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {bindingName});");
+                return;
+            }
             if (declaration.TargetKind == "listbox-selection")
             {
                 string property = EscapeIdentifier(declaration.PropertyName);
-                string bindingName = ListBindingName(scopeRoot, declaration.TargetId);
+                string bindingName = ItemsBindingName(scopeRoot, declaration.TargetId);
                 expression = $"global::Gubb.Controls.UiBinding.BindSelectedItem({bindingName}, {model}, {Literal(declaration.PropertyName)}, m => m.{property}, (m, v) => m.{property} = v)";
+                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {expression});");
+                return;
+            }
+            if (declaration.TargetKind is "dropdown-selection-item" or "dropdown-selection-value")
+            {
+                string property = EscapeIdentifier(declaration.PropertyName);
+                string bindingName = ItemsBindingName(scopeRoot, declaration.TargetId);
+                string method = declaration.TargetKind == "dropdown-selection-item" ? "BindSelectedItemOwned" : "BindSelectedValueOwned";
+                expression = $"global::Gubb.Controls.UiBinding.{method}({bindingName}, {model}, {Literal(declaration.PropertyName)}, m => m.{property}, (m, v) => m.{property} = v, {ownerCurrent}, {faultCallback})";
+                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {expression});");
+                return;
+            }
+            if (declaration.TargetKind == "datagrid-items")
+            {
+                string property = EscapeIdentifier(declaration.PropertyName);
+                string bindingName = ItemsBindingName(scopeRoot, declaration.TargetId);
+                string columnsName = GridColumnsVariable(scopeRoot, declaration.TargetId);
+                AppendPropertyStatement(declaration, "            " + GridColumnsStatements(declaration.Grid, model, columnsName));
+                string rowKey = declaration.Grid!.RowKeyMember is { } keyMember
+                    ? $"item => item.{EscapeIdentifier(keyMember)}"
+                    : "null";
+                expression = $"global::Gubb.Controls.UiBinding.BindItemsOwned({target}, {model}, {Literal(declaration.PropertyName)}, m => m.{property}, {columnsName}, {rowKey}, {ownerCurrent}, {faultCallback})";
+                AppendPropertyStatement(declaration, $"            var {bindingName} = {expression};");
+                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {bindingName});");
+                return;
+            }
+            if (declaration.TargetKind is "datagrid-selection-item" or "datagrid-selection-row-key")
+            {
+                string property = EscapeIdentifier(declaration.PropertyName);
+                string bindingName = ItemsBindingName(scopeRoot, declaration.TargetId);
+                string method = declaration.TargetKind == "datagrid-selection-item" ? "BindSelectedItemOwned" : "BindSelectedRowKeyOwned";
+                expression = $"global::Gubb.Controls.UiBinding.{method}({bindingName}, {model}, {Literal(declaration.PropertyName)}, m => m.{property}, (m, v) => m.{property} = v, {ownerCurrent}, {faultCallback})";
                 AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {expression});");
                 return;
             }

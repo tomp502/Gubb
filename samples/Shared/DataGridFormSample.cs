@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using Gubb.Compilation;
 using Gubb.Controls;
@@ -13,22 +15,28 @@ internal sealed class DataGridFormSample
     private const int DepartmentColumn = 1;
     private const int NoteColumn = 2;
     private static readonly DataGridColumn[] Columns = [new("Name", 210), new("Department", 210), new("Note", 300)];
+    private static readonly DataGridColumn[] BoundColumns =
+        [new("Customer", 210), new("Units", 100), new("Price", 140), new("Total", 140)];
     private readonly DataGrid _grid;
     private readonly bool _large;
+    private readonly DataGridColumn[] _displayColumns;
     private readonly PreparedUi _prepared;
     private readonly Label _status;
     private readonly Label _selectionStatus;
     private readonly CheckBox _commitOnClick;
+    private readonly BoundFormModel? _boundModel;
+    private readonly DataGridBinding<BoundRow>? _boundRows;
+    private readonly DropDownListBinding<Plan>? _plans;
+    private readonly IDisposable? _selectedPlan;
     private (int Row, int Column)? _temporaryLock;
     private int _cellChangeCount;
 
     internal UiRoot Root { get; } = new();
 
-    internal DataGridFormSample(bool large = false)
+    internal DataGridFormSample(bool large = false, bool bound = false)
     {
         _large = large;
-        int rowCount = large ? 10_000 : 16;
-        DataGridColumn[] columns = large
+        _displayColumns = bound ? BoundColumns : large
             ? [new("Name", 210), new("Department", 210), new("Note", 600)]
             : Columns;
         const string resourceName = "Gubb.Playground.DataGridForm.data-grid-form.gubb";
@@ -36,7 +44,7 @@ internal sealed class DataGridFormSample
             ?? throw new InvalidOperationException($"The compiled DataGrid sample resource '{resourceName}' is missing.");
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
         CompiledUiDescription description = CompiledUiCodec.Read(stream, registry);
-        if (large) description = WithColumns(description, columns);
+        if (bound || large) description = WithColumns(description, _displayColumns, includeSeedRow: !bound);
         _prepared = CompiledUiLoader.Prepare(description, registry: registry);
         try
         {
@@ -46,6 +54,25 @@ internal sealed class DataGridFormSample
             _status = _prepared.Instance.Find<Label>("data-grid-status") ?? throw new InvalidDataException("The DataGrid status label is missing.");
             _selectionStatus = _prepared.Instance.Find<Label>("data-grid-selection-status") ?? throw new InvalidDataException("The DataGrid selection label is missing.");
             _commitOnClick = _prepared.Instance.Find<CheckBox>("data-grid-commit-on-click") ?? throw new InvalidDataException("The DataGrid commit checkbox is missing.");
+            if (bound)
+            {
+                var model = new BoundFormModel();
+                _boundModel = model;
+                _boundRows = UiBinding.BindItems(_grid, model.Rows, CreateBoundColumns(), row => row.Customer);
+                Find<Label>("data-grid-instructions").Text =
+                    "Select a Price, press Enter, edit, then Tab to commit. Use the Plan list to change the bound model.";
+                (_plans, _selectedPlan) = PrepareBoundPlan(model);
+                model.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(BoundFormModel.SelectedPlan)) ReportBoundModel();
+                };
+                _grid.CellChanged += (_, _) => ReportBoundModel();
+                Find<Button>("data-grid-commit-pending").Click += (_, _) => _grid.TryCommitEdit();
+                ReportBoundModel();
+                return;
+            }
+
+            int rowCount = large ? 10_000 : 16;
             _grid.SetRows(Enumerable.Range(1, rowCount).Select(index => (IReadOnlyList<string>)[
                 $"Person {index:00}", index % 2 == 0 ? "Research" : "Design", "Edit this cell with the keyboard"]));
             var addRow = Find<Button>("data-grid-add-row");
@@ -136,12 +163,14 @@ internal sealed class DataGridFormSample
         }
     }
 
-    private static CompiledUiDescription WithColumns(CompiledUiDescription description, DataGridColumn[] columns)
+    private static CompiledUiDescription WithColumns(CompiledUiDescription description, DataGridColumn[] columns, bool includeSeedRow = true)
     {
         string model = JsonSerializer.Serialize(new
         {
             columns = columns.Select(column => new { header = column.Header, width = column.Width }).ToArray(),
-            rows = new[] { new[] { "Person 01", "Design", "Edit this cell with the keyboard" } }
+            rows = includeSeedRow
+                ? new[] { new[] { "Person 01", "Design", "Edit this cell with the keyboard" } }
+                : Array.Empty<string[]>()
         });
         CompiledNodeDefinition[] nodes = description.Nodes.Select(node =>
         {
@@ -153,6 +182,63 @@ internal sealed class DataGridFormSample
                 node.InlineStyle, node.Content, node.Events, node.IsInstanceBoundary);
         }).ToArray();
         return new CompiledUiDescription(nodes, description.Rules, description.RootNodeIndex, description.SourceMap);
+    }
+
+    private static IReadOnlyList<DataGridColumnBinding<BoundRow>> CreateBoundColumns()
+    {
+        var customer = new UiSourceProperty<BoundRow, string>(nameof(BoundRow.Customer), row => row.Customer);
+        var units = new UiSourceProperty<BoundRow, int>(nameof(BoundRow.Units), row => row.Units);
+        var price = new UiWritableSourceProperty<BoundRow, decimal>(nameof(BoundRow.Price), row => row.Price,
+            (row, value) => row.Price = value);
+        var total = new UiSourceProperty<BoundRow, decimal>(nameof(BoundRow.Total), row => row.Total);
+        return
+        [
+            DataGridColumnBinding<BoundRow>.ReadOnly(customer, value => value),
+            DataGridColumnBinding<BoundRow>.ReadOnly(units, value => value.ToString(CultureInfo.InvariantCulture)),
+            DataGridColumnBinding<BoundRow>.Editable(price, FormatMoney, ParseMoney),
+            DataGridColumnBinding<BoundRow>.ReadOnly(total, FormatMoney)
+        ];
+    }
+
+    private (DropDownListBinding<Plan> Plans, IDisposable SelectedPlan) PrepareBoundPlan(BoundFormModel model)
+    {
+        UiElement rowActions = Find<UiElement>("data-grid-row-actions");
+        if (_prepared.Instance.RemoveChild(rowActions)) rowActions.Dispose();
+
+        UiElement editActions = Find<UiElement>("data-grid-edit-actions");
+        foreach (string id in new[]
+        {
+            "data-grid-commit-on-click", "data-grid-commit-on-click-label",
+            "data-grid-remove-drafted", "data-grid-remove-above-draft"
+        })
+        {
+            UiElement control = Find<UiElement>(id);
+            if (editActions.RemoveChild(control)) control.Dispose();
+        }
+
+        var selector = new DropDownList([]) { Id = "data-grid-bound-plan" };
+        editActions.AddChild(selector);
+        DropDownListBinding<Plan> plans = UiBinding.BindItems(selector, model.Plans, plan => new DropDownOption(plan.Name, plan.Id));
+        IDisposable selectedPlan = UiBinding.BindSelectedValue(plans, model,
+            new UiWritableSourceProperty<BoundFormModel, string?>(nameof(BoundFormModel.SelectedPlan),
+                source => source.SelectedPlan, (source, value) => source.SelectedPlan = value));
+        return (plans, selectedPlan);
+    }
+
+    private static (decimal Value, string? Error) ParseMoney(string text) =>
+        decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal value)
+            ? (value, null)
+            : (0, "Enter a price as a decimal number.");
+
+    private static string FormatMoney(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+
+    private void ReportBoundModel()
+    {
+        BoundFormModel? model = _boundModel;
+        if (model is null) return;
+        _status.Text = "Model: " + string.Join("; ", model.Rows.Select(row =>
+            $"{row.Customer} = {row.Units} × {FormatMoney(row.Price)} = {FormatMoney(row.Total)}")) +
+            $"; Plan={model.SelectedPlan ?? "none"}";
     }
 
     private T Find<T>(string id) where T : UiElement =>
@@ -168,9 +254,23 @@ internal sealed class DataGridFormSample
             finally
             {
                 try { testing?.Dispose(); }
-                finally { _prepared.Dispose(); }
+                finally
+                {
+                    try { DisposeBindings(); }
+                    finally { _prepared.Dispose(); }
+                }
             }
         };
+    }
+
+    private void DisposeBindings()
+    {
+        try { _selectedPlan?.Dispose(); }
+        finally
+        {
+            try { _plans?.Dispose(); }
+            finally { _boundRows?.Dispose(); }
+        }
     }
 
     private void ToggleDraftLock()
@@ -251,8 +351,50 @@ internal sealed class DataGridFormSample
     }
 
     private string DescribeCell((int Row, int Column) cell) =>
-        $"{DescribeRow(cell.Row)}, {Columns[cell.Column].Header}";
+        $"{DescribeRow(cell.Row)}, {_displayColumns[cell.Column].Header}";
 
     private string DescribeRow(int row) => $"row {row + 1} ({_grid.GetCellText(row, 0)})";
 
 }
+
+internal sealed class BoundFormModel : INotifyPropertyChanged
+{
+    private string? _selectedPlan = "basic";
+
+    internal List<BoundRow> Rows { get; } = [new("Acme", 2, 5m), new("Northwind", 3, 4m)];
+    internal List<Plan> Plans { get; } = [new("basic", "Basic"), new("priority", "Priority")];
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal string? SelectedPlan
+    {
+        get => _selectedPlan;
+        set
+        {
+            if (StringComparer.Ordinal.Equals(_selectedPlan, value)) return;
+            _selectedPlan = value;
+            PropertyChanged?.Invoke(this, new(nameof(SelectedPlan)));
+        }
+    }
+}
+
+internal sealed class BoundRow(string customer, int units, decimal price) : INotifyPropertyChanged
+{
+    private decimal _price = price;
+
+    internal string Customer { get; } = customer;
+    internal int Units { get; } = units;
+    internal decimal Price
+    {
+        get => _price;
+        set
+        {
+            if (_price == value) return;
+            _price = value;
+            PropertyChanged?.Invoke(this, new(nameof(Price)));
+        }
+    }
+    internal decimal Total => Units * Price;
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+internal sealed record Plan(string Id, string Name);

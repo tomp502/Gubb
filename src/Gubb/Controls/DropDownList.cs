@@ -84,6 +84,7 @@ public class DropDownList : Control
         base.GetFrameworkStateDefaults() is { First: not null } inputFallback
             ? inputFallback : new FrameworkStateDefaults(FrameworkStyleDefaults.DropDownListBackground);
     private ReadOnlyCollection<DropDownOption> _options;
+    private object? _itemsBinding;
     private int _selectedIndex;
     private long _selectionRevision;
     private long _optionsRevision;
@@ -270,11 +271,55 @@ public class DropDownList : Control
     public bool ReplaceOptions(IEnumerable<DropDownOption> options, int selectedIndex)
     {
         VerifyOwnerThread();
+        if (_itemsBinding is not null)
+            throw new InvalidOperationException("DropDownList options are owned by the active items binding.");
         ArgumentNullException.ThrowIfNull(options);
         DropDownOption[] copy = options.ToArray();
         if (copy.Any(option => option is null)) throw new ArgumentException("Options cannot contain null.", nameof(options));
         VerifyOwnerThread();
         ValidateIndex(selectedIndex, copy.Length);
+
+        return ReplaceOptionsCore(copy, selectedIndex, binding: null, publishItems: null);
+    }
+
+    internal void ReserveItemsBinding(object binding)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(binding);
+        if (_itemsBinding is not null) throw new InvalidOperationException("A DropDownList can have only one active items binding.");
+        _itemsBinding = binding;
+    }
+
+    internal bool IsItemsBindingCurrent(object binding)
+    {
+        VerifyOwnerThread();
+        return ReferenceEquals(_itemsBinding, binding);
+    }
+
+    internal void ReleaseItemsBinding(object binding)
+    {
+        VerifyOwnerThread();
+        if (ReferenceEquals(_itemsBinding, binding)) _itemsBinding = null;
+    }
+
+    internal bool ReplaceBoundOptions(object binding, DropDownOption[] options,
+        int selectedIndex, Func<(bool Accepted, bool MappingChanged)> publishItems)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(publishItems);
+        if (!ReferenceEquals(_itemsBinding, binding)) return false;
+        if (options.Any(option => option is null)) throw new ArgumentException("Options cannot contain null.", nameof(options));
+        ValidateIndex(selectedIndex, options.Length);
+        return ReplaceOptionsCore(options, selectedIndex, binding, publishItems);
+    }
+
+    private bool ReplaceOptionsCore(DropDownOption[] copy, int selectedIndex, object? binding,
+        Func<(bool Accepted, bool MappingChanged)>? publishItems)
+    {
+        if (_itemsBinding is not null && !ReferenceEquals(_itemsBinding, binding))
+            throw new InvalidOperationException("DropDownList options are owned by the active items binding.");
 
         ReadOnlyCollection<DropDownOption> oldOptions = _options;
         int oldIndex = _selectedIndex;
@@ -291,9 +336,17 @@ public class DropDownList : Control
             !ReferenceEquals(oldOptions, _options) || oldIndex != _selectedIndex ||
             !string.Equals(oldValue, _selectedIndex < 0 ? null : _options[_selectedIndex].Value, StringComparison.Ordinal))
             return false;
+        if (!ReferenceEquals(_itemsBinding, binding)) return false;
 
         string? newValue = selectedIndex < 0 ? null : copy[selectedIndex].Value;
         bool tupleChanged = oldIndex != selectedIndex || !string.Equals(oldValue, newValue, StringComparison.Ordinal);
+        bool itemMappingChanged = false;
+        if (publishItems is not null)
+        {
+            var publication = publishItems();
+            if (!publication.Accepted) return false;
+            itemMappingChanged = publication.MappingChanged;
+        }
         _options = Array.AsReadOnly(copy);
         unchecked { _optionsRevision++; }
         _selectedIndex = selectedIndex;
@@ -305,7 +358,16 @@ public class DropDownList : Control
             EventHandler<DropDownListSelectionChangedEventArgs>? ownerHandler = OwnerSelectionChanged;
             PublishSelection(args, handler, ownerHandler);
         }
-        else NotifyChanged(UiChangeKind.State | UiChangeKind.Layout);
+        else
+        {
+            EventHandler<DropDownListSelectionChangedEventArgs>? ownerHandler = OwnerSelectionChanged;
+            if (itemMappingChanged)
+            {
+                var args = new DropDownListSelectionChangedEventArgs(oldIndex, oldValue, selectedIndex, newValue);
+                PublishSelection(args, handler: null, ownerHandler: ownerHandler, publishPublic: false);
+            }
+            else NotifyChanged(UiChangeKind.State | UiChangeKind.Layout);
+        }
         return true;
     }
     /// <summary>Gets or sets the selected option index; -1 means no option is selected.</summary>
@@ -811,7 +873,7 @@ public class DropDownList : Control
 
     private void PublishSelection(DropDownListSelectionChangedEventArgs args,
         EventHandler<DropDownListSelectionChangedEventArgs>? handler,
-        EventHandler<DropDownListSelectionChangedEventArgs>? ownerHandler)
+        EventHandler<DropDownListSelectionChangedEventArgs>? ownerHandler, bool publishPublic = true)
     {
         Exception? invalidationError = null;
         try { NotifyChanged(UiChangeKind.State | UiChangeKind.Layout); }
@@ -820,7 +882,7 @@ public class DropDownList : Control
         try
         {
             ownerHandler?.Invoke(this, args);
-            DispatchEvent(args, OnSelectionChanged, () => handler?.Invoke(this, args));
+            if (publishPublic) DispatchEvent(args, OnSelectionChanged, () => handler?.Invoke(this, args));
         }
         catch (Exception error) { handlerError = error; }
         if (invalidationError is not null && handlerError is not null)

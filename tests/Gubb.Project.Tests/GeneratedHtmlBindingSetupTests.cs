@@ -6,6 +6,7 @@ using Gubb.Controls;
 using Gubb.CustomControls;
 using Gubb.Html;
 using Gubb.Ui;
+using Gubb.Xaml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -15,6 +16,232 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class GeneratedHtmlBindingSetupTests
 {
+    [Test]
+    public void Generated_dropdown_and_grid_bindings_attach_from_the_authored_items_metadata()
+    {
+        const string gridModel = "{\"columns\":[{\"header\":\"Name\",\"width\":100,\"binding\":\"EditableName\"},{\"header\":\"Code\",\"width\":80}],\"rows\":[]}";
+        string escapedGridModel = gridModel.Replace("\"", "&quot;", StringComparison.Ordinal);
+        string html = "<div id=\"form\" data-gubb-model=\"Samples.Model\"><select id=\"choice\" data-gubb-bind-items=\"Choices\" data-gubb-option-text=\"Name\" data-gubb-option-value=\"Id\" data-gubb-bind-selected-value=\"SelectedId\"></select><select id=\"selector\" data-gubb-bind-items=\"Choices\" data-gubb-option-selector=\"ChoiceOption\"></select><div id=\"grid\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + escapedGridModel + "\" data-gubb-bind-items=\"Rows\" data-gubb-bind-columns=\"Columns\" data-gubb-row-key=\"Id\" data-gubb-bind-selected-row-key=\"SelectedRow\"></div></div>";
+        const string modelSource = """
+            using System;
+            using System.Collections.ObjectModel;
+            using System.Collections.Generic;
+            using System.ComponentModel;
+            using Gubb.Controls;
+            namespace Samples;
+            public sealed class Choice(string name, string id) { public string Name { get; } = name; public string Id { get; } = id; }
+            public sealed class Row(string id, string name, string code) { public string Id { get; } = id; public string Name { get; set; } = name; public string Code { get; } = code; }
+            public sealed class Model : INotifyPropertyChanged
+            {
+                private static readonly UiWritableSourceProperty<Row, string> NameProperty = new("Name", row => row.Name, (row, value) => row.Name = value);
+                private string? _selectedId = "C1", _selectedRow;
+                private readonly IReadOnlyList<DataGridColumnBinding<Row>> _columns = new[]
+                {
+                    DataGridColumnBinding<Row>.ReadOnly(NameProperty, value => value),
+                    DataGridColumnBinding<Row>.ReadOnly(new UiSourceProperty<Row, string>("Code", row => row.Code), value => value)
+                };
+                private readonly IReadOnlyList<DataGridColumnBinding<Row>> _shortColumns = new[]
+                {
+                    DataGridColumnBinding<Row>.ReadOnly(NameProperty, value => value)
+                };
+                public int ProjectionReads { get; private set; }
+                public bool WrongColumnCount { get; set; }
+                public event PropertyChangedEventHandler? PropertyChanged;
+                public ObservableCollection<Choice> Choices { get; } = new() { new("One", "C1"), new("Two", "C2") };
+                public ObservableCollection<Row> Rows { get; } = new() { new("R1", "first", "A") };
+                public IReadOnlyList<DataGridColumnBinding<Row>> Columns => WrongColumnCount ? _shortColumns : _columns;
+                public DataGridColumnBinding<Row> EditableName => DataGridColumnBinding<Row>.Editable(NameProperty, value => value,
+                    text => (text, (string?)null));
+                public Func<Choice, DropDownOption> ChoiceOption { get { ProjectionReads++; return choice => new DropDownOption(choice.Name + " (ID)", choice.Id); } }
+                public string? SelectedId { get => _selectedId; set { _selectedId = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedId))); } }
+                public string? SelectedRow { get => _selectedRow; set { _selectedRow = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow))); } }
+            }
+            """;
+
+        var forms = new List<(CompiledUiDescription Description, HtmlBindingPlan Plan)>();
+        HtmlBindingPlan? htmlPlan = null;
+        CompiledUiDescription htmlDescription = HtmlUiCompiler.CompileWithBindings(html, "form.html", includeSourceMap: true,
+            bindings: value => htmlPlan = value);
+        forms.Add((htmlDescription, htmlPlan!));
+
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-generated-items-");
+        try
+        {
+            string xamlPath = Path.Combine(directory.FullName, "form.xaml");
+            File.WriteAllText(xamlPath, $"<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Samples.Model'><DropDownList x:Name='choice' BindItems='Choices' OptionText='Name' OptionValue='Id' BindSelectedValue='SelectedId'/><DropDownList x:Name='selector' BindItems='Choices' OptionSelector='ChoiceOption'/><DataGrid x:Name='grid' BindItems='Rows' BindColumns='Columns' RowKey='Id' BindSelectedRowKey='SelectedRow'><Model>{gridModel}</Model></DataGrid></View>");
+            HtmlBindingPlan? xamlPlan = null;
+            CompiledUiDescription xamlDescription = XamlUiCompiler.CompileRelativeXamlFile(xamlPath, "form.xaml",
+                includeSourceMap: true, projectRoot: directory.FullName, bindings: value => xamlPlan = value).Description;
+            forms.Add((xamlDescription, xamlPlan!));
+        }
+        finally { directory.Delete(recursive: true); }
+
+        foreach ((CompiledUiDescription description, HtmlBindingPlan plan) in forms)
+        {
+            string generated = plan.GenerateCSharp("Samples.Bindings");
+            CSharpCompilation compilation = CreateCompilation(generated, modelSource);
+            using var image = new MemoryStream();
+            Microsoft.CodeAnalysis.Emit.EmitResult emitted = compilation.Emit(image);
+            Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+                emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+            image.Position = 0;
+            Assembly generatedAssembly = Assembly.Load(image.ToArray());
+            object model = Activator.CreateInstance(generatedAssembly.GetType("Samples.Model", throwOnError: true)!)!;
+            Type bindingType = generatedAssembly.GetType("Samples.Bindings", throwOnError: true)!;
+            MethodInfo attachMethod = bindingType.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
+                .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
+
+            using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+            DropDownList choice = prepared.Instance.Find<DropDownList>("choice")!;
+            DropDownList selector = prepared.Instance.Find<DropDownList>("selector")!;
+            DataGrid grid = prepared.Instance.Find<DataGrid>("grid")!;
+            using (IDisposable attachment = (IDisposable)Invoke(attachMethod, null, prepared.Instance, model)!)
+            {
+                Assert.That(choice.Options.Select(option => (option.Text, option.Value)), Is.EqualTo(new[] { ("One", "C1"), ("Two", "C2") }));
+                Assert.That(choice.SelectedValue, Is.EqualTo("C1"));
+                choice.SelectedIndex = 1;
+                Assert.That(GetPropertyObject(model, "SelectedId"), Is.EqualTo("C2"));
+                SetProperty(model, "SelectedId", "C1");
+                Assert.That(choice.SelectedValue, Is.EqualTo("C1"));
+                Assert.That(selector.Options.Select(option => (option.Text, option.Value)),
+                    Is.EqualTo(new[] { ("One (ID)", "C1"), ("Two (ID)", "C2") }));
+                Assert.That(GetPropertyObject(model, "ProjectionReads"), Is.EqualTo(1));
+
+                Assert.That(grid.RowCount, Is.EqualTo(1));
+                Assert.That(grid.GetCellText(0, 0), Is.EqualTo("first"));
+                Assert.That(grid.GetCellText(0, 1), Is.EqualTo("A"));
+                Assert.That(grid.TrySelectCell("R1", 0), Is.True);
+                Assert.That(GetPropertyObject(model, "SelectedRow"), Is.EqualTo("R1"));
+                Assert.That(grid.HandleGridKey(EditorKey.Enter, shift: false, continuationCurrent: static () => true), Is.True);
+                TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+                Assert.That(editor, Is.Not.Null);
+                Assert.That(editor.IsReadOnly, Is.False);
+                editor.Text = "edited";
+                Assert.That(grid.TryCommitEdit(), Is.True);
+                Assert.That(grid.GetCellText(0, 0), Is.EqualTo("edited"));
+                object row = ((System.Collections.IEnumerable)GetPropertyObject(model, "Rows")).Cast<object>().Single();
+                Assert.That(GetPropertyObject(row, "Name"), Is.EqualTo("edited"));
+
+                Assert.That(grid.TrySelectCell("R1", 1), Is.True);
+                Assert.That(grid.HandleGridKey(EditorKey.Enter, shift: false, continuationCurrent: static () => true), Is.True);
+                Assert.That(grid.GetFocusCellEditor(0, 1), Is.Null);
+                model.GetType().GetProperty("SelectedRow")!.SetValue(model, null);
+                Assert.That(grid.SelectedRowKey, Is.Null);
+            }
+            Assert.That(grid.RowCount, Is.EqualTo(1), "Detaching leaves the last grid rows usable.");
+
+            object invalidModel = Activator.CreateInstance(generatedAssembly.GetType("Samples.Model", throwOnError: true)!)!;
+            invalidModel.GetType().GetProperty("WrongColumnCount")!.SetValue(invalidModel, true);
+            using PreparedUi invalidPrepared = CompiledUiLoader.Prepare(description);
+            InvalidOperationException mismatch = Assert.Throws<InvalidOperationException>(() =>
+                Invoke(attachMethod, null, invalidPrepared.Instance, invalidModel))!;
+            Assert.That(mismatch.Message, Does.Contain("column binding count"));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Generated_partial_replacement_rebinds_dropdown_and_grid_and_retires_the_old_model(bool xaml)
+    {
+        using PreparedUi prepared = PrepareGeneratedCatalog(xaml, out string generated);
+        GeneratedWitness witness = CompileGenerated(generated, CatalogModelSource);
+        using IDisposable attachment = AttachReplaceable(witness, prepared.Instance);
+
+        UiInstance catalogScope = prepared.Instance.FindAll<UiInstance>("catalog").Single();
+        DropDownList choice = catalogScope.Find<DropDownList>("choice")!;
+        DataGrid grid = catalogScope.Find<DataGrid>("grid")!;
+        object originalCatalog = GetPropertyObject(witness.Model, "Catalog");
+
+        Assert.That(choice.Options.Select(option => (option.Text, option.Value)),
+            Is.EqualTo(new[] { ("old choice one", "old-1"), ("old choice two", "old-2") }));
+        Assert.That(choice.SelectedValue, Is.EqualTo("old-2"));
+        Assert.That(grid.RowCount, Is.EqualTo(1));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("old row"));
+        Assert.That(grid.SelectedRowKey, Is.EqualTo("old-row"));
+
+        Type catalogType = originalCatalog.GetType();
+        object replacementCatalog = Activator.CreateInstance(catalogType, "new")!;
+        MethodInfo replaceCatalog = attachment.GetType().GetMethod("TryReplacePartial_Catalog",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+
+        Assert.That(InvokeBool(replaceCatalog, attachment, replacementCatalog), Is.True);
+        Assert.That(choice.Options.Select(option => (option.Text, option.Value)),
+            Is.EqualTo(new[] { ("new choice one", "new-1"), ("new choice two", "new-2") }));
+        Assert.That(choice.SelectedValue, Is.EqualTo("new-2"));
+        Assert.That(grid.RowCount, Is.EqualTo(1));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("new row"));
+        Assert.That(grid.SelectedRowKey, Is.EqualTo("new-row"));
+
+        AddChoice(originalCatalog, "old-3");
+        AddRow(originalCatalog, "old-row-2", "retired row");
+        Assert.That(choice.Options.Select(option => option.Value), Is.EqualTo(new[] { "new-1", "new-2" }));
+        Assert.That(grid.RowCount, Is.EqualTo(1));
+
+        AddRow(replacementCatalog, "new-row-2", "second new row");
+        Assert.That(grid.RowCount, Is.EqualTo(2));
+        Assert.That(grid.GetCellText(1, 0), Is.EqualTo("second new row"));
+        choice.SelectedIndex = 0;
+        Assert.That(GetPropertyObject(originalCatalog, "SelectedChoiceId"), Is.EqualTo("old-2"));
+        Assert.That(GetPropertyObject(replacementCatalog, "SelectedChoiceId"), Is.EqualTo("new-1"));
+
+        Assert.That(grid.TrySelectCell("new-row-2", 0), Is.True);
+        Assert.That(GetPropertyObject(originalCatalog, "SelectedRowKey"), Is.EqualTo("old-row"));
+        Assert.That(GetPropertyObject(replacementCatalog, "SelectedRowKey"), Is.EqualTo("new-row-2"));
+        Assert.That(choice.SelectedValue, Is.EqualTo("new-1"));
+        Assert.That(grid.SelectedRowKey, Is.EqualTo("new-row-2"));
+
+        AddChoice(replacementCatalog, "new-3");
+        AddRow(replacementCatalog, "new-row-3", "another new row");
+        Assert.That(choice.Options.Select(option => option.Value), Is.EqualTo(new[] { "new-1", "new-2", "new-3" }));
+        Assert.That(grid.RowCount, Is.EqualTo(3));
+        Assert.That(grid.GetCellText(2, 0), Is.EqualTo("another new row"));
+    }
+
+    private const string CatalogModelSource = """
+        using System.Collections.ObjectModel;
+        using System.Collections.Generic;
+        using System.ComponentModel;
+        using Gubb.Controls;
+        namespace Samples;
+        public sealed class Choice(string name, string id) { public string Name { get; } = name; public string Id { get; } = id; }
+        public sealed class Row(string id, string name) { public string Id { get; } = id; public string Name { get; } = name; }
+        public sealed class Catalog : INotifyPropertyChanged
+        {
+            private static readonly UiSourceProperty<Row, string> NameProperty = new("Name", row => row.Name);
+            private static readonly IReadOnlyList<DataGridColumnBinding<Row>> RowColumns =
+                new[] { DataGridColumnBinding<Row>.ReadOnly(NameProperty, value => value) };
+            private string? _selectedChoiceId;
+            private string? _selectedRowKey;
+
+            public Catalog(string prefix)
+            {
+                Choices = new ObservableCollection<Choice> { new(prefix + " choice one", prefix + "-1"), new(prefix + " choice two", prefix + "-2") };
+                Rows = new ObservableCollection<Row> { new(prefix + "-row", prefix + " row") };
+                _selectedChoiceId = prefix + "-2";
+                _selectedRowKey = prefix + "-row";
+            }
+
+            public event PropertyChangedEventHandler? PropertyChanged;
+            public ObservableCollection<Choice> Choices { get; }
+            public ObservableCollection<Row> Rows { get; }
+            public IReadOnlyList<DataGridColumnBinding<Row>> Columns => RowColumns;
+            public string? SelectedChoiceId
+            {
+                get => _selectedChoiceId;
+                set { _selectedChoiceId = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedChoiceId))); }
+            }
+            public string? SelectedRowKey
+            {
+                get => _selectedRowKey;
+                set { _selectedRowKey = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRowKey))); }
+            }
+        }
+        public sealed class RootModel
+        {
+            public Catalog Catalog { get; } = new("old");
+        }
+        """;
+
     private const string ModelSource = """
         using System;
         using System.Collections.Generic;
@@ -437,6 +664,41 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Grid));
         Assert.That(panel.LocalStyle.TryGet(Gubb.Layout.LayoutProperties.Display, out _), Is.False);
         Assert.That(ReferenceEquals(child.Parent, panel), Is.True);
+    }
+
+    [Test]
+    public void Generated_xaml_visible_binding_reuses_owned_hide_and_releases_it_on_detach()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "form.xaml");
+        File.WriteAllText(path, "<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Samples.RootModel'><Label x:Name='status' Text='Status' Style='display:block' BindVisible='ShowShipping'/></View>");
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description = XamlUiCompiler.CompileRelativeXamlFile(path, "form.xaml", includeSourceMap: false,
+            projectRoot: directory.Path, bindings: bindingPlan => plan = bindingPlan).Description;
+        GeneratedWitness witness = CompileGenerated(plan!.GenerateCSharp("Samples.Bindings"));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        var resolver = new Gubb.Styling.StyleResolver();
+        resolver.Update(root);
+        Label status = prepared.Instance.Find<Label>("status")!;
+
+        IDisposable lifetime = Attach(witness, prepared.Instance);
+        resolver.Update(root);
+        Assert.That(status.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out var display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.None));
+
+        witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, true);
+        resolver.Update(root);
+        Assert.That(status.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Block));
+
+        witness.Model.GetType().GetProperty("ShowShipping")!.SetValue(witness.Model, false);
+        resolver.Update(root);
+        lifetime.Dispose();
+        resolver.Update(root);
+        Assert.That(status.TryGetEffectiveStyle(Gubb.Layout.LayoutProperties.Display, out display), Is.True);
+        Assert.That(display.Value, Is.EqualTo(Gubb.Layout.LayoutDisplay.Block));
     }
 
     [Test]
@@ -1382,6 +1644,48 @@ public sealed class GeneratedHtmlBindingSetupTests
         return CompiledUiLoader.Prepare(description);
     }
 
+    private static PreparedUi PrepareGeneratedCatalog(bool xaml, out string generated)
+    {
+        using var directory = new TemporaryDirectory();
+        string partialDir = Path.Combine(directory.Path, "parts");
+        Directory.CreateDirectory(partialDir);
+        const string gridModel = "{\"columns\":[{\"header\":\"Name\",\"width\":100}],\"rows\":[]}";
+        HtmlBindingPlan? plan = null;
+        CompiledUiDescription description;
+
+        if (xaml)
+        {
+            string mainPath = Path.Combine(directory.Path, "order.xaml");
+            File.WriteAllText(mainPath, """
+                <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="form" Model="Samples.RootModel">
+                  <Include x:Name="catalog" Source="parts/catalog.xaml" BindModel="Catalog" />
+                </View>
+                """);
+            File.WriteAllText(Path.Combine(partialDir, "catalog.xaml"), $"""
+                <Panel xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Model="Samples.Catalog">
+                  <DropDownList x:Name="choice" BindItems="Choices" OptionText="Name" OptionValue="Id" BindSelectedValue="SelectedChoiceId" />
+                  <DataGrid x:Name="grid" BindItems="Rows" BindColumns="Columns" RowKey="Id" BindSelectedRowKey="SelectedRowKey"><Model>{gridModel}</Model></DataGrid>
+                </Panel>
+                """);
+            description = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(mainPath, "order.xaml", includeSourceMap: true,
+                projectRoot: directory.Path, bindings: observed => plan = observed).Description;
+        }
+        else
+        {
+            string mainPath = Path.Combine(directory.Path, "order.html");
+            string escapedGridModel = gridModel.Replace("\"", "&quot;", StringComparison.Ordinal);
+            string partial = "<div data-gubb-model=\"Samples.Catalog\"><select id=\"choice\" data-gubb-bind-items=\"Choices\" data-gubb-option-text=\"Name\" data-gubb-option-value=\"Id\" data-gubb-bind-selected-value=\"SelectedChoiceId\"></select><div id=\"grid\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + escapedGridModel + "\" data-gubb-bind-items=\"Rows\" data-gubb-bind-columns=\"Columns\" data-gubb-row-key=\"Id\" data-gubb-bind-selected-row-key=\"SelectedRowKey\"></div></div>";
+            string html = "<div id=\"form\" data-gubb-model=\"Samples.RootModel\"><div id=\"catalog\" data-gubb-include=\"parts/catalog.html\" data-gubb-bind-model=\"Catalog\"></div></div>";
+            File.WriteAllText(Path.Combine(partialDir, "catalog.html"), partial);
+            File.WriteAllText(mainPath, html);
+            description = HtmlUiCompiler.CompileWithRelativeCss(html, mainPath, includeSourceMap: true,
+                projectRoot: directory.Path, bindings: observed => plan = observed).Description;
+        }
+
+        generated = plan!.GenerateCSharp("Samples.Bindings");
+        return CompiledUiLoader.Prepare(description);
+    }
+
     private static PreparedUi Prepare(string html, out string generated)
     {
         HtmlBindingPlan? plan = null;
@@ -1412,7 +1716,12 @@ public sealed class GeneratedHtmlBindingSetupTests
 
     private static GeneratedWitness CompileGenerated(string generated)
     {
-        CSharpCompilation compilation = CreateCompilation(generated, ModelSource);
+        return CompileGenerated(generated, ModelSource);
+    }
+
+    private static GeneratedWitness CompileGenerated(string generated, string modelSource)
+    {
+        CSharpCompilation compilation = CreateCompilation(generated, modelSource);
         using var image = new MemoryStream();
         Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(image);
         Assert.That(result.Success, Is.True, string.Join(Environment.NewLine, result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
@@ -1422,6 +1731,20 @@ public sealed class GeneratedHtmlBindingSetupTests
         Type bindings = assembly.GetType("Samples.Bindings", throwOnError: true)!;
         MethodInfo attach = bindings.GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
         return new GeneratedWitness(bindings, attach, modelType.GetConstructor(Type.EmptyTypes)!.Invoke(null)!);
+    }
+
+    private static void AddChoice(object catalog, string id)
+    {
+        object choices = GetPropertyObject(catalog, "Choices");
+        Type choiceType = catalog.GetType().Assembly.GetType("Samples.Choice", throwOnError: true)!;
+        choices.GetType().GetMethod("Add")!.Invoke(choices, [Activator.CreateInstance(choiceType, id + " choice", id)]);
+    }
+
+    private static void AddRow(object catalog, string id, string name)
+    {
+        object rows = GetPropertyObject(catalog, "Rows");
+        Type rowType = catalog.GetType().Assembly.GetType("Samples.Row", throwOnError: true)!;
+        rows.GetType().GetMethod("Add")!.Invoke(rows, [Activator.CreateInstance(rowType, id, name)]);
     }
 
     private static void AddContact(object model, string collectionName, string name)

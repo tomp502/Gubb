@@ -2222,6 +2222,193 @@ public sealed class UiBindingTests
     }
 
     [Test]
+    public void DropDownList_binding_maps_selection_by_reference_or_unique_value_and_releases_old_sources()
+    {
+        var first = new DropDownCustomer("same", "Alder & Finch");
+        var second = new DropDownCustomer("other", "Alder & Finch");
+        var customers = new ObservableCollection<DropDownCustomer> { first, second };
+        var model = new DropDownCustomerSelection(second);
+        var target = new DropDownList(Array.Empty<DropDownOption>());
+        using (DropDownListBinding<DropDownCustomer> items = UiBinding.BindItems(target, customers,
+            customer => new DropDownOption(customer.Name, customer.Id)))
+        using (UiBinding.BindSelectedItem(items, model, nameof(model.Selected),
+            source => source.Selected, (source, value) => source.Selected = value))
+        {
+            Assert.That(target.SelectedIndex, Is.EqualTo(1));
+            Assert.That(items.TryGetItem(1, out DropDownCustomer? mapped), Is.True);
+            Assert.That(mapped, Is.SameAs(second));
+            Assert.That(items.TryGetItem(2, out _), Is.False);
+            customers.Move(1, 0);
+            Assert.That(target.SelectedIndex, Is.EqualTo(0));
+            Assert.That(model.Selected, Is.SameAs(second), "Reordering keeps the selected model reference.");
+            target.SelectedIndex = 1;
+            Assert.That(model.Selected, Is.SameAs(first));
+            Assert.That(target.Options.Select(option => option.Text), Is.EqualTo(new[] { "Alder & Finch", "Alder & Finch" }));
+
+            first.Name = "Alder & Finch Ltd";
+            Assert.That(target.Options[1].Text, Is.EqualTo("Alder & Finch Ltd"));
+
+            customers.Remove(first);
+            Assert.That(model.Selected, Is.Null);
+            Assert.That(model.SetCount, Is.EqualTo(2));
+        }
+
+        int displayedCount = target.Options.Count;
+        customers.Add(new DropDownCustomer("later", "Later"));
+        Assert.That(target.Options, Has.Count.EqualTo(displayedCount), "A disposed binding must stop observing its former list.");
+    }
+
+    [Test]
+    public void DropDownList_binding_uses_current_occurrence_and_reconciles_a_refused_selection()
+    {
+        var repeated = new DropDownCustomer("same", "Same");
+        var other = new DropDownCustomer("other", "Same");
+        var customers = new ObservableCollection<DropDownCustomer> { repeated, other, repeated };
+        var model = new DropDownCustomerSelection(repeated) { RefuseChanges = true };
+        var target = new DropDownList([new DropDownOption("old", "old")], selectedIndex: 0);
+        using DropDownListBinding<DropDownCustomer> items = UiBinding.BindItems(target, customers,
+            customer => new DropDownOption(customer.Name, customer.Id));
+        using IDisposable selected = UiBinding.BindSelectedItem(items, model, nameof(model.Selected),
+            source => source.Selected, (source, value) => source.Selected = value);
+        Assert.That(target.Options, Has.Count.EqualTo(3), "The initial collection replaces prior options even when its initial selection is empty.");
+        Assert.That(target.SelectedIndex, Is.EqualTo(0), "The first matching reference is used when no occurrence was already selected.");
+
+        target.SelectedIndex = 2;
+        Assert.That(target.SelectedIndex, Is.EqualTo(2), "An existing matching occurrence is retained.");
+
+        model.RefuseChanges = true;
+        target.SelectedIndex = 1;
+        Assert.That(target.SelectedIndex, Is.EqualTo(0), "A setter refusal reads the model back through the normal two-way binding.");
+        Assert.That(model.Selected, Is.SameAs(repeated));
+    }
+
+    [Test]
+    public void DropDownList_object_selection_clears_when_a_new_instance_reuses_its_id()
+    {
+        var original = new DropDownCustomer("same-id", "Same caption");
+        var customers = new ObservableCollection<DropDownCustomer> { original };
+        var model = new DropDownCustomerSelection(original);
+        var target = new DropDownList(Array.Empty<DropDownOption>());
+        using DropDownListBinding<DropDownCustomer> items = UiBinding.BindItems(target, customers,
+            customer => new DropDownOption(customer.Name, customer.Id));
+        using IDisposable selected = UiBinding.BindSelectedItem(items, model, nameof(model.Selected),
+            source => source.Selected, (source, value) => source.Selected = value);
+
+        customers[0] = new DropDownCustomer("same-id", "Same caption");
+        Assert.That(target.SelectedIndex, Is.EqualTo(-1));
+        Assert.That(model.Selected, Is.Null, "Object selection follows reference identity, even when an ID and caption are reused.");
+    }
+
+    [Test]
+    public void DropDownList_value_binding_keeps_selection_when_reloaded_object_has_the_same_unique_value()
+    {
+        var original = new DropDownCustomer("customer-2", "Second");
+        var customers = new ObservableCollection<DropDownCustomer> { new("customer-1", "First"), original };
+        var model = new DropDownCustomerId("customer-2");
+        var target = new DropDownList(Array.Empty<DropDownOption>());
+        using DropDownListBinding<DropDownCustomer> items = UiBinding.BindItems(target, customers,
+            customer => new DropDownOption(customer.Name, customer.Id));
+        using IDisposable selected = UiBinding.BindSelectedValue(items, model, nameof(model.Selected),
+            source => source.Selected, (source, value) => source.Selected = value);
+        int selectionEvents = 0;
+        target.SelectionChanged += (_, _) => selectionEvents++;
+
+        var replacement = new DropDownCustomer("customer-2", "Second, reloaded");
+        customers[1] = replacement;
+        Assert.That(target.SelectedIndex, Is.EqualTo(1));
+        Assert.That(target.SelectedValue, Is.EqualTo("customer-2"));
+        Assert.That(target.Options[1].Text, Is.EqualTo("Second, reloaded"));
+        Assert.That(selectionEvents, Is.Zero, "Replacing the model object at the same index and value does not manufacture a public selection event.");
+
+        Assert.Throws<InvalidOperationException>(() => customers.Add(new DropDownCustomer("customer-2", "Duplicate value")));
+        Assert.That(target.Options, Has.Count.EqualTo(2), "A duplicate value cannot replace the last usable options.");
+        customers.RemoveAt(2);
+        Assert.That(target.Options, Has.Count.EqualTo(2), "A later valid collection change is still applied after the rejected projection.");
+    }
+
+    [Test]
+    public void DropDownList_owned_bindings_replace_the_list_and_ignore_the_old_source()
+    {
+        var first = new DropDownCustomer("first", "First");
+        var model = new DropDownCustomersModel(new ObservableCollection<DropDownCustomer> { first }, "first");
+        var target = new DropDownList(Array.Empty<DropDownOption>());
+        using DropDownListBinding<DropDownCustomer> items = UiBinding.BindItemsOwned(target, model,
+            nameof(model.Customers), source => source.Customers,
+            customer => new DropDownOption(customer.Name, customer.Id), static () => true, null);
+        using IDisposable selected = UiBinding.BindSelectedValueOwned(items, model, nameof(model.SelectedId),
+            source => source.SelectedId, (source, value) => source.SelectedId = value, static () => true, null);
+
+        var replacement = new DropDownCustomer("next", "Next");
+        var next = new ObservableCollection<DropDownCustomer> { replacement };
+        model.Customers = next;
+        Assert.That(target.Options.Select(option => option.Value), Is.EqualTo(new[] { "next" }));
+        Assert.That(target.SelectedValue, Is.Null);
+        Assert.That(model.SelectedId, Is.Null);
+
+        model.OldCollection!.Add(new DropDownCustomer("stale", "Stale"));
+        Assert.That(target.Options, Has.Count.EqualTo(1));
+
+        int selectionEvents = 0;
+        target.SelectionChanged += (_, _) => selectionEvents++;
+        var sameItems = new ObservableCollection<DropDownCustomer> { replacement };
+        model.Customers = sameItems;
+
+        replacement.Name = "Updated";
+        Assert.That(target.Options.Single().Text, Is.EqualTo("Updated"),
+            "Replacing the collection with the same objects and projected options keeps item notifications attached.");
+        Assert.That(selectionEvents, Is.Zero, "An unchanged option list does not raise a selection event.");
+
+        model.OldCollection!.Add(new DropDownCustomer("later", "Later"));
+        Assert.That(target.Options, Has.Count.EqualTo(1), "The prior collection no longer updates the options.");
+    }
+
+    [Test]
+    public void DropDownList_binding_rechecks_the_source_after_popup_cancellation()
+    {
+        var first = new DropDownCustomer("first", "First");
+        var customers = new ObservableCollection<DropDownCustomer> { first };
+        var target = new DropDownList(Array.Empty<DropDownOption>());
+        using DropDownListBinding<DropDownCustomer> items = UiBinding.BindItems(target, customers,
+            customer => new DropDownOption(customer.Name, customer.Id));
+        using IDisposable cancellation = target.RegisterInteractionCancellation(() =>
+            customers.Add(new DropDownCustomer("from-cancel", "Added during cancellation")));
+
+        customers.Add(new DropDownCustomer("trigger", "Trigger"));
+
+        Assert.That(target.Options.Select(option => option.Value),
+            Is.EqualTo(new[] { "first", "trigger", "from-cancel" }));
+    }
+
+    [Test]
+    public void DropDownList_binding_keeps_the_last_options_when_item_projection_fails()
+    {
+        var customer = new DropDownCustomer("customer", "Valid");
+        var customers = new ObservableCollection<DropDownCustomer> { customer };
+        var target = new DropDownList(Array.Empty<DropDownOption>());
+        using DropDownListBinding<DropDownCustomer> items = UiBinding.BindItems(target, customers,
+            value => new DropDownOption(value.Name, value.Id));
+
+        Assert.Throws<ArgumentException>(() => customer.Name = "Invalid\ncaption");
+        Assert.That(target.Options.Single().Text, Is.EqualTo("Valid"));
+
+        customer.Name = "Corrected";
+        Assert.That(target.Options.Single().Text, Is.EqualTo("Corrected"));
+    }
+
+    [Test]
+    public void DropDownList_binding_accepts_a_fixed_non_notifying_list()
+    {
+        var first = new PlainDropDownCustomer("fixed", "Fixed list");
+        var target = new DropDownList(Array.Empty<DropDownOption>());
+        using DropDownListBinding<PlainDropDownCustomer> items = UiBinding.BindItems(target,
+            new[] { first }, customer => new DropDownOption(customer.Name, customer.Id));
+
+        Assert.That(target.Options.Single().Text, Is.EqualTo("Fixed list"));
+        Assert.That(items.TryGetItem(0, out PlainDropDownCustomer? mapped), Is.True);
+        Assert.That(mapped, Is.SameAs(first));
+    }
+
+    [Test]
     public void Collection_binding_target_disposal_disconnects_updates()
     {
         var source = new ObservableCollection<int> { 1 };
@@ -2440,6 +2627,90 @@ public sealed class UiBindingTests
                 _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
             }
         }
+    }
+
+    private sealed class DropDownCustomer(string id, string name) : INotifyPropertyChanged
+    {
+        private string _name = name;
+        public string Id { get; } = id;
+        public string Name
+        {
+            get => _name;
+            set
+            {
+                if (string.Equals(_name, value, StringComparison.Ordinal)) return;
+                _name = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+            }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    private sealed record PlainDropDownCustomer(string Id, string Name);
+
+    private sealed class DropDownCustomerSelection(DropDownCustomer? selected) : INotifyPropertyChanged
+    {
+        private DropDownCustomer? _selected = selected;
+        public int SetCount { get; private set; }
+        public bool RefuseChanges { get; set; }
+        public DropDownCustomer? Selected
+        {
+            get => _selected;
+            set
+            {
+                if (RefuseChanges) return;
+                if (ReferenceEquals(_selected, value)) return;
+                _selected = value;
+                SetCount++;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
+            }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    private sealed class DropDownCustomerId(string selected) : INotifyPropertyChanged
+    {
+        private string? _selected = selected;
+        public string? Selected
+        {
+            get => _selected;
+            set
+            {
+                if (string.Equals(_selected, value, StringComparison.Ordinal)) return;
+                _selected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
+            }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    private sealed class DropDownCustomersModel(ObservableCollection<DropDownCustomer> customers, string? selectedId)
+        : INotifyPropertyChanged
+    {
+        private ObservableCollection<DropDownCustomer> _customers = customers;
+        private string? _selectedId = selectedId;
+        public ObservableCollection<DropDownCustomer>? OldCollection { get; private set; }
+        public ObservableCollection<DropDownCustomer> Customers
+        {
+            get => _customers;
+            set
+            {
+                OldCollection = _customers;
+                _customers = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Customers)));
+            }
+        }
+        public string? SelectedId
+        {
+            get => _selectedId;
+            set
+            {
+                if (string.Equals(_selectedId, value, StringComparison.Ordinal)) return;
+                _selectedId = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedId)));
+            }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 
     private sealed class ReentrantFailingNotification(TextBox target, Exception setupError, Exception cleanupError)

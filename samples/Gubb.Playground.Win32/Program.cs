@@ -1004,14 +1004,16 @@ if (args.Contains("--list-view", StringComparer.Ordinal))
 
 if (args.Contains("--data-grid-form", StringComparer.Ordinal))
 {
-    if (args is not ["--data-grid-form"] and not ["--data-grid-form", "--large"])
+    if (args is not ["--data-grid-form"] and not ["--data-grid-form", "--large"] and
+        not ["--data-grid-form", "--bound"])
     {
-        Console.Error.WriteLine("Use --data-grid-form [--large].");
+        Console.Error.WriteLine("Use --data-grid-form [--large|--bound].");
         return 2;
     }
     try
     {
-        var sample = new DataGridFormSample(args.Length == 2);
+        var sample = new DataGridFormSample(args is ["--data-grid-form", "--large"],
+            args is ["--data-grid-form", "--bound"]);
         return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb DataGrid", frame: UiFrameMode.GubbDrawn,
             opened: sample.AttachWindow, connectTestingHost: false);
     }

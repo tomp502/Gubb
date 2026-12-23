@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using System.Text;
@@ -2322,6 +2323,69 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(popupWindow.RoutePopupKey(PopupKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
                 Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Hosted_bound_dropdown_routes_pointer_and_keyboard_selection_and_retires_replaced_source()
+    {
+        var alpha = new BoundDropDownChoice("alpha", "Alpha");
+        var beta = new BoundDropDownChoice("beta", "Beta");
+        var model = new BoundDropDownModel([alpha, beta], "alpha");
+        var root = new UiRoot();
+        var choices = new DropDownList(Array.Empty<DropDownOption>());
+        SetPopupWitnessSize(choices);
+        root.AddChild(choices);
+        using DropDownListBinding<BoundDropDownChoice> items = UiBinding.BindItemsOwned(choices, model,
+            nameof(model.Items), source => source.Items,
+            item => new DropDownOption(item.Name, item.Id), static () => true, null);
+        using IDisposable selection = UiBinding.BindSelectedValue(items, model, nameof(model.SelectedId),
+            source => source.SelectedId, (source, value) => source.SelectedId = value);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Bound dropdown input", 640, 500, owner));
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession pointerSession = CurrentDropDownSession(popupWindow);
+                (double pointerX, double pointerY) = PopupRowCentre(pointerSession, "Beta");
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, pointerX, pointerY), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, pointerX, pointerY), Is.True);
+                Assert.That((choices.SelectedValue, model.SelectedId), Is.EqualTo(("beta", "beta")));
+
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession retiredSession = CurrentDropDownSession(popupWindow);
+                ObservableCollection<BoundDropDownChoice> retiredItems = model.Items;
+                model.Items =
+                [
+                    new BoundDropDownChoice("beta", "Beta reloaded"),
+                    new BoundDropDownChoice("gamma", "Gamma")
+                ];
+
+                Assert.That(retiredSession.IsOpen, Is.False,
+                    "Replacing bound options while open retires the popup that was built from the old source.");
+                Assert.That(choices.Options.Select(option => (option.Value, option.Text)),
+                    Is.EqualTo(new[] { ("beta", "Beta reloaded"), ("gamma", "Gamma") }));
+                retiredItems.Add(new BoundDropDownChoice("stale", "Stale source item"));
+                Assert.That(choices.Options.Select(option => option.Value), Is.EqualTo(new[] { "beta", "gamma" }),
+                    "The previous collection no longer changes the bound options.");
+
+                OpenPopupBySpace(popupWindow, choices);
+                Assert.That(popupWindow.RoutePopupKey(PopupKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(popupWindow.RoutePopupKey(PopupKey.Enter, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That((choices.SelectedValue, model.SelectedId), Is.EqualTo(("gamma", "gamma")));
                 Close(popupWindow);
             }
             finally
@@ -6561,6 +6625,38 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Assert.That(visible.Width, Is.GreaterThan(0));
         Assert.That(visible.Height, Is.GreaterThan(0));
         return (visible.X + visible.Width / 2, visible.Y + visible.Height / 2);
+    }
+
+    private sealed record BoundDropDownChoice(string Id, string Name);
+
+    private sealed class BoundDropDownModel(ObservableCollection<BoundDropDownChoice> items, string selectedId)
+        : INotifyPropertyChanged
+    {
+        private ObservableCollection<BoundDropDownChoice> _items = items;
+        private string? _selectedId = selectedId;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public ObservableCollection<BoundDropDownChoice> Items
+        {
+            get => _items;
+            set
+            {
+                if (ReferenceEquals(_items, value)) return;
+                _items = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Items)));
+            }
+        }
+
+        public string? SelectedId
+        {
+            get => _selectedId;
+            set
+            {
+                if (StringComparer.Ordinal.Equals(_selectedId, value)) return;
+                _selectedId = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedId)));
+            }
+        }
     }
 
     private static (double X, double Y) PopupOutsidePoint(LogicalBounds popup, double width, double height)

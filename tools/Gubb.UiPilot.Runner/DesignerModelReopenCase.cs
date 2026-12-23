@@ -7,17 +7,37 @@ internal static class DesignerModelReopenCase
     private const string InitialHtml = "<!doctype html><html><head></head><body><div id=\"form\" style=\"display: block; width: 420px; height: 180px\"><div id=\"gallery-date-masked\" style=\"width: 280px\" data-gubb-datepicker=\"true\" data-gubb-picker-mode=\"masked\" data-gubb-selected-date=\"2026-11-23\"></div></div></body></html>";
 
     internal static async Task<GubbTestReceipt> RunAsync(string executable,
-        Action<GubbTestReceipt> emitReceipt, CancellationToken token)
+        Action<GubbTestReceipt> emitReceipt, CancellationToken token, bool boundGrid = false)
     {
         if (!DesignerCaseSupport.IsDesignerExecutable(executable))
             throw new ArgumentException("The designer-model-reopen case requires Gubb.Designer executable.", nameof(executable));
 
+        if (boundGrid)
+        {
+            const string gridModel = "{\"columns\":[{\"header\":\"Name\",\"width\":100,\"binding\":\"EditableName\"},{\"header\":\"Code\",\"width\":80}],\"rows\":[]}";
+            string escapedGridModel = gridModel.Replace("\"", "&quot;", StringComparison.Ordinal);
+            string html = "<!doctype html><html><head></head><body><div id=\"form\" data-gubb-model=\"Samples.Model\" style=\"display: block; width: 420px; height: 180px\"><div id=\"grid\" style=\"display: block; width: 280px; height: 130px\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + escapedGridModel + "\" data-gubb-bind-items=\"Rows\" data-gubb-bind-columns=\"Columns\" data-gubb-row-key=\"Id\" data-gubb-bind-selected-row-key=\"SelectedRow\"></div></div></body></html>";
+            return await RunWidthEditAndReopenAsync(executable, emitReceipt, token, html,
+                "grid", "DataGrid", "280px", "320px", "bound-grid");
+        }
+
+        _ = await RunWidthEditAndReopenAsync(executable, emitReceipt, token, InitialHtml,
+            "gallery-date-masked", "DatePicker", "280px", "320px", "model-reopen");
+        return await RunProgressOmissionAsync(executable, emitReceipt, token);
+    }
+
+    private static async Task<GubbTestReceipt> RunWidthEditAndReopenAsync(string executable,
+        Action<GubbTestReceipt> emitReceipt, CancellationToken token, string initialHtml,
+        string controlId, string controlType, string initialWidth, string editedWidth, string caseName)
+    {
         DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-model-reopen-");
         string root = fixture.FullName;
         string htmlPath = Path.Combine(root, "workspace.html");
-        byte[] initialBytes = new UTF8Encoding(false).GetBytes(InitialHtml);
-        string expectedHtml = InitialHtml.Replace("width: 280px", "width: 320px", StringComparison.Ordinal);
+        byte[] initialBytes = new UTF8Encoding(false).GetBytes(initialHtml);
+        string expectedHtml = initialHtml.Replace($"width: {initialWidth}", $"width: {editedWidth}", StringComparison.Ordinal);
         byte[] expectedBytes = new UTF8Encoding(false).GetBytes(expectedHtml);
+        if (expectedHtml == initialHtml)
+            throw new InvalidOperationException($"The {caseName} fixture did not contain its expected initial width.");
         GubbTestOptions options = new()
         {
             Arguments = [htmlPath, "--project-root", root],
@@ -33,15 +53,15 @@ internal static class DesignerModelReopenCase
                 GubbTestWindow window = app.MainWindow;
                 firstGeometry = await window.ReadGeometryAsync(caseToken);
                 RequirePositiveGeometry(firstGeometry);
-                await RequireTextAsync(window.ById("designer-source"), InitialHtml, caseToken,
-                    "Designer did not load the exact disposable masked DatePicker form.");
+                await RequireTextAsync(window.ById("designer-source"), initialHtml, caseToken,
+                    $"Designer did not load the exact disposable {controlType} form.");
                 await RequireOpenedStatusAsync(window, htmlPath, caseToken);
-                await RequireTextAsync(window.ById("designer-property-id"), "gallery-date-masked", caseToken,
-                    "Designer did not initially select the form's first DatePicker.");
-                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "DatePicker",
-                    "selected masked DatePicker type", caseToken);
-                await RequireTextAsync(window.ById("designer-property-width"), "280px", caseToken,
-                    "The selected DatePicker did not show its authored inline width.");
+                await RequireTextAsync(window.ById("designer-property-id"), controlId, caseToken,
+                    $"Designer did not initially select the {controlType}.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), controlType,
+                    $"selected {controlType} type", caseToken);
+                await RequireTextAsync(window.ById("designer-property-width"), initialWidth, caseToken,
+                    $"The selected {controlType} did not show its authored inline width.");
                 RequireBytes(htmlPath, initialBytes, "Opening the disposable form changed its file bytes.");
 
                 GubbTestElement id = window.ById("designer-property-id");
@@ -56,8 +76,8 @@ internal static class DesignerModelReopenCase
                 await window.PressAsync(GubbTestKey.Tab, caseToken);
                 await width.ExpectFocusedAsync(caseToken);
                 await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
-                await width.TypeTextAsync("320px", caseToken);
-                await RequireTextAsync(width, "320px", caseToken,
+                await width.TypeTextAsync(editedWidth, caseToken);
+                await RequireTextAsync(width, editedWidth, caseToken,
                     "The Width field did not retain the requested inline width.");
                 await window.PressAsync(GubbTestKey.Tab, caseToken);
                 await height.ExpectFocusedAsync(caseToken);
@@ -67,11 +87,11 @@ internal static class DesignerModelReopenCase
 
                 await RequireTextAsync(window.ById("designer-source"), expectedHtml, caseToken,
                     "Applying the Width edit changed source beyond the one inline width value.");
-                await RequireTextAsync(window.ById("designer-property-id"), "gallery-date-masked", caseToken,
-                    "Applying the Width edit changed the selected DatePicker ID.");
-                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "DatePicker",
-                    "DatePicker type after applying Width", caseToken);
-                await RequireTextAsync(window.ById("designer-property-width"), "320px", caseToken,
+                await RequireTextAsync(window.ById("designer-property-id"), controlId, caseToken,
+                    $"Applying the Width edit changed the selected {controlType} ID.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), controlType,
+                    $"{controlType} type after applying Width", caseToken);
+                await RequireTextAsync(window.ById("designer-property-width"), editedWidth, caseToken,
                     "The preview did not retain the applied inline width.");
                 string status = await ReadLabelAsync(window, "designer-status", caseToken);
                 if (!status.StartsWith("Unsaved | preview current -", StringComparison.Ordinal))
@@ -81,7 +101,7 @@ internal static class DesignerModelReopenCase
                 await window.ById("designer-save").ClickAsync(caseToken);
                 status = await ReadLabelAsync(window, "designer-status", caseToken);
                 if (!status.StartsWith("Saved | preview current - Saved source to", StringComparison.Ordinal))
-                    throw new InvalidDataException($"Saving the DatePicker Width edit did not report a current saved preview: '{status}'.");
+                    throw new InvalidDataException($"Saving the {controlType} Width edit did not report a current saved preview: '{status}'.");
                 await RequireTextAsync(window.ById("designer-source"), expectedHtml, caseToken,
                     "Saving the Width edit changed the exact edited source.");
                 RequireBytes(htmlPath, expectedBytes, "Saved HTML bytes did not contain only the requested Width edit.");
@@ -100,22 +120,22 @@ internal static class DesignerModelReopenCase
                 await RequireTextAsync(window.ById("designer-source"), expectedHtml, caseToken,
                     "Reopening Designer did not load the exact saved HTML source.");
                 await RequireOpenedStatusAsync(window, htmlPath, caseToken);
-                await RequireTextAsync(window.ById("designer-property-id"), "gallery-date-masked", caseToken,
-                    "Reopening Designer did not select the saved DatePicker.");
-                await RequireLabelContentAsync(window.ById("designer-property-control-type"), "DatePicker",
-                    "reopened masked DatePicker type", caseToken);
-                await RequireTextAsync(window.ById("designer-property-width"), "320px", caseToken,
+                await RequireTextAsync(window.ById("designer-property-id"), controlId, caseToken,
+                    $"Reopening Designer did not select the saved {controlType}.");
+                await RequireLabelContentAsync(window.ById("designer-property-control-type"), controlType,
+                    $"reopened {controlType} type", caseToken);
+                await RequireTextAsync(window.ById("designer-property-width"), editedWidth, caseToken,
                     "Reopening Designer did not restore the saved inline Width value.");
                 string status = await ReadLabelAsync(window, "designer-status", caseToken);
                 if (!status.StartsWith("Saved | preview current -", StringComparison.Ordinal))
-                    throw new InvalidDataException($"The reopened DatePicker preview was not current: '{status}'.");
+                    throw new InvalidDataException($"The reopened {controlType} preview was not current: '{status}'.");
                 RequireBytes(htmlPath, expectedBytes, "Reopening Designer changed the saved HTML bytes.");
             }, options, token);
 
             RequireNormalClose(reopened, reopenedGeometry, "The reopened Designer did not end with an ordinary close.");
             RequireBytes(htmlPath, expectedBytes, "The reopened Designer run changed the saved HTML bytes.");
             emitReceipt(reopened);
-            return await RunProgressOmissionAsync(executable, emitReceipt, token);
+            return reopened;
         }
         finally
         {

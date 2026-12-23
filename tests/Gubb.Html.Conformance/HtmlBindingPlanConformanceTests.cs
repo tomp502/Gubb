@@ -244,6 +244,69 @@ public sealed class HtmlBindingPlanConformanceTests
         Assert.That(generated, Does.Contain("BindTemplate(target_2, model, \"SelectedContact\""));
     }
 
+    [Test]
+    public void Html_and_xaml_item_bindings_share_typed_setup_and_keep_compiled_models_strict()
+    {
+        const string gridModel = "{\"columns\":[{\"header\":\"Name\",\"width\":100,\"binding\":\"EditableName\"},{\"header\":\"Code\",\"width\":80}],\"rows\":[]}";
+        string htmlGridModel = gridModel.Replace("\"", "&quot;", StringComparison.Ordinal);
+        string html = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><select id=\"choice\" data-gubb-bind-items=\"Choices\" data-gubb-option-text=\"Name\" data-gubb-option-value=\"Id\" data-gubb-bind-selected-value=\"SelectedId\"></select><div id=\"grid\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + htmlGridModel + "\" data-gubb-bind-items=\"Rows\" data-gubb-bind-columns=\"Columns\" data-gubb-row-key=\"Id\" data-gubb-bind-selected-row-key=\"SelectedRow\"></div></div>";
+        HtmlBindingPlan? htmlPlan = null;
+        CompiledUiDescription htmlDescription = HtmlUiCompiler.CompileWithBindings(html, "form.html", includeSourceMap: true,
+            bindings: plan => htmlPlan = plan);
+        string htmlGenerated = htmlPlan!.GenerateCSharp("Samples.HtmlBindings");
+
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-item-plan-");
+        try
+        {
+            string xamlPath = Path.Combine(directory.FullName, "form.xaml");
+            File.WriteAllText(xamlPath, $"<View xmlns='urn:gubb' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' x:Name='form' Model='Samples.FormModel'><DropDownList x:Name='choice' BindItems='Choices' OptionText='Name' OptionValue='Id' BindSelectedValue='SelectedId'/><DataGrid x:Name='grid' BindItems='Rows' BindColumns='Columns' RowKey='Id' BindSelectedRowKey='SelectedRow'><Model>{gridModel}</Model></DataGrid></View>");
+            HtmlBindingPlan? xamlPlan = null;
+            CompiledUiDescription xamlDescription = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(xamlPath, "form.xaml",
+                includeSourceMap: true, projectRoot: directory.FullName, bindings: plan => xamlPlan = plan).Description;
+            string xamlGenerated = xamlPlan!.GenerateCSharp("Samples.XamlBindings");
+
+            foreach ((HtmlBindingPlan plan, string generated, CompiledUiDescription description) in new[]
+            {
+                (htmlPlan!, htmlGenerated, htmlDescription), (xamlPlan!, xamlGenerated, xamlDescription)
+            })
+            {
+                Assert.That(plan.Declarations.Select(declaration => declaration.TargetKind), Is.EqualTo(new[]
+                {
+                    "dropdown-items", "dropdown-selection-value", "datagrid-items", "datagrid-selection-row-key"
+                }));
+                Assert.That(generated.IndexOf("BindItemsOwned(target_0", StringComparison.Ordinal),
+                    Is.LessThan(generated.IndexOf("BindSelectedValueOwned(dropDownItems_root_0", StringComparison.Ordinal)));
+                Assert.That(generated, Does.Contain("item => new global::Gubb.Controls.DropDownOption(item.Name, item.Id)"));
+                Assert.That(generated, Does.Contain("BindItemsOwned(target_2, model, \"Rows\", m => m.Rows, gridItems_root_2_columns"));
+                Assert.That(generated, Does.Contain("gridItems_root_2_columns[0] = model.EditableName;"));
+                Assert.That(generated.IndexOf("BindItemsOwned(target_2", StringComparison.Ordinal),
+                    Is.LessThan(generated.IndexOf("BindSelectedRowKeyOwned(gridItems_root_2", StringComparison.Ordinal)));
+                string compiledGridModel = (string)description.Nodes.Single(node => node.Id == "grid")
+                    .Properties.Single(property => property.Key == "model").Value.Value!;
+                Assert.That(compiledGridModel, Does.Contain("\"header\":\"Name\",\"width\":100"));
+                Assert.That(compiledGridModel, Does.Not.Contain("binding"));
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+
+        const string invalidOptions = "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><select id=\"choice\" data-gubb-bind-items=\"Choices\" data-gubb-option-selector=\"ToOption\" data-gubb-option-text=\"Name\"></select></div>";
+        HtmlCompilationException optionError = Assert.Throws<HtmlCompilationException>(() =>
+            HtmlUiCompiler.CompileWithBindings(invalidOptions, "form.html", includeSourceMap: false, bindings: null))!;
+        Assert.That(optionError.Message, Does.Contain("data-gubb-option-selector"));
+
+        DirectoryInfo invalidDirectory = Directory.CreateTempSubdirectory("gubb-bound-grid-parse-");
+        try
+        {
+            string invalidXamlPath = Path.Combine(invalidDirectory.FullName, "form.xaml");
+            File.WriteAllText(invalidXamlPath, """<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="form" Model="Samples.FormModel"><DataGrid x:Name="grid" BindItems="Rows"><Model>{"columns":[{"header":"Name","width":100}],"rows":[]}</Model></DataGrid></View>""");
+            HtmlCompilationException gridError = Assert.Throws<HtmlCompilationException>(() =>
+                Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(invalidXamlPath, "form.xaml", includeSourceMap: false,
+                    projectRoot: invalidDirectory.FullName, bindings: null))!;
+            Assert.That(gridError.Message, Does.Contain("BindColumns"));
+        }
+        finally { invalidDirectory.Delete(recursive: true); }
+    }
+
     [TestCase("data-gubb-item-template=\"ContactCard.gubb\"", "data-gubb-item-template", "data-gubb-item-text")]
     [TestCase("data-gubb-item-text=\"Name\"", "data-gubb-item-text", "data-gubb-item-template")]
     public void Bound_listbox_reports_the_present_attribute_when_its_template_partner_is_missing(
