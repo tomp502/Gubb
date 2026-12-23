@@ -8,6 +8,13 @@ namespace Gubb.Playground;
 
 internal sealed class PopupControlsSample
 {
+    private enum HeldSliderAction
+    {
+        None,
+        FocusTextBox,
+        OpenPopup
+    }
+
     private sealed class InputCounts
     {
         internal int TextBoxSubmits { get; set; }
@@ -30,13 +37,16 @@ internal sealed class PopupControlsSample
     private readonly Button _openGridPopup = new("Open grid popup") { Id = "popup-controls-grid-open" };
     private readonly Button _armHeldSliderFocusChange = new("Arm held Slider focus change")
         { Id = "popup-controls-arm-held-slider-focus-change" };
+    private readonly Button _armHeldSliderPopup = new("Arm held Slider popup")
+        { Id = "popup-controls-arm-held-slider-popup" };
+    private const string HeldSliderPopupFieldId = "popup-controls-held-slider-popup-field";
     private readonly Label _result = new() { Id = "popup-controls-result", Text = "No controls applied" };
     private readonly TextBox _readback = new() { Id = "popup-controls-readback", IsReadOnly = true, Text = "No controls applied" };
     private readonly bool _heldKeyProof;
     private int _applyCount;
     private UiWindow? _window;
     private Slider? _heldSlider;
-    private bool _moveFocusOnSliderChange;
+    private HeldSliderAction _heldSliderAction;
     private int _sliderChangesBeforeFocusTransfer;
 
     internal UiRoot Root { get; } = new();
@@ -54,6 +64,8 @@ internal sealed class PopupControlsSample
         {
             Size(_armHeldSliderFocusChange, 240, 36);
             Root.AddChild(_armHeldSliderFocusChange);
+            Size(_armHeldSliderPopup, 200, 36);
+            Root.AddChild(_armHeldSliderPopup);
         }
         BuildControls(Root, ApplyOrdinary);
         Size(_openGridPopup, 200, 36);
@@ -65,13 +77,8 @@ internal sealed class PopupControlsSample
         _window = window;
         if (_heldKeyProof)
         {
-            _armHeldSliderFocusChange.Click += (_, _) =>
-            {
-                _moveFocusOnSliderChange = true;
-                _sliderChangesBeforeFocusTransfer = 0;
-                if (_heldSlider is not { } slider || !window.TryFocus(slider))
-                    throw new InvalidOperationException("The held-key proof Slider could not receive focus.");
-            };
+            _armHeldSliderFocusChange.Click += (_, _) => ArmHeldSlider(window, HeldSliderAction.FocusTextBox);
+            _armHeldSliderPopup.Click += (_, _) => ArmHeldSlider(window, HeldSliderAction.OpenPopup);
         }
 
         _open.Click += (_, _) => window.TryOpenPopup(_open, 540, 500, popup =>
@@ -173,15 +180,22 @@ internal sealed class PopupControlsSample
         slider.ValueChanged += (_, _) =>
         {
             counts.SliderChanges++;
-            if (!_heldKeyProof || !_moveFocusOnSliderChange || _window is not { } window)
+            if (!_heldKeyProof || _window is not { } window || _heldSliderAction == HeldSliderAction.None)
                 return;
 
-            // Move focus during the first repeated Slider change to test repeat cancellation.
+            // Change focus on the second Slider change to check that later repeats do not reach the new target.
             _sliderChangesBeforeFocusTransfer++;
             if (_sliderChangesBeforeFocusTransfer < 2)
                 return;
 
-            _moveFocusOnSliderChange = false;
+            HeldSliderAction action = _heldSliderAction;
+            _heldSliderAction = HeldSliderAction.None;
+            if (action == HeldSliderAction.OpenPopup)
+            {
+                OpenHeldSliderPopup(window, slider);
+                return;
+            }
+
             field.Select(0, 0);
             if (!window.TryFocus(field))
                 throw new InvalidOperationException("The held-key proof TextBox could not receive focus after the Slider changed.");
@@ -225,6 +239,32 @@ internal sealed class PopupControlsSample
         _applyCount++;
         _result.Text = $"Applied {_applyCount}: {result}";
         _readback.Text = _result.Text;
+    }
+
+    private void ArmHeldSlider(UiWindow window, HeldSliderAction action)
+    {
+        _heldSliderAction = action;
+        _sliderChangesBeforeFocusTransfer = 0;
+
+        if (_heldSlider is not { } slider || !window.TryFocus(slider))
+            throw new InvalidOperationException("The held-key proof Slider could not receive focus.");
+    }
+
+    private static void OpenHeldSliderPopup(UiWindow window, Slider slider)
+    {
+        bool opened = window.TryOpenPopup(slider, 220, 56, _ =>
+        {
+            var content = new UiElement { Id = "popup-controls-held-slider-popup-content", Tag = "div" };
+            content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+            var field = new TextBox { Id = HeldSliderPopupFieldId, Text = "popup draft" };
+            Size(field, 180, 36);
+            field.Select(0, 0);
+            content.AddChild(field);
+            return content;
+        });
+        if (!opened)
+            throw new InvalidOperationException("The held-key proof Slider could not open its anchored popup.");
     }
 
     private static string? FocusedId(params Control[] controls)

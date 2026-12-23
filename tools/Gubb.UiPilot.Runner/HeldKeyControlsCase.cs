@@ -16,6 +16,7 @@ internal static class HeldKeyControlsCase
         await RequireRangeSliderRepeatsAsync(window, token);
         await RequireScrollBarRepeatsAsync(window, token);
         await RequireSliderRepeatStopsAfterFocusChangesAsync(window, token);
+        await RequireSliderRepeatStopsInPopupAsync(window, token);
     }
 
     private static async Task RequireSliderRepeatsAsync(GubbTestWindow window, CancellationToken token)
@@ -149,6 +150,37 @@ internal static class HeldKeyControlsCase
         GubbTestControlState settledFieldState = await field.ReadStateAsync(token);
         if (afterRelease != afterHold || settledFocus != transferredFocus || settledFieldState != fieldState)
             throw new InvalidOperationException($"State changed after the held Slider key was released: Slider {afterHold} -> {afterRelease}, TextBox {transferredFocus} -> {settledFocus}.");
+    }
+
+    private static async Task RequireSliderRepeatStopsInPopupAsync(GubbTestWindow window,
+        CancellationToken token)
+    {
+        GubbTestElement arm = window.ById("popup-controls-arm-held-slider-popup");
+        GubbTestElement slider = window.ById("popup-controls-slider");
+        await arm.ClickAsync(token);
+
+        GubbTestSliderState beforeHold = await slider.ReadSliderStateAsync(token);
+        if (!beforeHold.Focused || beforeHold.Value > beforeHold.Maximum - 4)
+            throw new InvalidOperationException($"The test-proof Slider did not receive focus with room for two small steps: {beforeHold}.");
+
+        GubbTestAnchoredPopupScope popup = await window.HoldKeyIntoAnchoredPopupAsync(
+            GubbTestKey.Right, HoldDuration, "popup-controls-held-slider-popup-field", token);
+        GubbTestElement field = popup.ById("popup-controls-held-slider-popup-field");
+        GubbTestControlState fieldState = await field.ReadStateAsync(token);
+        GubbTestTextState popupText = await field.ReadTextStateAsync(token);
+        if (fieldState is not { Status: GubbTestControlStateStatus.Present, Kind: "TextBox", Focused: true } ||
+            popupText.Text != "popup draft" || popupText.CaretIndex != 0)
+            throw new InvalidOperationException($"The popup TextBox should be focused with unchanged text and the caret at the start: popup {fieldState}, text {popupText}.");
+
+        await popup.PressAsync(GubbTestKey.Escape, token);
+        GubbTestSliderState afterEscape = await slider.ReadSliderStateAsync(token);
+        if (afterEscape.Value != beforeHold.Value + 4)
+            throw new InvalidOperationException($"The first repeated Slider Right should move the Slider exactly two small steps before the popup takes focus: {beforeHold} -> {afterEscape}.");
+
+        await Task.Delay(ReleaseCheckDelay, token);
+        GubbTestSliderState afterRelease = await slider.ReadSliderStateAsync(token);
+        if (afterRelease != afterEscape)
+            throw new InvalidOperationException($"The Slider changed after the popup was dismissed and the held key was released: {afterEscape} -> {afterRelease}.");
     }
 
     private static async Task RequireRangeStableAfterReleaseAsync(GubbTestElement range,
