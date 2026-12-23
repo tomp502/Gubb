@@ -25,65 +25,22 @@ jobs:
 
   pack:
     needs: [core, windows]
-    runs-on: windows-latest
-    outputs:
-      zip_sha256: ${{ steps.build.outputs.zip_sha256 }}
-    env:
-      SDK_VERSION: ${{ inputs.version }}
-      SOURCE_COMMIT: ${{ github.sha }}
-      MAKE_DRAFT: ${{ inputs.draft }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-      - name: Validate release version
-        shell: pwsh
-        run: |
-          if ($env:SDK_VERSION -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z') {
-            throw 'Version must be stable x.y.z.'
-          }
-      - name: Install Vulkan SDK
-        shell: pwsh
-        run: |
-          $sdkVersion = '1.4.350.0'
-          $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk-windows-X64-1.4.350.0.exe'
-          $sdkRoot = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
-          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$sdkVersion/windows/vulkansdk-windows-X64-$sdkVersion.exe" -OutFile $installer
-          $arguments = @('--root', ('"' + $sdkRoot + '"'), '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1')
-          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
-          if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer failed: $($process.ExitCode)." }
-          $glslc = Join-Path $sdkRoot 'Bin/glslc.exe'
-          if (-not (Test-Path -LiteralPath $glslc)) { throw "Expected shader compiler was not installed: $glslc" }
-          "VULKAN_SDK=$sdkRoot" >> $env:GITHUB_ENV
-          "$sdkRoot/Bin" >> $env:GITHUB_PATH
-      - name: Build verified SDK
-        id: build
-        shell: pwsh
-        run: |
-          $feed = Join-Path $env:RUNNER_TEMP 'sdk-feed'
-          ./tools/Make-NewNuGet.ps1 -Version $env:SDK_VERSION -SourceCommit $env:SOURCE_COMMIT -FeedRoot $feed
-          $output = Join-Path $env:RUNNER_TEMP 'sdk-assets'
-          $arguments = @{
-            FeedRoot = $feed
-            OutputDirectory = $output
-            Version = $env:SDK_VERSION
-            Commit = $env:SOURCE_COMMIT
-          }
-          if ($env:MAKE_DRAFT -ceq 'true') { $arguments.Draft = $true }
-          ./tools/New-SdkReleaseAssets.ps1 @arguments
-          $manifest = Get-Content (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json
-          "zip_sha256=$($manifest.Sha256)" >> $env:GITHUB_OUTPUT
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sdk-assets-${{ github.run_id }}
-          path: ${{ runner.temp }}/sdk-assets/
-          if-no-files-found: error
-          retention-days: 7
+    uses: ./.github/workflows/pack-sdk.yml
+    with:
+      version: ${{ inputs.version }}
+      source_commit: ${{ github.sha }}
+      draft: ${{ inputs.draft }}
 
+  linux-project:
+    uses: ./.github/workflows/linux-project-tests.yml
+
+  samples:
+    needs: pack
+    uses: ./.github/workflows/sample-builds.yml
+    with:
+      candidate_commit: ${{ github.sha }}
+      candidate_sha256: ${{ needs.pack.outputs.zip_sha256 }}
+      use_candidate: ${{ needs.pack.outputs.matches_sample_pin == 'true' }}
   consumer:
     needs: pack
     strategy:
@@ -120,7 +77,7 @@ jobs:
 
   draft:
     if: ${{ inputs.draft }}
-    needs: [core, windows, pack, consumer]
+    needs: [core, windows, linux-project, pack, consumer, samples]
     runs-on: ubuntu-latest
     permissions:
       contents: write

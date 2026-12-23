@@ -1,0 +1,93 @@
+name: Pack SDK candidate
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        default: ''
+        type: string
+      source_commit:
+        required: true
+        type: string
+      draft:
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      zip_sha256:
+        value: ${{ jobs.pack.outputs.zip_sha256 }}
+      matches_sample_pin:
+        value: ${{ jobs.pack.outputs.matches_sample_pin }}
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: windows-latest
+    outputs:
+      zip_sha256: ${{ steps.build.outputs.zip_sha256 }}
+      matches_sample_pin: ${{ steps.build.outputs.matches_sample_pin }}
+    env:
+      SDK_VERSION: ${{ inputs.version }}
+      SOURCE_COMMIT: ${{ inputs.source_commit }}
+      MAKE_DRAFT: ${{ inputs.draft }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_commit }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SDK_VERSION)) {
+            $inventory = Get-Content tools/public-samples.json -Raw | ConvertFrom-Json
+            $env:SDK_VERSION = [string]$inventory.sdkVersion
+          }
+          if ($env:SDK_VERSION -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z') {
+            throw 'Version must be stable x.y.z.'
+          }
+          if ($env:SOURCE_COMMIT -cnotmatch '\A[0-9a-fA-F]{40}\z') { throw 'Source commit must be a full SHA.' }
+          "SDK_VERSION=$env:SDK_VERSION" >> $env:GITHUB_ENV
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $sdkVersion = '1.4.350.0'
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk-windows-X64-1.4.350.0.exe'
+          $sdkRoot = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$sdkVersion/windows/vulkansdk-windows-X64-$sdkVersion.exe" -OutFile $installer
+          $arguments = @('--root', ('"' + $sdkRoot + '"'), '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1')
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer failed: $($process.ExitCode)." }
+          $glslc = Join-Path $sdkRoot 'Bin/glslc.exe'
+          if (-not (Test-Path -LiteralPath $glslc)) { throw "Expected shader compiler was not installed: $glslc" }
+          "VULKAN_SDK=$sdkRoot" >> $env:GITHUB_ENV
+          "$sdkRoot/Bin" >> $env:GITHUB_PATH
+      - name: Build verified SDK assets
+        id: build
+        shell: pwsh
+        run: |
+          $feed = Join-Path $env:RUNNER_TEMP 'sdk-feed'
+          ./tools/Make-NewNuGet.ps1 -Version $env:SDK_VERSION -SourceCommit $env:SOURCE_COMMIT -FeedRoot $feed
+          $output = Join-Path $env:RUNNER_TEMP 'sdk-assets'
+          $arguments = @{ FeedRoot = $feed; OutputDirectory = $output; Version = $env:SDK_VERSION; Commit = $env:SOURCE_COMMIT }
+          if ($env:MAKE_DRAFT -ceq 'true') { $arguments.Draft = $true }
+          ./tools/New-SdkReleaseAssets.ps1 @arguments
+          $manifest = Get-Content (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json
+          "zip_sha256=$($manifest.Sha256)" >> $env:GITHUB_OUTPUT
+          $inventory = Get-Content tools/public-samples.json -Raw | ConvertFrom-Json
+          $matchesSamplePin = [string]::Equals([string]$inventory.sdkVersion, $env:SDK_VERSION, [StringComparison]::Ordinal)
+          "matches_sample_pin=$($matchesSamplePin.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if (-not $matchesSamplePin) {
+            "SDK $env:SDK_VERSION differs from the public sample pin $($inventory.sdkVersion). Its packed consumer checks use this ZIP; the sample matrix checks the published pin." >> $env:GITHUB_STEP_SUMMARY
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-assets-${{ github.run_id }}
+          path: ${{ runner.temp }}/sdk-assets/
+          if-no-files-found: error
+          retention-days: 7

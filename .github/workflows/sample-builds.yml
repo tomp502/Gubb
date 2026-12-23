@@ -2,6 +2,17 @@ name: Public sample builds
 
 on:
   workflow_call:
+    inputs:
+      candidate_commit:
+        required: false
+        type: string
+      candidate_sha256:
+        required: false
+        type: string
+      use_candidate:
+        required: false
+        default: false
+        type: boolean
   push:
     branches: [main]
   pull_request:
@@ -16,7 +27,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  candidate-pack:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GUBB_SDK_CANDIDATE_SHA == github.sha }}
+    uses: ./.github/workflows/pack-sdk.yml
+    with:
+      source_commit: ${{ github.sha }}
+      draft: false
+
   samples:
+    if: ${{ always() }}
+    needs: candidate-pack
     strategy:
       fail-fast: false
       matrix:
@@ -29,15 +49,17 @@ jobs:
     timeout-minutes: 90
     env:
       GUBB_SAMPLE_HOST: ${{ matrix.host }}
+      CANDIDATE_MODE: ${{ inputs.use_candidate || (needs.candidate-pack.result != 'skipped') }}
+      CANDIDATE_COMMIT: ${{ inputs.candidate_commit || github.sha }}
+      CANDIDATE_SHA256: ${{ inputs.candidate_sha256 || needs.candidate-pack.outputs.zip_sha256 }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-
       - name: Install pinned Vulkan SDK on Windows
         if: ${{ matrix.host == 'windows' }}
         shell: pwsh
@@ -53,7 +75,6 @@ jobs:
           if (-not (Test-Path -LiteralPath $glslc)) { throw "Expected shader compiler was not installed: $glslc" }
           "VULKAN_SDK=$sdkRoot" >> $env:GITHUB_ENV
           "$sdkRoot/Bin" >> $env:GITHUB_PATH
-
       - name: Install pinned Vulkan SDK on Linux
         if: ${{ matrix.host == 'linux' }}
         shell: bash
@@ -61,17 +82,24 @@ jobs:
           sdk_version='1.4.350.0'
           archive="$RUNNER_TEMP/vulkansdk-linux-x86_64-$sdk_version.tar.xz"
           sdk_root="$RUNNER_TEMP/vulkansdk-$sdk_version"
-          curl --fail --location --retry 3 \
-            "https://sdk.lunarg.com/sdk/download/$sdk_version/linux/vulkansdk-linux-x86_64-$sdk_version.tar.xz" \
-            --output "$archive"
+          curl --fail --location --retry 3 "https://sdk.lunarg.com/sdk/download/$sdk_version/linux/vulkansdk-linux-x86_64-$sdk_version.tar.xz" --output "$archive"
           mkdir -p "$sdk_root"
           tar -xJf "$archive" -C "$sdk_root"
           vulkan_home="$sdk_root/$sdk_version/x86_64"
           test -x "$vulkan_home/bin/glslc"
           echo "VULKAN_SDK=$vulkan_home" >> "$GITHUB_ENV"
           echo "$vulkan_home/bin" >> "$GITHUB_PATH"
-
-      - name: Download the pinned public SDK release
+      - name: Download candidate SDK assets
+        id: candidate-download
+        if: ${{ env.CANDIDATE_MODE == 'true' && (inputs.use_candidate || needs.candidate-pack.result == 'success') }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: sdk-assets-${{ github.run_id }}
+          path: ${{ runner.temp }}/public-sdk-assets
+      - name: Download published pinned SDK release
+        id: published-download
+        if: ${{ env.CANDIDATE_MODE != 'true' }}
         continue-on-error: true
         shell: pwsh
         env:
@@ -83,17 +111,28 @@ jobs:
           New-Item -ItemType Directory -Path $assets | Out-Null
           gh release download "v$version" --repo $env:GITHUB_REPOSITORY --dir $assets --pattern "Gubb-SDK-$version.zip" --pattern manifest.json --pattern SHA256SUMS.txt
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the pinned public SDK release assets.' }
-
-      - name: Publish classified samples and check the released SDK
+          'downloaded=true' >> $env:GITHUB_OUTPUT
+      - name: Publish classified samples and check the SDK
         shell: pwsh
         run: |
           $inventory = Get-Content tools/public-samples.json -Raw | ConvertFrom-Json
+          $sdkVersion = [string]$inventory.sdkVersion
           $assets = Join-Path $env:RUNNER_TEMP 'public-sdk-assets'
-          $zip = Join-Path $assets "Gubb-SDK-$($inventory.sdkVersion).zip"
-          ./tools/Test-PublicSamples.ps1 -HostPlatform $env:GUBB_SAMPLE_HOST -SdkZip $zip `
-            -ManifestPath (Join-Path $assets 'manifest.json') -ChecksumsPath (Join-Path $assets 'SHA256SUMS.txt') `
-            -OutputRoot (Join-Path $env:RUNNER_TEMP 'gubb-public-sample-check')
-
+          $sdkZip = Join-Path $assets "Gubb-SDK-$sdkVersion.zip"
+          if ($env:CANDIDATE_MODE -ceq 'true' -and '${{ steps.candidate-download.outcome }}' -cne 'success') { $sdkZip = '' }
+          if ($env:CANDIDATE_MODE -cne 'true' -and '${{ steps.published-download.outputs.downloaded }}' -cne 'true') { $sdkZip = '' }
+          $arguments = @{
+            HostPlatform = $env:GUBB_SAMPLE_HOST
+            SdkZip = $sdkZip
+            ManifestPath = Join-Path $assets 'manifest.json'
+            ChecksumsPath = Join-Path $assets 'SHA256SUMS.txt'
+            OutputRoot = Join-Path $env:RUNNER_TEMP 'gubb-public-sample-check'
+          }
+          if ($env:CANDIDATE_MODE -ceq 'true') {
+            $arguments.ExpectedSourceCommit = $env:CANDIDATE_COMMIT
+            $arguments.ExpectedPackSha256 = $env:CANDIDATE_SHA256
+          }
+          ./tools/Test-PublicSamples.ps1 @arguments
       - name: Upload per-project results and logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

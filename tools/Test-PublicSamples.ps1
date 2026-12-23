@@ -4,7 +4,9 @@ param(
     [Parameter()][string] $SdkZip,
     [Parameter(Mandatory)][string] $OutputRoot,
     [Parameter()][string] $ManifestPath,
-    [Parameter()][string] $ChecksumsPath
+    [Parameter()][string] $ChecksumsPath,
+    [Parameter()][string] $ExpectedSourceCommit,
+    [Parameter()][string] $ExpectedPackSha256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,16 +19,6 @@ $inventory = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'public-samples.j
 $hostToken = if ($HostPlatform -ceq 'windows') { 'Win32' } else { 'Wayland' }
 $runtimeId = if ($HostPlatform -ceq 'windows') { 'win-x64' } else { 'linux-x64' }
 $sdkVersion = [string]$inventory.sdkVersion
-
-function Read-PackagePin([string] $projectPath, [string] $packageId) {
-    $project = [xml](Get-Content -LiteralPath $projectPath -Raw)
-    $references = @($project.SelectNodes("//*[local-name()='PackageReference' and @Include='$packageId']"))
-    if ($references.Count -ne 1) { throw "Expected one $packageId package pin in $projectPath." }
-
-    $version = $references[0].GetAttribute('Version')
-    if ($version -cnotmatch '^\[([0-9]+\.[0-9]+\.[0-9]+)\]$') { throw "Expected an exact stable $packageId pin in $projectPath; found '$version'." }
-    return $Matches[1]
-}
 
 function Invoke-LoggedCommand([string] $name, [string] $executable, [string[]] $arguments, [string] $logDirectory) {
     $logPath = Join-Path $logDirectory "$name.log"
@@ -143,44 +135,17 @@ $sdkFailure = $null
 $sdkCommit = $null
 $resolvedZip = $null
 try {
-    foreach ($starterPath in @('samples/Gubb.Starter/Gubb.Starter.csproj', 'samples/Gubb.Starter.TwoForm/Gubb.Starter.TwoForm.csproj')) {
-        foreach ($packageId in @('Gubb.Windows', 'Gubb.Wayland')) {
-            if ((Read-PackagePin (Join-Path $repoRoot $starterPath) $packageId) -cne $sdkVersion) {
-                throw "public-samples.json does not match the $packageId pin in $starterPath."
-            }
-        }
-    }
-
-    $backgroundPath = Join-Path $repoRoot 'samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj'
-    [xml]$backgroundProject = Get-Content -LiteralPath $backgroundPath -Raw
-    $backgroundPins = @($backgroundProject.SelectNodes("//*[local-name()='GubbPackageVersion']") | ForEach-Object { $_.InnerText.Trim() } | Where-Object { $_ })
-    if ($sdkVersion -cnotin $backgroundPins) { throw 'public-samples.json does not match the BackgroundWork.Consumer package version.' }
+    & (Join-Path $PSScriptRoot 'Test-PublicSamplePins.ps1') -RepositoryRoot $repoRoot -SdkVersion $sdkVersion
 
     if ([string]::IsNullOrWhiteSpace($SdkZip) -or -not (Test-Path -LiteralPath $SdkZip -PathType Leaf)) {
         throw "The public release does not provide the pinned Gubb-SDK-$sdkVersion.zip."
     }
 
     $resolvedZip = (Resolve-Path -LiteralPath $SdkZip).Path
-    if ([IO.Path]::GetFileName($resolvedZip) -cne "Gubb-SDK-$sdkVersion.zip") { throw "The SDK archive must be Gubb-SDK-$sdkVersion.zip." }
-    $hasManifest = -not [string]::IsNullOrWhiteSpace($ManifestPath) -and (Test-Path -LiteralPath $ManifestPath -PathType Leaf)
-    $hasChecksums = -not [string]::IsNullOrWhiteSpace($ChecksumsPath) -and (Test-Path -LiteralPath $ChecksumsPath -PathType Leaf)
-    if ($hasManifest -ne $hasChecksums) { throw 'The SDK release must provide both manifest.json and SHA256SUMS.txt.' }
-    if ($hasManifest) {
-        $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
-        $archiveHash = (Get-FileHash -LiteralPath $resolvedZip -Algorithm SHA256).Hash
-        if ($manifest.Version -cne $sdkVersion -or $manifest.Archive -cne [IO.Path]::GetFileName($resolvedZip) -or $manifest.Sha256 -ine $archiveHash) {
-            throw 'The SDK release manifest does not match the requested version or archive bytes.'
-        }
-        $expectedChecksum = "$($manifest.Sha256)  $($manifest.Archive)"
-        if (@(Get-Content -LiteralPath $ChecksumsPath | Where-Object { $_ -ceq $expectedChecksum }).Count -ne 1) {
-            throw 'SHA256SUMS.txt does not contain the exact SDK archive checksum.'
-        }
-        if ([string]::IsNullOrWhiteSpace($manifest.SourceCommit)) { throw 'The SDK release manifest has no source commit.' }
-        $sdkCommit = [string]$manifest.SourceCommit
-    }
-    elseif ($sdkVersion -cne '0.8.1') {
-        throw 'A release without manifest and checksum files is supported only for SDK version 0.8.1.'
-    }
+    $manifest = & (Join-Path $PSScriptRoot 'Test-SdkReleaseAssets.ps1') `
+        -SdkZip $resolvedZip -SdkVersion $sdkVersion -ManifestPath $ManifestPath -ChecksumsPath $ChecksumsPath `
+        -ExpectedSourceCommit $ExpectedSourceCommit -ExpectedPackSha256 $ExpectedPackSha256
+    if ($null -ne $manifest) { $sdkCommit = [string]$manifest.SourceCommit }
 
     $testSdkArguments = @('-NoProfile', '-File', (Join-Path $repoRoot 'tools/Test-Sdk.ps1'), '-SdkZip', $resolvedZip, '-Version', $sdkVersion, '-BuildOnly')
     if ($sdkCommit) { $testSdkArguments += @('-Commit', $sdkCommit) }
@@ -268,6 +233,7 @@ $summary = [pscustomobject]@{
     Host = $HostPlatform
     RuntimeIdentifier = $runtimeId
     SourceCommit = $sampleCommit
+    SdkSource = if ([string]::IsNullOrWhiteSpace($ExpectedSourceCommit)) { 'published release' } else { 'candidate pack' }
     SdkSourceCommit = $sdkCommit
     SdkVersion = $sdkVersion
     ReleasedSdkStatus = if ($sdkFailure) { 'Unavailable' } else { 'Passed' }
