@@ -3476,14 +3476,14 @@ internal sealed class ControlCoordinator : IDisposable
             }
             RefreshVisibilityCandidate();
 
-            if (RecomputeHover())
+            if (RecomputeHover(out _, out _))
             {
                 _stateChanged = false;
                 bool hoverLayoutChanged = ResolveStyles();
                 if (hoverLayoutChanged && layout is not null)
                 {
                     if (!ApplyLayout(viewport, layout, ref membership)) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
-                    RecomputeHover();
+                    RecomputeHover(out _, out _);
                 }
                 RefreshVisibilityCandidate();
             }
@@ -7466,6 +7466,24 @@ internal sealed class ControlCoordinator : IDisposable
         LogicalBounds preparedReuseViewport = default;
         BlockLayoutResult? preparedReuseCompletedLayout = null;
         bool detachedStateReconciled = false;
+        UiElement? resolvedPointerTarget = null;
+        BlockLayoutResult? resolvedPointerLayout = null;
+        long resolvedPointerTargetAttachment = 0;
+        double resolvedPointerX = double.NaN;
+        double resolvedPointerY = double.NaN;
+
+        bool RecomputeCandidateHover(BlockLayoutResult layout)
+        {
+            double pointerX = _pointerX;
+            double pointerY = _pointerY;
+            bool changed = RecomputeHover(out UiElement? target, out long targetAttachment, layout);
+            resolvedPointerTarget = target;
+            resolvedPointerLayout = layout;
+            resolvedPointerTargetAttachment = targetAttachment;
+            resolvedPointerX = pointerX;
+            resolvedPointerY = pointerY;
+            return changed;
+        }
 
         void RefreshMembershipIfNeeded()
         {
@@ -7972,7 +7990,7 @@ internal sealed class ControlCoordinator : IDisposable
             long changeVersionBeforeHover = _blockChangeVersion;
             bool canAcknowledgeFirstHover = changeVersionBeforeHover == changeVersion &&
                 (_blockInvalidation & ~invalidation) == UiChangeKind.None;
-            if (RecomputeHover(candidate))
+            if (RecomputeCandidateHover(candidate))
             {
                 bool hoverStateChanged = _stateChanged;
                 UiChangeKind invalidationAfterHover = _blockInvalidation;
@@ -7998,7 +8016,7 @@ internal sealed class ControlCoordinator : IDisposable
                     CapturePlacementRollback(candidate);
                     ReplacePlacements(candidate);
                     RefreshVisibilityCandidate();
-                    RecomputeHover(candidate);
+                    RecomputeCandidateHover(candidate);
                 }
                 else if (canAcknowledgeFirstHover && hoverStateChanged &&
                     (invalidationBeforeHover & UiChangeKind.State) == 0 &&
@@ -8037,7 +8055,7 @@ internal sealed class ControlCoordinator : IDisposable
 
                 UiElement[] hoverElements = _elements;
                 bool[] candidateHover = hoverElements.Select(element => element.IsHovered).ToArray();
-                if (RecomputeHover(candidate))
+                if (RecomputeCandidateHover(candidate))
                 {
                     _stateChanged = false;
                     bool hoverLayoutChanged = ResolveStyles("layout.style.post-settle-hover", allowPendingStateChanges: true);
@@ -8183,6 +8201,32 @@ internal sealed class ControlCoordinator : IDisposable
                 }
             }
         }
+
+        if (previousLayout is null) return;
+        if (_completedBlockLayout is not { } publishedLayout) return;
+        if (ReferenceEquals(previousLayout, publishedLayout)) return;
+        if (!ReferenceEquals(publishedLayout, candidateBeingPublished)) return;
+        if (_disposed || _root.AttachmentVersion != initiatingRootAttachment) return;
+        if (!_pointerInside || _stateChanged) return;
+        if ((_blockInvalidation & ~(UiChangeKind.Paint | UiChangeKind.Caret)) != UiChangeKind.None) return;
+        if (resolvedPointerTarget is not { } resolvedTarget || resolvedPointerLayout is null) return;
+        if (resolvedPointerX != _pointerX || resolvedPointerY != _pointerY) return;
+
+        bool targetCameFromResolvedLayout = ReferenceEquals(resolvedPointerLayout, publishedLayout);
+        UiElement? target = targetCameFromResolvedLayout
+            ? resolvedTarget
+            : FindHoverTarget(publishedLayout, _pointerX, _pointerY);
+
+        if (target is null) return;
+        if (targetCameFromResolvedLayout && target.AttachmentVersion != resolvedPointerTargetAttachment) return;
+        if (!target.IsHovered || !IsCurrentHoverElement(target)) return;
+        if (!previousLayout.TryGetDisplayBounds(target, out LayoutBox previousTargetBounds)) return;
+        if (!publishedLayout.TryGetDisplayBounds(target, out LayoutBox publishedTargetBounds)) return;
+
+        bool contentOriginChanged = previousTargetBounds.ContentBox.X != publishedTargetBounds.ContentBox.X ||
+            previousTargetBounds.ContentBox.Y != publishedTargetBounds.ContentBox.Y;
+        if (contentOriginChanged)
+            ObserveResolvedPointerPosition(target, _pointerX, _pointerY, publishedTargetBounds.ContentBox);
     }
 
     private BlockLayoutResult CalculateBlockLayout(LogicalBounds viewport,
@@ -9093,10 +9137,12 @@ internal sealed class ControlCoordinator : IDisposable
         element.OwnerThreadId == _ownerThreadId && IsInRoot(element) &&
         ContainsCurrentElement(element);
 
-    private bool SetHoverAt(double x, double y, BlockLayoutResult? candidateLayout = null)
+    private bool SetHoverAt(double x, double y, out UiElement? target, out long targetAttachment,
+        BlockLayoutResult? candidateLayout = null)
     {
-        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out _,
+        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out target,
             out _, candidateLayout);
+        targetAttachment = target?.AttachmentVersion ?? 0;
         UiElement[] elements = _elements;
         bool changed = false;
         foreach (UiElement element in elements)
@@ -9122,7 +9168,7 @@ internal sealed class ControlCoordinator : IDisposable
                 out LayoutBox targetBox) ? targetBox.ContentBox :
                 target is Control targetControl ? GetContentBounds(targetControl) : null;
             if (contentBounds is { } bounds)
-                target.ObserveResolvedPointerPosition(new(x - bounds.X, y - bounds.Y, bounds.Width, bounds.Height));
+                ObserveResolvedPointerPosition(target, x, y, bounds);
         }
         if (!continuationCurrent()) return false;
         UiElement[] elements = _elements;
@@ -9428,8 +9474,20 @@ internal sealed class ControlCoordinator : IDisposable
         _pointerInside = double.IsFinite(x) && double.IsFinite(y);
     }
 
-    private bool RecomputeHover(BlockLayoutResult? candidateLayout = null) =>
-        _pointerInside ? SetHoverAt(_pointerX, _pointerY, candidateLayout) : ClearHoverChanged();
+    private bool RecomputeHover(out UiElement? target, out long targetAttachment,
+        BlockLayoutResult? candidateLayout = null)
+    {
+        if (_pointerInside)
+            return SetHoverAt(_pointerX, _pointerY, out target, out targetAttachment, candidateLayout);
+
+        target = null;
+        targetAttachment = 0;
+        return ClearHoverChanged();
+    }
+
+    private static void ObserveResolvedPointerPosition(UiElement target, double x, double y, LogicalBounds contentBounds) =>
+        target.ObserveResolvedPointerPosition(new(x - contentBounds.X, y - contentBounds.Y,
+            contentBounds.Width, contentBounds.Height));
 
     private bool ClearHoverChanged()
     {

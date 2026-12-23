@@ -591,6 +591,54 @@ public sealed class SampleComponentAcceptanceTests
             appRoot.RemoveClass("rating-empty-inherited");
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
+            object model = form.GetType().BaseType!.GetProperty("Model", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(form)!;
+            PropertyInfo modelIsOn = model.GetType().GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
+            PropertyInfo modelScore = model.GetType().GetProperty("Score", BindingFlags.Instance | BindingFlags.Public)!;
+            Assert.That(indicator.IsOn, Is.True);
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(3));
+
+            rating.Score = 1;
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(1));
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox stationaryBeforeBounds), Is.True);
+            CustomDrawImage[] stationaryBeforeStars = StarImages(rating);
+            double stationaryMoveX = stationaryBeforeBounds.ContentBox.X + stationaryBeforeStars[2].Bounds.X +
+                stationaryBeforeStars[2].Bounds.Width / 2;
+            double stationaryMoveY = stationaryBeforeBounds.ContentBox.Y + stationaryBeforeStars[2].Bounds.Y +
+                stationaryBeforeStars[2].Bounds.Height / 2;
+            window.HandleInput(coordinator => coordinator.PointerMoved(stationaryMoveX, stationaryMoveY));
+            Assert.That(StarImages(rating).Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+                Is.EqualTo(3), "The pointer initially previews the third star.");
+            int stationaryMoveChanges = 0;
+            EventHandler stationaryMoveChanged = (_, _) => stationaryMoveChanges++;
+            rating.ScoreChanged += stationaryMoveChanged;
+            rating.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
+            rating.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(28));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox stationaryAfterBounds), Is.True);
+            Assert.That(stationaryAfterBounds.ContentBox.X - stationaryBeforeBounds.ContentBox.X,
+                Is.EqualTo(28).Within(0.01));
+            Assert.That((stationaryAfterBounds.ContentBox.Width, stationaryAfterBounds.ContentBox.Height),
+                Is.EqualTo((stationaryBeforeBounds.ContentBox.Width, stationaryBeforeBounds.ContentBox.Height)));
+            CustomDrawImage[] stationaryAfterStars = StarImages(rating);
+            Assert.That(stationaryAfterStars.Select(star => star.Bounds), Is.EqualTo(stationaryBeforeStars.Select(star => star.Bounds)),
+                "Only the Rating's position changes; its fitted local row stays the same.");
+            Assert.That(stationaryAfterStars.Count(star => star.Image.Foreground == new RgbColor(183, 121, 31)),
+                Is.InRange(1, 2), "The settled drawing clears or updates the old third-star preview.");
+            Assert.That(rating.Score, Is.EqualTo(1));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(1));
+            Assert.That(stationaryMoveChanges, Is.Zero, "Moving the Rating does not change the score or notify the binding.");
+            window.HandleInput(coordinator => coordinator.PointerPressed(stationaryMoveX, stationaryMoveY));
+            window.HandleInput(coordinator => coordinator.PointerReleased(stationaryMoveX, stationaryMoveY));
+            Assert.That(rating.Score, Is.EqualTo(2));
+            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(2));
+            Assert.That(stationaryMoveChanges, Is.EqualTo(1), "The stationary click commits the current second star once.");
+            rating.ScoreChanged -= stationaryMoveChanged;
+            rating.LocalStyle.Clear(LayoutProperties.Position);
+            rating.LocalStyle.Clear(LayoutProperties.Left);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            rating.Score = 3;
+
             int scoreNotifications = 0;
             int activations = 0;
             EventHandler scoreChanged = (_, _) => scoreNotifications++;
@@ -598,12 +646,6 @@ public sealed class SampleComponentAcceptanceTests
             rating.ScoreChanged += scoreChanged;
             rating.Activated += activated;
 
-            object model = form.GetType().BaseType!.GetProperty("Model", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(form)!;
-            PropertyInfo modelIsOn = model.GetType().GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
-            PropertyInfo modelScore = model.GetType().GetProperty("Score", BindingFlags.Instance | BindingFlags.Public)!;
-            Assert.That(indicator.IsOn, Is.True);
-            Assert.That((int)modelScore.GetValue(model)!, Is.EqualTo(3));
             modelScore.SetValue(model, 4);
             Assert.That(rating.Score, Is.EqualTo(4));
             rating.Score = 5;
