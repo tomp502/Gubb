@@ -566,6 +566,15 @@ public sealed class GubbTestWindow
     public Task HoldKeyAsync(GubbTestKey key, TimeSpan duration, CancellationToken cancellationToken = default) =>
         _session.HoldKeyAsync(key, duration, _dialogToken, cancellationToken);
 
+    internal Task<GubbTestAnchoredPopupScope> HoldKeyIntoAnchoredPopupAsync(GubbTestKey key, TimeSpan duration,
+        string focusedElementId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(focusedElementId);
+        if (_dialogToken is not null)
+            throw new NotSupportedException("Held-key anchored popup input is available on the ordinary window only.");
+        return _session.HoldKeyIntoAnchoredPopupAsync(key, duration, focusedElementId, cancellationToken);
+    }
+
     internal Task PressTerminalEscapeAsync(CancellationToken cancellationToken = default)
     {
         if (_dialogToken is not null)

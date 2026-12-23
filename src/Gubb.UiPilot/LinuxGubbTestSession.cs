@@ -820,6 +820,17 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
     protected override async Task HoldKeyCoreAsync(GubbTestKey key, TimeSpan duration, string? dialogToken,
         ActionAttempt attempt, CancellationToken token)
     {
+        _ = await HoldKeyCoreAsync(key, duration, dialogToken, null, attempt, token).ConfigureAwait(false);
+    }
+
+    protected override async Task<GubbTestAnchoredPopupScope> HoldKeyIntoAnchoredPopupCoreAsync(GubbTestKey key,
+        TimeSpan duration, string focusedElementId, ActionAttempt attempt, CancellationToken token) =>
+        await HoldKeyCoreAsync(key, duration, null, focusedElementId, attempt, token).ConfigureAwait(false) ??
+        throw new InvalidOperationException("The expected anchored popup was not admitted while the key was held.");
+
+    private async Task<GubbTestAnchoredPopupScope?> HoldKeyCoreAsync(GubbTestKey key, TimeSpan duration,
+        string? dialogToken, string? expectedFocusedElementId, ActionAttempt attempt, CancellationToken token)
+    {
         if (dialogToken is not null)
             throw new NotSupportedException("Held key input is currently supported only for the main Wayland window.");
 
@@ -830,6 +841,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         Exception? failure = null;
         Task holdTimer;
         Task? pendingAdmission = null;
+        long heldKeyStarted = 0;
+        long? heldKeyReleasedAt = null;
+        TimeSpan? firstPopupFocusedAt = null;
 
         try
         {
@@ -838,6 +852,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 VerifyCanSendInput(token);
                 VerifySameSurface(wayland);
                 input.KeyDown(evdev, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                heldKeyStarted = Stopwatch.GetTimestamp();
                 holdTimer = Task.Delay(duration, token);
                 Update(attempt, step => step with { Phase = "local Linux uinput held key down", WaylandInput = evidence });
             }
@@ -848,19 +863,35 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 if (holdTimer.IsCompleted)
                 {
                     ReleaseHeldKey(evdev, attempt);
+                    heldKeyReleasedAt = Stopwatch.GetTimestamp();
                     break;
                 }
 
-                Task admission = VerifyHeldKeyAdmissionAsync(wayland, evdev, receiptAfter, holdTimer, attempt, token);
+                Task<bool> admission = VerifyHeldKeyAdmissionAsync(wayland, evdev, receiptAfter, holdTimer,
+                    attempt, token, expectedFocusedElementId);
                 Task completed = await Task.WhenAny(holdTimer, admission).ConfigureAwait(false);
                 if (completed == holdTimer)
                 {
+                    if (expectedFocusedElementId is not null && admission.IsCompletedSuccessfully &&
+                        await admission.ConfigureAwait(false) && firstPopupFocusedAt is null)
+                    {
+                        TimeSpan focusedAt = Stopwatch.GetElapsedTime(heldKeyStarted);
+                        if (focusedAt <= duration) firstPopupFocusedAt = focusedAt;
+                    }
+
                     pendingAdmission = admission;
                     ReleaseHeldKey(evdev, attempt);
+                    heldKeyReleasedAt = Stopwatch.GetTimestamp();
                     pendingAdmission = null;
                 }
 
-                await admission.ConfigureAwait(false);
+                bool popupFocused = await admission.ConfigureAwait(false);
+                if (popupFocused && firstPopupFocusedAt is null && !holdTimer.IsCompleted)
+                {
+                    TimeSpan focusedAt = Stopwatch.GetElapsedTime(heldKeyStarted);
+                    if (focusedAt <= duration) firstPopupFocusedAt = focusedAt;
+                }
+
                 if (completed == holdTimer) break;
 
                 Task pollInterval = Task.Delay(ObservationInterval, token);
@@ -868,14 +899,32 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 if (completed == holdTimer)
                 {
                     ReleaseHeldKey(evdev, attempt);
+                    heldKeyReleasedAt = Stopwatch.GetTimestamp();
                     break;
                 }
 
                 await pollInterval.ConfigureAwait(false);
             }
 
+            if (expectedFocusedElementId is not null &&
+                (firstPopupFocusedAt is not TimeSpan firstSeen || duration - firstSeen < TimeSpan.FromMilliseconds(250)))
+                throw new InvalidOperationException(
+                    "The exact anchored popup target was not focused for 250 ms before the held-key release deadline.");
+
             await ConfirmInputAsync(wayland, null, null, evidence, "keyboard-key", attempt, token,
-                [(evdev, true), (evdev, false)]).ConfigureAwait(false);
+                [(evdev, true), (evdev, false)], expectedFocusedElementId).ConfigureAwait(false);
+
+            if (expectedFocusedElementId is null) return null;
+            long rootIdentity = attempt.AnchoredPopupRootIdentity ??
+                throw new InvalidOperationException("The expected anchored popup did not produce a pinned opening identity.");
+            TimeSpan overlap = Stopwatch.GetElapsedTime(heldKeyStarted, heldKeyReleasedAt ?? Stopwatch.GetTimestamp()) -
+                firstPopupFocusedAt!.Value;
+            Update(attempt, step => step with
+            {
+                ObservedText = CleanNullable(
+                    $"popupRoot={rootIdentity}; focusedElement={expectedFocusedElementId}; overlapMs={overlap.TotalMilliseconds:F0}")
+            });
+            return new GubbTestAnchoredPopupScope(this, rootIdentity);
         }
         catch (Exception error)
         {
@@ -917,10 +966,9 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             }
         }
 
-        if (failure is not null)
-            ExceptionDispatchInfo.Capture(failure).Throw();
+        ExceptionDispatchInfo.Capture(failure!).Throw();
+        throw new InvalidOperationException("Unreachable held-key completion.");
     }
-
     private void ReleaseHeldKey(uint heldKey, ActionAttempt attempt)
     {
         lock (InputGate)
@@ -933,50 +981,146 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         }
     }
 
-    private async Task VerifyHeldKeyAdmissionAsync(TestingWaylandObservation expected, uint heldKey,
-        long receiptAfter, Task holdTimer, ActionAttempt attempt, CancellationToken token)
+    private async Task<bool> VerifyHeldKeyAdmissionAsync(TestingWaylandObservation expected, uint heldKey,
+        long receiptAfter, Task holdTimer, ActionAttempt attempt, CancellationToken token,
+        string? expectedFocusedElementId = null)
     {
-        var request = new TestingRequest
+        TestingObservation observation;
+        bool focusedPopup = false;
+        if (expectedFocusedElementId is null)
         {
-            WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
-            AfterInputSequence = receiptAfter
-        };
-        TestingObservation observation = await ObserveAsync(request, attempt, token).ConfigureAwait(false);
+            observation = await ObserveAsync(new TestingRequest
+            {
+                WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
+                AfterInputSequence = receiptAfter
+            }, attempt, token).ConfigureAwait(false);
+            ValidateOrdinaryHeldKeyWindow(observation, expected);
+        }
+        else
+        {
+            if (attempt.AnchoredPopupRootIdentity is null)
+            {
+                observation = await ObserveAsync(new TestingRequest
+                {
+                    WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
+                    AfterInputSequence = receiptAfter
+                }, attempt, token, allowBlocked: true, recordText: false).ConfigureAwait(false);
+                VerifySameSurfaceIdentity(expected);
+
+                bool ownerBlocked = observation.Status == "blocked" || observation.Window?.InputBlocked == true;
+                if (!ownerBlocked)
+                {
+                    ValidateOrdinaryHeldKeyWindow(observation, expected);
+                    return ValidateHeldKeyAdmission(observation, expected, heldKey, receiptAfter,
+                        holdTimer.IsCompleted, expectedFocusedElementId, popupFocused: false);
+                }
+
+                TestingObservation discovery = await ObserveAsync(new TestingRequest
+                {
+                    AnchoredPopupRootIdentity = 0
+                }, attempt, token, allowBlocked: true, recordText: false).ConfigureAwait(false);
+                VerifySameSurfaceIdentity(expected);
+                if (discovery.AnchoredPopupRootIdentity is not > 0 ||
+                    discovery.Status is not ("ok" or "not-ready") || discovery.Wayland?.KeyboardEntered != true)
+                    throw new InvalidOperationException("The blocked Wayland window did not admit one exact anchored popup root.");
+                if (discovery.Window is { } discoveredWindow &&
+                    (discoveredWindow is not
+                        { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false } ||
+                     discoveredWindow.Id != _windowId))
+                    throw new InvalidOperationException("The anchored popup changed the authenticated Wayland window.");
+                if (discovery.Status == "ok" && discovery.Window is null)
+                    throw new InvalidOperationException("Anchored popup discovery omitted the authenticated Wayland window.");
+                attempt.PinAnchoredPopupRoot(discovery.AnchoredPopupRootIdentity.Value);
+            }
+
+            long rootIdentity = attempt.AnchoredPopupRootIdentity ??
+                throw new InvalidOperationException("The expected anchored popup has no pinned opening identity.");
+            observation = await ObserveTargetAsync(new TestingRequest(expectedFocusedElementId)
+            {
+                WaylandKeyboardProtocol = TestingProtocol.WaylandKeyboardProtocolName,
+                AfterInputSequence = receiptAfter
+            }, attempt, token, allowBlocked: true, recordText: false).ConfigureAwait(false);
+            ValidatePinnedPopupTarget(observation, expected, rootIdentity, expectedFocusedElementId);
+            focusedPopup = observation.Status == "ok";
+        }
+
+        return ValidateHeldKeyAdmission(observation, expected, heldKey, receiptAfter, holdTimer.IsCompleted,
+            expectedFocusedElementId, focusedPopup);
+    }
+
+    private bool ValidateHeldKeyAdmission(TestingObservation observation, TestingWaylandObservation expected,
+        uint heldKey, long receiptAfter, bool holdTimerCompleted, string? expectedFocusedElementId, bool popupFocused)
+    {
+        if (observation.Wayland is not { } wayland || wayland.Keyboard is not { } keyboard)
+            throw new NotSupportedException("The application host did not expose the active Wayland keymap while the key was held.");
+        VerifySameSurfaceIdentity(expected);
+        ValidateHeldKeyReceipts(observation, wayland, heldKey, receiptAfter, holdTimerCompleted,
+            rejectOtherInput: expectedFocusedElementId is not null);
+
+        if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
+            throw new InvalidOperationException("A Wayland keyboard modifier changed while the key was held.");
+
+        return popupFocused;
+    }
+
+    private void ValidateOrdinaryHeldKeyWindow(TestingObservation observation, TestingWaylandObservation expected)
+    {
         bool allowedLayoutWait = observation.Status == "not-ready" && observation.LayoutWaitAllowed == true;
-        bool usableStatus = observation.Status == "ok" || allowedLayoutWait;
-        if (!usableStatus || observation.Wayland is not
-            { KeyboardEntered: true, Keyboard: { } keyboard } wayland)
+        if ((!allowedLayoutWait && observation.Status != "ok") || observation.Wayland?.KeyboardEntered != true)
             throw new InvalidOperationException("The authenticated Wayland window lost keyboard admission while the key was held.");
 
-        if (observation.Status == "ok")
-        {
-            if (observation.Window is not
-                { Host: "Wayland", KeyboardFocused: true, InputBlocked: false } readyWindow || readyWindow.Id != _windowId)
-                throw new InvalidOperationException("The authenticated Wayland window lost keyboard admission while the key was held.");
-        }
-
-        if (allowedLayoutWait && observation.Window is { } waitingWindow)
-        {
-            if (waitingWindow is not { Host: "Wayland", KeyboardFocused: true, InputBlocked: false } ||
-                waitingWindow.Id != _windowId)
-                throw new InvalidOperationException("The authenticated Wayland window changed during a layout wait while the key was held.");
-        }
-
+        if (observation.Window is { } window &&
+            (window is not { Host: "Wayland", KeyboardFocused: true, InputBlocked: false } || window.Id != _windowId))
+            throw new InvalidOperationException("The authenticated Wayland window lost keyboard admission while the key was held.");
+        if (!allowedLayoutWait && observation.Window is null)
+            throw new InvalidOperationException("The authenticated Wayland window was omitted during held-key admission.");
         VerifySameSurfaceIdentity(expected);
-        if (observation.Wayland.Input is not { Status: "ok" })
+    }
+
+    private void ValidatePinnedPopupTarget(TestingObservation observation, TestingWaylandObservation expected,
+        long rootIdentity, string focusedElementId)
+    {
+        VerifySameSurfaceIdentity(expected);
+        if (observation.Status == "not-ready")
+        {
+            bool allowedLayoutWait = observation.LayoutWaitAllowed == true;
+            if (!allowedLayoutWait || observation.Wayland?.KeyboardEntered != true ||
+                observation.Window is { } waitingWindow &&
+                (waitingWindow is not
+                    { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false } ||
+                 waitingWindow.Id != _windowId))
+                throw new InvalidOperationException("The authenticated Wayland window changed during anchored popup layout wait.");
+            return;
+        }
+
+        if (observation.Status != "ok" || observation.AnchoredPopupRootIdentity != rootIdentity ||
+            observation.Window is not { Host: "Wayland", Handle: 0, KeyboardFocused: true, InputBlocked: false } popupWindow ||
+            popupWindow.Id != _windowId || observation.Wayland is not { KeyboardEntered: true } ||
+            observation.Element is not { Enabled: true, Visible: true, Focused: true } element ||
+            element.Id != focusedElementId)
+            throw new InvalidOperationException("The pinned anchored popup or its exact focused target changed while the key was held.");
+    }
+
+    private void ValidateHeldKeyReceipts(TestingObservation observation, TestingWaylandObservation wayland,
+        uint heldKey, long receiptAfter, bool holdTimerCompleted, bool rejectOtherInput)
+    {
+        if (wayland.Input is not { Status: "ok" })
             throw new InvalidOperationException("Ordered Wayland input receipts were unavailable while the key was held.");
 
         TestingWaylandInputReceipt[] receipts = ReadBatch(observation, receiptAfter);
         int keyDownCount = 0;
-
         foreach (TestingWaylandInputReceipt receipt in receipts)
         {
+            if (rejectOtherInput &&
+                (receipt.Kind != "keyboard-key" || receipt.Code != heldKey ||
+                 receipt.Down != true && !holdTimerCompleted))
+                throw new InvalidOperationException("Unexpected Wayland input arrived while the anchored popup key was held.");
             if (receipt.Kind is "keyboard-enter" or "keyboard-leave")
                 throw new InvalidOperationException(
                     $"Wayland receipt '{receipt.Kind}' code {receipt.Code} arrived while a key was held.");
             if (receipt.Kind == "keyboard-key")
             {
-                if (receipt.Code != heldKey || receipt.Down != true && !holdTimer.IsCompleted)
+                if (receipt.Code != heldKey || receipt.Down != true && !holdTimerCompleted)
                     throw new InvalidOperationException(
                         $"Unexpected Wayland keyboard receipt code {receipt.Code} arrived while a key was held.");
                 if (receipt.Down == true) keyDownCount++;
@@ -985,9 +1129,6 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
         if (keyDownCount > 1)
             throw new InvalidOperationException("Wayland reported more than one key-down while the key was held.");
-
-        if (keyboard.Shift || keyboard.Control || keyboard.Alt || keyboard.Super || keyboard.LevelThree)
-            throw new InvalidOperationException("A Wayland keyboard modifier changed while the key was held.");
     }
 
     private async Task<TestingObservation> ObserveKeyboardReadyAsync(string? id, ActionAttempt attempt, CancellationToken token,
