@@ -843,7 +843,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         Task? pendingAdmission = null;
         long heldKeyStarted = 0;
         long? heldKeyReleasedAt = null;
-        TimeSpan? firstPopupFocusedAt = null;
+        long? firstPopupFocusedAt = null;
 
         try
         {
@@ -862,8 +862,7 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             {
                 if (holdTimer.IsCompleted)
                 {
-                    ReleaseHeldKey(evdev, attempt);
-                    heldKeyReleasedAt = Stopwatch.GetTimestamp();
+                    heldKeyReleasedAt = ReleaseHeldKey(evdev, attempt);
                     break;
                 }
 
@@ -872,24 +871,18 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 Task completed = await Task.WhenAny(holdTimer, admission).ConfigureAwait(false);
                 if (completed == holdTimer)
                 {
-                    if (expectedFocusedElementId is not null && admission.IsCompletedSuccessfully &&
-                        await admission.ConfigureAwait(false) && firstPopupFocusedAt is null)
-                    {
-                        TimeSpan focusedAt = Stopwatch.GetElapsedTime(heldKeyStarted);
-                        if (focusedAt <= duration) firstPopupFocusedAt = focusedAt;
-                    }
-
                     pendingAdmission = admission;
-                    ReleaseHeldKey(evdev, attempt);
-                    heldKeyReleasedAt = Stopwatch.GetTimestamp();
+                    heldKeyReleasedAt = ReleaseHeldKey(evdev, attempt);
                     pendingAdmission = null;
                 }
 
                 bool popupFocused = await admission.ConfigureAwait(false);
-                if (popupFocused && firstPopupFocusedAt is null && !holdTimer.IsCompleted)
+                if (popupFocused && firstPopupFocusedAt is null)
                 {
-                    TimeSpan focusedAt = Stopwatch.GetElapsedTime(heldKeyStarted);
-                    if (focusedAt <= duration) firstPopupFocusedAt = focusedAt;
+                    long observedAt = Stopwatch.GetTimestamp();
+                    bool beforeReleaseDeadline = !holdTimer.IsCompleted &&
+                        Stopwatch.GetElapsedTime(heldKeyStarted, observedAt) <= duration;
+                    if (beforeReleaseDeadline) firstPopupFocusedAt = observedAt;
                 }
 
                 if (completed == holdTimer) break;
@@ -898,16 +891,19 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                 completed = await Task.WhenAny(holdTimer, pollInterval).ConfigureAwait(false);
                 if (completed == holdTimer)
                 {
-                    ReleaseHeldKey(evdev, attempt);
-                    heldKeyReleasedAt = Stopwatch.GetTimestamp();
+                    heldKeyReleasedAt = ReleaseHeldKey(evdev, attempt);
                     break;
                 }
 
                 await pollInterval.ConfigureAwait(false);
             }
 
+            TimeSpan? popupFocusOverlap = firstPopupFocusedAt is long popupFocusedAt &&
+                heldKeyReleasedAt is long keyReleasedAt
+                ? Stopwatch.GetElapsedTime(popupFocusedAt, keyReleasedAt)
+                : null;
             if (expectedFocusedElementId is not null &&
-                (firstPopupFocusedAt is not TimeSpan firstSeen || duration - firstSeen < TimeSpan.FromMilliseconds(250)))
+                (popupFocusOverlap is not TimeSpan measuredOverlap || measuredOverlap < TimeSpan.FromMilliseconds(250)))
                 throw new InvalidOperationException(
                     "The exact anchored popup target was not focused for 250 ms before the held-key release deadline.");
 
@@ -917,12 +913,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
             if (expectedFocusedElementId is null) return null;
             long rootIdentity = attempt.AnchoredPopupRootIdentity ??
                 throw new InvalidOperationException("The expected anchored popup did not produce a pinned opening identity.");
-            TimeSpan overlap = Stopwatch.GetElapsedTime(heldKeyStarted, heldKeyReleasedAt ?? Stopwatch.GetTimestamp()) -
-                firstPopupFocusedAt!.Value;
             Update(attempt, step => step with
             {
                 ObservedText = CleanNullable(
-                    $"popupRoot={rootIdentity}; focusedElement={expectedFocusedElementId}; overlapMs={overlap.TotalMilliseconds:F0}")
+                    $"popupRoot={rootIdentity}; focusedElement={expectedFocusedElementId}; overlapMs={popupFocusOverlap!.Value.TotalMilliseconds:F0}")
             });
             return new GubbTestAnchoredPopupScope(this, rootIdentity);
         }
@@ -969,16 +963,20 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         ExceptionDispatchInfo.Capture(failure!).Throw();
         throw new InvalidOperationException("Unreachable held-key completion.");
     }
-    private void ReleaseHeldKey(uint heldKey, ActionAttempt attempt)
+    private long? ReleaseHeldKey(uint heldKey, ActionAttempt attempt)
     {
         lock (InputGate)
         {
             if (input.IsKeyDown(heldKey))
             {
                 Update(attempt, step => step with { Phase = "local Linux uinput held key up" });
+                long releasedAt = Stopwatch.GetTimestamp();
                 input.KeyUp(heldKey, (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
+                return releasedAt;
             }
         }
+
+        return null;
     }
 
     private async Task<bool> VerifyHeldKeyAdmissionAsync(TestingWaylandObservation expected, uint heldKey,
