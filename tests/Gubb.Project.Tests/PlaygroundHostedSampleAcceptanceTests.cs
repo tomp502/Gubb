@@ -1837,13 +1837,6 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(usageEditor.Text, Does.Contain("ValueChanged"));
                 Assert.That(usageEditor.Text, Does.Contain("UpdateRatingValue(rating.Value)"));
                 Assert.That(usageEditor.TestingHighlightingProfile, Is.EqualTo("built-in"));
-                double initialSetupHeight = root.TryGetLayoutBounds(setupEditor, out LayoutBox initialSetupLayout)
-                    ? initialSetupLayout.ContentBox.Height
-                    : throw new AssertionException($"{backend} Setup has no committed editor bounds.");
-                double initialUsageHeight = root.TryGetLayoutBounds(usageEditor, out LayoutBox initialUsageLayout)
-                    ? initialUsageLayout.ContentBox.Height
-                    : throw new AssertionException($"{backend} Usage has no committed editor bounds.");
-
                 void ResizeHeight(double newHeight)
                 {
                     window.GetOpenNativeWindow<HostedTestNativeWindow>().SetHeight(newHeight);
@@ -1978,13 +1971,21 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     .Single(element => element.Id == "gallery-page-button");
                 UiElement buttonLive = UiNode.EnumerateAllElements(buttonPage)
                     .Single(element => element.Classes.Contains("gallery-live"));
+                double initialSetupHeight = root.TryGetLayoutBounds(setupEditor, out LayoutBox initialSetupLayout)
+                    ? initialSetupLayout.ContentBox.Height
+                    : throw new AssertionException($"{backend} Button Setup has no committed editor bounds at 800px.");
+                double initialUsageHeight = root.TryGetLayoutBounds(usageEditor, out LayoutBox initialUsageLayout)
+                    ? initialUsageLayout.ContentBox.Height
+                    : throw new AssertionException($"{backend} Button Usage has no committed editor bounds at 800px.");
 
                 ResizeHeight(1000);
                 AssertButtonSetupGap(buttonLive, 1000);
                 Assert.That(root.TryGetLayoutBounds(setupEditor, out LayoutBox grownSetupLayout), Is.True);
                 Assert.That(root.TryGetLayoutBounds(usageEditor, out LayoutBox grownUsageLayout), Is.True);
-                Assert.That(grownSetupLayout.ContentBox.Height, Is.GreaterThan(initialSetupHeight));
-                Assert.That(grownUsageLayout.ContentBox.Height, Is.GreaterThan(initialUsageHeight));
+                Assert.That(grownSetupLayout.ContentBox.Height, Is.EqualTo(initialSetupHeight + 100).Within(2),
+                    $"{backend} Button Setup must gain about half of the 200px window growth.");
+                Assert.That(grownUsageLayout.ContentBox.Height, Is.EqualTo(initialUsageHeight + 100).Within(2),
+                    $"{backend} Button Usage must gain about half of the 200px window growth.");
 
                 ResizeHeight(650);
                 AssertButtonSetupGap(buttonLive, 650);
