@@ -32,11 +32,12 @@ internal sealed class SearchFieldForm : UiForm
     protected override void OnLoad(UiWindow window)
     {
         Own(SearchFieldFormBindings.Attach(Instance, new IndicatorModel()));
-        SearchField shipping = GetControl<SearchField>("shipping-search");
-        SearchField orders = GetControl<SearchField>("orders-search");
-        Label result = GetControl<Label>("result");
-        IndicatorButton indicator = GetControl<IndicatorButton>("indicator");
-        Label indicatorState = GetControl<Label>("indicator-state");
+        var controls = new SearchFieldFormControls(Instance);
+        SearchField shipping = controls.ShippingSearch;
+        SearchField orders = controls.OrdersSearch;
+        Label result = controls.Result;
+        IndicatorButton indicator = controls.Indicator;
+        Label indicatorState = controls.IndicatorState;
         shipping.Query = "Contoso delivery";
         orders.Query = "Open orders";
         shipping.Submitted += (_, _) => result.Text = "Shipping search submitted.";

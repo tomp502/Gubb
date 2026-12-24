@@ -25,8 +25,9 @@ internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
     protected override void OnLoad(UiWindow window)
     {
         _window = window;
-        _grid = GetControl<DataGrid>("line-grid");
-        _status = GetControl<Label>("status");
+        var controls = new JobsDeskControls(Instance);
+        _grid = controls.LineGrid;
+        _status = controls.Status;
         _grid.CommitOnCellClick = true;
 
         _model = new JobsDeskModel(drafts, CommitPendingEdit, SaveQuote, OpenQuote);

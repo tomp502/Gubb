@@ -44,10 +44,12 @@
     <ProjectReference Include="../../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Win32'" />
     <ProjectReference Include="../../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Wayland'" />
     <ProjectReference Include="../../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <GubbStarterForm Include="jobs-desk.xaml" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb" BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" />
+    <GubbStarterForm Include="jobs-desk.xaml" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
+                     BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
-    <GubbForm Include="jobs-desk.xaml" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb" BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" />
+    <GubbForm Include="jobs-desk.xaml" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb"
+              BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" ControlsClass="Gubb.JobsDesk.JobsDeskControls" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../JobsDesk/Program.cs" Link="Program.cs" Condition="'$(GubbUsePackages)' != 'true'" />

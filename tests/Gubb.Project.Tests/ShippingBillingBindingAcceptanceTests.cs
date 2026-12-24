@@ -6608,6 +6608,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         var compiled = HtmlUiCompiler.CompileWithRelativeCss(html, htmlPath, includeSourceMap: true,
             projectRoot: sampleDirectory, bindings: plan => bindingPlan = plan);
         string generated = bindingPlan!.GenerateCSharp(SampleNamespace + ".FormBindings");
+        string controls = ControlsClassEmitter.Generate(compiled.Description,
+            SampleNamespace + ".ShippingBillingControls", htmlPath);
         string formSource = File.ReadAllText(Path.Combine(sampleDirectory, "ShippingBillingForm.cs"));
         const string globals = "global using System; global using System.Collections.Generic; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;";
         string[] referencePaths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
@@ -6617,6 +6619,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
         MetadataReference[] references = referencePaths.Select(path => MetadataReference.CreateFromFile(path)).ToArray();
         string modelsSource = File.ReadAllText(Path.Combine(sampleDirectory, "ShippingBillingModels.cs"));
         var trees = new[] { CSharpSyntaxTree.ParseText(globals), CSharpSyntaxTree.ParseText(generated),
+            CSharpSyntaxTree.ParseText(controls),
             CSharpSyntaxTree.ParseText(modelsSource), CSharpSyntaxTree.ParseText(formSource) };
         CSharpCompilation compilation = CSharpCompilation.Create("ShippingBillingSample_" + Guid.NewGuid().ToString("N"), trees,
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,

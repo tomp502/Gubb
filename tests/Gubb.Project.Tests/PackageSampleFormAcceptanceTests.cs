@@ -28,11 +28,7 @@ public sealed class PackageSampleFormAcceptanceTests
     public void Starter_sample_loads_increments_and_closes_its_actual_form()
     {
         Assembly assembly = CompileSample("GubbStarterSample", "Gubb.Starter",
-            ["StarterForm.cs"], [("Form.html", "GubbStarter.Form.gubb")],
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["Form.html"] = "Gubb.Starter.StarterControls"
-            });
+            ["StarterForm.cs"], [("Form.html", "GubbStarter.Form.gubb", "Gubb.Starter.StarterControls")]);
         UiForm form = CreateForm(assembly, "Gubb.Starter.StarterForm");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
@@ -53,8 +49,8 @@ public sealed class PackageSampleFormAcceptanceTests
     {
         Assembly assembly = CompileSample("GubbStarterTwoFormSample", "Gubb.Starter.TwoForm",
             ["CounterForm.cs", "StatusForm.cs"],
-            [("Forms/Counter/Form.html", "GubbStarter.TwoForm.Counter.gubb"),
-             ("Forms/Status/Form.html", "GubbStarter.TwoForm.Status.gubb")]);
+            [("Forms/Counter/Form.html", "GubbStarter.TwoForm.Counter.gubb", "Gubb.Starter.TwoForm.CounterControls"),
+             ("Forms/Status/Form.html", "GubbStarter.TwoForm.Status.gubb", "Gubb.Starter.TwoForm.StatusControls")]);
         UiForm form = CreateForm(assembly, "Gubb.Starter.TwoForm.CounterForm");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, (window, _) =>
@@ -122,8 +118,8 @@ public sealed class PackageSampleFormAcceptanceTests
 
             Assembly assembly = CompileSample("GubbPreferencesSample", "Preferences",
                 ["MainForm.cs", "PreferencesDialog.cs"],
-                [("Forms/Main/Form.html", "Gubb.Preferences.Main.gubb"),
-                 ("Forms/Preferences/Form.html", "Gubb.Preferences.Dialog.gubb")]);
+                [("Forms/Main/Form.html", "Gubb.Preferences.Main.gubb", "Gubb.Preferences.MainControls"),
+                 ("Forms/Preferences/Form.html", "Gubb.Preferences.Dialog.gubb", "Gubb.Preferences.PreferencesControls")]);
             const string incompatibleGreeting = "not a single line\n";
             UiForm form = (UiForm)Activator.CreateInstance(assembly.GetType("Gubb.Preferences.MainForm", throwOnError: true)!,
                 InstanceMembers, binder: null, args: [store], culture: null)!;
@@ -326,7 +322,9 @@ public sealed class PackageSampleFormAcceptanceTests
     public void Background_work_sample_posts_current_success_and_failure_and_retires_cancelled_work()
     {
         Assembly assembly = CompileSample("GubbBackgroundWorkConsumerSample", "BackgroundWork.Consumer",
-            ["BackgroundWorkForm.cs"], [("BackgroundWork.html", "Gubb.BackgroundWork.Consumer.BackgroundWork.gubb")]);
+            ["BackgroundWorkForm.cs"],
+            [("BackgroundWork.html", "Gubb.BackgroundWork.Consumer.BackgroundWork.gubb",
+                "Gubb.BackgroundWork.Consumer.BackgroundWorkControls")]);
         UiForm form = CreateForm(assembly, "Gubb.BackgroundWork.Consumer.BackgroundWorkForm");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, (window, pumpPosted) =>
@@ -419,7 +417,8 @@ public sealed class PackageSampleFormAcceptanceTests
     public void Log_Explorer_sample_starts_with_ten_thousand_retained_rows_and_closes()
     {
         Assembly assembly = CompileSample("GubbLogExplorerSample", "LogExplorer",
-            ["LogExplorerView.cs"], [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb")]);
+            ["LogExplorerView.cs"],
+            [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
         UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
@@ -450,7 +449,8 @@ public sealed class PackageSampleFormAcceptanceTests
         File.WriteAllText(lockedPath, "locked test file", new UTF8Encoding(false));
 
         Assembly assembly = CompileSample("GubbLogExplorerFocusedFileSample", "LogExplorer",
-            ["LogExplorerView.cs"], [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb")]);
+            ["LogExplorerView.cs"],
+            [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
         UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
@@ -559,7 +559,8 @@ public sealed class PackageSampleFormAcceptanceTests
         }
 
         Assembly assembly = CompileSample("GubbLogExplorerFileSample", "LogExplorer",
-            ["LogExplorerView.cs"], [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb")]);
+            ["LogExplorerView.cs"],
+            [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb", "Gubb.LogExplorer.LogExplorerControls")]);
         UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
         string partialRecord = "2026-12-21T10:15:31.0000000+00:00\tInfo\tworker-03\tprice ";
         byte[] partialBytes = new UTF8Encoding(false).GetBytes(partialRecord + "€");
@@ -680,7 +681,7 @@ public sealed class PackageSampleFormAcceptanceTests
     }
 
     private static Assembly CompileSample(string assemblyName, string sampleFolder, string[] sources,
-        (string Html, string Resource)[] forms, IReadOnlyDictionary<string, string>? controlsClasses = null)
+        (string Html, string Resource, string ControlsClass)[] forms)
     {
         string directory = Path.Combine(RepositoryRoot(), "samples", sampleFolder);
         const string globals = "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;";
@@ -689,16 +690,13 @@ public sealed class PackageSampleFormAcceptanceTests
             path: Path.Combine(directory, source))));
 
         var resources = new List<ResourceDescription>();
-        foreach ((string html, string resourceName) in forms)
+        foreach ((string html, string resourceName, string controlsClass) in forms)
         {
             string path = Path.Combine(directory, html);
             var (compiled, _, _, _) = HtmlUiCompiler.CompileWithRelativeCss(File.ReadAllText(path), path,
                 includeSourceMap: true, projectRoot: directory);
-            if (controlsClasses is not null && controlsClasses.TryGetValue(html, out string? controlsClass))
-            {
-                string controlsSource = ControlsClassEmitter.Generate(compiled, controlsClass, path);
-                trees.Add(CSharpSyntaxTree.ParseText(controlsSource, path: path + ".controls.g.cs"));
-            }
+            string controlsSource = ControlsClassEmitter.Generate(compiled, controlsClass, path);
+            trees.Add(CSharpSyntaxTree.ParseText(controlsSource, path: path + ".controls.g.cs"));
             using var encoded = new MemoryStream();
             CompiledUiCodec.Write(encoded, compiled);
             byte[] bytes = encoded.ToArray();

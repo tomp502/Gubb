@@ -28,17 +28,18 @@ internal sealed class PreferencesDialog : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        TextBox greeting = GetControl<TextBox>("greeting");
-        CheckBox hints = GetControl<CheckBox>("hints-enabled");
-        TextBox pageSize = GetControl<TextBox>("page-size");
-        Label status = GetControl<Label>("status");
+        var controls = new PreferencesControls(Instance);
+        TextBox greeting = controls.Greeting;
+        CheckBox hints = controls.HintsEnabled;
+        TextBox pageSize = controls.PageSize;
+        Label status = controls.Status;
 
         greeting.Text = _greeting;
         hints.IsChecked = _hintsEnabled;
         pageSize.Text = _pageSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-        GetControl<Button>("apply").Click += (_, _) => Apply(window, greeting, hints, pageSize, status);
-        GetControl<Button>("cancel").Click += (_, _) => RequestCancel();
+        controls.Apply.Click += (_, _) => Apply(window, greeting, hints, pageSize, status);
+        controls.Cancel.Click += (_, _) => RequestCancel();
     }
 
     private void Apply(UiWindow window, TextBox greeting, CheckBox hints, TextBox pageSize, Label status)

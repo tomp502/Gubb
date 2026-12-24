@@ -42,19 +42,20 @@ internal abstract class ComponentLayoutFormBase : UiForm
     {
         var model = new ComponentLayoutFormModel { IsOn = true, Score = 3 };
         Model = model;
-        IndicatorButton indicator = GetControl<IndicatorButton>("indicator");
-        GetControl<RatingControl>("rating-disabled").IsEnabled = false;
+        var controls = new ComponentLayoutControls(Instance);
+        IndicatorButton indicator = controls.Indicator;
+        controls.RatingDisabled.IsEnabled = false;
         if (_usesCompiledForm)
             Own(ComponentLayoutFormBindings.Attach(Instance, model));
         else
         {
             Own(UiBinding.BindTwoWay(indicator, IndicatorButton.IsOnProperty, model,
                 ComponentLayoutFormModelBindings.IsOn));
-            Own(UiBinding.BindTwoWay(GetControl<RatingControl>("rating"), RatingControl.ScoreProperty, model,
+            Own(UiBinding.BindTwoWay(controls.Rating, RatingControl.ScoreProperty, model,
                 ComponentLayoutFormModelBindings.Score));
         }
 
-        TagEditor tags = GetControl<TagEditor>("tag-editor");
+        TagEditor tags = controls.TagEditor;
         tags.AddTag("Avery from the platform team");
         tags.AddTag("Morgan from design systems");
         tags.AddTag("Riley from customer research");

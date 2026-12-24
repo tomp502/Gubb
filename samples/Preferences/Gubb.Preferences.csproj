@@ -28,7 +28,9 @@
   <ItemGroup>
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Win32'" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Wayland'" />
-    <GubbForm Include="Forms/Main/Form.html" OutputFile="MainForm.gubb" ResourceName="Gubb.Preferences.Main.gubb" />
-    <GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="Gubb.Preferences.Dialog.gubb" />
+    <GubbForm Include="Forms/Main/Form.html" OutputFile="MainForm.gubb" ResourceName="Gubb.Preferences.Main.gubb"
+              ControlsClass="Gubb.Preferences.MainControls" />
+    <GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="Gubb.Preferences.Dialog.gubb"
+              ControlsClass="Gubb.Preferences.PreferencesControls" />
   </ItemGroup>
 </Project>

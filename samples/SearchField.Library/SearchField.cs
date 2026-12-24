@@ -5,6 +5,7 @@ using Gubb.Ui;
 
 namespace Gubb.SearchField;
 
+[GubbComponent("example.search-field")]
 public sealed class SearchField : UiElement
 {
     private sealed record CompiledAsset(CompiledUiDescription Tree, IReadOnlyList<StyleSheet> DefaultStyleSheets);
@@ -23,10 +24,11 @@ public sealed class SearchField : UiElement
         PreparedUi prepared = CompiledUiLoader.Prepare(Asset.Tree, registry: registry);
         try
         {
-            _query = prepared.Instance.Find<TextBox>("query") ?? throw new InvalidDataException("The SearchField asset has no query TextBox.");
-            _submit = prepared.Instance.Find<Button>("submit") ?? throw new InvalidDataException("The SearchField asset has no submit Button.");
-            _previous = prepared.Instance.Find<Button>("previous") ?? throw new InvalidDataException("The SearchField asset has no previous Button.");
-            _next = prepared.Instance.Find<Button>("next") ?? throw new InvalidDataException("The SearchField asset has no next Button.");
+            var controls = new SearchFieldControls(prepared.Instance);
+            _query = controls.Query;
+            _submit = controls.Submit;
+            _previous = controls.Previous;
+            _next = controls.Next;
             AddChild(prepared.Instance);
             _submit.Click += OnSubmit;
             _previous.Click += OnPrevious;

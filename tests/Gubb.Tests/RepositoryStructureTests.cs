@@ -203,6 +203,7 @@ public sealed class RepositoryStructureTests
         {
             ["samples/Gubb.CustomControls/Gubb.CustomControls.csproj"] = "../Shared/Gubb.SourceForms.targets",
             ["samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"] = "../Shared/Gubb.SourceForms.targets",
+            ["samples/SearchField.Library/Gubb.SearchField.csproj"] = "../Shared/Gubb.SourceForms.targets",
             ["samples/XAMpLes/JobsDesk/Gubb.JobsDesk.Xaml.csproj"] = "../../Shared/Gubb.SourceForms.targets",
             ["samples/XAMpLes/LiveDashboard/Gubb.LiveDashboard.Xaml.csproj"] = "../../Shared/Gubb.SourceForms.targets"
         };

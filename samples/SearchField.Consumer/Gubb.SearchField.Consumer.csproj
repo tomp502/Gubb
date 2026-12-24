@@ -37,10 +37,18 @@
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.SearchField" Version="[$(GubbSearchFieldLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbSearchFieldLibraryVersion)' != ''" />
     <PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbCustomControlsLibraryVersion)' != ''" />
-    <GubbForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" Condition="'$(GubbPackageVersion)' != ''" />
-    <GubbForm Include="$(GubbComponentLayoutFormEntry)" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb" BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" Condition="'$(GubbPackageVersion)' != ''" />
-    <GubbStarterForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbStarterForm Include="$(GubbComponentLayoutFormEntry)" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb" BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb"
+              BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" ControlsClass="Gubb.SearchField.Consumer.SearchFieldFormControls"
+              Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="$(GubbComponentLayoutFormEntry)" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb"
+              BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" ControlsClass="Gubb.SearchField.Consumer.ComponentLayoutControls"
+              Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbStarterForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb"
+                     BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" ControlsClass="Gubb.SearchField.Consumer.SearchFieldFormControls"
+                     Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="$(GubbComponentLayoutFormEntry)" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb"
+                     BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" ControlsClass="Gubb.SearchField.Consumer.ComponentLayoutControls"
+                     Condition="'$(GubbPackageVersion)' == ''" />
   </ItemGroup>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
 

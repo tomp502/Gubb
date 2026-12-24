@@ -63,15 +63,17 @@ internal sealed class MainForm : UiForm
             _pageSize = invalidSavedPageSize ? (int)Defaults["pageSize"].AsInt64() : (int)savedPageSize;
         }
 
-        Label greeting = GetControl<Label>("greeting");
-        Label hint = GetControl<Label>("hint");
-        Label listSummary = GetControl<Label>("list-summary");
-        Label[] listItems = Enumerable.Range(1, 8)
-            .Select(index => GetControl<Label>($"item-{index}"))
-            .ToArray();
-        Label storePath = GetControl<Label>("store-path");
-        Label status = GetControl<Label>("status");
-        Button openPreferences = GetControl<Button>("open-preferences");
+        var controls = new MainControls(Instance);
+        Label greeting = controls.Greeting;
+        Label hint = controls.Hint;
+        Label listSummary = controls.ListSummary;
+        Label[] listItems = [
+            controls.Item1, controls.Item2, controls.Item3, controls.Item4,
+            controls.Item5, controls.Item6, controls.Item7, controls.Item8
+        ];
+        Label storePath = controls.StorePath;
+        Label status = controls.Status;
+        Button openPreferences = controls.OpenPreferences;
 
         void Refresh()
         {
