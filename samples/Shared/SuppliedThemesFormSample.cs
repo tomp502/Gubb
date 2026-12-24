@@ -40,18 +40,19 @@ internal sealed class SuppliedThemesFormSample : IDisposable
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
         try
         {
-            _overrideLabel = Find<Label>("supplied-themes-override");
-            _status = Find<Label>("supplied-themes-status");
-            _field = Find<TextBox>("supplied-themes-field");
-            _slider = Find<Slider>("supplied-themes-slider");
-            _sliderReadout = Find<Label>("supplied-themes-slider-readout");
-            _themeButton = Find<Button>("supplied-themes-cycle");
-            _enabledButton = Find<Button>("supplied-themes-enabled");
-            _holdOverrideButton = Find<Button>("supplied-themes-hold-override");
-            _clearOverrideButton = Find<Button>("supplied-themes-clear-override");
-            _sliderOverrideButton = Find<Button>("supplied-themes-slider-colours");
-            _clickButton = Find<Button>("supplied-themes-clicks");
-            _appProbeButton = Find<Button>("supplied-themes-app-probe");
+            var controls = new SuppliedThemesControls(_prepared.Instance);
+            _overrideLabel = controls.SuppliedThemesOverride;
+            _status = controls.SuppliedThemesStatus;
+            _field = controls.SuppliedThemesField;
+            _slider = controls.SuppliedThemesSlider;
+            _sliderReadout = controls.SuppliedThemesSliderReadout;
+            _themeButton = controls.SuppliedThemesCycle;
+            _enabledButton = controls.SuppliedThemesEnabled;
+            _holdOverrideButton = controls.SuppliedThemesHoldOverride;
+            _clearOverrideButton = controls.SuppliedThemesClearOverride;
+            _sliderOverrideButton = controls.SuppliedThemesSliderColours;
+            _clickButton = controls.SuppliedThemesClicks;
+            _appProbeButton = controls.SuppliedThemesAppProbe;
 
             _themeButton.Click += (_, _) => SelectNextTheme();
             _enabledButton.Click += (_, _) => ToggleFieldEnabled();
@@ -84,9 +85,6 @@ internal sealed class SuppliedThemesFormSample : IDisposable
         try { _root.Dispose(); }
         finally { _prepared.Dispose(); }
     }
-
-    private T Find<T>(string id) where T : UiElement => _prepared.Instance.Find<T>(id)
-        ?? throw new InvalidDataException($"Authored SuppliedThemes control '{id}' is missing.");
 
     private void SelectTheme()
     {

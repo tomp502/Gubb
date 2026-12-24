@@ -62,18 +62,19 @@ internal sealed class TextEditorThemesFormSample : IDisposable
             _themes = LoadThemes();
             prepared = LoadPreparedApp();
             UiInstance instance = prepared.Instance;
-            _editor = Find<TextEditor>("text-editor-theme-editor");
-            _themeButton = Find<Button>("text-editor-theme-cycle");
-            _replaceSelectionButton = Find<Button>("text-editor-replace-selection");
-            _pickFilesButton = Find<Button>("text-editor-pick-files");
-            _errorPromptButton = Find<Button>("text-editor-error-prompt");
-            _nonblockingPromptButton = Find<Button>("text-editor-nonblocking-prompt");
-            _confirmationPromptButton = Find<Button>("text-editor-confirmation-prompt");
-            _nonblockingConfirmationPromptButton = Find<Button>("text-editor-nonblocking-confirmation");
-            _promptExamples = Find<UiElement>("text-editor-prompt-examples");
-            _enabledButton = Find<ToggleButton>("editor-enabled");
-            _colourButton = Find<ToggleButton>("editor-local-colours");
-            _status = Find<Label>("text-editor-theme-status");
+            var controls = new TextEditorThemesControls(instance);
+            _editor = controls.TextEditorThemeEditor;
+            _themeButton = controls.TextEditorThemeCycle;
+            _replaceSelectionButton = controls.TextEditorReplaceSelection;
+            _pickFilesButton = controls.TextEditorPickFiles;
+            _errorPromptButton = controls.TextEditorErrorPrompt;
+            _nonblockingPromptButton = controls.TextEditorNonblockingPrompt;
+            _confirmationPromptButton = controls.TextEditorConfirmationPrompt;
+            _nonblockingConfirmationPromptButton = controls.TextEditorNonblockingConfirmation;
+            _promptExamples = controls.TextEditorPromptExamples;
+            _enabledButton = controls.EditorEnabled;
+            _colourButton = controls.EditorLocalColours;
+            _status = controls.TextEditorThemeStatus;
 
             if (csharpStartupPalette is not null)
             {
@@ -81,7 +82,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
                 _editor.Text = "// startup proof\npublic static class StartupProof\n{\n    public const int Count = 42;\n    public const char Marker = 'x';\n    public const string Label = \"ready\";\n}";
                 _status.Text = $"C# startup proof: {csharpStartupPalette}.";
                 _startupHighlightingOutcome = new Label { Id = "text-editor-csharp-startup-outcome", Tag = "label", Text = "C# highlighting assignment pending." };
-                UiElement authoredRoot = Find<UiElement>("text-editor-theme-root");
+                UiElement authoredRoot = controls.TextEditorThemeRoot;
                 _startupHighlightingOutcome.AddClass("editor-layout");
                 _startupHighlightingOutcome.AddClass("editor-status");
                 authoredRoot.AddChild(_startupHighlightingOutcome);
@@ -141,8 +142,6 @@ internal sealed class TextEditorThemesFormSample : IDisposable
             _prepared = prepared;
             prepared = null;
 
-            T Find<T>(string id) where T : UiElement => instance.Find<T>(id)
-                ?? throw new InvalidDataException($"The authored TextEditor themes control '{id}' is missing or has the wrong type.");
         }
         catch (Exception failure)
         {

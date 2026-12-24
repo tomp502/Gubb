@@ -21,6 +21,7 @@ internal sealed class DataGridFormSample
     private readonly bool _large;
     private readonly DataGridColumn[] _displayColumns;
     private readonly PreparedUi _prepared;
+    private readonly DataGridFormControls _controls;
     private readonly Label _status;
     private readonly Label _selectionStatus;
     private readonly CheckBox _commitOnClick;
@@ -48,18 +49,19 @@ internal sealed class DataGridFormSample
         _prepared = CompiledUiLoader.Prepare(description, registry: registry);
         try
         {
+            _controls = new DataGridFormControls(_prepared.Instance);
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
-            _grid = _prepared.Instance.Find<DataGrid>("data-grid") ?? throw new InvalidDataException("The compiled DataGrid is missing.");
-            _status = _prepared.Instance.Find<Label>("data-grid-status") ?? throw new InvalidDataException("The DataGrid status label is missing.");
-            _selectionStatus = _prepared.Instance.Find<Label>("data-grid-selection-status") ?? throw new InvalidDataException("The DataGrid selection label is missing.");
-            _commitOnClick = _prepared.Instance.Find<CheckBox>("data-grid-commit-on-click") ?? throw new InvalidDataException("The DataGrid commit checkbox is missing.");
+            _grid = _controls.DataGrid;
+            _status = _controls.DataGridStatus;
+            _selectionStatus = _controls.DataGridSelectionStatus;
+            _commitOnClick = _controls.DataGridCommitOnClick;
             if (bound)
             {
                 var model = new BoundFormModel();
                 _boundModel = model;
                 _boundRows = UiBinding.BindItems(_grid, model.Rows, CreateBoundColumns(), row => row.Customer);
-                Find<Label>("data-grid-instructions").Text =
+                _controls.DataGridInstructions.Text =
                     "Select a Price, press Enter, edit, then Tab to commit. Use the Plan list to change the bound model.";
                 (_plans, _selectedPlan) = PrepareBoundPlan(model);
                 model.PropertyChanged += (_, args) =>
@@ -67,7 +69,7 @@ internal sealed class DataGridFormSample
                     if (args.PropertyName == nameof(BoundFormModel.SelectedPlan)) ReportBoundModel();
                 };
                 _grid.CellChanged += (_, _) => ReportBoundModel();
-                Find<Button>("data-grid-commit-pending").Click += (_, _) => _grid.TryCommitEdit();
+                _controls.DataGridCommitPending.Click += (_, _) => _grid.TryCommitEdit();
                 ReportBoundModel();
                 return;
             }
@@ -75,13 +77,13 @@ internal sealed class DataGridFormSample
             int rowCount = large ? 10_000 : 16;
             _grid.SetRows(Enumerable.Range(1, rowCount).Select(index => (IReadOnlyList<string>)[
                 $"Person {index:00}", index % 2 == 0 ? "Research" : "Design", "Edit this cell with the keyboard"]));
-            var addRow = Find<Button>("data-grid-add-row");
-            var removeSelected = Find<Button>("data-grid-remove-selected");
-            var replaceRows = Find<Button>("data-grid-replace-rows");
-            var setLockedCell = Find<Button>("data-grid-set-locked-department");
-            var commitPending = Find<Button>("data-grid-commit-pending");
-            var removeDrafted = Find<Button>("data-grid-remove-drafted");
-            var removeAboveDraft = Find<Button>("data-grid-remove-above-draft");
+            Button addRow = _controls.DataGridAddRow;
+            Button removeSelected = _controls.DataGridRemoveSelected;
+            Button replaceRows = _controls.DataGridReplaceRows;
+            Button setLockedCell = _controls.DataGridSetLockedDepartment;
+            Button commitPending = _controls.DataGridCommitPending;
+            Button removeDrafted = _controls.DataGridRemoveDrafted;
+            Button removeAboveDraft = _controls.DataGridRemoveAboveDraft;
 
             _grid.SetCellReadOnly(0, DepartmentColumn, true);
             _grid.CommitOnCellClick = false;
@@ -202,17 +204,18 @@ internal sealed class DataGridFormSample
 
     private (DropDownListBinding<Plan> Plans, IDisposable SelectedPlan) PrepareBoundPlan(BoundFormModel model)
     {
-        UiElement rowActions = Find<UiElement>("data-grid-row-actions");
+        UiElement rowActions = _controls.DataGridRowActions;
         if (_prepared.Instance.RemoveChild(rowActions)) rowActions.Dispose();
 
-        UiElement editActions = Find<UiElement>("data-grid-edit-actions");
-        foreach (string id in new[]
+        UiElement editActions = _controls.DataGridEditActions;
+        foreach (UiElement control in new UiElement[]
         {
-            "data-grid-commit-on-click", "data-grid-commit-on-click-label",
-            "data-grid-remove-drafted", "data-grid-remove-above-draft"
+            _controls.DataGridCommitOnClick,
+            _controls.DataGridCommitOnClickLabel,
+            _controls.DataGridRemoveDrafted,
+            _controls.DataGridRemoveAboveDraft
         })
         {
-            UiElement control = Find<UiElement>(id);
             if (editActions.RemoveChild(control)) control.Dispose();
         }
 
@@ -240,9 +243,6 @@ internal sealed class DataGridFormSample
             $"{row.Customer} = {row.Units} × {FormatMoney(row.Price)} = {FormatMoney(row.Total)}")) +
             $"; Plan={model.SelectedPlan ?? "none"}";
     }
-
-    private T Find<T>(string id) where T : UiElement =>
-        _prepared.Instance.Find<T>(id) ?? throw new InvalidDataException($"The compiled DataGrid control '{id}' is missing.");
 
     internal void AttachWindow(UiWindow window)
     {

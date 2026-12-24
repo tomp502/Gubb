@@ -152,8 +152,8 @@ internal sealed class ScrollFormSample
         LinkLabel? reset = null;
         try
         {
-            reset = prepared.Instance.Find<LinkLabel>("reset-top")
-                ?? throw new InvalidDataException("The compiled scroll reset LinkLabel is missing.");
+            var controls = new ScrollResetControls(prepared.Instance);
+            reset = controls.ResetTop;
             if (!prepared.Instance.RemoveChild(reset))
                 throw new InvalidOperationException("The compiled scroll reset LinkLabel could not be detached.");
             prepared.Dispose();

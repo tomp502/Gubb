@@ -16,17 +16,18 @@ internal sealed class ComboBoxFormSample : IDisposable
             ?? throw new InvalidOperationException($"The compiled ComboBox sample resource '{resourceName}' is missing.");
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
         CompiledUiDescription description = CompiledUiCodec.Read(stream, registry);
+        ComboBoxFormControls? controls = null;
         _prepared = CompiledUiLoader.Prepare(description, new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
-            ["selection-changed"] = (sender, args) =>
+            ["selection-changed"] = (_, args) =>
             {
-                var combo = sender as ComboBox ?? throw new InvalidOperationException("Selection change requires its ComboBox sender.");
                 var selection = args as ComboBoxValueChangedEventArgs ?? throw new InvalidOperationException("Selection change requires its typed arguments.");
-                var scope = FindScope(combo);
-                var output = scope.Find<Label>("combo-box-selection") ?? throw new InvalidOperationException("Selection output is missing.");
+                ComboBoxFormControls form = controls
+                    ?? throw new InvalidOperationException("The ComboBox controls are not prepared.");
+                Label output = form.ComboBoxSelection;
                 output.Text = $"Text: \"{selection.NewText}\"; SelectedIndex: {selection.NewSelectedIndex}";
-                var dependentCombo = scope.Find<ComboBox>("combo-box-dependent") ?? throw new InvalidOperationException("Dependent ComboBox is missing.");
-                var dependent = scope.Find<DropDownList>("combo-box-dependent-route") ?? throw new InvalidOperationException("Dependent route list is missing.");
+                ComboBox dependentCombo = form.ComboBoxDependent;
+                DropDownList dependent = form.ComboBoxDependentRoute;
                 if (selection.NewSelectedIndex < 0)
                 {
                     if (!dependentCombo.ReplaceItems(["Choose a source first"], selectedIndex: -1)) return;
@@ -43,6 +44,7 @@ internal sealed class ComboBoxFormSample : IDisposable
         }, registry);
         try
         {
+            controls = new ComboBoxFormControls(_prepared.Instance);
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
         }
@@ -55,10 +57,4 @@ internal sealed class ComboBoxFormSample : IDisposable
 
     public void Dispose() => _prepared.Dispose();
 
-    private static UiInstance FindScope(UiElement element)
-    {
-        for (UiElement? current = element; current is not null; current = current.Parent)
-            if (current is UiInstance instance) return instance;
-        throw new InvalidOperationException("ComboBox is not inside a compiled instance.");
-    }
 }

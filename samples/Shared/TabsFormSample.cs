@@ -51,8 +51,8 @@ internal sealed class TabsFormSample : IDisposable
         {
             _root.SetStyleSheets([_prepared.StyleSheet]);
             _root.AddChild(_prepared.Instance);
-            _tabs = _prepared.Instance.Find<TabView>("settings")
-                ?? throw new InvalidOperationException("The authored TabView is missing.");
+            var controls = new TabsControls(_prepared.Instance);
+            _tabs = controls.Settings;
             IReadOnlyList<UiInstance> treePages = _prepared.Instance.FindAll<UiInstance>("tree-page");
             if (treePages.Count != 1)
                 throw new InvalidOperationException("The authored Tree page is missing or duplicated.");

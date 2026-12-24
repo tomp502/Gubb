@@ -9,6 +9,7 @@ internal sealed class StatusBarFormSample : IDisposable
 {
     private readonly UiRoot _root = new();
     private readonly PreparedUi _prepared;
+    private readonly StatusBarControls _controls;
     private readonly Button _updateText;
     private readonly Button _resize;
     private bool _updated;
@@ -24,14 +25,15 @@ internal sealed class StatusBarFormSample : IDisposable
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
         try
         {
+            _controls = new StatusBarControls(_prepared.Instance);
             _root.SetStyleSheets([_prepared.StyleSheet]);
             _root.AddChild(_prepared.Instance);
 
-            UiElement surface = Find<UiElement>("status-bar-surface");
-            var statusBar = Find<StatusBar>("status-bar-control");
+            UiElement surface = _controls.StatusBarSurface;
+            StatusBar statusBar = _controls.StatusBarControl;
             IReadOnlyList<StatusBarPanel> panels = statusBar.Panels;
-            _updateText = Find<Button>("status-bar-update");
-            _resize = Find<Button>("status-bar-resize");
+            _updateText = _controls.StatusBarUpdate;
+            _resize = _controls.StatusBarResize;
 
             _updateText.Click += (_, _) =>
             {
@@ -60,8 +62,5 @@ internal sealed class StatusBarFormSample : IDisposable
         _root.Dispose();
         _prepared.Dispose();
     }
-
-    private T Find<T>(string id) where T : UiElement =>
-        _prepared.Instance.Find<T>(id) ?? throw new InvalidOperationException($"The compiled StatusBar sample control '{id}' is missing.");
 
 }

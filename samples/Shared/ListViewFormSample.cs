@@ -10,6 +10,7 @@ namespace Gubb.Playground;
 internal sealed class ListViewFormSample : IDisposable
 {
     private readonly PreparedUi _prepared;
+    private readonly ListViewControls _controls;
     private bool _nameAscending;
     private bool _categoryAscending;
     internal UiRoot Root { get; } = new();
@@ -22,23 +23,24 @@ internal sealed class ListViewFormSample : IDisposable
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
         try
         {
+            _controls = new ListViewControls(_prepared.Instance);
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
-            var list = Find<ListView>("listview");
+            ListView list = _controls.Listview;
             list.CheckBoxes = true;
             list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(210));
-            var selection = Find<Label>("list-view-selection");
-            var columnWidths = Find<Label>("listview-column-widths");
-            var sortOrder = Find<Label>("listview-sort-order");
-            var checkedSummary = Find<Label>("list-view-checked");
-            var processed = Find<Label>("list-view-used");
-            var readWidths = Find<Button>("listview-read-widths");
-            var toggleCheckMode = Find<Button>("list-view-toggle-check-mode");
-            var useChecked = Find<Button>("list-view-use-checked");
-            var toggleSelectionMode = Find<Button>("list-view-toggle-selection-mode");
-            var selectBatch = Find<Button>("list-view-select-batch");
-            var removeSelected = Find<Button>("list-view-remove-selected");
-            var useSelected = Find<Button>("list-view-use-selected");
+            Label selection = _controls.ListViewSelection;
+            Label columnWidths = _controls.ListviewColumnWidths;
+            Label sortOrder = _controls.ListviewSortOrder;
+            Label checkedSummary = _controls.ListViewChecked;
+            Label processed = _controls.ListViewUsed;
+            Button readWidths = _controls.ListviewReadWidths;
+            Button toggleCheckMode = _controls.ListViewToggleCheckMode;
+            Button useChecked = _controls.ListViewUseChecked;
+            Button toggleSelectionMode = _controls.ListViewToggleSelectionMode;
+            Button selectBatch = _controls.ListViewSelectBatch;
+            Button removeSelected = _controls.ListViewRemoveSelected;
+            Button useSelected = _controls.ListViewUseSelected;
 
             void RefreshSelectionSummary() => selection.Text = FormatSelectedItems("Selected", list.SelectedItems);
 
@@ -133,9 +135,6 @@ internal sealed class ListViewFormSample : IDisposable
         Root.Dispose();
         _prepared.Dispose();
     }
-
-    private T Find<T>(string id) where T : UiElement =>
-        _prepared.Instance.Find<T>(id) ?? throw new InvalidOperationException($"The compiled ListView sample control '{id}' is missing.");
 
     private static string FormatCheckedItems(string prefix, IEnumerable<ListViewItem> items)
     {

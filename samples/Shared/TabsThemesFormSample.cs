@@ -51,8 +51,8 @@ internal sealed class TabsThemesFormSample : IDisposable
 
             _root.SetStyleSheets([_prepared.StyleSheet]);
             _root.AddChild(_prepared.Instance);
-            _tabs = _prepared.Instance.Find<TabView>("tabs-theme-view")
-                ?? throw new InvalidOperationException("The authored Tabs themes TabView is missing.");
+            var controls = new TabsThemesControls(_prepared.Instance);
+            _tabs = controls.TabsThemeView;
             _tabs.PageCloseRequested += (_, args) =>
             {
                 if (!_tabs.RemovePage(args.Page)) return;
@@ -61,21 +61,16 @@ internal sealed class TabsThemesFormSample : IDisposable
                 finally { UpdatePageActionAvailability(); }
             };
 
-            _themeButton = _prepared.Instance.Find<Button>("tabs-theme-cycle")
-                ?? throw new InvalidOperationException("The authored theme cycle button is missing.");
+            _themeButton = controls.TabsThemeCycle;
             _themeButton.Click += (_, _) => SelectNextTheme();
-            _selectOtherPage = _prepared.Instance.Find<Button>("tabs-select-other-page")
-                ?? throw new InvalidOperationException("The authored select page button is missing.");
+            _selectOtherPage = controls.TabsSelectOtherPage;
             _selectOtherPage.Click += (_, _) => SelectOtherPage();
-            _setHeaderOverride = _prepared.Instance.Find<Button>("tabs-set-header-override")
-                ?? throw new InvalidOperationException("The authored header override button is missing.");
+            _setHeaderOverride = controls.TabsSetHeaderOverride;
             _setHeaderOverride.Click += (_, _) => SetHeaderOverride();
-            _clearHeaderOverride = _prepared.Instance.Find<Button>("tabs-clear-header-override")
-                ?? throw new InvalidOperationException("The authored clear header override button is missing.");
+            _clearHeaderOverride = controls.TabsClearHeaderOverride;
             _clearHeaderOverride.Click += (_, _) => ClearHeaderOverride();
             UpdatePageActionAvailability();
-            _themeState = _prepared.Instance.Find<Label>("tabs-theme-state")
-                ?? throw new InvalidOperationException("The authored theme state label is missing.");
+            _themeState = controls.TabsThemeState;
             SelectTheme();
         }
         catch

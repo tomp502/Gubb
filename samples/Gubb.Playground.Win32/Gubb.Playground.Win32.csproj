@@ -54,19 +54,19 @@
     <Compile Include="..\Shared\StockTabsReferenceSample.cs" Link="StockTabsReferenceSample.cs" />
     <Compile Include="..\Shared\TabsThemesFormSample.cs" Link="TabsThemesFormSample.cs" />
     <Compile Include="..\Shared\TreeListThemeCycler.cs" Link="TreeListThemeCycler.cs" />
-    <GubbStarterForm Include="TabsThemes/TabsThemes.html" OutputFile="Forms/TabsThemes/TabsThemes.gubb" ResourceName="Gubb.Playground.TabsThemes.TabsThemes.gubb" />
+    <GubbStarterForm Include="TabsThemes/TabsThemes.html" OutputFile="Forms/TabsThemes/TabsThemes.gubb" ResourceName="Gubb.Playground.TabsThemes.TabsThemes.gubb" ControlsClass="Gubb.Playground.TabsThemesControls" />
     <GubbStarterForm Include="TabsThemes/CustomTabs.html" OutputFile="Forms/TabsThemes/CustomTabs.gubb" ResourceName="Gubb.Playground.TabsThemes.CustomTabs.gubb" />
-    <GubbStarterForm Include="AuthoredTabs/authored-tabs.html" OutputFile="Forms/AuthoredTabs/authored-tabs.gubb" ResourceName="Gubb.Playground.AuthoredTabs.authored-tabs.gubb" />
+    <GubbStarterForm Include="AuthoredTabs/authored-tabs.html" OutputFile="Forms/AuthoredTabs/authored-tabs.gubb" ResourceName="Gubb.Playground.AuthoredTabs.authored-tabs.gubb" ControlsClass="Gubb.Playground.TabsControls" />
     <Compile Include="..\Shared\ThemeFormSample.cs" Link="ThemeFormSample.cs" />
     <Compile Include="..\Shared\SuppliedThemesFormSample.cs" Link="SuppliedThemesFormSample.cs" />
 
     <Compile Include="..\Shared\TextEditorThemesFormSample.cs" Link="TextEditorThemesFormSample.cs" />
     <GubbStarterForm Include="TextEditorThemes/CustomEditor.html" OutputFile="Forms/TextEditorThemes/CustomEditor.gubb" ResourceName="Gubb.Playground.TextEditorThemes.CustomEditor.gubb" />
-    <GubbStarterForm Include="TextEditorThemes/TextEditorThemes.html" OutputFile="Forms/TextEditorThemes/TextEditorThemes.gubb" ResourceName="Gubb.Playground.TextEditorThemes.TextEditorThemes.gubb" />
+    <GubbStarterForm Include="TextEditorThemes/TextEditorThemes.html" OutputFile="Forms/TextEditorThemes/TextEditorThemes.gubb" ResourceName="Gubb.Playground.TextEditorThemes.TextEditorThemes.gubb" ControlsClass="Gubb.Playground.TextEditorThemesControls" />
     <Content Include="..\Shared\TextEditorThemes\sample-language.json" Link="TextEditorThemes/sample-language.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\Shared\TextEditorThemes\sample-style.json" Link="TextEditorThemes/sample-style.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <GubbStarterForm Include="SuppliedThemes/CustomGallery.html" OutputFile="Forms/SuppliedThemes/CustomGallery.gubb" ResourceName="Gubb.Playground.SuppliedThemes.CustomGallery.gubb" />
-    <GubbStarterForm Include="SuppliedThemes/SuppliedThemes.html" OutputFile="Forms/SuppliedThemes/SuppliedThemes.gubb" ResourceName="Gubb.Playground.SuppliedThemes.SuppliedThemes.gubb" />
+    <GubbStarterForm Include="SuppliedThemes/SuppliedThemes.html" OutputFile="Forms/SuppliedThemes/SuppliedThemes.gubb" ResourceName="Gubb.Playground.SuppliedThemes.SuppliedThemes.gubb" ControlsClass="Gubb.Playground.SuppliedThemesControls" />
     <Compile Include="..\Shared\BinaryFormSample.cs" Link="BinaryFormSample.cs" />
     <Compile Include="..\Shared\BlockFormSample.cs" Link="BlockFormSample.cs" />
     <Compile Include="..\Shared\ScrollFormSample.cs" Link="ScrollFormSample.cs" />
@@ -74,10 +74,10 @@
     <Compile Include="..\Shared\ListViewFormSample.cs" Link="ListViewFormSample.cs" />
     <Compile Include="..\Shared\DataGridFormSample.cs" Link="DataGridFormSample.cs" />
     <Compile Include="..\Shared\ComboBoxFormSample.cs" Link="ComboBoxFormSample.cs" />
-    <GubbStarterForm Include="DataGridForm/data-grid-form.html" OutputFile="Forms/DataGridForm/data-grid-form.gubb" ResourceName="Gubb.Playground.DataGridForm.data-grid-form.gubb" />
-    <GubbStarterForm Include="ComboBoxForm/combo-box-form.html" OutputFile="Forms/ComboBoxForm/combo-box-form.gubb" ResourceName="Gubb.Playground.ComboBoxForm.combo-box-form.gubb" />
+    <GubbStarterForm Include="DataGridForm/data-grid-form.html" OutputFile="Forms/DataGridForm/data-grid-form.gubb" ResourceName="Gubb.Playground.DataGridForm.data-grid-form.gubb" ControlsClass="Gubb.Playground.DataGridFormControls" />
+    <GubbStarterForm Include="ComboBoxForm/combo-box-form.html" OutputFile="Forms/ComboBoxForm/combo-box-form.gubb" ResourceName="Gubb.Playground.ComboBoxForm.combo-box-form.gubb" ControlsClass="Gubb.Playground.ComboBoxFormControls" />
     <Compile Include="..\Shared\TimePickerFormSample.cs" Link="TimePickerFormSample.cs" />
-    <GubbStarterForm Include="ScrollReset/scroll-reset.html" OutputFile="Forms/ScrollReset/scroll-reset.gubb" ResourceName="Gubb.Playground.ScrollReset.scroll-reset.gubb" />
+    <GubbStarterForm Include="ScrollReset/scroll-reset.html" OutputFile="Forms/ScrollReset/scroll-reset.gubb" ResourceName="Gubb.Playground.ScrollReset.scroll-reset.gubb" ControlsClass="Gubb.Playground.ScrollResetControls" />
     <Compile Include="..\Shared\WrappingLabelSample.cs" Link="WrappingLabelSample.cs" />
     <Compile Include="..\Shared\InlineParagraphSample.cs" Link="InlineParagraphSample.cs" />
     <Compile Include="..\Shared\HtmlFormSample.cs" Link="HtmlFormSample.cs" />
@@ -85,7 +85,7 @@
     <Compile Include="..\Shared\TextAreaFormSample.cs" Link="TextAreaFormSample.cs" />
     <Compile Include="..\Shared\CssTransitionsFormSample.cs" Link="CssTransitionsFormSample.cs" />
     <EmbeddedResource Include="..\Shared\CssTransitions\css-transitions.html" LogicalName="Gubb.Playground.CssTransitions.css-transitions.html" />
-    <GubbStarterForm Include="TextArea/text-area.html" OutputFile="Forms/TextArea/text-area.gubb" ResourceName="Gubb.Playground.TextArea.text-area.gubb" />
+    <GubbStarterForm Include="TextArea/text-area.html" OutputFile="Forms/TextArea/text-area.gubb" ResourceName="Gubb.Playground.TextArea.text-area.gubb" ControlsClass="Gubb.Playground.TextAreaControls" />
     <Compile Include="..\Shared\OneWayBindingSample.cs" Link="OneWayBindingSample.cs" />
     <Compile Include="..\Shared\GeneratedNotificationSample.cs" Link="GeneratedNotificationSample.cs" />
     <Compile Include="..\Shared\QuoteCalculatorSample.cs" Link="QuoteCalculatorSample.cs" />
@@ -111,10 +111,10 @@
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
   </ItemGroup>
   <ItemGroup Label="Authored collection and status sample shells">
-    <GubbStarterForm Include="TreeView/tree-view.html" OutputFile="Forms/TreeView/tree-view.gubb" ResourceName="Gubb.Playground.TreeView.tree-view.gubb" />
-    <GubbStarterForm Include="ListBox/list-box.html" OutputFile="Forms/ListBox/list-box.gubb" ResourceName="Gubb.Playground.ListBox.list-box.gubb" />
-    <GubbStarterForm Include="ListView/list-view.html" OutputFile="Forms/ListView/list-view.gubb" ResourceName="Gubb.Playground.ListView.list-view.gubb" />
-    <GubbStarterForm Include="StatusBar/status-bar.html" OutputFile="Forms/StatusBar/status-bar.gubb" ResourceName="Gubb.Playground.StatusBar.status-bar.gubb" />
+    <GubbStarterForm Include="TreeView/tree-view.html" OutputFile="Forms/TreeView/tree-view.gubb" ResourceName="Gubb.Playground.TreeView.tree-view.gubb" ControlsClass="Gubb.Playground.TreeViewControls" />
+    <GubbStarterForm Include="ListBox/list-box.html" OutputFile="Forms/ListBox/list-box.gubb" ResourceName="Gubb.Playground.ListBox.list-box.gubb" ControlsClass="Gubb.Playground.ListBoxControls" />
+    <GubbStarterForm Include="ListView/list-view.html" OutputFile="Forms/ListView/list-view.gubb" ResourceName="Gubb.Playground.ListView.list-view.gubb" ControlsClass="Gubb.Playground.ListViewControls" />
+    <GubbStarterForm Include="StatusBar/status-bar.html" OutputFile="Forms/StatusBar/status-bar.gubb" ResourceName="Gubb.Playground.StatusBar.status-bar.gubb" ControlsClass="Gubb.Playground.StatusBarControls" />
   </ItemGroup>
   <Import Project="../Shared/Gubb.Playground.Forms.targets" />
 </Project>

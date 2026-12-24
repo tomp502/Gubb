@@ -26,9 +26,10 @@ internal sealed class ListBoxFormSample : IDisposable
     }
 
     private readonly PreparedUi _prepared;
+    private readonly ListBoxControls _controls;
     internal UiRoot Root { get; } = new();
 
-    internal IDisposable AttachWindow(UiWindow window) => TreeListThemeCycler.Attach(window, Find<Label>("list-box-theme"));
+    internal IDisposable AttachWindow(UiWindow window) => TreeListThemeCycler.Attach(window, _controls.ListBoxTheme);
 
     internal ListBoxFormSample()
     {
@@ -38,6 +39,7 @@ internal sealed class ListBoxFormSample : IDisposable
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
         try
         {
+            _controls = new ListBoxControls(_prepared.Instance);
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
 
@@ -48,18 +50,18 @@ internal sealed class ListBoxFormSample : IDisposable
                 "Maple", "North", "Olive", "Pine", "Quartz", "River", "Silver", "Willow", "Zebra"
             ];
             var source = new ObservableCollection<ListBoxEntry>(names.Select(static name => new ListBoxEntry(name)));
-            var list = Find<ListBox>("list-box-control");
+            ListBox list = _controls.ListBoxControl;
             list.CheckBoxes = true;
-            var selection = Find<Label>("list-box-selection");
-            var checkedSummary = Find<Label>("list-box-checked");
-            var processed = Find<Label>("list-box-used");
-            var useChecked = Find<Button>("list-box-use-checked");
-            var useSelected = Find<Button>("list-box-use-selected");
-            var setSelection = Find<Button>("list-box-set-selection");
-            var removeSelection = Find<Button>("list-box-remove-selection");
-            var moveSelectedUp = Find<Button>("list-box-move-selected-up");
-            var selectionMode = Find<Button>("list-box-selection-mode");
-            var renameFirst = Find<Button>("list-box-rename-first");
+            Label selection = _controls.ListBoxSelection;
+            Label checkedSummary = _controls.ListBoxChecked;
+            Label processed = _controls.ListBoxUsed;
+            Button useChecked = _controls.ListBoxUseChecked;
+            Button useSelected = _controls.ListBoxUseSelected;
+            Button setSelection = _controls.ListBoxSetSelection;
+            Button removeSelection = _controls.ListBoxRemoveSelection;
+            Button moveSelectedUp = _controls.ListBoxMoveSelectedUp;
+            Button selectionMode = _controls.ListBoxSelectionMode;
+            Button renameFirst = _controls.ListBoxRenameFirst;
             _ = UiBinding.BindItemText(list, source, nameof(ListBoxEntry.Name), item => item.Name);
             list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(250));
             list.SelectionChanged += (_, args) => selection.Text = FormatSelectedItems(args.NewItems);
@@ -122,9 +124,6 @@ internal sealed class ListBoxFormSample : IDisposable
         Root.Dispose();
         _prepared.Dispose();
     }
-
-    private T Find<T>(string id) where T : UiElement =>
-        _prepared.Instance.Find<T>(id) ?? throw new InvalidOperationException($"The compiled ListBox sample control '{id}' is missing.");
 
     private static string FormatSelectedItems(IEnumerable<ListItem> items) => FormatSelectedItems("Selected", items);
 

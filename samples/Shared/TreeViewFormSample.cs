@@ -11,9 +11,10 @@ namespace Gubb.Playground.Shared;
 internal sealed class TreeViewFormSample : IDisposable
 {
     private readonly PreparedUi _prepared;
+    private readonly TreeViewControls _controls;
     internal UiRoot Root { get; } = new();
 
-    internal IDisposable AttachWindow(UiWindow window) => TreeListThemeCycler.Attach(window, Find<Label>("tree-view-theme"));
+    internal IDisposable AttachWindow(UiWindow window) => TreeListThemeCycler.Attach(window, _controls.TreeViewTheme);
 
     internal TreeViewFormSample()
     {
@@ -23,21 +24,22 @@ internal sealed class TreeViewFormSample : IDisposable
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
         try
         {
+            _controls = new TreeViewControls(_prepared.Instance);
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
 
-            var tree = Find<TreeView>("tree-view-control");
+            TreeView tree = _controls.TreeViewControl;
             tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(210));
-            var checkMode = Find<CheckBox>("tree-view-check-mode");
-            var checkModeCaption = Find<Label>("tree-view-check-mode-caption");
-            var checkedSummary = Find<Label>("tree-view-checked-summary");
-            var useChecked = Find<Button>("tree-view-use-checked");
-            var sortRootsAscending = Find<Button>("tree-view-sort-roots-ascending");
-            var sortRootsDescending = Find<Button>("tree-view-sort-roots-descending");
-            var sortChildrenAscending = Find<Button>("tree-view-sort-children-ascending");
-            var sortChildrenDescending = Find<Button>("tree-view-sort-children-descending");
-            var used = Find<Label>("tree-view-used");
-            var status = Find<Label>("tree-view-status");
+            CheckBox checkMode = _controls.TreeViewCheckMode;
+            Label checkModeCaption = _controls.TreeViewCheckModeCaption;
+            Label checkedSummary = _controls.TreeViewCheckedSummary;
+            Button useChecked = _controls.TreeViewUseChecked;
+            Button sortRootsAscending = _controls.TreeViewSortRootsAscending;
+            Button sortRootsDescending = _controls.TreeViewSortRootsDescending;
+            Button sortChildrenAscending = _controls.TreeViewSortChildrenAscending;
+            Button sortChildrenDescending = _controls.TreeViewSortChildrenDescending;
+            Label used = _controls.TreeViewUsed;
+            Label status = _controls.TreeViewStatus;
             tree.SelectionChanged += (_, args) =>
                 status.Text = args.NewNode is null ? "No item selected" : $"Selected: {args.NewNode.Text}";
             tree.NodeCheckedChanged += (_, _) => checkedSummary.Text = FormatNodes("Checked", tree.Nodes);
@@ -76,9 +78,6 @@ internal sealed class TreeViewFormSample : IDisposable
         Root.Dispose();
         _prepared.Dispose();
     }
-
-    private T Find<T>(string id) where T : UiElement =>
-        _prepared.Instance.Find<T>(id) ?? throw new InvalidOperationException($"The compiled TreeView sample control '{id}' is missing.");
 
     private static RasterImage Load(string name)
     {
