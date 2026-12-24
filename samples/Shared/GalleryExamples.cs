@@ -524,10 +524,10 @@ internal sealed partial class CombinedThemesFormSample
         // gallery-source:scroll-panel.usage:start
         handlers["disable-scroll"] = (_, _) =>
         {
-            bool enabled = !_demoScroll.Viewport.IsEnabled;
-            _demoScroll.Viewport.IsEnabled = enabled;
-            _demoScroll.VerticalScrollBar.IsEnabled = enabled;
-            _disableScroll.Caption = enabled ? "Disable scrolling" : "Enable scrolling";
+            bool enabled = !_controls.GalleryScroll.Viewport.IsEnabled;
+            _controls.GalleryScroll.Viewport.IsEnabled = enabled;
+            _controls.GalleryScroll.VerticalScrollBar.IsEnabled = enabled;
+            _controls.ScrollbarButton.Caption = enabled ? "Disable scrolling" : "Enable scrolling";
             SetStatus(enabled
                 ? "ScrollPanel scrolling enabled."
                 : "ScrollPanel scrolling disabled by the application.");
@@ -548,7 +548,7 @@ internal sealed partial class CombinedThemesFormSample
         handlers["open-dialog"] = (_, _) => RequestOpen();
         handlers["about-dialog"] = (_, _) => StartMessageDialog("About Gubb",
             "Gubb is a native GUI toolkit with HTML and CSS authoring.");
-        handlers["counter"] = (_, _) => _counter.Caption = $"Clicks: {++_clicks}";
+        handlers["counter"] = (_, _) => _controls.GalleryCounter.Caption = $"Clicks: {++_clicks}";
         // gallery-source:menus.usage:end
 
         handlers["show-menus"] = (_, _) => ShowMenusPage();

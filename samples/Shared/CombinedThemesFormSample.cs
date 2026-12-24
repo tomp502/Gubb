@@ -37,27 +37,14 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
     ];
     private readonly (string Name, StyleSheet Sheet)[] _themes;
     private readonly GalleryControls _controls;
-    private readonly ToolBar _toolbar;
     private readonly StatusBarPanel _statusPanel;
     private readonly Label _statusLabel;
     private SplitButton? _splitButton;
     private Label? _splitButtonStatus;
     private Label? _splitButtonCommandReadout;
     private int _splitButtonCommandCount;
-    private readonly Label _themeReadout;
-    private readonly Button _counter;
-    private readonly Button _disableScroll;
-    private readonly Button _helpHeader;
-    private readonly Button _fileHeader;
-    private readonly TextBox _search;
-    private readonly TreeView _navigator;
-    private readonly DropDownList _themeSelect;
-    private readonly Label _previewTitle;
-    private readonly Expander _layoutExpander;
     private readonly List<IDisposable> _galleryBindings = [];
-    private readonly ScrollPanel _scrollPanel;
-    private readonly ScrollPanel _demoScroll;
-    private readonly Dictionary<string, UiElement> _pages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UiElement> _pages;
     private readonly Dictionary<string, string?> _gallerySourceResources = new(StringComparer.Ordinal);
     private string? _selectedGalleryKey;
     private PreparedUi? _preparedControlsLifetime;
@@ -83,9 +70,9 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
 
     internal void ToggleTabsExpanded()
     {
-        if (_search.Text.Length != 0) _search.Text = string.Empty;
-        _navigator.SelectedNode = _navigator.FindNode("expander");
-        _layoutExpander.IsExpanded = !_layoutExpander.IsExpanded;
+        if (_controls.GalleryControlSearch.Text.Length != 0) _controls.GalleryControlSearch.Text = string.Empty;
+        _controls.GalleryControlTree.SelectedNode = _controls.GalleryControlTree.FindNode("expander");
+        _controls.GalleryExpander.IsExpanded = !_controls.GalleryExpander.IsExpanded;
     }
 
     internal CombinedThemesFormSample()
@@ -96,29 +83,16 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         Menu = new ContextMenuFormSample(Root, includeEditorViews: false);
         var preparedControls = PrepareAuthoredControls(description);
         _controls = preparedControls.Controls;
-        _scrollPanel = preparedControls.ScrollPanel;
-        _toolbar = preparedControls.Toolbar;
-        _counter = preparedControls.Counter;
-        _disableScroll = preparedControls.DisableScroll;
-        _helpHeader = preparedControls.HelpHeader;
-        _fileHeader = preparedControls.FileHeader;
         _statusPanel = preparedControls.StatusPanel;
         _statusLabel = preparedControls.StatusLabel;
-        _themeReadout = preparedControls.ThemeReadout;
-        _search = preparedControls.Search;
-        _navigator = preparedControls.Navigator;
-        _themeSelect = preparedControls.ThemeSelect;
-        _previewTitle = preparedControls.PreviewTitle;
-        _layoutExpander = preparedControls.Expander;
-        _demoScroll = preparedControls.DemoScroll;
-        foreach (var page in preparedControls.Pages) _pages.Add(page.Key, page.Value);
+        _pages = preparedControls.Pages;
         BuildTree();
         ApplyGalleryTheme(_themes[_themeIndex].Sheet);
         Root.SetStyleSheets([_preparedControlsLifetime!.StyleSheet]);
-        _themeSelect.SelectedIndex = _themeIndex;
-        _themeSelect.SelectionChanged += (_, args) => SetTheme(args.NewIndex);
-        _search.TextChanged += (_, _) => RebuildControlTree();
-        _navigator.SelectionChanged += (_, args) =>
+        _controls.GalleryThemeSelect.SelectedIndex = _themeIndex;
+        _controls.GalleryThemeSelect.SelectionChanged += (_, args) => SetTheme(args.NewIndex);
+        _controls.GalleryControlSearch.TextChanged += (_, _) => RebuildControlTree();
+        _controls.GalleryControlTree.SelectionChanged += (_, args) =>
         {
             if (args.NewNode?.Key is { } key) SelectControl(key);
         };
@@ -144,7 +118,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
 
     private void UpdateAppearanceReadout()
     {
-        if (!Root.IsDisposed) _themeReadout.Text = $"Theme: {_themes[_themeIndex].Name}";
+        if (!Root.IsDisposed) _controls.CombinedThemeReadout.Text = $"Theme: {_themes[_themeIndex].Name}";
     }
 
     private void ApplyGalleryTheme(StyleSheet sheet)
@@ -194,8 +168,8 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         _messageDialogOwner = window;
         _messageDialogMenu = window.RegisterMenuBar(
         [
-            new UiMenuBarEntry(_fileHeader, CreateFileActions),
-            new UiMenuBarEntry(_helpHeader, CreateMessageDialogActions)
+            new UiMenuBarEntry(_controls.CombinedFileHeader, CreateFileActions),
+            new UiMenuBarEntry(_controls.CombinedHelp, CreateMessageDialogActions)
         ]);
         window.Closed += (_, _) =>
         {
@@ -239,8 +213,8 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
 
     private void ShowMenusPage()
     {
-        if (_search.Text.Length != 0) _search.Text = string.Empty;
-        _navigator.SelectedNode = _navigator.FindNode("menus");
+        if (_controls.GalleryControlSearch.Text.Length != 0) _controls.GalleryControlSearch.Text = string.Empty;
+        _controls.GalleryControlTree.SelectedNode = _controls.GalleryControlTree.FindNode("menus");
     }
 
     private IReadOnlyList<UiMenuItem> CreateMessageDialogActions() =>
@@ -375,11 +349,11 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         GalleryEntry? selected = GalleryEntries.FirstOrDefault(entry => entry.Key == key);
         if (selected is not null)
         {
-            _previewTitle.Text = selected.Name;
+            _controls.GalleryPreviewTitle.Text = selected.Name;
             _selectedGalleryKey = selected.Key;
             SelectGallerySources(selected);
         }
-        if (!Root.IsDisposed) _scrollPanel.Viewport.ScrollTo(0);
+        if (!Root.IsDisposed) _controls.CombinedScrollPanel.Viewport.ScrollTo(0);
     }
 
     private void SelectGallerySources(GalleryEntry selected)
@@ -423,19 +397,19 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
     private void RebuildControlTree()
     {
         if (_closing || Root.IsDisposed) return;
-        string query = _search.Text.Trim();
-        string? previousKey = _navigator.SelectedNode?.Key;
+        string query = _controls.GalleryControlSearch.Text.Trim();
+        string? previousKey = _controls.GalleryControlTree.SelectedNode?.Key;
         var filtered = GalleryEntries.Where(entry =>
             string.IsNullOrEmpty(query) || entry.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             entry.Group.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        _navigator.ClearNodes();
+        _controls.GalleryControlTree.ClearNodes();
         foreach (IGrouping<string, GalleryEntry> group in filtered.GroupBy(entry => entry.Group))
         {
             var groupNode = new TreeNode(group.Key);
             foreach (GalleryEntry entry in group)
                 groupNode.AddNode(new TreeNode(entry.Name, entry.Key));
             groupNode.IsExpanded = true;
-            _navigator.AddNode(groupNode);
+            _controls.GalleryControlTree.AddNode(groupNode);
         }
         GalleryEntry? selected = filtered.FirstOrDefault(entry => entry.Key == previousKey) ?? filtered.FirstOrDefault();
         if (selected is null)
@@ -443,13 +417,13 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
             foreach (UiElement page in _pages.Values) page.AddClass("gallery-page-inactive");
             _selectedGalleryKey = null;
             _controls.GallerySourceViewer.AddClass("gallery-selection-hidden");
-            _previewTitle.Text = "No controls found";
+            _controls.GalleryPreviewTitle.Text = "No controls found";
             SetStatus("No controls match this search.");
         }
-        else _navigator.SelectedNode = _navigator.FindNode(selected.Key);
+        else _controls.GalleryControlTree.SelectedNode = _controls.GalleryControlTree.FindNode(selected.Key);
     }
 
-    private void AttachGallerySamples(UiInstance instance, GalleryControls controls)
+    private void AttachGallerySamples(GalleryControls controls)
     {
         // gallery-source:rating.usage:start
         var rating = controls.GalleryRating;
@@ -471,7 +445,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
                 return;
 
             string exampleKey = key + "." + choiceId[sourceChoicePrefix.Length..];
-            SetGallerySource(_controls.GalleryRatingSetupSource, _controls.GalleryRatingSetupSourceStatus, exampleKey);
+            SetGallerySource(controls.GalleryRatingSetupSource, controls.GalleryRatingSetupSourceStatus, exampleKey);
         };
         _splitButton = controls.GallerySplitSave;
         _splitButtonStatus = controls.GallerySplitStatus;
@@ -585,14 +559,10 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
     private static Exception Combine(Exception? accumulated, Exception next) =>
         accumulated is null ? next : new AggregateException(accumulated, next);
 
-    private (ToolBar Toolbar, Button Counter, Button HelpHeader, Button FileHeader, Button DisableScroll,
-        StatusBarPanel StatusPanel, Label StatusLabel,
-        Label ThemeReadout, Label PreviewTitle, TextBox Search, TreeView Navigator, DropDownList ThemeSelect,
-        ScrollPanel ScrollPanel, ScrollPanel DemoScroll, Expander Expander, Dictionary<string, UiElement> Pages,
+    private (StatusBarPanel StatusPanel, Label StatusLabel, Dictionary<string, UiElement> Pages,
         GalleryControls Controls)
         PrepareAuthoredControls(CompiledUiDescription description)
     {
-        UiInstance? instance = null;
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["gallery-rating-setup-copy"] = (_, _) => CopyGallerySource(
@@ -605,9 +575,8 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         try
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, description, handlers);
-            instance = prepared.Instance;
+            UiInstance instance = prepared.Instance;
             var controls = new GalleryControls(instance);
-            ToolBar toolbar = controls.CombinedToolbar;
             _rangeSliderReadout = controls.GalleryRangeSliderReadout;
             ScrollPanel scrollPanel = controls.CombinedScrollPanel;
             UiElement galleryColumn = controls.CombinedGalleryColumn;
@@ -617,25 +586,13 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
                 galleryColumn.LocalStyle.Set(LayoutProperties.MinHeight,
                     LayoutLength.Pixels(args.Current.ViewportHeight));
             };
-            Expander expander = controls.GalleryExpander;
-            Button openDialog = controls.OpenDialogButton;
-            Button counter = controls.GalleryCounter;
-            Button disableScroll = controls.ScrollbarButton;
-            Button helpHeader = controls.CombinedHelp;
-            Button fileHeader = controls.CombinedFileHeader;
             StatusBar statusBar = controls.CombinedStatusBar;
             StatusBarPanel statusPanel = statusBar.Panels.Single();
             Label status = statusBar.Children.OfType<Label>().Single();
             status.Id = "combined-status";
-            Label themeReadout = controls.CombinedThemeReadout;
-            Label previewTitle = controls.GalleryPreviewTitle;
-            TextBox search = controls.GalleryControlSearch;
-            TreeView navigator = controls.GalleryControlTree;
-            navigator.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            controls.GalleryControlTree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
             TreeView previewTree = controls.GalleryTree;
             previewTree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            DropDownList themeSelect = controls.GalleryThemeSelect;
-            ScrollPanel demoScroll = controls.GalleryScroll;
             controls.GalleryEditorHighlighted.Highlighting =
                 TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp, TextEditorHighlightingPalette.Dark);
             var pages = GalleryEntries.ToDictionary(entry => entry.Key,
@@ -643,11 +600,10 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
             SplitContainer split = controls.GallerySplit;
             split.FirstPane.AddClass("combined-gallery-pane");
             split.SecondPane.AddClass("combined-gallery-pane");
-            AttachGallerySamples(instance, controls);
+            AttachGallerySamples(controls);
             _preparedControlsLifetime = prepared;
             prepared = null;
-            return (toolbar, counter, helpHeader, fileHeader, disableScroll, statusPanel, status, themeReadout, previewTitle,
-                search, navigator, themeSelect, scrollPanel, demoScroll, expander, pages, controls);
+            return (statusPanel, status, pages, controls);
         }
         catch (Exception failure)
         {
