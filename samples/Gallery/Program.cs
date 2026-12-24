@@ -56,8 +56,11 @@ static int RunGallery(CombinedThemesFormSample sample)
         sample.Menu.CloseRequested += closeRequested;
         themeChanged = () =>
         {
+            var frameTheme = sample.FrameThemeStyleSheets;
             if (ownerWindow.State == UiWindowState.Open)
-                ownerWindow.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
+                ownerWindow.SetFrameThemeStyleSheets(frameTheme);
+            if (child is { State: UiWindowState.Open } openChild)
+                openChild.SetFrameThemeStyleSheets(frameTheme);
         };
         sample.ThemeChanged += themeChanged;
 

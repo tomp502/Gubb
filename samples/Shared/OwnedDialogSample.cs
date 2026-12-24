@@ -4,7 +4,7 @@ using Gubb.Playground.Shared;
 
 namespace Gubb.Playground;
 
-internal sealed class OwnedDialogSample
+internal sealed partial class OwnedDialogSample
 {
     private readonly TextBox ownerText = new() { Text = "The owner remains editable while the dialog is open" };
     private readonly Button open = new("Open dialog");
@@ -37,9 +37,6 @@ internal sealed class OwnedDialogSample
         Console.WriteLine($"Dialog completion {++completions}: {text}; owner alive: {ownerAlive}.");
         if (ownerAlive) status.Text = text;
     }
-
-    internal enum OutcomeKind { Accepted, Cancelled, UserClosed, OwnerClosed }
-    internal sealed record Result(OutcomeKind Kind, string? Value);
 
     internal sealed class Dialog
     {

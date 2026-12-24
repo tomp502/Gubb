@@ -29,7 +29,7 @@
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbGalleryPlatform)' == 'Wayland'" />
     <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
     <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
-    <Compile Include="../Shared/OwnedDialogSample.cs" Link="OwnedDialogSample.cs" />
+    <Compile Include="../Shared/OwnedDialogResult.cs" Link="OwnedDialogResult.cs" />
     <Compile Include="../Shared/GalleryExampleSource.cs" Link="GalleryExampleSource.cs" />
     <Compile Include="../Shared/GalleryExamples.cs" Link="GalleryExamples.cs" />
     <GubbForm Include="../Shared/CombinedThemes/CustomCombined.html"
