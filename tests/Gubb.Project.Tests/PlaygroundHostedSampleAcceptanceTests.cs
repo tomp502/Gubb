@@ -1707,6 +1707,12 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     .Single(control => control.Id == "gallery-rating");
                 Label ratingReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
                     .Single(label => label.Id == "gallery-rating-value");
+                UiInstance galleryInstance = root.Children.OfType<UiInstance>().Single();
+                Type galleryControlsType = SampleAssembly(backend)
+                    .GetType("Gubb.Playground.GalleryControls", throwOnError: true)!;
+                object galleryControls = Activator.CreateInstance(galleryControlsType, galleryInstance)!;
+                Assert.That(galleryControlsType.GetProperty("GalleryRating")?.GetValue(galleryControls), Is.SameAs(rating));
+                Assert.That(galleryControlsType.GetProperty("GalleryRatingValue")?.GetValue(galleryControls), Is.SameAs(ratingReadout));
                 UiElement ratingPage = UiNode.EnumerateAllElements(root)
                     .Single(element => element.Id == "gallery-page-rating");
                 UiElement sourceViewer = UiNode.EnumerateAllElements(root)
@@ -1743,6 +1749,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     .Single(button => button.Id == "gallery-rating-source-qt");
                 RadioButton csharpSource = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
                     .Single(button => button.Id == "gallery-rating-source-cs");
+                RadioButton cssSource = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(button => button.Id == "gallery-rating-source-css");
                 Label htmlSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
                     .Single(label => label.Id == "gallery-rating-source-html-label");
                 Label xamlSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
@@ -1751,6 +1759,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     .Single(label => label.Id == "gallery-rating-source-qt-label");
                 Label csharpSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
                     .Single(label => label.Id == "gallery-rating-source-cs-label");
+                Assert.That(cssSource.Classes.Contains("gallery-selection-hidden"), Is.True,
+                    $"{backend} Rating keeps its original four setup tabs.");
 
                 RgbaColor? RatingStripBackground()
                 {
@@ -1987,12 +1997,28 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} the Button usage shows the generated controls helper.");
                 Assert.That(csharpSource.Classes.Contains("gallery-selection-hidden"), Is.False,
                     $"{backend} Button's C# setup is available in the shared source tabs.");
+                Label cssSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-source-css-label");
                 ClickAt(csharpSourceLabel, Bounds(csharpSourceLabel).X + 8, Bounds(csharpSourceLabel).Y + 8);
                 Assert.That(setupEditor.Text, Is.Not.EqualTo(buttonHtml));
                 Assert.That(setupStatus.Text, Does.Contain("GalleryExamples.cs"));
                 SelectPage("rating");
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")),
                     $"{backend} switching previews and source files does not reset the live Rating.");
+
+                SelectPage("segmented-choice");
+                Assert.That(cssSource.Classes.Contains("gallery-selection-hidden"), Is.False,
+                    $"{backend} the segmented choice exposes its authored CSS.");
+                ClickAt(cssSourceLabel, Bounds(cssSourceLabel).X + 8, Bounds(cssSourceLabel).Y + 8);
+                Assert.That(setupEditor.Text, Does.Contain(".gallery-segmented-choice"));
+                Assert.That(setupEditor.TestingHighlightingProfile, Is.EqualTo("built-in"));
+                Assert.That(setupEditor.TryGetTestingHighlightingForeground(
+                    setupEditor.Text.IndexOf("display", StringComparison.Ordinal), out _), Is.True,
+                    $"{backend} the authored CSS uses CSS syntax highlighting.");
+                Assert.That(setupStatus.Text, Does.Contain("CustomCombined.html"));
+                SelectPage("rating");
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")),
+                    $"{backend} viewing another control's CSS does not reset the live Rating.");
 
                 rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
                 rating.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));

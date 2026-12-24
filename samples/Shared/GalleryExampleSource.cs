@@ -26,10 +26,11 @@ public static class GalleryExampleSource
         return NonEmpty(key, content);
     }
 
-    internal static bool HasExample(string key, string source)
+    internal static bool HasMarkedExample(string key, string source)
     {
         Example example = Describe(key);
-        if (example.WholeFile) return !string.IsNullOrWhiteSpace(source);
+        if (example.WholeFile)
+            throw new ArgumentException($"Gallery example '{key}' is a whole-file source, not a marked example.", nameof(key));
 
         string startMarker = $"gallery-source:{key}:start";
         string endMarker = $"gallery-source:{key}:end";
@@ -64,6 +65,8 @@ public static class GalleryExampleSource
         string controlKey = key[..separator];
         string suffix = key[(controlKey.Length + 1)..];
         if (suffix == "html")
+            return new(HtmlSourcePath, GalleryResourcePrefix + "CustomCombined.html");
+        if (suffix == "css")
             return new(HtmlSourcePath, GalleryResourcePrefix + "CustomCombined.html");
         if (suffix is "cs" or "usage")
             return new(GalleryExamplesPath, GalleryExamplesResource);

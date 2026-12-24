@@ -26,9 +26,12 @@
 .combined-gallery-field { display:flex; flex-direction:column; flex-grow:1; flex-basis:0px; min-width:0px; min-height:0px; gap:6px; }
 .combined-gallery-block { display:block; box-sizing:border-box; width:100%; min-width:0px; }
 .combined-gallery-caption { display:block; height:22px; flex-shrink:0; font-size:13px; }
+/* gallery-source:label.css:start */
 .gallery-label-wrap { display:block; max-width:480px; height:auto; flex-basis:auto; }
 .gallery-label-plain { display:block; }
 .gallery-label-aligned { display:block; text-align:right; }
+/* gallery-source:label.css:end */
+/* gallery-source:progress-bar.css:start */
 .gallery-progress-samples { display:block; width:100%; }
 .gallery-progress-sample { display:block; width:100%; margin-bottom:12px; }
 .gallery-progress-caption { display:block; height:22px; margin-bottom:5px; font-size:13px; }
@@ -38,6 +41,7 @@
 .gallery-progress-slim { height:12px; border-radius:6px; }
 .gallery-progress-segments { display:flex; flex-direction:row; width:100%; gap:4px; }
 .gallery-progress-segments progress { flex-grow:1; flex-basis:0px; min-width:0px; height:18px; }
+/* gallery-source:progress-bar.css:end */
 .combined-gallery-text { display:block; box-sizing:border-box; width:100%; min-width:0px; }
 .combined-editor-slot { display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:190px; min-width:0px; min-height:0px; }
 .combined-editor-slot-small { height:110px; }
@@ -57,7 +61,7 @@
 .gallery-control-page#gallery-page-rating:not(.gallery-page-inactive) + #combined-scroll-panel { display:none; }
 .gallery-control-page.gallery-compact-page { display:flex; flex-direction:column; align-items:flex-start; }
 .gallery-control-page.gallery-compact-page.gallery-page-inactive { display:none; }
-.gallery-source-viewer.gallery-selection-hidden, .gallery-source-usage.gallery-selection-hidden { display:none; }
+.gallery-source-viewer.gallery-selection-hidden { display:none; }
 .gallery-source-tabs > .gallery-selection-hidden { display:none; }
 .gallery-control-page.gallery-compact-page > .combined-page-intro { width:100%; }
 .gallery-live:not(.gallery-live-row) > * + * { margin-top:10px; }
@@ -78,6 +82,7 @@
 .combined-choice-row { display:flex; flex-direction:row; align-items:center; box-sizing:border-box; width:100%; height:30px; min-width:0px; gap:10px; }
 .combined-choice-caption { display:block; flex-grow:1; flex-basis:0px; }
 .combined-radio-label { display:block; }
+/* gallery-source:segmented-choice.css:start */
 .gallery-segmented-choice { display:flex; flex-direction:row; align-items:stretch; box-sizing:border-box; width:100%; max-width:560px; min-width:0px; height:48px; border:1px solid currentColor; }
 .gallery-segmented-choice > input { display:block; box-sizing:border-box; width:0px; height:0px; min-width:0px; min-height:0px; flex:0 0 0px; padding:0px; border:0px solid currentColor; -gubb-choice-marker-size:0px; }
 .gallery-segmented-choice > label { display:block; box-sizing:border-box; flex:1 1 0px; min-width:0px; height:46px; padding:10px 14px; text-align:center; border-top:2px solid #808080; border-right:1px solid currentColor; border-bottom:2px solid #808080; }
@@ -88,6 +93,7 @@
 .gallery-segmented-choice > input:disabled + label { color:#777777; background-color:rgba(128,128,128,0.18); }
 .gallery-segmented-disabled { width:180px; height:42px; margin-top:14px; }
 .gallery-segmented-disabled > label { height:40px; }
+/* gallery-source:segmented-choice.css:end */
 .combined-gallery-list, .combined-gallery-tree, .combined-gallery-grid, .combined-gallery-property-grid { display:block; box-sizing:border-box; width:100%; min-width:0px; min-height:0px; }
 .combined-gallery-list { height:260px; }
 .combined-gallery-tree { height:250px; }
@@ -460,6 +466,7 @@ var button = new Button("Save");</textarea></div></div><div class="combined-gall
               <label id="gallery-rating-setup-caption" class="combined-gallery-caption">Setup</label>
               <div class="gallery-source-tabs">
                 <input id="gallery-rating-source-html" type="radio" data-gubb-group="gallery-source" checked><label id="gallery-rating-source-html-label" for="gallery-rating-source-html">HTML</label>
+                <input id="gallery-rating-source-css" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-css-label" for="gallery-rating-source-css">CSS</label>
                 <input id="gallery-rating-source-xaml" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-xaml-label" for="gallery-rating-source-xaml">XAML</label>
                 <input id="gallery-rating-source-qt" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-qt-label" for="gallery-rating-source-qt">Qt</label>
                 <input id="gallery-rating-source-cs" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-cs-label" for="gallery-rating-source-cs">C#</label>
@@ -469,7 +476,7 @@ var button = new Button("Save");</textarea></div></div><div class="combined-gall
             <div class="combined-editor-slot"><textarea id="gallery-rating-setup-source" readonly></textarea></div>
             <label id="gallery-rating-setup-source-status" class="combined-gallery-caption gallery-source-status"></label>
           </div>
-          <div id="gallery-source-usage" class="gallery-source-usage gallery-selection-hidden">
+          <div id="gallery-source-usage" class="gallery-source-usage">
             <div class="gallery-source-bar">
               <label id="gallery-rating-usage-caption" class="combined-gallery-caption">Using in C#</label>
               <button id="gallery-rating-usage-copy" class="gallery-source-copy" onclick="gallery-rating-usage-copy">Copy</button>
