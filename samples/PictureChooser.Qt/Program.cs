@@ -20,11 +20,12 @@ internal sealed class PictureChooserForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        _pictures = GetControl<ListBox>("pictures");
-        _preview = GetControl<Image>("preview");
-        _status = GetControl<Label>("status");
-        _landscapeThumbnail = GetControl<Image>("landscapeThumbnail");
-        _portraitThumbnail = GetControl<Image>("portraitThumbnail");
+        var controls = new PictureChooserControls(Instance);
+        _pictures = controls.Pictures;
+        _preview = controls.Preview;
+        _status = controls.Status;
+        _landscapeThumbnail = controls.LandscapeThumbnail;
+        _portraitThumbnail = controls.PortraitThumbnail;
 
         _landscape = _pictures.Items[0];
         _portrait = _pictures.Items[1];

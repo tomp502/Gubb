@@ -17,20 +17,21 @@ internal sealed class ShippingBillingForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
+        var controls = new ShippingBillingControls(Instance);
         var order = new OrderModel(new AddressModel("SW1A 2AA"), new AddressModel("EH1 1YZ"));
         _order = order;
         Own(() => _order?.Dispose());
         _replacementBindings = Own(FormBindings.AttachReplaceable(Instance, order));
 
         var manualAddress = new AddressModel("AB1 2CD");
-        Own(UiBinding.BindText(GetControl<TextBox>("manualPostcode"), manualAddress,
+        Own(UiBinding.BindText(controls.ManualPostcode, manualAddress,
             nameof(AddressModel.Postcode), model => model.Postcode, (model, value) => model.Postcode = value));
 
-        AttachAddressReplacement("updateShipping", shipping: true);
-        AttachAddressReplacement("updateBilling", shipping: false);
-        AttachOrderReplacement();
+        AttachAddressReplacement(controls.UpdateShipping, shipping: true);
+        AttachAddressReplacement(controls.UpdateBilling, shipping: false);
+        AttachOrderReplacement(controls.ReplaceOrder);
 
-        Button close = GetControl<Button>("close");
+        Button close = controls.Close;
         EventHandler closeHandler = (_, _) => window.RequestClose();
         Own(() => close.Click -= closeHandler);
         close.Click += closeHandler;
@@ -40,9 +41,8 @@ internal sealed class ShippingBillingForm : UiForm
         if (testing is not null) Own(testing);
     }
 
-    private void AttachAddressReplacement(string controlName, bool shipping)
+    private void AttachAddressReplacement(Button button, bool shipping)
     {
-        Button button = GetControl<Button>(controlName);
         EventHandler handler = (_, _) =>
         {
             var replacement = new AddressModel(shipping ? "BN1 1AA" : "EH2 2YZ");
@@ -58,9 +58,8 @@ internal sealed class ShippingBillingForm : UiForm
         button.Click += handler;
     }
 
-    private void AttachOrderReplacement()
+    private void AttachOrderReplacement(Button button)
     {
-        Button button = GetControl<Button>("replaceOrder");
         EventHandler handler = (_, _) =>
         {
             var replacement = new OrderModel(new AddressModel("BN1 1AA"), new AddressModel("EH3 3YZ"));

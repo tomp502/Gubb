@@ -21,9 +21,9 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="calculator-icon.png" />
-    <GubbStarterForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" ControlsClass="Gubb.Calculator.CalculatorControls" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbStarterForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" ControlsClass="Gubb.Calculator.CalculatorControls" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbPackageVersion)' != ''" />
     <ProjectReference Include="../../src/Gubb/Gubb.csproj" Condition="'$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" Condition="'$(GubbPackageVersion)' == ''" />

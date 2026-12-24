@@ -36,7 +36,9 @@
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Wayland'" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
-    <GubbForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
+    <GubbForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb"
+              ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings"
+              ControlsClass="ShippingBilling.Binding.ShippingBillingControls" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Win32'">
@@ -49,7 +51,9 @@
     <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbGenerateBindings)' == 'true'" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
-    <GubbStarterForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
+    <GubbStarterForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb"
+                     ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings"
+                     ControlsClass="ShippingBilling.Binding.ShippingBillingControls" />
   </ItemGroup>
 
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />

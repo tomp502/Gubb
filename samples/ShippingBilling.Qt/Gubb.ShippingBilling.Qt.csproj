@@ -22,8 +22,12 @@
   </PropertyGroup>
   <ItemGroup>
     <GubbFormCompiler Include=".ui" ToolPath="$(GubbQtCompilerPath)" ReportsBuildResult="true" />
-    <GubbForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb" BindingClass="ShippingBilling.Qt.FormBindings" StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' != ''" />
-    <GubbStarterForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb" BindingClass="ShippingBilling.Qt.FormBindings" StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb"
+              BindingClass="ShippingBilling.Qt.FormBindings" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
+              StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbStarterForm Include="Form.ui" OutputFile="Form.gubb" ResourceName="ShippingBilling.Qt.Form.gubb"
+                     BindingClass="ShippingBilling.Qt.FormBindings" ControlsClass="ShippingBilling.Binding.ShippingBillingControls"
+                     StyleSheet="Form.css" Condition="'$(GubbPackageVersion)' == ''" />
     <Compile Include="../ShippingBilling.Binding/ShippingBillingModels.cs" Link="ShippingBillingModels.cs" Condition="'$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbShippingPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbShippingPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />

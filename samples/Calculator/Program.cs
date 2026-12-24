@@ -88,8 +88,8 @@ internal static class Program
                 calculatorInstance = prepared.Instance;
                 calculatorStyleSheet = prepared.StyleSheet;
             }
-            display = calculatorInstance.Find<Label>("display")
-                ?? throw new InvalidOperationException("The calculator UI is missing label 'display'.");
+            var calculatorControls = new CalculatorControls(calculatorInstance);
+            display = calculatorControls.Display;
             Refresh();
             root.AddChild(calculatorInstance);
             unattachedCSharpInstance = null;

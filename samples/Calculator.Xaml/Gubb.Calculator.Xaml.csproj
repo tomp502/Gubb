@@ -34,8 +34,8 @@
     <None Include="../Calculator/calculator-appearance.css" Link="calculator-appearance.css" Condition="Exists('../Calculator/calculator-appearance.css')" />
     <None Include="../Calculator/calculator-instrument.xaml" Link="calculator-instrument.xaml" Condition="Exists('../Calculator/calculator-instrument.xaml')" />
     <None Include="../Calculator/calculator-instrument.css" Link="calculator-instrument.css" Condition="Exists('../Calculator/calculator-instrument.css')" />
-    <GubbStarterForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" Condition="'$(GubbUsePackages)' != 'true'" />
-    <GubbForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" Condition="'$(GubbUsePackages)' == 'true'" />
+    <GubbStarterForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" ControlsClass="Gubb.Calculator.CalculatorControls" Condition="'$(GubbUsePackages)' != 'true'" />
+    <GubbForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" ControlsClass="Gubb.Calculator.CalculatorControls" Condition="'$(GubbUsePackages)' == 'true'" />
     <GubbStarterForm Include="calculator-instrument.xaml" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbUsePackages)' != 'true'" />
     <GubbForm Include="calculator-instrument.xaml" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbUsePackages)' == 'true'" />
   </ItemGroup>

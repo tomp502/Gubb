@@ -17,6 +17,7 @@ internal sealed class ShippingBillingForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
+        var controls = new ShippingBillingControls(Instance);
         var shipping = new AddressModel("SW1A 2AA");
         var billing = new AddressModel("EH1 1YZ");
         var manualAddress = new AddressModel("AB1 2CD");
@@ -26,12 +27,12 @@ internal sealed class ShippingBillingForm : UiForm
         Own(() => _order?.Dispose());
 
         _replacementBindings = Own(FormBindings.AttachReplaceable(Instance, order));
-        Own(UiBinding.BindText(GetControl<TextBox>("manual-postcode"), manualAddress,
+        Own(UiBinding.BindText(controls.ManualPostcode, manualAddress,
             AddressModelBindings.Postcode));
-        Own(UiBinding.BindOneWay(GetControl<Label>("manual-value"), manualAddress,
+        Own(UiBinding.BindOneWay(controls.ManualValue, manualAddress,
             AddressModelBindings.Postcode, (label, value) => label.Text = value));
 
-        Button updateBilling = GetControl<Button>("update-billing");
+        Button updateBilling = controls.UpdateBilling;
         EventHandler updateBillingHandler = (_, _) =>
         {
             var replacement = new AddressModel("EH2 2YZ");
@@ -40,12 +41,12 @@ internal sealed class ShippingBillingForm : UiForm
         };
         updateBilling.Click += updateBillingHandler;
 
-        Button close = GetControl<Button>("close");
+        Button close = controls.Close;
         EventHandler closeHandler = (_, _) => window.RequestClose();
         close.Click += closeHandler;
         Own(window.RegisterDefaultButton(updateBilling));
         Own(window.RegisterCancelButton(close));
-        Button replaceOrder = GetControl<Button>("replace-order");
+        Button replaceOrder = controls.ReplaceOrder;
         EventHandler replaceOrderHandler = (_, _) =>
         {
             var replacement = new OrderModel(new AddressModel("BN1 1AA"), new AddressModel("EH3 3YZ"));
