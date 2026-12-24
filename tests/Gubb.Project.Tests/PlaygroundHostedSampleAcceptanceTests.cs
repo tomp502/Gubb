@@ -1614,8 +1614,16 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         TreeView navigator = UiNode.EnumerateAllElements(root).OfType<TreeView>()
             .Single(element => element.Id == "gallery-control-tree");
         var capture = new CapturedFrameReceipt();
+        var copiedSources = new List<string>();
+        bool clipboardAvailable = false;
+        ClipboardWriteResult WriteClipboard(string text)
+        {
+            if (!clipboardAvailable) return new(ClipboardStatus.Unavailable);
+            copiedSources.Add(text);
+            return new(ClipboardStatus.Success);
+        }
         var context = new UiContext(new HostedTestNativeContext(1200, 800,
-                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland, WriteClipboard),
             new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
         UiWindow? window = null;
         IDisposable? splitMenu = null;
@@ -1787,6 +1795,12 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 window.Paint();
                 Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(46, 48, 52, 255)),
                     $"{backend} the Rating strip returns to its solid Dark colour.");
+                TextEditorDrawing restingRatingSourceDrawing = (TextEditorDrawing)(capture.ControlFor(setupEditor).Drawing
+                    ?? throw new AssertionException($"{backend} the Rating source editor has no captured drawing."));
+                Assert.That(restingRatingSourceDrawing.FrameColor, Is.EqualTo(new RgbColor(105, 116, 134)));
+                Assert.That(restingRatingSourceDrawing.RoundedFrameContour?.TopLeft, Is.EqualTo(new RoundedCornerRadii(4, 4)));
+                Assert.That(restingRatingSourceDrawing.RoundedContentClip.HasValue, Is.True);
+                Assert.That(restingRatingSourceDrawing.RoundedContentClip!.Value.IsRounded, Is.True);
 
                 LogicalBounds stripBounds = Bounds(ratingStrip);
                 LogicalBounds ratingBounds = Bounds(rating);
@@ -1961,6 +1975,26 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} switching Setup leaves the independent usage example in place.");
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")),
                     $"{backend} source changes do not replace or reset the live Rating.");
+
+                clipboardAvailable = true;
+                string expectedCsharpSource = setupEditor.Text;
+                string expectedUsageSource = usageEditor.Text;
+                ClickAt(setupCopy, Bounds(setupCopy).X + 8, Bounds(setupCopy).Y + 8);
+                Assert.That(copiedSources, Is.EqualTo(new[] { expectedCsharpSource }));
+                Assert.That(setupStatus.Text, Is.EqualTo("Source copied. The live controls and values are unchanged."));
+                ClickAt(usageCopy, Bounds(usageCopy).X + 8, Bounds(usageCopy).Y + 8);
+                Assert.That(copiedSources, Is.EqualTo(new[] { expectedCsharpSource, expectedUsageSource }));
+                Assert.That(usageStatus.Text, Is.EqualTo("Source copied. The live controls and values are unchanged."));
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
+
+                ClickAt(setupEditor, Bounds(setupEditor).X + 8, Bounds(setupEditor).Y + 8);
+                TextEditorDrawing focusedRatingSourceDrawing = (TextEditorDrawing)(capture.ControlFor(setupEditor).Drawing
+                    ?? throw new AssertionException($"{backend} the focused Rating source editor has no captured drawing."));
+                Assert.That(focusedRatingSourceDrawing.HasFocus, Is.True);
+                Assert.That(focusedRatingSourceDrawing.FrameColor, Is.EqualTo(new RgbColor(130, 179, 255)));
+                Assert.That(focusedRatingSourceDrawing.RoundedFrameContour?.TopLeft, Is.EqualTo(new RoundedCornerRadii(4, 4)));
+                clipboardAvailable = false;
+
                 ClickAt(htmlSourceLabel, Bounds(htmlSourceLabel).X + 8, Bounds(htmlSourceLabel).Y + 8);
                 Assert.That(htmlSource.Group.SelectedButton, Is.SameAs(htmlSource));
                 Assert.That(setupEditor.Text, Does.Contain("data-gubb-rating=\"true\""));
@@ -3195,15 +3229,18 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 .Select(glyph => new Rune(checked((int)glyph.Index)).ToString()))));
     }
 
-    private sealed class HostedTestNativeContext(double width, double height, UiNativeTargetKind targetKind) : IUiNativeContext
+    private sealed class HostedTestNativeContext(double width, double height, UiNativeTargetKind targetKind,
+        Func<string, ClipboardWriteResult>? writeClipboardText = null) : IUiNativeContext
     {
         private long _nextWindow;
         private HostedTestNativeWindow? OpenedWindow { get; set; }
         internal void DrainPostedCallbacks() => OpenedWindow?.DrainPostedCallbacks();
         public void Open(IUiNativeWindowClient client)
         {
-            var window = new HostedTestNativeWindow(width, height, targetKind,
-                checked((nint)Interlocked.Increment(ref _nextWindow)));
+            nint windowId = checked((nint)Interlocked.Increment(ref _nextWindow));
+            HostedTestNativeWindow window = writeClipboardText is null
+                ? new HostedTestNativeWindow(width, height, targetKind, windowId)
+                : new HostedClipboardTestNativeWindow(width, height, targetKind, windowId, writeClipboardText);
             OpenedWindow = window;
             client.Initialise(window);
             client.Show();
@@ -3214,7 +3251,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         public void Dispose() { }
     }
 
-    private sealed class HostedTestNativeWindow(double width, double height, UiNativeTargetKind targetKind, nint windowId) : IUiNativeWindow
+    private class HostedTestNativeWindow(double width, double height, UiNativeTargetKind targetKind,
+        nint windowId) : IUiNativeWindow
     {
         private double _height = height;
 
@@ -3232,6 +3270,16 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         public void Destroy() { }
         public void CaptureCallbackError(Exception error) =>
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
+
+    private sealed class HostedClipboardTestNativeWindow(double width, double height, UiNativeTargetKind targetKind,
+        nint windowId, Func<string, ClipboardWriteResult> writeClipboardText)
+        : HostedTestNativeWindow(width, height, targetKind, windowId), IUiNativeClipboard
+    {
+        ClipboardWriteResult IUiNativeClipboard.WriteClipboardText(string text) =>
+            writeClipboardText(text);
+        void IUiNativeClipboard.ReadClipboardText(Action<ClipboardReadResult> completed) =>
+            completed(new(ClipboardStatus.Unavailable));
     }
 
     private sealed class HostedTestRenderFactory(CapturedFrameReceipt capture) : IUiRenderFactory
