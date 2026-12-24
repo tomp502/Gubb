@@ -306,7 +306,7 @@ public sealed class HeadlessToolCliTests
             "\"inputs\":[\"../outside.txt\"]", StringComparison.Ordinal));
         CliResult invalid = await InvokeEntryPointAsync("Gubb.Build", command);
         Assert.That(invalid.ExitCode, Is.Not.Zero);
-        Assert.That(invalid.StandardError, Does.Contain("relative paths"));
+        Assert.That(invalid.StandardError, Does.Contain("HTML input escapes the project root"));
         Assert.That(File.ReadAllBytes(output), Is.EqualTo(previousForm));
         Assert.That(File.ReadAllBytes(helper), Is.EqualTo(previousHelper));
 
