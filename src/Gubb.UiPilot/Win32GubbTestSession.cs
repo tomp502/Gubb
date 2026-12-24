@@ -3344,23 +3344,29 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 }
                 if (ordinaryTextBoxContinuation)
                     throw new InvalidOperationException($"The ordinary TextBox continuation was refused by the host (status={observation.Status}, detail={observation.Detail ?? "none"}); remaining text was not sent.");
-                bool scopedFileNameRetry = offset > 0 && id == TestingProtocol.GeneratedDialogPartId("FileName") &&
-                    dialogPart == "FileName" && dialogLabel is null && dialogToken is not null &&
+                string? generatedFilePickerTextId = dialogPart switch
+                {
+                    "FileName" => TestingProtocol.GeneratedDialogPartId("FileName"),
+                    "FilePickerLocation" => TestingProtocol.GeneratedDialogPartId("FilePickerLocation"),
+                    _ => null
+                };
+                bool scopedFilePickerTextRetry = offset > 0 && generatedFilePickerTextId is not null &&
+                    id == generatedFilePickerTextId && dialogLabel is null && dialogToken is not null &&
                     observation.DialogProtocol == "gubb-dialog-v1" && observation.DialogToken == dialogToken &&
                     observation.DialogRole == GubbTestDialogRole.FilePicker.ToString();
-                if (!scopedFileNameRetry)
+                if (!scopedFilePickerTextRetry)
                     throw new InvalidOperationException("The requested text target was not ready for the next input batch.");
                 if (observation.Window is { } transientWindow &&
                     (initialWindow is not { } priorWindow || !MatchesDialogWindow(dialogToken!, transientWindow) ||
                      transientWindow.InputBlocked || !transientWindow.KeyboardFocused ||
                      !SameGeometry(priorWindow, transientWindow)))
-                    throw new InvalidOperationException("The scoped file-name window changed while waiting to continue typing.");
+                    throw new InvalidOperationException("The scoped file-picker text field window changed while waiting to continue typing.");
                 if (observation.Element is { } transientTarget &&
                     (initialTarget is not { } priorTarget || transientTarget.Id != id ||
                      transientTarget.Kind != "TextBox" || !transientTarget.Enabled || !transientTarget.Visible ||
                      !transientTarget.Focused || !SameTextTarget(priorTarget, transientTarget) ||
                      !SameTargetBounds(priorTarget, transientTarget)))
-                    throw new InvalidOperationException("The scoped file-name target changed while waiting to continue typing.");
+                    throw new InvalidOperationException("The scoped file-picker text field target changed while waiting to continue typing.");
                 if (observation.Element is { } observedTarget)
                     partIdentity = CheckPartIdentity(dialogPart, partIdentity, observedTarget);
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
@@ -3384,7 +3390,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 initialWindow = observation.Window;
             }
             else if (!SameTextTarget(initialTarget, target) ||
-                dialogPart == "FileName" &&
+                (dialogPart is "FileName" or "FilePickerLocation") &&
                 (initialWindow is null || !SameGeometry(initialWindow, observation.Window!) ||
                  !SameTargetBounds(initialTarget, target)))
                 throw new InvalidOperationException("The requested text control changed while typing; remaining text was not sent.");

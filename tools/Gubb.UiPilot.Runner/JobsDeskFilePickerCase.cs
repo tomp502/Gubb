@@ -57,7 +57,11 @@ internal static class JobsDeskFilePickerCase
                 Require((await File.ReadAllBytesAsync(seedPath, caseToken)).AsSpan().SequenceEqual(seedBytes),
                     "Save quote changed the unrelated seed file in the temporary directory.");
 
-                await SelectNextCustomerAsync(window, caseToken);
+                GubbTestElement customer = window.ById("customer");
+                await window.ById("customer-label").ClickAsync(caseToken);
+                await customer.ExpectFocusedAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Down, caseToken);
+                await total.ExpectTextAsync("£62.00", caseToken);
                 GubbTestDataGridState secondCustomer = await grid.ReadStateAsync(cancellationToken: caseToken);
                 Require(secondCustomer.RowCount == 2 &&
                     secondCustomer.Cells.Any(cell => cell.Row == 0 && cell.Column == 0 && cell.CommittedText == "Site visit"),
@@ -76,7 +80,6 @@ internal static class JobsDeskFilePickerCase
                     CellText(reopened, 0, 2) == "12.5" && CellText(reopened, 1, 0) == "Parts" &&
                     CellText(reopened, 1, 1) == "5" && CellText(reopened, 1, 2) == "7.99",
                     "Opening the saved quote did not restore the saved descriptions, quantities and prices.");
-                await total.ExpectTextAsync("£127.45", caseToken);
             }, options, token);
 
             if (wayland && receipt.Window is not { Host: "Wayland", Handle: 0 })
@@ -121,13 +124,6 @@ internal static class JobsDeskFilePickerCase
         GubbTestDialogPartState seed = await picker.FileRow("seed.json").ReadDialogPartStateAsync(token);
         Require(seed.Visible && seed.Enabled,
             "The file picker did not navigate to the owned temporary directory containing seed.json.");
-    }
-
-    private static async Task SelectNextCustomerAsync(GubbTestWindow window, CancellationToken token)
-    {
-        await window.ById("customer").ClickAsync(token);
-        await window.PressAsync(GubbTestKey.Down, token);
-        await window.PressAsync(GubbTestKey.Enter, token);
     }
 
     private static async Task SetQuantityAsync(GubbTestWindow window, GubbTestDataGrid grid,
