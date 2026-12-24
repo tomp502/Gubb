@@ -9,6 +9,7 @@
     <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Wayland'">net10.0</TargetFramework>
     <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
+    <GubbGenerateBindings>true</GubbGenerateBindings>
     <GubbAddressFormEntry>Form.html</GubbAddressFormEntry>
     <GubbAddressFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">Form.xaml</GubbAddressFormEntry>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -43,6 +44,9 @@
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Wayland'">
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbGenerateBindings)' == 'true'" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
     <GubbStarterForm Include="$(GubbAddressFormEntry)" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />

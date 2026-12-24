@@ -1,28 +1,55 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
-    <TargetFramework></TargetFramework>
-    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'linux-x64'">net10.0</TargetFramework>
-    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(OS)' == 'Windows_NT'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">Win32</GubbCalculatorPlatform>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Wayland</GubbCalculatorPlatform>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbCalculatorPlatform>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbCalculatorPlatform>
+    <GubbCalculatorPlatform Condition="'$(GubbCalculatorPlatform)' == ''">Wayland</GubbCalculatorPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(GubbCalculatorPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework Condition="'$(GubbCalculatorPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbCalculatorPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <OutputType Condition="'$(GubbCalculatorPlatform)' == 'Win32'">WinExe</OutputType>
+    <OutputType Condition="'$(GubbCalculatorPlatform)' == 'Wayland'">Exe</OutputType>
+    <ApplicationManifest Condition="'$(GubbCalculatorPlatform)' == 'Win32' and Exists('../Calculator/app.manifest')">../Calculator/app.manifest</ApplicationManifest>
+    <ApplicationManifest Condition="'$(GubbCalculatorPlatform)' == 'Win32' and !Exists('../Calculator/app.manifest') and Exists('app.manifest')">app.manifest</ApplicationManifest>
     <RootNamespace>Gubb.Calculator.Xaml</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <StartupObject>Gubb.Calculator.Xaml.Program</StartupObject>
     <_GubbStarterFormAuthoringRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../Calculator'))</_GubbStarterFormAuthoringRoot>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
-    <OutputType>WinExe</OutputType>
-    <ApplicationManifest>../Calculator/app.manifest</ApplicationManifest>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <OutputType>Exe</OutputType>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <ItemGroup>
-    <GubbStarterForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" />
-    <None Include="../Calculator/calculator.xaml" Link="calculator.xaml" />
-    <None Include="../Calculator/calculator-appearance.css" Link="calculator-appearance.css" />
-    <None Include="../Calculator/calculator.css" Link="calculator.css" />
-    <ProjectReference Include="../Calculator/Gubb.Calculator.csproj" SetTargetFramework="TargetFramework=$(TargetFramework)" />
+    <Compile Include="../Calculator/Program.cs" Link="CalculatorProgram.cs" Condition="Exists('../Calculator/Program.cs')" />
+    <Compile Include="../Calculator/CalculatorState.cs" Link="CalculatorState.cs" Condition="Exists('../Calculator/CalculatorState.cs')" />
+    <EmbeddedResource Include="../Calculator/calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" Condition="Exists('../Calculator/calculator-icon.png')" />
+    <EmbeddedResource Include="calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" Condition="!Exists('../Calculator/calculator-icon.png') and Exists('calculator-icon.png')" />
+    <None Include="../Calculator/calculator.xaml" Link="calculator.xaml" Condition="Exists('../Calculator/calculator.xaml')" />
+    <None Include="../Calculator/calculator.css" Link="calculator.css" Condition="Exists('../Calculator/calculator.css')" />
+    <None Include="../Calculator/calculator-appearance.css" Link="calculator-appearance.css" Condition="Exists('../Calculator/calculator-appearance.css')" />
+    <None Include="../Calculator/calculator-instrument.xaml" Link="calculator-instrument.xaml" Condition="Exists('../Calculator/calculator-instrument.xaml')" />
+    <None Include="../Calculator/calculator-instrument.css" Link="calculator-instrument.css" Condition="Exists('../Calculator/calculator-instrument.css')" />
+    <GubbStarterForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" Condition="'$(GubbUsePackages)' != 'true'" />
+    <GubbForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" Condition="'$(GubbUsePackages)' == 'true'" />
+    <GubbStarterForm Include="calculator-instrument.xaml" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbUsePackages)' != 'true'" />
+    <GubbForm Include="calculator-instrument.xaml" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" Condition="'$(GubbUsePackages)' == 'true'" />
   </ItemGroup>
-  <Import Project="../Shared/Gubb.SourceForms.targets" />
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbCalculatorPlatform)' == 'Win32'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbCalculatorPlatform)' == 'Wayland'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbCalculatorPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbCalculatorPlatform)' == 'Wayland'" />
+  </ItemGroup>
+  <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore;PrepareForBuild"
+          Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion explicitly to the matched Gubb.Windows or Gubb.Wayland package version." />
+  </Target>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

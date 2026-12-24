@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">Win32</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Wayland</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == ''">Wayland</GubbJobsDeskPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(GubbJobsDeskPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework Condition="'$(GubbJobsDeskPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbJobsDeskPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <RootNamespace>Gubb.JobsDesk</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <_GubbStarterFormAuthoringRoot Condition="'$(GubbUsePackages)' != 'true'">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../JobsDesk'))</_GubbStarterFormAuthoringRoot>
+    <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
+    <GubbGenerateBindings Condition="'$(GubbUsePackages)' == 'true'">true</GubbGenerateBindings>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore"
+          Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion explicitly to a matched package containing the compiled template APIs." />
+  </Target>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest Condition="'$(GubbUsePackages)' != 'true'">../../JobsDesk/app.manifest</ApplicationManifest>
+    <ApplicationManifest Condition="'$(GubbUsePackages)' == 'true'">app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbJobsDeskPlatform)' == 'Win32'">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbJobsDeskPlatform)' == 'Wayland'">
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
+    <ProjectReference Include="../../../src/Gubb/Gubb.csproj" />
+    <ProjectReference Include="../../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
+    <ProjectReference Include="../../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Win32'" />
+    <ProjectReference Include="../../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Wayland'" />
+    <ProjectReference Include="../../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <GubbStarterForm Include="jobs-desk.xaml" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb" BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
+    <GubbForm Include="jobs-desk.xaml" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb" BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../JobsDesk/Program.cs" Link="Program.cs" Condition="'$(GubbUsePackages)' != 'true'" />
+    <Compile Include="../../JobsDesk/JobsDeskView.cs" Link="JobsDeskView.cs" Condition="'$(GubbUsePackages)' != 'true'" />
+    <Compile Include="../../JobsDesk/QuoteDraft.cs" Link="QuoteDraft.cs" Condition="'$(GubbUsePackages)' != 'true'" />
+  </ItemGroup>
+  <Import Project="../../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
+</Project>

@@ -19,13 +19,17 @@ internal sealed class ShippingBillingForm : UiForm
     {
         var shipping = new AddressModel("SW1A 2AA");
         var billing = new AddressModel("EH1 1YZ");
-        _manualAddress = new AddressModel("AB1 2CD");
+        var manualAddress = new AddressModel("AB1 2CD");
+        _manualAddress = manualAddress;
         var order = new OrderModel(shipping, billing);
         _order = order;
         Own(() => _order?.Dispose());
 
         _replacementBindings = Own(FormBindings.AttachReplaceable(Instance, order));
-        BindManualPostcode(_manualAddress);
+        Own(UiBinding.BindText(GetControl<TextBox>("manual-postcode"), manualAddress,
+            AddressModelBindings.Postcode));
+        Own(UiBinding.BindOneWay(GetControl<Label>("manual-value"), manualAddress,
+            AddressModelBindings.Postcode, (label, value) => label.Text = value));
 
         Button updateBilling = GetControl<Button>("update-billing");
         EventHandler updateBillingHandler = (_, _) =>
@@ -67,8 +71,7 @@ internal sealed class ShippingBillingForm : UiForm
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }
-
-    private void BindManualPostcode(AddressModel model) =>
-        Own(UiBinding.BindText(GetControl<TextBox>("manual-postcode"), model,
-            nameof(AddressModel.Postcode), address => address.Postcode, (address, value) => address.Postcode = value));
 }
+
+[GubbBindingsFor(typeof(AddressModel))]
+internal static partial class AddressModelBindings { }

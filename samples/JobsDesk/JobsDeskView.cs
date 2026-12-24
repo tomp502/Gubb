@@ -1,233 +1,265 @@
 using System.Globalization;
+using System.Text.Json;
 using Gubb.Controls;
 using Gubb.Hosting;
-using Gubb.Layout;
 using Gubb.Ui;
 
 namespace Gubb.JobsDesk;
 
-internal sealed class JobsDeskView : UiForm
+internal sealed class JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
+    : UiForm("Gubb.JobsDesk.jobs-desk.gubb", new UiWindowOptions("Jobs Desk", 800, 550))
 {
-    private const int DescriptionColumn = 0;
-    private const int QuantityColumn = 1;
-    private const int UnitPriceColumn = 2;
-    private const int AmountColumn = 3;
-    private const int ColumnCount = 4;
-    private readonly IReadOnlyList<QuoteDraft> _drafts;
-    private DropDownList _customer = null!;
-    private Button _removeLine = null!;
-    private Label _total = null!;
-    private Label _empty = null!;
-    private DataGrid _grid = null!;
-    private QuoteDraft _draft = null!;
-
-    internal JobsDeskView(IReadOnlyList<QuoteDraft> drafts)
-        : base("Gubb.JobsDesk.jobs-desk.gubb", new UiWindowOptions("Jobs Desk", 800, 550))
+    private static readonly IReadOnlyList<UiFilePickerFilter> QuoteFilters =
+        Array.AsReadOnly([new UiFilePickerFilter("JSON quote", [".json"])]);
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        ArgumentNullException.ThrowIfNull(drafts);
-        if (drafts.Count == 0) throw new ArgumentException("At least one quote draft is required.", nameof(drafts));
-        _drafts = drafts;
-        _draft = drafts[0];
-    }
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
 
-    protected override IReadOnlyDictionary<string, EventHandler> GetEventHandlers() =>
-        new Dictionary<string, EventHandler>(StringComparer.Ordinal)
-        {
-            ["add-line"] = (_, _) => AddLine(),
-            ["remove-line"] = (_, _) => RemoveSelectedLine()
-        };
+    private DataGrid _grid = null!;
+    private Label _status = null!;
+    private JobsDeskModel _model = null!;
+    private UiWindow? _window;
 
     protected override void OnLoad(UiWindow window)
     {
-        _customer = GetControl<DropDownList>("customer");
-        _removeLine = GetControl<Button>("remove-line");
-        _empty = GetControl<Label>("empty-state");
-        _total = GetControl<Label>("quote-total");
+        _window = window;
         _grid = GetControl<DataGrid>("line-grid");
-
-        if (!_customer.ReplaceOptions(_drafts.Select(draft =>
-                new DropDownOption(draft.Customer.Name, draft.Customer.Id)), 0))
-            throw new InvalidOperationException("The Jobs Desk customer options changed while being initialised.");
-
+        _status = GetControl<Label>("status");
         _grid.CommitOnCellClick = true;
-        _grid.SelectionChanged += (_, _) => UpdateRemoveEnabled();
-        _customer.SelectionChanged += (_, args) =>
-        {
-            if (args.NewValue is null || args.NewValue == _draft.Customer.Id) return;
-            QuoteDraft? selected = _drafts.FirstOrDefault(draft => draft.Customer.Id == args.NewValue);
-            if (selected is not null) ShowDraft(selected);
-        };
-        _grid.CellValidating += (_, args) => ValidateCell(args);
-        _grid.CellChanged += (_, args) => ApplyCellChange(args);
-        PopulateGrid(_draft);
-        UpdateEmptyState();
-        UpdateSummary();
+
+        _model = new JobsDeskModel(drafts, CommitPendingEdit, SaveQuote, OpenQuote);
+        Own(_model);
+        Own(JobsDeskFormBindings.Attach(Instance, _model));
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }
 
-    private void AddLine()
+    private bool CommitPendingEdit() => _grid.TryCommitEdit();
+
+    private void SaveQuote()
     {
-        if (!_grid.TryCommitEdit()) return;
-        QuoteLine line = _draft.AddLine();
-        _grid.AddRow(ToCells(line));
-        SetAmountReadOnly(_grid.RowCount - 1);
-        UpdateEmptyState();
-        UpdateSummary();
-        UpdateRemoveEnabled();
+        if (!CommitPendingEdit()) return;
+        StartFileAction(PickSaveQuoteAsync);
     }
 
-    private void RemoveSelectedLine()
+    private void OpenQuote()
     {
-        if (!_grid.TryCommitEdit()) return;
-
-        if (_grid.SelectedCell is not (int row, _) || (uint)row >= (uint)_draft.Lines.Count) return;
-
-        QuoteLine line = _draft.Lines[row];
-        _draft.RemoveLine(line);
-        _grid.RemoveRow(row);
-        UpdateEmptyState();
-        UpdateSummary();
+        if (!CommitPendingEdit()) return;
+        StartFileAction(PickOpenQuoteAsync);
     }
 
-    private void ShowDraft(QuoteDraft draft)
+    private void StartFileAction(Func<UiWindow, UiPostHandle, Task> action)
     {
-        _draft = draft;
-        PopulateGrid(draft);
-        UpdateSummary();
-        UpdateEmptyState();
+        UiWindow? window = _window;
+        if (window is not { State: UiWindowState.Open } || _model.IsFileActionPending) return;
+        _model.SetFileActionPending(true);
+        _ = action(window, window.Posts);
     }
 
-    private void PopulateGrid(QuoteDraft draft)
+    private async Task PickSaveQuoteAsync(UiWindow window, UiPostHandle posts)
     {
-        _grid.SetRows(draft.Lines.Select(ToCells));
-        for (int row = 0; row < draft.Lines.Count; row++) SetAmountReadOnly(row);
-        UpdateRemoveEnabled();
-    }
-
-    private void SetAmountReadOnly(int row) => _grid.SetCellReadOnly(row, AmountColumn, true);
-
-    private static IReadOnlyList<string> ToCells(QuoteLine line) =>
-    [
-        line.Description,
-        line.Quantity.ToString(CultureInfo.InvariantCulture),
-        NumericTextFormat(line.UnitPrice),
-        QuoteDraft.FormatAmount(line.Amount)
-    ];
-
-    private static string NumericTextFormat(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
-
-    private void ValidateCell(DataGridCellValidatingEventArgs args)
-    {
-        if ((uint)args.Row >= (uint)_draft.Lines.Count || (uint)args.Column >= ColumnCount)
+        UiFilePickerResult? result = null;
+        Exception? failure = null;
+        try
         {
-            args.Reject("This quote line is no longer available.");
-            return;
+            result = await window.PickFileAsync(new UiFilePickerOptions(
+                UiFilePickerMode.SaveAs, suggestedFileName: $"{_model.CurrentDraft.Customer.Id}.json", filters: QuoteFilters))
+                .ConfigureAwait(false);
         }
-
-        if (args.Column == QuantityColumn && !TryParseQuantity(args.DraftText, out _))
+        catch (Exception error)
         {
-            args.Reject("Use a whole quantity from 1 to 10,000.");
-            return;
+            failure = error;
         }
-
-        if (args.Column == UnitPriceColumn && !TryParsePrice(args.DraftText, out _))
-            args.Reject("Use a price from £0.00 to £1,000,000.00 with up to two decimal places.");
+        posts.TryPost(() => CompleteSaveQuote(window, result, failure));
     }
 
-    private void ApplyCellChange(DataGridCellChangedEventArgs args)
+    private void CompleteSaveQuote(UiWindow window, UiFilePickerResult? result, Exception? failure)
     {
-        if (args.Column == AmountColumn || (uint)args.Row >= (uint)_draft.Lines.Count) return;
-        QuoteLine line = _draft.Lines[args.Row];
-        switch (args.Column)
+        if (window.State != UiWindowState.Open || !ReferenceEquals(_window, window)) return;
+        try
         {
-            case DescriptionColumn:
-                line.Description = args.NewText;
-                break;
-            case QuantityColumn:
-                if (!TryParseQuantity(args.NewText, out int quantity)) return;
-                line.Quantity = quantity;
-                break;
-            case UnitPriceColumn:
-                if (!TryParsePrice(args.NewText, out decimal price)) return;
-                line.UnitPrice = price;
-                break;
-            default:
+            if (failure is not null) throw failure;
+            if (!TryGetSelectedPath("saved", result, out string path)) return;
+
+            QuoteDraft draft = _model.CurrentDraft;
+            QuoteFile file = new(draft.Customer.Id,
+                draft.Lines.Select(line => new QuoteFileLine(line.Description, line.Quantity, line.UnitPrice)).ToArray());
+            WriteAtomically(path, file, result!.OverwriteConfirmed);
+            draft.MarkSaved();
+            SetStatus($"Saved {draft.Customer.Name} to {path}.");
+        }
+        catch (Exception error) { SetStatus($"The quote was not saved: {error.Message}"); }
+        finally { _model.SetFileActionPending(false); }
+    }
+
+    private async Task PickOpenQuoteAsync(UiWindow window, UiPostHandle posts)
+    {
+        UiFilePickerResult? result = null;
+        Exception? failure = null;
+        try
+        {
+            result = await window.PickFileAsync(new UiFilePickerOptions(
+                UiFilePickerMode.Open, filters: QuoteFilters)).ConfigureAwait(false);
+        }
+        catch (Exception error) { failure = error; }
+        posts.TryPost(() => CompleteOpenQuote(window, result, failure));
+    }
+
+    private void CompleteOpenQuote(UiWindow window, UiFilePickerResult? result, Exception? failure)
+    {
+        if (window.State != UiWindowState.Open || !ReferenceEquals(_window, window)) return;
+        bool promptOwnsBusyState = false;
+        try
+        {
+            if (failure is not null) throw failure;
+            if (!TryGetSelectedPath("opened", result, out string path)) return;
+
+            QuoteFile file = ReadQuote(path);
+            QuoteDraft? destination = _model.FindDraft(file.CustomerId);
+            if (destination is null) throw new InvalidDataException($"The quote names an unknown customer '{file.CustomerId}'.");
+
+            QuoteLine[] lines = file.Lines.Select(line => new QuoteLine(line.Description, line.Quantity, line.UnitPrice)).ToArray();
+            if (!destination.IsDirty)
+            {
+                _model.ShowDraft(destination, lines);
+                SetStatus($"Opened {destination.Customer.Name} from {path}.");
                 return;
-        }
+            }
 
-        _grid.SetCellText(args.Row, AmountColumn, QuoteDraft.FormatAmount(line.Amount));
-        UpdateSummary();
+            IReadOnlyList<UiPromptAction> actions = [new("discard", "Discard"), new("cancel", "Cancel")];
+            UiPromptStartResult started = window.TryShowPrompt(
+                new UiPromptOptions($"{destination.Customer.Name} has unsaved changes. Replace this quote?", actions, "cancel"),
+                action => CompleteReplacePrompt(window, destination, lines, path, action));
+            promptOwnsBusyState = started == UiPromptStartResult.Started;
+            if (!promptOwnsBusyState) SetStatus("The quote was not opened because confirmation could not be shown.");
+        }
+        catch (Exception error) { SetStatus($"The quote was not opened: {error.Message}"); }
+        finally { if (!promptOwnsBusyState) _model.SetFileActionPending(false); }
     }
 
-    private static bool TryParseDecimal(string text, out decimal value)
+    private void CompleteReplacePrompt(UiWindow window, QuoteDraft destination, QuoteLine[] lines,
+        string sourcePath, string action)
     {
-        value = 0;
-        if (text.Length == 0) return false;
-        int start = text[0] is '+' or '-' ? 1 : 0;
-        if (start == text.Length) return false;
-        bool decimalSeen = false;
-        bool digitSeen = false;
-        for (int index = start; index < text.Length; index++)
+        if (window.State != UiWindowState.Open) return;
+        try
         {
-            char character = text[index];
-            if (character is >= '0' and <= '9')
+            if (action == "discard")
             {
-                digitSeen = true;
-                continue;
+                _model.ShowDraft(destination, lines);
+                SetStatus($"Opened {destination.Customer.Name} from {sourcePath}; its previous draft was discarded.");
             }
-            if (character == '.' && !decimalSeen)
+            else
             {
-                decimalSeen = true;
-                continue;
+                SetStatus("Opening the quote was cancelled; its existing draft remains.");
             }
+        }
+        finally { _model.SetFileActionPending(false); }
+    }
+
+    private void SetStatus(string message)
+    {
+        if (_window?.State == UiWindowState.Open) _status.Text = message;
+    }
+
+    private bool TryGetSelectedPath(string action, UiFilePickerResult? result, out string path)
+    {
+        if (result is null)
+        {
+            path = string.Empty;
+            SetStatus($"The quote was not {action}: the picker returned no result.");
             return false;
         }
-        return digitSeen && decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture, out value);
+
+        if (result.Status == UiFilePickerStatus.Selected && result.Path is not null)
+        {
+            path = result.Path;
+            return true;
+        }
+
+        path = string.Empty;
+        string reason = result.Status switch
+        {
+            UiFilePickerStatus.Cancelled => result.Detail is null ? "cancelled." : $"cancelled: {result.Detail}",
+            UiFilePickerStatus.Busy => result.Detail ?? "the window is busy.",
+            UiFilePickerStatus.Unsupported => result.Detail ?? "file selection is unsupported.",
+            UiFilePickerStatus.Selected => "the selected result contained no path.",
+            _ => result.Detail ?? result.Status.ToString()
+        };
+        SetStatus($"The quote was not {action}: {reason}");
+        return false;
     }
 
-    private static int SignificantFractionDigits(string text)
+    internal static QuoteFile ReadQuote(string path)
     {
-        int point = text.IndexOf('.');
-        if (point < 0) return 0;
-        int end = text.Length;
-        while (end > point + 1 && text[end - 1] == '0') end--;
-        return end - point - 1;
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(path));
+        JsonElement root = document.RootElement;
+        RequireObjectKeys(root, "customerId", "lines");
+        JsonElement customerIdElement = root.GetProperty("customerId");
+        if (customerIdElement.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException("Customer ID must be text.");
+        string customerId = customerIdElement.GetString() ?? throw new InvalidDataException("Customer ID is required.");
+        JsonElement rows = root.GetProperty("lines");
+        if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > QuoteDraft.MaximumLineCount)
+            throw new InvalidDataException($"The quote must contain an array of no more than {QuoteDraft.MaximumLineCount:N0} lines.");
+
+        var lines = new List<QuoteFileLine>(rows.GetArrayLength());
+        foreach (JsonElement row in rows.EnumerateArray())
+        {
+            RequireObjectKeys(row, "description", "quantity", "unitPrice");
+            JsonElement descriptionElement = row.GetProperty("description");
+            if (descriptionElement.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException("A line description must be text.");
+            string description = descriptionElement.GetString() ??
+                throw new InvalidDataException("A line description is required.");
+            try { TextBox.ValidateSingleLineText(description); }
+            catch (ArgumentException error) { throw new InvalidDataException("A line description must be single-line text.", error); }
+
+            JsonElement quantityElement = row.GetProperty("quantity");
+            if (quantityElement.ValueKind != JsonValueKind.Number ||
+                !JobsDeskModel.TryParseQuantity(quantityElement.GetRawText(), out int quantity))
+                throw new InvalidDataException("Each quantity must be a whole number from 1 to 10,000.");
+
+            JsonElement unitPriceElement = row.GetProperty("unitPrice");
+            if (unitPriceElement.ValueKind != JsonValueKind.Number ||
+                !JobsDeskModel.TryParsePrice(unitPriceElement.GetRawText(), out decimal unitPrice))
+                throw new InvalidDataException("Each unit price must be from £0.00 to £1,000,000.00 with up to two decimal places.");
+            lines.Add(new QuoteFileLine(description, quantity, unitPrice));
+        }
+
+        return new QuoteFile(customerId, lines.ToArray());
     }
 
-    private static bool TryParseQuantity(string text, out int value)
+    private static void RequireObjectKeys(JsonElement element, params string[] expected)
     {
-        value = 0;
-        if (SignificantFractionDigits(text) != 0) return false;
-        if (!TryParseDecimal(text, out decimal parsed)) return false;
-        if (parsed < 1 || parsed > 10_000) return false;
-
-        value = (int)parsed;
-        return true;
+        if (element.ValueKind != JsonValueKind.Object) throw new InvalidDataException("The quote has an invalid object shape.");
+        JsonProperty[] properties = element.EnumerateObject().ToArray();
+        var names = properties.Select(property => property.Name).ToHashSet(StringComparer.Ordinal);
+        if (properties.Length != expected.Length || names.Count != expected.Length || expected.Any(name => !names.Contains(name)))
+            throw new InvalidDataException("The quote contains missing or unexpected fields.");
     }
 
-    private static bool TryParsePrice(string text, out decimal value)
+    internal static void WriteAtomically(string path, QuoteFile file, bool overwriteConfirmed = false)
     {
-        value = 0;
-        if (SignificantFractionDigits(text) > 2) return false;
-        if (!TryParseDecimal(text, out decimal parsed)) return false;
-        if (parsed < 0 || parsed > 1_000_000) return false;
-
-        value = parsed;
-        return true;
+        string directory = Path.GetDirectoryName(path) ?? throw new IOException("The destination has no parent directory.");
+        string temporaryPath = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, file, JsonOptions);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporaryPath, path, overwrite: overwriteConfirmed);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+        }
     }
 
-    private void UpdateEmptyState()
-    {
-        bool empty = _draft.Lines.Count == 0;
-        _empty.LocalStyle.Set(LayoutProperties.Display, empty ? LayoutDisplay.Block : LayoutDisplay.None);
-        _grid.LocalStyle.Set(LayoutProperties.Display, empty ? LayoutDisplay.None : LayoutDisplay.Block);
-    }
-
-    private void UpdateRemoveEnabled() => _removeLine.IsEnabled =
-        _grid.SelectedCell is { } selection && (uint)selection.Row < (uint)_draft.Lines.Count;
-
-    private void UpdateSummary() => _total.Text = QuoteDraft.FormatAmount(_draft.Total);
+    internal sealed record QuoteFile(string CustomerId, IReadOnlyList<QuoteFileLine> Lines);
+    internal sealed record QuoteFileLine(string Description, int Quantity, decimal UnitPrice);
 }

@@ -1,0 +1,12 @@
+* { box-sizing: border-box; }
+body { margin: 0; }
+.preferences-shell, .preferences-dialog { display: flex; flex-direction: column; gap: 14px; width: 100%; height: 100%; padding: 22px; }
+.preferences-heading { margin: 0; font-size: 24px; }
+.preferences-list { min-height: 26px; padding: 4px 12px; }
+.preferences-item { padding-left: 12px; }
+.preferences-open { width: 220px; }
+.preferences-dialog { gap: 8px; }
+.preferences-caption { margin-top: 4px; }
+.preferences-input { width: 100%; }
+.preferences-actions { display: flex; gap: 10px; margin-top: 8px; }
+.preferences-button { width: 100px; }

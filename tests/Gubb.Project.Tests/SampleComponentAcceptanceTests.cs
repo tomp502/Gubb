@@ -355,6 +355,8 @@ public sealed class SampleComponentAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             UiRoot root = window.Content.Root;
             UiElement header = Find("header");
+            ScrollPanel scrollPanel = Find("component-scroll") as ScrollPanel
+                ?? throw new AssertionException("The component form is missing its ScrollPanel.");
             UiElement heading = Find("heading");
             UiElement headerNote = Find("header-note");
             UiElement grid = Find("sample-grid");
@@ -375,6 +377,10 @@ public sealed class SampleComponentAcceptanceTests
             ComboBox combo = Find("team") as ComboBox ?? throw new AssertionException("The team control is not an editable ComboBox.");
 
             AssertBounds(header);
+            Assert.That(scrollPanel.ViewportHeight, Is.GreaterThan(0));
+            double wideViewportHeight = scrollPanel.Viewport.ViewportHeight;
+            Assert.That(root.TryGetLayoutBounds(scrollPanel.VerticalScrollBar, out LayoutBox wideBarBounds), Is.True);
+            Assert.That(wideBarBounds.BorderBox.Height, Is.EqualTo(wideViewportHeight).Within(1));
             AssertBounds(heading);
             AssertBounds(headerNote);
             AssertBounds(grid);
@@ -774,6 +780,30 @@ public sealed class SampleComponentAcceptanceTests
                 Is.EqualTo(["Avery from the platform team", "Morgan from design systems", "Riley from customer research"]));
 
             combo.SelectedIndex = 1;
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 470, 500);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(scrollPanel.Viewport.ViewportHeight, Is.LessThan(wideViewportHeight));
+            Assert.That(root.TryGetLayoutBounds(scrollPanel.VerticalScrollBar, out LayoutBox narrowBarBounds), Is.True);
+            Assert.That(narrowBarBounds.BorderBox.Height,
+                Is.EqualTo(scrollPanel.Viewport.ViewportHeight).Within(1));
+
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 470, 344);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(scrollPanel.Viewport.MaximumScrollOffsetY, Is.GreaterThan(0));
+
+            double maximumScrollOffset = scrollPanel.Viewport.MaximumScrollOffsetY;
+            scrollPanel.Viewport.ScrollTo(maximumScrollOffset);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(scrollPanel.Viewport.Offset, Is.EqualTo(maximumScrollOffset).Within(0.01),
+                "The allocated viewport can reach the end of its content.");
+            Assert.That(root.TryGetLayoutBounds(scrollPanel.Viewport, out LayoutBox viewportAtEnd), Is.True);
+            Assert.That(window.Coordinator!.TryGetDisplayPlacement(status, out LogicalBounds statusDisplayBounds,
+                out LogicalBounds statusDisplayClip, completedLayoutOnly: true), Is.True);
+            Assert.That(statusDisplayBounds.Intersects(viewportAtEnd.BorderBox), Is.True);
+            Assert.That(statusDisplayClip.Intersects(statusDisplayBounds), Is.True,
+                "The status line is reachable within the viewport at the committed end offset.");
+            scrollPanel.Viewport.ScrollTo(0);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 470, 500);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 

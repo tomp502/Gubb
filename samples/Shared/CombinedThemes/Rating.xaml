@@ -1,0 +1,4 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Rating x:Name="gallery-rating" Maximum="5" Value="3" />
+  <Label x:Name="gallery-rating-value" Text="3 of 5" />
+</View>

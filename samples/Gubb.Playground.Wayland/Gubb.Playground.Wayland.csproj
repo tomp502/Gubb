@@ -16,9 +16,14 @@
     <Compile Include="../Shared/CollectionsAcceptanceFormSample.cs" Link="CollectionsAcceptanceFormSample.cs" />
     <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
     <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
+    <Compile Include="../Shared/GalleryExampleSource.cs" Link="GalleryExampleSource.cs" />
     <Compile Include="../Shared/PopupControlsSample.cs" Link="PopupControlsSample.cs" />
     <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" />
     <GubbStarterForm Include="CombinedThemes/GalleryDialog.html" OutputFile="Forms/CombinedThemes/GalleryDialog.gubb" ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/CustomCombined.html" LogicalName="Gubb.Playground.Gallery.CustomCombined.html" />
+    <EmbeddedResource Include="../Shared/CombinedThemesFormSample.cs" LogicalName="Gubb.Playground.Gallery.CombinedThemesFormSample.cs" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/Rating.xaml" LogicalName="Gubb.Playground.Gallery.Rating.xaml" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/Rating.ui" LogicalName="Gubb.Playground.Gallery.Rating.ui" />
     <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Wayland\Gubb.Hosting.Wayland.csproj" />

@@ -1,0 +1,40 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="app" Class="component-layout" Css="ComponentLayoutForm.css"
+      Model="Gubb.SearchField.Consumer.ComponentLayoutFormModel">
+  <ScrollPanel x:Name="component-scroll" Class="component-scroll">
+    <Panel x:Name="component-content" Class="component-content">
+      <Panel x:Name="header" Tag="div" Class="component-header">
+        <Label x:Name="heading" Text="Work item" />
+        <Label x:Name="header-note" Text="This form keeps a long description and its controls readable while the window changes size, even when the available width is too small for the header and the rest of the form to remain on one line." />
+      </Panel>
+      <Panel x:Name="sample-grid" Tag="div" Class="component-grid">
+        <Panel x:Name="settings" Tag="section" Class="component-column">
+          <Label x:Name="indicator-label" For="indicator" Text="Indicator preference" />
+          <Component x:Name="indicator" Key="example.indicator-button" BindIsOn="IsOn" BindIsOnMode="two-way" />
+          <Label x:Name="rating-label" For="rating" Text="Work item rating" />
+          <Component x:Name="rating" Key="example.rating" Class="rating-emphasis" BindScore="Score" BindScoreMode="two-way">
+            <Parameter Name="maximum" Value="5" />
+          </Component>
+          <Label For="rating-disabled" Text="Unreviewed" />
+          <Component x:Name="rating-disabled" Key="example.rating">
+            <Parameter Name="maximum" Value="7" />
+            <Parameter Name="score" Value="0" />
+          </Component>
+        </Panel>
+        <Panel x:Name="details" Tag="section" Class="component-column">
+          <Label x:Name="combo-label" For="team" Text="Editable team" />
+          <ComboBox x:Name="team" Text="Design" SuggestionsEnabled="true">
+            <Item>Design</Item>
+            <Item>Delivery</Item>
+            <Item>Research</Item>
+          </ComboBox>
+          <Label x:Name="address-label" For="address-editor" Text="Address" />
+          <Component x:Name="address-editor" Key="example.address-editor" />
+        </Panel>
+      </Panel>
+      <Label x:Name="tags-label" For="tag-editor" Text="People on this work item" />
+      <Component x:Name="tag-editor" Key="example.tag-editor" />
+      <Label x:Name="status" Text="The tag editor keeps each Remove button with its tag." />
+    </Panel>
+  </ScrollPanel>
+</View>

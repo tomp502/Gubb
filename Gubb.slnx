@@ -119,6 +119,9 @@
     <Project Path="samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
+    <Project Path="samples/QuoteForm.CSharp/Gubb.QuoteForm.CSharp.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
     <Project Path="samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj">
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
@@ -144,6 +147,14 @@
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
     <Project Path="samples/ShippingBilling.Qt/Gubb.ShippingBilling.Qt.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
+  </Folder>
+  <Folder Name="/samples/XAMpLes/">
+    <Project Path="samples/XAMpLes/JobsDesk/Gubb.JobsDesk.Xaml.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
+    </Project>
+    <Project Path="samples/XAMpLes/LiveDashboard/Gubb.LiveDashboard.Xaml.csproj">
       <BuildType Solution="WaylandDebug|*" Project="WaylandDebug" />
     </Project>
   </Folder>

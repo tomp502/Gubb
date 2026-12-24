@@ -36,3 +36,90 @@
 .validation {
   color: #a00000;
 }
+
+.compact-contacts {
+  padding: 8px;
+  background-color: #f1f5fa;
+  color: #172438;
+  font-size: 14px;
+}
+
+.compact-contacts button {
+  padding: 6px 10px;
+  background-color: #194e78;
+  color: #ffffff;
+  border: 1px solid #123c5e;
+  border-radius: 6px;
+}
+
+.compact-contacts button:hover {
+  background-color: #236a9f;
+}
+
+.compact-contacts button:disabled {
+  background-color: #d5dde6;
+  color: #485668;
+  border-color: #b6c1cd;
+}
+
+#contacts-form.compact-contacts #title {
+  font-size: 20px;
+}
+
+#contacts-form.compact-contacts #appearance {
+  padding: 5px 9px;
+}
+
+#contacts-form.compact-contacts .panes {
+  gap: 8px;
+}
+
+#contacts-form.compact-contacts #contacts {
+  width: 260px;
+}
+
+#contacts-form.compact-contacts .contact-card {
+  gap: 3px;
+  padding: 5px;
+}
+
+#contacts-form.compact-contacts .details {
+  padding: 12px;
+  background-color: #ffffff;
+  border: 1px solid #a8b7c8;
+  border-radius: 8px;
+}
+
+#contacts-form.compact-contacts #selected-contact {
+  padding: 12px;
+  background-color: #f8fbff;
+}
+
+#contacts-form.compact-contacts .commands {
+  gap: 5px;
+  padding-top: 8px;
+}
+
+#edit-contact-form.compact-contacts {
+  gap: 5px;
+  padding: 12px;
+}
+
+#edit-contact-form.compact-contacts #title {
+  font-size: 18px;
+}
+
+#edit-contact-form.compact-contacts .validation {
+  color: #8f1e37;
+}
+
+@media (max-width: 620px) {
+  #contacts-form.compact-contacts .panes {
+    flex-direction: column;
+  }
+
+  #contacts-form.compact-contacts #contacts {
+    width: auto;
+    height: 220px;
+  }
+}

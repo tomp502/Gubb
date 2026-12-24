@@ -11,6 +11,8 @@
     <RootNamespace>Gubb.SearchField.Consumer</RootNamespace>
     <GubbSearchFieldFormEntry>SearchFieldForm.html</GubbSearchFieldFormEntry>
     <GubbSearchFieldFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">SearchFieldForm.xaml</GubbSearchFieldFormEntry>
+    <GubbComponentLayoutFormEntry>ComponentLayoutForm.html</GubbComponentLayoutFormEntry>
+    <GubbComponentLayoutFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">ComponentLayoutForm.xaml</GubbComponentLayoutFormEntry>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
@@ -36,9 +38,9 @@
     <PackageReference Include="Gubb.SearchField" Version="[$(GubbSearchFieldLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbSearchFieldLibraryVersion)' != ''" />
     <PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" Condition="'$(GubbPackageVersion)' != '' and '$(GubbCustomControlsLibraryVersion)' != ''" />
     <GubbForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" Condition="'$(GubbPackageVersion)' != ''" />
-    <GubbForm Include="ComponentLayoutForm.html" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb" BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="$(GubbComponentLayoutFormEntry)" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb" BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" Condition="'$(GubbPackageVersion)' != ''" />
     <GubbStarterForm Include="$(GubbSearchFieldFormEntry)" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" BindingClass="Gubb.SearchField.Consumer.SearchFieldFormBindings" Condition="'$(GubbPackageVersion)' == ''" />
-    <GubbStarterForm Include="ComponentLayoutForm.html" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb" BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="$(GubbComponentLayoutFormEntry)" OutputFile="ComponentLayoutForm.gubb" ResourceName="Gubb.SearchField.Consumer.ComponentLayoutForm.gubb" BindingClass="Gubb.SearchField.Consumer.ComponentLayoutFormBindings" Condition="'$(GubbPackageVersion)' == ''" />
   </ItemGroup>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
 

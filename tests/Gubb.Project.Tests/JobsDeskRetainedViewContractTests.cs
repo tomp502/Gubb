@@ -56,7 +56,7 @@ public sealed class JobsDeskRetainedViewContractTests
     }
 
     [Test]
-    public void DirectGridWritesUseTheSameQuantityAndPriceRulesAsEditedValues()
+    public void BoundGridAcceptsUserEditsAndIgnoresDirectCellTextWrites()
     {
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
         QuoteLine line = drafts[0].Lines[0];
@@ -67,8 +67,8 @@ public sealed class JobsDeskRetainedViewContractTests
             DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
             Label total = Find<Label>(window.Content.Root, "quote-total");
 
-            grid.SetCellText(0, 1, "0");
-            grid.SetCellText(0, 2, "12.345");
+            Assert.Throws<InvalidOperationException>(() => grid.SetCellText(0, 1, "0"));
+            Assert.Throws<InvalidOperationException>(() => grid.SetCellText(0, 2, "12.345"));
             Assert.Multiple(() =>
             {
                 Assert.That(line.Quantity, Is.EqualTo(2));
@@ -77,8 +77,12 @@ public sealed class JobsDeskRetainedViewContractTests
                 Assert.That(total.Text, Is.EqualTo(QuoteDraft.FormatAmount(initialTotal)));
             });
 
-            grid.SetCellText(0, 1, "3.000");
-            grid.SetCellText(0, 2, "10.250");
+            Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+            grid.GetFocusCellEditor(0, 1)!.Text = "3.000";
+            Assert.That(grid.TryCommitEdit(), Is.True);
+            Assert.That(grid.SelectCell(0, 2, beginEdit: true), Is.True);
+            grid.GetFocusCellEditor(0, 2)!.Text = "10.250";
+            Assert.That(grid.TryCommitEdit(), Is.True);
             Assert.Multiple(() =>
             {
                 Assert.That(line.Quantity, Is.EqualTo(3));
@@ -245,6 +249,158 @@ public sealed class JobsDeskRetainedViewContractTests
             }
 
             Assert.That(removeLine.IsEnabled, Is.False, "Removing the final line disables Remove.");
+        });
+    }
+
+    [Test]
+    public void AddLineDisablesAtCapacityAndReenablesAfterRemovingALine()
+    {
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        QuoteDraft draft = drafts[0];
+        draft.ReplaceLines(Enumerable.Range(0, QuoteDraft.MaximumLineCount)
+            .Select(index => new QuoteLine($"Line {index}", 1, 1m)));
+
+        Run(drafts, window =>
+        {
+            DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
+            Button addLine = Find<Button>(window.Content.Root, "add-line");
+            Button removeLine = Find<Button>(window.Content.Root, "remove-line");
+
+            Assert.That(grid.RowCount, Is.EqualTo(QuoteDraft.MaximumLineCount));
+            Assert.That(addLine.IsEnabled, Is.False);
+            Assert.That(grid.SelectCell(grid.RowCount - 1, 0), Is.True);
+            removeLine.DispatchClick();
+
+            Assert.That(grid.RowCount, Is.EqualTo(QuoteDraft.MaximumLineCount - 1));
+            Assert.That(addLine.IsEnabled, Is.True);
+            addLine.DispatchClick();
+
+            Assert.That(grid.RowCount, Is.EqualTo(QuoteDraft.MaximumLineCount));
+            Assert.That(addLine.IsEnabled, Is.False);
+        });
+    }
+
+    [Test]
+    public void QuoteFileRoundTripsEditableValuesAndRejectsUnknownShapeOrInvalidPrice()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-jobsdesk-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "quote.json");
+            var file = new JobsDeskView.QuoteFile("customer-001",
+            [new JobsDeskView.QuoteFileLine("Call-out", 3, 10.25m)]);
+
+            JobsDeskView.WriteAtomically(path, file);
+            JobsDeskView.QuoteFile loaded = JobsDeskView.ReadQuote(path);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(loaded.CustomerId, Is.EqualTo("customer-001"));
+                Assert.That(loaded.Lines, Is.EqualTo(file.Lines));
+                Assert.That(File.ReadAllText(path), Does.Not.Contain("Amount"));
+            });
+
+        byte[] original = File.ReadAllBytes(path);
+        var replacement = new JobsDeskView.QuoteFile("customer-001",
+        [new JobsDeskView.QuoteFileLine("Call-out", 4, 10.25m)]);
+        Assert.Catch(() => JobsDeskView.WriteAtomically(path, replacement));
+        Assert.That(File.ReadAllBytes(path), Is.EqualTo(original));
+        JobsDeskView.WriteAtomically(path, replacement, overwriteConfirmed: true);
+        Assert.That(JobsDeskView.ReadQuote(path).Lines, Is.EqualTo(replacement.Lines));
+
+            File.WriteAllText(path, "{\"customerId\":\"customer-001\",\"lines\":[],\"unexpected\":true}");
+            Assert.Throws<InvalidDataException>(() => JobsDeskView.ReadQuote(path));
+            File.WriteAllText(path, "{\"customerId\":\"customer-001\",\"lines\":[{\"description\":\"x\",\"quantity\":1,\"unitPrice\":12.345}]}");
+            Assert.Throws<InvalidDataException>(() => JobsDeskView.ReadQuote(path));
+            File.WriteAllText(path, "{\"customerId\":\"customer-001\",\"lines\":[{\"description\":\"x\",\"quantity\":1.01,\"unitPrice\":12.50}]}");
+            Assert.Throws<InvalidDataException>(() => JobsDeskView.ReadQuote(path));
+            File.WriteAllText(path, "{\"customerId\":\"customer-001\",\"lines\":[{\"description\":\"bad\\nline\",\"quantity\":1,\"unitPrice\":12.50}]}");
+            Assert.Throws<InvalidDataException>(() => JobsDeskView.ReadQuote(path));
+        }
+        finally { Directory.Delete(directory.FullName, recursive: true); }
+    }
+
+    [Test]
+    public void FailedAtomicQuoteReplacementPreservesOriginalFileAndCleansTemporaryFile()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-jobsdesk-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "quote.json");
+            byte[] original = System.Text.Encoding.UTF8.GetBytes("original quote");
+            File.WriteAllBytes(path, original);
+            var replacement = new JobsDeskView.QuoteFile("customer-001", []);
+
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Exception? failure = Assert.Catch(() => JobsDeskView.WriteAtomically(path, replacement));
+                Assert.That(failure, Is.TypeOf<IOException>().Or.TypeOf<UnauthorizedAccessException>());
+            }
+
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(original));
+            Assert.That(Directory.GetFiles(directory.FullName, ".quote.json.*.tmp"), Is.Empty);
+        }
+        finally { Directory.Delete(directory.FullName, recursive: true); }
+    }
+
+    [Test]
+    public void OpeningAnotherCustomerReplacesOnlyItsDraftAndPublishesTheNewGridSourceOnce()
+    {
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        QuoteLine oldInactiveLine = drafts[1].Lines[0];
+        using var model = new JobsDeskModel(drafts, static () => true, static () => { }, static () => { });
+        model.SelectedLine = drafts[0].Lines[0];
+        int lineSourceChanges = 0;
+        int totalChanges = 0;
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(JobsDeskModel.Lines)) lineSourceChanges++;
+            if (args.PropertyName == nameof(JobsDeskModel.TotalText)) totalChanges++;
+        };
+        QuoteLine openedLine = new("Replacement", 2, 10m);
+
+        model.ShowDraft(drafts[1], [openedLine]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.CustomerId, Is.EqualTo("customer-002"));
+            Assert.That(model.SelectedLine, Is.Null);
+            Assert.That(model.Lines, Is.EqualTo(new[] { openedLine }));
+            Assert.That(model.TotalText, Is.EqualTo("£20.00"));
+            Assert.That(drafts[0].Lines.Count, Is.EqualTo(2));
+            Assert.That(lineSourceChanges, Is.EqualTo(1));
+            Assert.That(totalChanges, Is.EqualTo(1));
+        });
+
+        decimal total = drafts[1].Total;
+        oldInactiveLine.Quantity = 9;
+        Assert.That(drafts[1].Total, Is.EqualTo(total));
+    }
+
+    [Test]
+    public void ReplacingTheCurrentCustomerPublishesItsGridSourceAndCapacityOnce()
+    {
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        using var model = new JobsDeskModel(drafts, static () => true, static () => { }, static () => { });
+        int lineSourceChanges = 0;
+        int capacityChanges = 0;
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(JobsDeskModel.Lines)) lineSourceChanges++;
+            if (args.PropertyName == nameof(JobsDeskModel.CanAddLine)) capacityChanges++;
+        };
+        QuoteLine[] replacement = Enumerable.Range(0, QuoteDraft.MaximumLineCount)
+            .Select(index => new QuoteLine($"Replacement {index}", 1, 1m)).ToArray();
+
+        model.ShowDraft(drafts[0], replacement);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.Lines, Is.EqualTo(replacement));
+            Assert.That(model.Lines.Count, Is.EqualTo(QuoteDraft.MaximumLineCount));
+            Assert.That(model.CanAddLine, Is.False);
+            Assert.That(lineSourceChanges, Is.EqualTo(1));
+            Assert.That(capacityChanges, Is.EqualTo(1));
         });
     }
 

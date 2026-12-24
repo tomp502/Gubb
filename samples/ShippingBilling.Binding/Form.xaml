@@ -21,5 +21,6 @@
     <Panel Tag="p">Uses <Panel Tag="code">UiBinding.BindText</Panel> in C#.</Panel>
     <Label x:Name="manual-label" For="manual-postcode" Text="Manual postcode" />
     <TextBox x:Name="manual-postcode" />
+    <Label x:Name="manual-value" />
   </Panel>
 </View>

@@ -9508,9 +9508,12 @@ internal sealed class ControlCoordinator : IDisposable
         if (_hasHostViewport && !_viewport.Contains(x, y)) return null;
         for (var i = _placements.Count - 1; i >= 0; i--)
         {
-            Control control = _placements[i].Control;
-            if (UiElement.IsPassiveInputDescendant(control)) continue;
-            if (!IsVisibleForInput(control) || !_placements[i].Bounds.Contains(x, y) || !_placements[i].Clip.Contains(x, y)) continue;
+            var placement = _placements[i];
+            if (!placement.Bounds.Contains(x, y) || !placement.Clip.Contains(x, y)) continue;
+
+            Control control = placement.Control;
+            if (control.IsDisposed || control.IsDetaching || !control.IsAttached) continue;
+            if (UiElement.IsPassiveInputDescendant(control) || !IsVisibleForInput(control)) continue;
             if (pointerAction && !control.IsPrimaryActionHitTarget) continue;
             return control;
         }

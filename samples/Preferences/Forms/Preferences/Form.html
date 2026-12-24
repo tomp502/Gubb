@@ -1,0 +1,14 @@
+<link rel="stylesheet" href="../styles/preferences.css">
+<div class="preferences-dialog">
+  <label for="greeting" class="preferences-caption">Greeting</label>
+  <input id="greeting" class="preferences-input" type="text" value="Hello">
+  <label for="hints-enabled" class="preferences-caption">Show hints</label>
+  <input id="hints-enabled" type="checkbox" checked>
+  <label for="page-size" class="preferences-caption">Page size (1–500)</label>
+  <input id="page-size" class="preferences-input" type="text" value="20">
+  <label id="status" class="preferences-status">Edit settings, then apply.</label>
+  <div class="preferences-actions">
+    <button id="apply" class="preferences-button">Apply</button>
+    <button id="cancel" class="preferences-button" data-gubb-cancel="true">Cancel</button>
+  </div>
+</div>

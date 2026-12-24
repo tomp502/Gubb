@@ -1,0 +1,10 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="timing-monitor-root" Class="timing-monitor-root" Css="timing-monitor.css">
+  <Label x:Name="status" Class="timing-line timing-status" Text="Waiting for timing sample" />
+  <Label x:Name="published" Class="timing-line" Text="Snapshot age: —" />
+  <Label x:Name="draw-rate" Class="timing-line" Text="Successful host draws: —" />
+  <Label x:Name="draw" Class="timing-line" Text="Last successful draw age: —" />
+  <Label x:Name="post" Class="timing-line" Text="Last sampled post age: —" />
+  <Label x:Name="durations" Class="timing-line timing-durations"
+         Text="Paint prep / draw / sampled post wait: —" />
+</View>

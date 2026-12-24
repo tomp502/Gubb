@@ -61,6 +61,39 @@ public sealed class SampleFormAcceptanceTests
     }
 
     [Test]
+    public void Quote_csharp_sample_builds_controls_binds_the_view_model_and_resets()
+    {
+        Assembly assembly = Assembly.Load("Gubb.QuoteForm.CSharp");
+        UiForm form = CreateForm(assembly, "Gubb.QuoteForm.CSharp.QuoteForm");
+
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            UiInstance fields = window.Content.Root.Children.OfType<UiInstance>().Single();
+            TextBox quantity = fields.Find<TextBox>("quantity")!;
+            CheckBox giftWrap = fields.Find<CheckBox>("gift-wrap")!;
+            Label total = fields.Find<Label>("total")!;
+            Label validation = fields.Find<Label>("validation")!;
+            Button reset = fields.Find<Button>("reset")!;
+
+            Assert.That(total.Text, Is.EqualTo("Total: £10.00"));
+
+            quantity.Text = "2";
+            giftWrap.IsChecked = true;
+            Assert.That(total.Text, Is.EqualTo("Total: £23.00"));
+
+            quantity.Text = "abc";
+            Assert.That(total.Text, Is.Empty);
+            Assert.That(validation.Text, Is.EqualTo("Enter a whole quantity from 1 to 99."));
+
+            reset.DispatchClick();
+            Assert.That(quantity.Text, Is.EqualTo("1"));
+            Assert.That(giftWrap.IsChecked, Is.False);
+            Assert.That(total.Text, Is.EqualTo("Total: £10.00"));
+            Assert.That(validation.Text, Is.Empty);
+        });
+    }
+
+    [Test]
     public void Counter_sample_loads_and_increment_updates_the_actual_form()
     {
         Type type = Assembly.Load("Gubb.Counter.Win32").GetType("Gubb.Counter.CounterForm", throwOnError: true)!;

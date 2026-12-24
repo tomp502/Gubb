@@ -1,14 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Configurations>Debug;Release;WaylandDebug</Configurations>
-    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
-    <TargetFramework></TargetFramework>
-    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'linux-x64'">net10.0</TargetFramework>
-    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(OS)' == 'Windows_NT'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">Win32</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Wayland</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbJobsDeskPlatform>
+    <GubbJobsDeskPlatform Condition="'$(GubbJobsDeskPlatform)' == ''">Wayland</GubbJobsDeskPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(GubbJobsDeskPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework Condition="'$(GubbJobsDeskPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbJobsDeskPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <RootNamespace>Gubb.JobsDesk</RootNamespace>
+    <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
+    <GubbGenerateBindings Condition="'$(GubbUsePackages)' == 'true'">true</GubbGenerateBindings>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore"
+          Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion explicitly to a matched package containing the compiled template APIs." />
+  </Target>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
     <OutputType>WinExe</OutputType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -16,12 +30,22 @@
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <OutputType>Exe</OutputType>
   </PropertyGroup>
-  <ItemGroup>
-    <GubbStarterForm Include="jobs-desk.html" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb" />
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbJobsDeskPlatform)' == 'Win32'">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbJobsDeskPlatform)' == 'Wayland'">
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
     <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
     <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Win32'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbJobsDeskPlatform)' == 'Wayland'" />
+    <ProjectReference Include="../../tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <GubbStarterForm Include="jobs-desk.html" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb" BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" />
   </ItemGroup>
-  <Import Project="../Shared/Gubb.SourceForms.targets" />
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
+    <GubbForm Include="jobs-desk.html" OutputFile="jobs-desk.gubb" ResourceName="Gubb.JobsDesk.jobs-desk.gubb" BindingClass="Gubb.JobsDesk.JobsDeskFormBindings" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

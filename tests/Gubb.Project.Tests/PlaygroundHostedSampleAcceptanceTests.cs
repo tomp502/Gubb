@@ -1279,6 +1279,13 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assembly assembly = SampleAssembly(backend);
         object sample = CreateSample(assembly, "CombinedThemesFormSample");
         UiRoot root = (UiRoot)Get(sample, "Root");
+        LogicalBounds Bounds(UiElement element)
+        {
+            Assert.That(root.TryGetLayoutBounds(element, out LayoutBox box), Is.True,
+                $"{backend} {element.Id} has no completed layout bounds.");
+            return box.BorderBox;
+        }
+
         TreeView tree = UiNode.EnumerateAllElements(root).OfType<TreeView>().Single(view => view.Id == "gallery-control-tree");
         DropDownList themeSelect = UiNode.EnumerateAllElements(root).OfType<DropDownList>().Single(list => list.Id == "gallery-theme-select");
         TabView tabs = UiNode.EnumerateAllElements(root).OfType<TabView>().Single(view => view.Id == "combined-tabs");
@@ -1420,6 +1427,83 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     AssertGalleryControlPage(root, capture, controlKeys, controlPages, key,
                         $"{backend} {themeOrder[themeIndex]}");
 
+                    UiElement page = controlPages[controlIndex];
+                    string pageDescription = $"{backend} {themeOrder[themeIndex]} control {key}";
+                    UiElement intro = UiNode.EnumerateAllElements(page)
+                        .First(element => element.Classes.Contains("combined-page-intro"));
+                    UiElement live = UiNode.EnumerateAllElements(page)
+                        .Single(element => element.Classes.Contains("gallery-live"));
+                    LogicalBounds pageBounds = Bounds(page);
+                    LogicalBounds titleBounds = Bounds(previewTitle);
+                    LogicalBounds introBounds = Bounds(intro);
+                    LogicalBounds liveBounds = Bounds(live);
+
+                    if (key == "rich-text-view")
+                    {
+                        Assert.That(capture.VisibleText, Does.Contain("Release notes"),
+                            $"{pageDescription} published no prepared inline text drawing.");
+                    }
+                    else
+                    {
+                        Assert.That(capture.HasControlFrom(live), Is.True,
+                            $"{pageDescription} published no live control drawing.");
+                    }
+                    Assert.That(introBounds.X, Is.EqualTo(titleBounds.X).Within(1),
+                        $"{pageDescription} title and introduction are not left aligned.");
+                    Assert.That(introBounds.Y - titleBounds.Bottom, Is.InRange(0, 8),
+                        $"{pageDescription} introduction is not close below the title.");
+
+                    Assert.That(liveBounds.Y, Is.GreaterThanOrEqualTo(introBounds.Bottom),
+                        $"{pageDescription} live surface overlaps its introduction.");
+                    Assert.That(liveBounds.Width, Is.GreaterThan(0),
+                        $"{pageDescription} live surface has no visible width.");
+                    Assert.That(liveBounds.Height, Is.GreaterThan(0),
+                        $"{pageDescription} live surface has no visible height.");
+                    AssertBoundsContained(liveBounds, pageBounds, pageDescription);
+                    Assert.That(root.TryGetLayoutBounds(live, out LayoutBox liveLayout), Is.True,
+                        $"{pageDescription} has no completed live surface layout.");
+                    foreach (UiElement child in live.Children.OfType<UiElement>())
+                    {
+                        if (!root.TryGetLayoutBounds(child, out LayoutBox childLayout)) continue;
+                        Assert.That(childLayout.BorderBox.X,
+                            Is.GreaterThanOrEqualTo(liveLayout.ContentBox.X - 1),
+                            $"{pageDescription} {child.Id} extends left of the live surface content.");
+                        Assert.That(childLayout.BorderBox.Right,
+                            Is.LessThanOrEqualTo(liveLayout.ContentBox.Right + 1),
+                            $"{pageDescription} {child.Id} extends right of the live surface content.");
+                    }
+
+                    Assert.That(live.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> liveBackground), Is.True);
+                    Assert.That(liveBackground.Value, Is.Not.Null.And.Not.EqualTo(previewBackgrounds[themeIndex]),
+                        $"{pageDescription} live surface does not contrast with the preview.");
+                    Assert.That(liveBackground.Value!.Value.A, Is.EqualTo(byte.MaxValue),
+                        $"{pageDescription} live surface background is not opaque.");
+                    Assert.That(live.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> liveRadius), Is.True);
+                    Assert.That(liveRadius.Value, Is.GreaterThan(0), $"{pageDescription} live surface is not rounded.");
+
+                    if (key == "toggle-button")
+                    {
+                        UiElement toggle = UiNode.EnumerateAllElements(live).Single(element => element.Id == "gallery-toggle");
+                        LogicalBounds toggleBounds = Bounds(toggle);
+                        double leftGap = toggleBounds.X - liveBounds.X;
+                        double rightGap = liveBounds.Right - toggleBounds.Right;
+                        Assert.That(leftGap, Is.InRange(8, 22), $"{pageDescription} ToggleButton does not fit a compact live surface.");
+                        Assert.That(rightGap, Is.InRange(8, 22), $"{pageDescription} ToggleButton does not fit a compact live surface.");
+                        Assert.That(Math.Abs(leftGap - rightGap), Is.LessThanOrEqualTo(3),
+                            $"{pageDescription} ToggleButton is not centred in its compact live surface.");
+                    }
+
+                    if (key == "time-picker")
+                    {
+                        TimePicker timePicker = UiNode.EnumerateAllElements(live).OfType<TimePicker>()
+                            .Single(picker => picker.Id == "gallery-time");
+                        UiElement secondsColumn = timePicker.Children.OfType<UiElement>()
+                            .Single(column => column.Classes.Contains("time-picker-column") &&
+                                column.Children.OfType<Label>().Any(label => label.Text == "Seconds"));
+                        AssertBoundsContained(Bounds(secondsColumn), Bounds(timePicker),
+                            $"{pageDescription} seconds column");
+                    }
+
                     if (key == "scroll-panel")
                     {
                         Assert.That(scrollToggle.Caption, Is.EqualTo("Disable scrolling"));
@@ -1515,6 +1599,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     [TestCase("Wayland", "SplitButton")]
     [TestCase("Win32", "SegmentedChoice")]
     [TestCase("Wayland", "SegmentedChoice")]
+    [TestCase("Win32", "DataGrid")]
     public void Combined_themes_host_drives_new_controls_through_actual_pointer_and_keyboard_input(
         string backend, string controlCase)
     {
@@ -1618,13 +1703,138 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             if (controlCase == "Rating")
             {
                 SelectPage("rating");
-                Rating rating = UiNode.EnumerateAllElements(root).OfType<Rating>().Single(control => control.Id == "gallery-rating");
+                Rating rating = UiNode.EnumerateAllElements(root).OfType<Rating>()
+                    .Single(control => control.Id == "gallery-rating");
                 Label ratingReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
                     .Single(label => label.Id == "gallery-rating-value");
+                UiElement ratingPage = UiNode.EnumerateAllElements(root)
+                    .Single(element => element.Id == "gallery-page-rating");
+                DropDownList themeSelect = UiNode.EnumerateAllElements(root).OfType<DropDownList>()
+                    .Single(list => list.Id == "gallery-theme-select");
+                UiElement ratingStrip = UiNode.EnumerateAllElements(root)
+                    .Single(element => element.Id == "gallery-rating-live");
+                Label previewTitle = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-preview-title");
+                Label ratingIntro = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-static-label-rating");
+                Label themeLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-static-label-001");
+                Label setupCaption = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-setup-caption");
+                TextEditor setupEditor = UiNode.EnumerateAllElements(root).OfType<TextEditor>()
+                    .Single(editor => editor.Id == "gallery-rating-setup-source");
+                TextEditor usageEditor = UiNode.EnumerateAllElements(root).OfType<TextEditor>()
+                    .Single(editor => editor.Id == "gallery-rating-usage-source");
+                Button setupCopy = UiNode.EnumerateAllElements(root).OfType<Button>()
+                    .Single(button => button.Id == "gallery-rating-setup-copy");
+                Button usageCopy = UiNode.EnumerateAllElements(root).OfType<Button>()
+                    .Single(button => button.Id == "gallery-rating-usage-copy");
+                Label setupStatus = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-setup-source-status");
+                Label usageStatus = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-usage-source-status");
+                RadioButton htmlSource = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(button => button.Id == "gallery-rating-source-html");
+                RadioButton xamlSource = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(button => button.Id == "gallery-rating-source-xaml");
+                RadioButton qtSource = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(button => button.Id == "gallery-rating-source-qt");
+                RadioButton csharpSource = UiNode.EnumerateAllElements(root).OfType<RadioButton>()
+                    .Single(button => button.Id == "gallery-rating-source-cs");
+                Label htmlSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-source-html-label");
+                Label xamlSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-source-xaml-label");
+                Label qtSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-source-qt-label");
+                Label csharpSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-rating-source-cs-label");
+
+                RgbaColor? RatingStripBackground()
+                {
+                    Assert.That(ratingStrip.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+                        out EffectiveStyle<RgbaColor?> background), Is.True,
+                        $"{backend} the live Rating strip has no resolved background.");
+                    return background.Value;
+                }
+
+                Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Dark"));
+                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(46, 48, 52, 255)),
+                    $"{backend} the Rating strip uses its solid Dark colour.");
+                themeSelect.SelectedIndex = 0;
+                window.Paint();
+                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(255, 255, 255, 255)),
+                    $"{backend} the Rating strip switches to opaque white in Light.");
+                themeSelect.SelectedIndex = 1;
+                window.Paint();
+                Assert.That(RatingStripBackground(), Is.EqualTo(new RgbaColor(46, 48, 52, 255)),
+                    $"{backend} the Rating strip returns to its solid Dark colour.");
+
+                LogicalBounds stripBounds = Bounds(ratingStrip);
+                LogicalBounds ratingBounds = Bounds(rating);
+                LogicalBounds ratingReadoutBounds = Bounds(ratingReadout);
+                double leftStripPadding = ratingBounds.X - stripBounds.X;
+                double rightStripPadding = stripBounds.Right - ratingReadoutBounds.Right;
+                Assert.That(leftStripPadding, Is.EqualTo(14).Within(1));
+                Assert.That(rightStripPadding, Is.EqualTo(14).Within(1));
+                Assert.That(ratingStrip.TryGetEffectiveStyle(StyleProperties.BorderRadius,
+                    out EffectiveStyle<double> stripRadius), Is.True);
+                Assert.That(stripRadius.Value, Is.EqualTo(8));
+
+                LogicalBounds themeLabelBounds = Bounds(themeLabel);
+                LogicalBounds themeSelectBounds = Bounds(themeSelect);
+                PreparedLabelDrawing themeLabelDrawing = (PreparedLabelDrawing)(capture.ControlFor(themeLabel).Drawing
+                    ?? throw new AssertionException($"{backend} the Theme label has no prepared drawing."));
+                Assert.That(Math.Abs((themeLabelBounds.Y + themeLabelDrawing.Layout.Height / 2) -
+                    (themeSelectBounds.Y + themeSelectBounds.Height / 2)), Is.LessThanOrEqualTo(2),
+                    $"{backend} the Theme label is vertically centred alongside the theme dropdown.");
+
+                LogicalBounds titleBounds = Bounds(previewTitle);
+                LogicalBounds introBounds = Bounds(ratingIntro);
+                LogicalBounds setupEditorBounds = Bounds(setupEditor);
+                LogicalBounds usageEditorBounds = Bounds(usageEditor);
+                Assert.That(introBounds.X, Is.EqualTo(titleBounds.X));
+                Assert.That(setupEditorBounds.X, Is.EqualTo(titleBounds.X));
+                Assert.That(usageEditorBounds.X, Is.EqualTo(titleBounds.X));
+                Assert.That(introBounds.Y - titleBounds.Bottom, Is.InRange(0, 8),
+                    $"{backend} the description sits close beneath the preview title.");
+                Assert.That(root.TryGetLayoutBounds(setupCaption, out LayoutBox setupCaptionLayout), Is.True);
+                Assert.That(root.TryGetLayoutBounds(htmlSourceLabel, out LayoutBox htmlSourceLayout), Is.True);
+                Assert.That(setupCaptionLayout.ContentBox.Y, Is.EqualTo(htmlSourceLayout.ContentBox.Y).Within(0.01),
+                    $"{backend} Setup text aligns with the HTML tab text.");
+
+                Assert.That(UiNode.EnumerateAllElements(root).OfType<Rating>().Single(), Is.SameAs(rating),
+                    $"{backend} the preview keeps one live HTML Rating.");
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((3, "3 of 5")));
+                Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox compiledLayout), Is.True);
+                Assert.That(root.TryGetLayoutBounds(ratingPage, out LayoutBox initialPageLayout), Is.True);
+                Assert.That(initialPageLayout.BorderBox.Height, Is.GreaterThan(0));
+                Assert.That(setupEditor.IsReadOnly, Is.True);
+                Assert.That(usageEditor.IsReadOnly, Is.True);
+                Assert.That(setupEditor.Text, Does.Contain("data-gubb-rating=\"true\""));
+                Assert.That(setupEditor.TestingHighlightingProfile, Is.EqualTo("built-in"));
+                Assert.That(setupEditor.TryGetTestingHighlightingForeground(
+                    setupEditor.Text.IndexOf("data-gubb-rating", StringComparison.Ordinal), out _), Is.True,
+                    $"{backend} the HTML attribute receives syntax colouring.");
+                Assert.That(usageEditor.Text, Does.Contain("ValueChanged"));
+                Assert.That(usageEditor.Text, Does.Contain("UpdateRatingValue(rating.Value)"));
+                Assert.That(usageEditor.TestingHighlightingProfile, Is.EqualTo("built-in"));
+                double initialSetupHeight = root.TryGetLayoutBounds(setupEditor, out LayoutBox initialSetupLayout)
+                    ? initialSetupLayout.ContentBox.Height
+                    : throw new AssertionException($"{backend} Setup has no committed editor bounds.");
+                double initialUsageHeight = root.TryGetLayoutBounds(usageEditor, out LayoutBox initialUsageLayout)
+                    ? initialUsageLayout.ContentBox.Height
+                    : throw new AssertionException($"{backend} Usage has no committed editor bounds.");
+
+                void ResizeHeight(double newHeight)
+                {
+                    window.GetOpenNativeWindow<HostedTestNativeWindow>().SetHeight(newHeight);
+                    window.OnGeometryChanged();
+                    window.Paint();
+                }
+
                 List<int> ratingChanges = [];
                 rating.ValueChanged += (_, args) => ratingChanges.Add(args.Value);
-                Assert.That(rating.Value, Is.EqualTo(3));
-                Assert.That(ratingReadout.Text, Is.EqualTo("3 of 5"));
 
                 CustomDrawImage[] RatingImages() => ((CustomControlDrawing)(capture.ControlFor(rating).Drawing
                     ?? throw new AssertionException($"{backend} Rating has no captured custom drawing.")))
@@ -1672,31 +1882,109 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 window.Paint();
                 Assert.That(rating.Value, Is.EqualTo(5));
                 Assert.That(ratingReadout.Text, Is.EqualTo("5 of 5"));
-                Assert.That(ratingChanges, Is.EqualTo(new[] { 5 }), $"{backend} pointer release must publish one committed rating.");
-                Assert.That(Coordinator().HasNoInputOwner, Is.True,
-                    $"{backend} releasing the Rating pointer must retire its input owner.");
-                Assert.That(Coordinator().IsFocusedControlForOwner(rating), Is.True,
-                    $"{backend} the Rating must retain keyboard focus after its pointer release.");
+                Assert.That(ratingChanges, Is.EqualTo(new[] { 5 }),
+                    $"{backend} pointer release must publish one committed rating.");
+                Assert.That(Coordinator().HasNoInputOwner, Is.True);
+                Assert.That(Coordinator().IsFocusedControlForOwner(rating), Is.True);
                 Assert.That(Key(EditorKey.Left), Is.True, $"{backend} the focused Rating must handle Left.");
                 window.Paint();
-                Assert.That(rating.Value, Is.EqualTo(4));
-                Assert.That(ratingReadout.Text, Is.EqualTo("4 of 5"));
-                Assert.That(ratingChanges, Is.EqualTo(new[] { 5, 4 }),
-                    $"{backend} a key change while the pointer remains over the Rating must publish once.");
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
+                Assert.That(ratingChanges, Is.EqualTo(new[] { 5, 4 }));
                 CustomDrawImage[] keyboardImages = RatingImages();
-                Assert.That(keyboardImages.Take(4).All(image => ReferenceEquals(image.Image.Source, committedImages[0].Image.Source)), Is.True,
-                    $"{backend} the focused key change must update the captured Rating drawing.");
-                Assert.That(ReferenceEquals(keyboardImages[4].Image.Source, committedImages[3].Image.Source), Is.True,
-                    $"{backend} the captured fifth star must reflect the committed value after the key change.");
+                Assert.That(keyboardImages.Take(4).All(image =>
+                    ReferenceEquals(image.Image.Source, committedImages[0].Image.Source)), Is.True);
+                Assert.That(ReferenceEquals(keyboardImages[4].Image.Source, committedImages[3].Image.Source), Is.True);
+
+                ClickAt(xamlSourceLabel, Bounds(xamlSourceLabel).X + 8, Bounds(xamlSourceLabel).Y + 8);
+                Assert.That(xamlSource.Group.SelectedButton, Is.SameAs(xamlSource));
+                _ = Gubb.Xaml.XamlUiCompiler.Compile(setupEditor.Text,
+                    "samples/Shared/CombinedThemes/Rating.xaml", includeSourceMap: false);
+                Assert.That(setupEditor.Text, Does.Contain("<View"));
+                Assert.That(setupEditor.Text, Does.Contain("<Rating x:Name=\"gallery-rating\""));
+                Assert.That(setupEditor.Text, Does.Contain("<Label x:Name=\"gallery-rating-value\""));
+                Assert.That(setupEditor.TryGetTestingHighlightingForeground(
+                    setupEditor.Text.IndexOf("x:Name", StringComparison.Ordinal), out _), Is.True);
+
+                ClickAt(qtSourceLabel, Bounds(qtSourceLabel).X + 8, Bounds(qtSourceLabel).Y + 8);
+                Assert.That(qtSource.Group.SelectedButton, Is.SameAs(qtSource));
+                Assert.That(setupEditor.TestingHighlightingProfile, Is.EqualTo("built-in"));
+                Assert.That(setupEditor.TryGetTestingHighlightingForeground(
+                    setupEditor.Text.IndexOf("GubbRating", StringComparison.Ordinal), out _), Is.True,
+                    $"{backend} the Qt widget class receives markup syntax colouring.");
+                Assert.That(setupEditor.Text, Does.Contain("<widget class=\"GubbRating\""));
+                using var qtInput = new MemoryStream(Encoding.UTF8.GetBytes(setupEditor.Text));
+                CompiledUiDescription qtDescription = Gubb.Qt.QtUiCompiler.Compile(qtInput, "Rating.ui", includeSourceMap: false);
+                using var qtEncoded = new MemoryStream();
+                CompiledUiCodec.Write(qtEncoded, qtDescription);
+                qtEncoded.Position = 0;
+                CompiledUiDescription qtRoundTrip = CompiledUiCodec.Read(qtEncoded);
+                using var qtRoot = new UiRoot();
+                using var qtPrepared = CompiledUiLoader.PrepareForRoot(qtRoot, qtRoundTrip,
+                    new Dictionary<string, EventHandler>());
+                qtRoot.AddChild(qtPrepared.Instance);
+                qtRoot.SetStyleSheets([qtPrepared.StyleSheet]);
+                Rating compiledQtRating = qtPrepared.Instance.Find<Rating>("gallery_rating")!;
+                Label compiledQtReadout = qtPrepared.Instance.Find<Label>("gallery_rating_value")!;
+                Assert.That((compiledQtRating.Maximum, compiledQtRating.Value, compiledQtReadout.Text),
+                    Is.EqualTo((5, 3, "3 of 5")));
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")),
+                    $"{backend} switching Setup to Qt must retain the live HTML Rating.");
+
+                ClickAt(csharpSourceLabel, Bounds(csharpSourceLabel).X + 8, Bounds(csharpSourceLabel).Y + 8);
+                Assert.That(csharpSource.Group.SelectedButton, Is.SameAs(csharpSource));
+                Assert.That(setupEditor.Text, Is.EqualTo("var rating = new Rating { Maximum = 5, Value = 3 };"));
+                Assert.That(setupEditor.TryGetTestingHighlightingForeground(
+                    setupEditor.Text.IndexOf("var", StringComparison.Ordinal), out var varForeground), Is.True);
+                Assert.That(setupEditor.TryGetTestingHighlightingForeground(
+                    setupEditor.Text.IndexOf("new", StringComparison.Ordinal), out var newForeground), Is.True);
+                Assert.That(varForeground, Is.EqualTo(newForeground),
+                    $"{backend} var uses the same C# keyword colour as new.");
+                Assert.That(usageEditor.Text, Does.Contain("ValueChanged"),
+                    $"{backend} switching Setup leaves the independent usage example in place.");
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")),
+                    $"{backend} source changes do not replace or reset the live Rating.");
+                ClickAt(htmlSourceLabel, Bounds(htmlSourceLabel).X + 8, Bounds(htmlSourceLabel).Y + 8);
+                Assert.That(htmlSource.Group.SelectedButton, Is.SameAs(htmlSource));
+                Assert.That(setupEditor.Text, Does.Contain("data-gubb-rating=\"true\""));
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
+
+                ResizeHeight(1000);
+                Assert.That(root.TryGetLayoutBounds(setupEditor, out LayoutBox grownSetupLayout), Is.True);
+                Assert.That(root.TryGetLayoutBounds(usageEditor, out LayoutBox grownUsageLayout), Is.True);
+                Assert.That(grownSetupLayout.ContentBox.Height, Is.GreaterThan(initialSetupHeight));
+                Assert.That(grownUsageLayout.ContentBox.Height, Is.GreaterThan(initialUsageHeight));
+
+                ResizeHeight(650);
+                Assert.That(root.TryGetLayoutBounds(ratingPage, out LayoutBox shortPageLayout), Is.True);
+                Assert.That(root.TryGetLayoutBounds(setupEditor, out LayoutBox shortSetupLayout), Is.True);
+                Assert.That(root.TryGetLayoutBounds(usageEditor, out LayoutBox shortUsageLayout), Is.True);
+                Assert.That(shortSetupLayout.ContentBox.Height, Is.LessThan(grownSetupLayout.ContentBox.Height));
+                Assert.That(shortUsageLayout.ContentBox.Height, Is.LessThan(grownUsageLayout.ContentBox.Height));
+                Assert.That(shortSetupLayout.ContentBox.Height, Is.GreaterThanOrEqualTo(52));
+                Assert.That(shortUsageLayout.ContentBox.Height, Is.GreaterThanOrEqualTo(52));
+                Assert.That(shortSetupLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortPageLayout.ContentBox.Bottom + 1));
+                Assert.That(shortUsageLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortPageLayout.ContentBox.Bottom + 1));
+                Assert.That(root.TryGetLayoutBounds(usageStatus, out LayoutBox shortUsageStatusLayout), Is.True);
+                Assert.That(shortUsageStatusLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortPageLayout.ContentBox.Bottom + 1));
+                ClickAt(setupCopy, Bounds(setupCopy).X + 8, Bounds(setupCopy).Y + 8);
+                Assert.That(setupStatus.Text, Is.EqualTo("Copy failed: Unavailable."));
+                Assert.That(usageStatus.Text, Does.StartWith("Source:"));
+                ClickAt(usageCopy, Bounds(usageCopy).X + 8, Bounds(usageCopy).Y + 8);
+                Assert.That(usageStatus.Text, Is.EqualTo("Copy failed: Unavailable."));
+                Assert.That(setupStatus.Text, Is.EqualTo("Copy failed: Unavailable."));
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
+
+                ResizeHeight(800);
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
 
                 rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
                 rating.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
                 window.Paint();
+                Assert.That(Bounds(ratingStrip).Width, Is.LessThan(stripBounds.Width),
+                    $"{backend} the Rating strip shrinks around its narrower Rating.");
                 CustomDrawImage[] narrowImages = RatingImages();
-                Assert.That(narrowImages, Has.Length.EqualTo(5),
-                    $"{backend} the 80px Rating must draw every score that fits.");
-                Assert.That(narrowImages.All(image => image.Bounds.Right <= 80), Is.True,
-                    $"{backend} all narrow Rating stars must fit in the content width.");
+                Assert.That(narrowImages, Has.Length.EqualTo(5));
+                Assert.That(narrowImages.All(image => image.Bounds.Right <= 80), Is.True);
 
                 (double X, double Y) fourth = RatingStarPoint(3);
                 (double X, double Y) fifth = RatingStarPoint(4);
@@ -1708,25 +1996,19 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 window.Paint();
                 CustomDrawImage[] narrowPreview = RatingImages();
                 Assert.That(narrowPreview.Take(4).All(image =>
-                    ReferenceEquals(image.Image.Source, narrowImages[0].Image.Source)), Is.True,
-                    $"{backend} hovering the fourth narrow star must preview four.");
-                Assert.That(ReferenceEquals(narrowPreview[4].Image.Source, narrowImages[4].Image.Source), Is.True,
-                    $"{backend} hovering the fourth narrow star must leave the fifth unfilled.");
-                Assert.That(rating.Value, Is.EqualTo(3));
-                Assert.That(ratingReadout.Text, Is.EqualTo("3 of 5"));
+                    ReferenceEquals(image.Image.Source, narrowImages[0].Image.Source)), Is.True);
+                Assert.That(ReferenceEquals(narrowPreview[4].Image.Source, narrowImages[4].Image.Source), Is.True);
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((3, "3 of 5")));
                 Assert.That(Press(fourth.X, fourth.Y), Is.True);
                 Release(fifth.X, fifth.Y);
                 window.Paint();
-                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((5, "5 of 5")),
-                    $"{backend} the release point must select the fifth narrow star without an intervening move.");
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((5, "5 of 5")));
                 Assert.That(ratingChanges, Is.EqualTo(new[] { 5, 4, 3, 5 }));
 
                 rating.Maximum = int.MaxValue;
                 window.Paint();
-                Assert.That(RatingImages(), Has.Length.LessThanOrEqualTo(80),
-                    $"{backend} drawing a huge Rating maximum must stay bounded by the narrow content width.");
+                Assert.That(RatingImages(), Has.Length.LessThanOrEqualTo(80));
             }
-
             if (controlCase == "RatingRelease")
             {
                 SelectPage("rating");
@@ -1795,6 +2077,77 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(values, Is.EqualTo(new[] { 5 }),
                     $"{backend} cancelling an active Rating press must not commit or activate.");
                 Assert.That(Coordinator().HasNoInputOwner, Is.True);
+            }
+
+            if (controlCase == "DataGrid")
+            {
+                SelectPage("data-grid");
+                DataGrid grid = UiNode.EnumerateAllElements(root).OfType<DataGrid>()
+                    .Single(control => control.Id == "gallery-grid");
+                Assert.That(grid.RowCount, Is.EqualTo(3));
+                Assert.That(grid.GetCellText(2, 0), Is.EqualTo("Input"));
+                Assert.That(grid.GetCellText(2, 1), Is.EqualTo("Review"));
+
+                Control stateCell = grid.GetFocusCellTarget(2, 1)
+                    ?? throw new AssertionException($"{backend} the Input row's State cell has no target.");
+                LogicalBounds stateCellBounds = Bounds(stateCell);
+                double stateCellX = stateCellBounds.X + stateCellBounds.Width / 2;
+                double stateCellY = stateCellBounds.Y + stateCellBounds.Height / 2;
+                ClickAt(stateCell, stateCellX, stateCellY);
+                ClickAt(stateCell, stateCellX, stateCellY);
+                Assert.That(grid.SelectedCell, Is.EqualTo((2, 1)));
+
+                Assert.That(grid.GetFocusCellEditor(2, 1), Is.Not.Null,
+                    $"{backend} a double-click must create the State cell editor.");
+                window.HandleInput(coordinator => coordinator.InputText("!"));
+                window.Paint();
+                string? firstDraft = grid.TestingDraftText;
+                Assert.That(firstDraft, Is.Not.Null,
+                    $"{backend} text input must create a DataGrid draft.");
+                Assert.That(firstDraft, Is.Not.EqualTo("Review"));
+
+                LogicalBounds gridBounds = Bounds(grid);
+                double emptySpaceY = stateCellBounds.Bottom + 6;
+                Assert.That(emptySpaceY, Is.LessThan(gridBounds.Bottom),
+                    $"{backend} the DataGrid has no empty space below the Input row to click.");
+                double emptySpaceX = stateCellBounds.X + stateCellBounds.Width - 3;
+                MovePointer(emptySpaceX, emptySpaceY);
+                _ = Press(emptySpaceX, emptySpaceY);
+                Release(emptySpaceX, emptySpaceY);
+                window.Paint();
+
+                Assert.That(grid.HasPendingEdit, Is.True,
+                    $"{backend} an empty-space click must leave the unresolved draft pending.");
+                Assert.That(grid.TestingDraftText, Is.EqualTo(firstDraft));
+                Assert.That(grid.GetCellText(2, 1), Is.EqualTo("Review"));
+
+                Control workItemCell = grid.GetFocusCellTarget(2, 0)
+                    ?? throw new AssertionException($"{backend} the Input row's Work item cell has no target.");
+                LogicalBounds workItemBounds = Bounds(workItemCell);
+                ClickAt(workItemCell, workItemBounds.X + workItemBounds.Width / 2,
+                    workItemBounds.Y + workItemBounds.Height / 2);
+                Assert.That(grid.HasPendingEdit, Is.False,
+                    $"{backend} clicking another cell must cancel the pending draft by default.");
+                Assert.That(grid.GetCellText(2, 1), Is.EqualTo("Review"));
+
+                stateCell = grid.GetFocusCellTarget(2, 1)
+                    ?? throw new AssertionException($"{backend} the State cell has no target after cancellation.");
+                stateCellBounds = Bounds(stateCell);
+                ClickAt(stateCell, stateCellBounds.X + stateCellBounds.Width / 2,
+                    stateCellBounds.Y + stateCellBounds.Height / 2);
+                ClickAt(stateCell, stateCellBounds.X + stateCellBounds.Width / 2,
+                    stateCellBounds.Y + stateCellBounds.Height / 2);
+                Assert.That(grid.GetFocusCellEditor(2, 1), Is.Not.Null,
+                    $"{backend} the State cell must be editable again after cancellation.");
+                window.HandleInput(coordinator => coordinator.InputText("?"));
+                window.Paint();
+                string? secondDraft = grid.TestingDraftText;
+                Assert.That(secondDraft, Is.Not.Null);
+                Assert.That(secondDraft, Is.Not.EqualTo("Review"));
+                Assert.That(grid.TryCommitEdit(), Is.True,
+                    $"{backend} the reopened State cell draft must commit through normal validation.");
+                Assert.That(grid.HasPendingEdit, Is.False);
+                Assert.That(grid.GetCellText(2, 1), Is.EqualTo(secondDraft));
             }
 
             // Drag the lower end to the upper end, then pull it apart again without crossing.
@@ -1908,6 +2261,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     $"{backend} an ordinary Gallery launch must not name the private SplitButton arrow part for UiPilot.");
                 Label splitReadout = UiNode.EnumerateAllElements(root).OfType<Label>()
                     .Single(label => label.Id == "gallery-split-status");
+                Label splitCommandCount = UiNode.EnumerateAllElements(root).OfType<Label>()
+                    .Single(label => label.Id == "gallery-split-command-count");
                 int splitClicks = 0;
                 split.Click += (_, _) => splitClicks++;
                 splitMenu = (IDisposable)(sample.GetType().GetMethod("RegisterSplitButtonMenu",
@@ -1915,6 +2270,23 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     ?? throw new AssertionException($"{backend} the Gallery did not register its SplitButton menu provider."));
                 window.Paint();
                 Assert.That(splitReadout.Text, Is.EqualTo("No command run"));
+                LogicalBounds splitSurfaceBounds = Bounds(split.Parent!);
+                LogicalBounds splitBounds = Bounds(split);
+                Assert.That(root.TryGetLayoutBounds(split.Parent!, out LayoutBox splitSurfaceLayout), Is.True);
+                Assert.That(splitSurfaceLayout.ContentBox.X - splitSurfaceBounds.X, Is.EqualTo(14).Within(1));
+                Assert.That(splitSurfaceBounds.Right - splitSurfaceLayout.ContentBox.Right, Is.EqualTo(14).Within(1));
+                LogicalBounds splitReadoutBounds = Bounds(splitReadout);
+                LogicalBounds splitCommandCountBounds = Bounds(splitCommandCount);
+                Assert.That(splitReadoutBounds.Y - splitBounds.Bottom, Is.EqualTo(4).Within(1));
+                Assert.That(splitCommandCountBounds.Y, Is.EqualTo(splitReadoutBounds.Y).Within(1));
+                Assert.That(splitCommandCountBounds.X - splitReadoutBounds.Right, Is.EqualTo(8).Within(1));
+                double readoutsWidth = splitCommandCountBounds.Right - splitReadoutBounds.X;
+                Assert.That(splitSurfaceLayout.ContentBox.Width,
+                    Is.EqualTo(Math.Max(splitBounds.Width, readoutsWidth)).Within(1),
+                    $"{backend} the SplitButton surface must fit its wider content plus normal padding.");
+                AssertBoundsContained(splitBounds, splitSurfaceLayout.ContentBox, $"{backend} SplitButton");
+                AssertBoundsContained(splitReadoutBounds, splitSurfaceLayout.ContentBox, $"{backend} SplitButton status");
+                AssertBoundsContained(splitCommandCountBounds, splitSurfaceLayout.ContentBox, $"{backend} SplitButton count");
 
                 LogicalBounds primaryBounds = Bounds(split.PrimaryButton);
                 (double X, double Y) primaryPoint = AdmittedPoint(split.PrimaryButton,
@@ -2075,7 +2447,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         UiRoot root = (UiRoot)Get(sample, "Root");
         TreeView tree = UiNode.EnumerateAllElements(root).OfType<TreeView>().Single(view => view.Id == "gallery-control-tree");
         var capture = new CapturedFrameReceipt();
-        var context = new UiContext(new HostedTestNativeContext(1200, 440,
+        var context = new UiContext(new HostedTestNativeContext(1200, 380,
                 backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
             new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
         UiWindow? window = null;
@@ -2083,7 +2455,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         try
         {
             window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
-                $"Combined themes wheel acceptance {backend}", 1200, 440, Frame: UiFrameMode.GubbDrawn));
+                $"Combined themes wheel acceptance {backend}", 1200, 380, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
             window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
             window.Paint();
@@ -2391,14 +2763,19 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(page.Classes, Does.Contain("gallery-control-page"), $"{context} {page.Id} lost the shared page class.");
             Assert.That(page.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
                 $"{context} {page.Id} has no published display.");
-            Assert.That(display.Value, Is.EqualTo(keys[index] == selectedKey ? LayoutDisplay.Block : LayoutDisplay.None),
-                $"{context} exposed the wrong page for '{selectedKey}' at {page.Id}.");
             if (keys[index] == selectedKey)
             {
+                Assert.That(display.Value, Is.AnyOf(LayoutDisplay.Block, LayoutDisplay.Flex),
+                    $"{context} did not display selected page '{selectedKey}' at {page.Id}.");
                 Assert.That(root.TryGetLayoutBounds(page, out LayoutBox pageBox), Is.True,
                     $"{context} selected page {page.Id} has no committed bounds.");
                 Assert.That(pageBox.BorderBox.Width, Is.GreaterThan(0), $"{context} selected page {page.Id} has no width.");
                 Assert.That(pageBox.BorderBox.Height, Is.GreaterThan(0), $"{context} selected page {page.Id} has no height.");
+            }
+            else
+            {
+                Assert.That(display.Value, Is.EqualTo(LayoutDisplay.None),
+                    $"{context} kept hidden page '{page.Id}' visible for '{selectedKey}'.");
             }
             Assert.That(capture.HasControlFrom(page), Is.EqualTo(keys[index] == selectedKey),
                 $"{context} captured the wrong page for '{selectedKey}' at {page.Id}.");
@@ -2763,18 +3140,22 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
     private sealed class HostedTestNativeWindow(double width, double height, UiNativeTargetKind targetKind, nint windowId) : IUiNativeWindow
     {
+        private double _height = height;
+
         public WindowPostQueue Posts { get; } = new(() => true);
         internal void DrainPostedCallbacks() => Posts.AcknowledgeWake(() =>
             Posts.RunBatch(static callback => callback()));
         public UiNativeTarget Target { get; } = new(targetKind, 0, windowId);
-        public UiGeometrySnapshot? ReadGeometry() => new(new WindowGeometry(new LogicalBounds(0, 0, width, height), 1),
-            (uint)width, (uint)height, ContentPixelWidth: (uint)width, ContentPixelHeight: (uint)height);
+        public UiGeometrySnapshot? ReadGeometry() => new(new WindowGeometry(new LogicalBounds(0, 0, width, _height), 1),
+            (uint)width, (uint)_height, ContentPixelWidth: (uint)width, ContentPixelHeight: (uint)_height);
+        internal void SetHeight(double value) => _height = value;
         public void SetTitle(string title) { }
         public void Show() { }
         public void Invalidate() { }
         public void SetContinuousRendering(bool enabled) { }
         public void Destroy() { }
-        public void CaptureCallbackError(Exception error) => throw error;
+        public void CaptureCallbackError(Exception error) =>
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     }
 
     private sealed class HostedTestRenderFactory(CapturedFrameReceipt capture) : IUiRenderFactory

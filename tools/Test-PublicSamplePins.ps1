@@ -21,6 +21,14 @@ function Read-PackagePin([string] $projectPath, [string] $packageId) {
     return $Matches[1]
 }
 
+function Read-DefaultProperty([string] $projectPath, [string] $propertyName) {
+    [xml]$project = Get-Content -LiteralPath $projectPath -Raw
+    $values = @($project.SelectNodes("//*[local-name()='$propertyName']") |
+        ForEach-Object { $_.InnerText.Trim() } | Where-Object { $_ })
+    if ($values.Count -ne 1) { throw "Expected one default $propertyName value in $projectPath." }
+    return $values[0]
+}
+
 foreach ($starterPath in @('samples/Gubb.Starter', 'samples/Gubb.Starter.TwoForm')) {
     $projectPath = Join-Path $RepositoryRoot (Join-Path $starterPath ((Split-Path $starterPath -Leaf) + '.csproj'))
     foreach ($packageId in @('Gubb.Windows', 'Gubb.Wayland')) {
@@ -36,10 +44,13 @@ foreach ($starterPath in @('samples/Gubb.Starter', 'samples/Gubb.Starter.TwoForm
     }
 }
 
-$backgroundPath = Join-Path $RepositoryRoot 'samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj'
-[xml]$backgroundProject = Get-Content -LiteralPath $backgroundPath -Raw
-$backgroundPins = @($backgroundProject.SelectNodes("//*[local-name()='GubbPackageVersion']") |
-    ForEach-Object { $_.InnerText.Trim() } | Where-Object { $_ })
-if ($backgroundPins.Count -ne 1 -or $backgroundPins[0] -cne $SdkVersion) {
-    throw 'public-samples.json does not match the single BackgroundWork.Consumer package version.'
+$inventoryPath = Join-Path $RepositoryRoot 'tools/public-samples.json'
+$inventory = Get-Content -LiteralPath $inventoryPath -Raw | ConvertFrom-Json
+foreach ($project in ($inventory.projects | Where-Object {
+    $_.kind -ceq 'package' -and $null -ne $_.PSObject.Properties['versionProperty']
+})) {
+    $projectPath = Join-Path $RepositoryRoot ([string]$project.path)
+    if ((Read-DefaultProperty $projectPath ([string]$project.versionProperty)) -cne $SdkVersion) {
+        throw "public-samples.json does not match the $($project.versionProperty) default in $projectPath."
+    }
 }

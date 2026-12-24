@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Notifications;
+using Gubb.Shortcuts;
 using Gubb.Ui;
 
 namespace Gubb.Contacts;
@@ -24,10 +26,20 @@ internal sealed class ContactsForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        var model = new ContactsViewModel(contact => window.OpenModalForm(new ContactEditForm(contact), _ => { }));
+        var appearance = new ContactsAppearance(compact => SetCompactAppearance(Instance, compact));
+        var model = new ContactsViewModel(contact =>
+            window.OpenModalForm(new ContactEditForm(contact, appearance), _ => { }));
         Own(ContactsFormBindings.Attach(Instance, model));
+        GetControl<Button>("appearance").Click += (_, _) => appearance.Toggle();
+        Own(Hotkeys.Register(window, new KeyChord(Hotkey.F6), appearance.Toggle));
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
+    }
+
+    internal static void SetCompactAppearance(UiInstance root, bool compact)
+    {
+        if (compact) root.AddClass("compact-contacts");
+        else root.RemoveClass("compact-contacts");
     }
 }
 
@@ -84,12 +96,33 @@ internal sealed partial class ContactsViewModel(Action<Contact> editContact)
     }
 }
 
-internal sealed class ContactEditForm(Contact contact) : UiForm("Gubb.Contacts.EditForm.gubb", new UiWindowOptions("Edit contact", 360, 340))
+internal sealed class ContactEditForm(Contact contact, ContactsAppearance appearance)
+    : UiForm("Gubb.Contacts.EditForm.gubb", new UiWindowOptions("Edit contact", 360, 340))
 {
     protected override void OnLoad(UiWindow window)
     {
         var model = new EditContactViewModel(contact, RequestAccept, RequestCancel);
         Own(EditFormBindings.Attach(Instance, model));
+        ContactsForm.SetCompactAppearance(Instance, appearance.IsCompact);
+        GetControl<Button>("appearance").Click += (_, _) => ToggleAppearance();
+        Own(Hotkeys.Register(window, new KeyChord(Hotkey.F6), ToggleAppearance));
+    }
+
+    private void ToggleAppearance()
+    {
+        appearance.Toggle();
+        ContactsForm.SetCompactAppearance(Instance, appearance.IsCompact);
+    }
+}
+
+internal sealed class ContactsAppearance(Action<bool> applyToContacts)
+{
+    internal bool IsCompact { get; private set; }
+
+    internal void Toggle()
+    {
+        IsCompact = !IsCompact;
+        applyToContacts(IsCompact);
     }
 }
 

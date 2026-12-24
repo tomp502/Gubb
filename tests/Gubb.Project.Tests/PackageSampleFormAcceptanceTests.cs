@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using Gubb.Assets;
 using Gubb.Compilation;
@@ -7,6 +8,7 @@ using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Html;
 using Gubb.Layout;
+using Gubb.Settings;
 using Gubb.Styling;
 using Gubb.Ui;
 using Microsoft.CodeAnalysis;
@@ -91,6 +93,196 @@ public sealed class PackageSampleFormAcceptanceTests
             Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
             Assert.That(ownedWindow.State, Is.EqualTo(UiWindowState.Closed));
         });
+    }
+
+    [Test]
+    public void Preferences_sample_validates_applies_persists_and_discards_the_unapplied_draft()
+    {
+        string rootPath = Path.Combine(Path.GetTempPath(), "Gubb.Project.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(rootPath);
+        string settingsPath = Path.Combine(rootPath, "settings.json");
+        var store = new SettingsStore("gubb.samples.preferences", SettingsLocation.Custom(settingsPath),
+            new Dictionary<string, SettingsValue>(StringComparer.Ordinal)
+            {
+                ["greeting"] = SettingsValue.From("Hello"),
+                ["hintsEnabled"] = SettingsValue.From(true),
+                ["pageSize"] = SettingsValue.From(20L)
+            });
+
+        try
+        {
+            Assert.That(store.Save(new Dictionary<string, SettingsValue>(StringComparer.Ordinal)
+            {
+                ["futureOption"] = SettingsValue.From("keep me")
+            }).Succeeded, Is.True);
+
+            Assembly assembly = CompileSample("GubbPreferencesSample", "Preferences",
+                ["MainForm.cs", "PreferencesDialog.cs"],
+                [("Forms/Main/Form.html", "Gubb.Preferences.Main.gubb"),
+                 ("Forms/Preferences/Form.html", "Gubb.Preferences.Dialog.gubb")]);
+            const string incompatibleGreeting = "not a single line\n";
+            UiForm form = (UiForm)Activator.CreateInstance(assembly.GetType("Gubb.Preferences.MainForm", throwOnError: true)!,
+                InstanceMembers, binder: null, args: [store], culture: null)!;
+
+            ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+            {
+                UiInstance root = window.Content.Root.Children.OfType<UiInstance>().Single();
+                Label greetingSummary = root.Find<Label>("greeting")!;
+                Assert.That(root.Find<Label>("welcome")!.Text, Is.EqualTo("and welcome to Preferences."));
+                Label listSummary = root.Find<Label>("list-summary")!;
+                root.Find<Button>("open-preferences")!.DispatchClick();
+
+                UiWindow dialogWindow = GetOwnedWindows(window).Single();
+                UiInstance dialogRoot = StatusContent(dialogWindow);
+                TextBox greeting = dialogRoot.Find<TextBox>("greeting")!;
+                CheckBox hints = dialogRoot.Find<CheckBox>("hints-enabled")!;
+                TextBox pageSize = dialogRoot.Find<TextBox>("page-size")!;
+                Label status = dialogRoot.Find<Label>("status")!;
+                Button apply = dialogRoot.Find<Button>("apply")!;
+
+                greeting.Text = "   ";
+                apply.DispatchClick();
+                Assert.That(greeting.Text, Is.EqualTo("   "));
+                Assert.That(status.Text, Does.Contain("nonblank, single-line greeting"));
+                Assert.That(greetingSummary.Text, Is.EqualTo("Hello"));
+
+                greeting.Text = "Hello";
+                pageSize.Text = "not a number";
+                apply.DispatchClick();
+                Assert.That(pageSize.Text, Is.EqualTo("not a number"));
+                Assert.That(status.Text, Is.EqualTo("Enter a whole page size from 1 to 500."));
+                Assert.That(greetingSummary.Text, Is.EqualTo("Hello"));
+
+                greeting.Text = "  Kia ora  ";
+                hints.IsChecked = false;
+                pageSize.Text = "2";
+                apply.DispatchClick();
+                Assert.That(status.Text, Does.StartWith("Settings saved."));
+                Assert.That(greetingSummary.Text, Is.EqualTo("Kia ora"));
+                Assert.That(listSummary.Text, Does.Contain("showing 2 of 8 examples (page size 2)"));
+                Assert.That(GetOwnedWindows(window), Has.Count.EqualTo(1), "Apply must leave the modal form open.");
+
+                SettingsLoadResult saved = store.Load();
+                Assert.That(saved.EffectiveValues["greeting"].AsString(), Is.EqualTo("Kia ora"));
+                Assert.That(saved.EffectiveValues["hintsEnabled"].AsBoolean(), Is.False);
+                Assert.That(saved.EffectiveValues["pageSize"].AsInt64(), Is.EqualTo(2));
+                Assert.That(saved.SavedOverrides["futureOption"].AsString(), Is.EqualTo("keep me"));
+
+                greeting.Text = "Hello";
+                hints.IsChecked = true;
+                pageSize.Text = "20";
+                apply.DispatchClick();
+                SettingsLoadResult reset = store.Load();
+                Assert.That(reset.EffectiveValues["greeting"].AsString(), Is.EqualTo("Hello"));
+                Assert.That(reset.EffectiveValues["hintsEnabled"].AsBoolean(), Is.True);
+                Assert.That(reset.EffectiveValues["pageSize"].AsInt64(), Is.EqualTo(20));
+                Assert.That(reset.SavedOverrides.ContainsKey("greeting"), Is.False);
+                Assert.That(reset.SavedOverrides.ContainsKey("hintsEnabled"), Is.False);
+                Assert.That(reset.SavedOverrides.ContainsKey("pageSize"), Is.False);
+                Assert.That(reset.SavedOverrides["futureOption"].AsString(), Is.EqualTo("keep me"));
+
+                greeting.Text = new string('g', SettingsStore.MaximumStringLength + 1);
+                apply.DispatchClick();
+                Assert.That(greeting.Text.Length, Is.EqualTo(SettingsStore.MaximumStringLength + 1));
+                Assert.That(status.Text, Does.Contain($"at most {SettingsStore.MaximumStringLength} characters"));
+                Assert.That(greetingSummary.Text, Is.EqualTo("Hello"));
+
+                string maximumGreeting = new('g', SettingsStore.MaximumStringLength);
+                greeting.Text = maximumGreeting;
+                apply.DispatchClick();
+                Assert.That(greetingSummary.Text, Is.EqualTo(maximumGreeting));
+                Assert.That(store.Load().EffectiveValues["greeting"].AsString(), Is.EqualTo(maximumGreeting));
+
+                byte[] savedBytes = File.ReadAllBytes(settingsPath);
+                greeting.Text = "Draft retained after failure";
+                byte[] invalidBytes = System.Text.Encoding.UTF8.GetBytes("not a settings document");
+                File.WriteAllBytes(settingsPath, invalidBytes);
+                apply.DispatchClick();
+                Assert.That(status.Text, Does.StartWith("Could not save settings (InvalidData)."));
+                Assert.That(greeting.Text, Is.EqualTo("Draft retained after failure"));
+                Assert.That(greetingSummary.Text, Is.EqualTo(maximumGreeting));
+                Assert.That(File.ReadAllBytes(settingsPath), Is.EqualTo(invalidBytes));
+                File.WriteAllBytes(settingsPath, savedBytes);
+
+                greeting.Text = "Unapplied draft";
+                dialogRoot.Find<Button>("cancel")!.DispatchClick();
+                Assert.That(dialogWindow.State, Is.EqualTo(UiWindowState.Closed));
+                Assert.That(GetOwnedWindows(window), Is.Empty);
+                Assert.That(store.Load().EffectiveValues["greeting"].AsString(), Is.EqualTo(maximumGreeting));
+                Assert.That(greetingSummary.Text, Is.EqualTo(maximumGreeting));
+                window.RequestClose();
+                Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+            });
+
+            UiForm reopened = (UiForm)Activator.CreateInstance(assembly.GetType("Gubb.Preferences.MainForm", throwOnError: true)!,
+                InstanceMembers, binder: null, args: [store], culture: null)!;
+            ShippingBillingBindingAcceptanceTests.RunActualForm(reopened, window =>
+            {
+                UiInstance root = window.Content.Root.Children.OfType<UiInstance>().Single();
+                Label greeting = root.Find<Label>("greeting")!;
+                Assert.That(greeting.Text, Is.EqualTo(new string('g', SettingsStore.MaximumStringLength)));
+
+                Assert.That(store.Save(new Dictionary<string, SettingsValue>(StringComparer.Ordinal)
+                {
+                    ["greeting"] = SettingsValue.From(incompatibleGreeting),
+                    ["futureOption"] = SettingsValue.From("keep me")
+                }).Succeeded, Is.True);
+                window.RequestClose();
+            });
+
+            UiForm invalidGreeting = (UiForm)Activator.CreateInstance(assembly.GetType("Gubb.Preferences.MainForm", throwOnError: true)!,
+                InstanceMembers, binder: null, args: [store], culture: null)!;
+            ShippingBillingBindingAcceptanceTests.RunActualForm(invalidGreeting, window =>
+            {
+                UiInstance root = window.Content.Root.Children.OfType<UiInstance>().Single();
+                Label greetingSummary = root.Find<Label>("greeting")!;
+                Label status = root.Find<Label>("status")!;
+                Assert.That(greetingSummary.Text, Is.EqualTo("Hello"));
+                Assert.That(status.Text, Does.Contain("saved greeting cannot be displayed"));
+                Assert.That(store.Load().EffectiveValues["greeting"].AsString(), Is.EqualTo(incompatibleGreeting));
+
+                root.Find<Button>("open-preferences")!.DispatchClick();
+                UiWindow dialogWindow = GetOwnedWindows(window).Single();
+                UiInstance dialogRoot = StatusContent(dialogWindow);
+                TextBox greeting = dialogRoot.Find<TextBox>("greeting")!;
+                Assert.That(greeting.Text, Is.EqualTo("Hello"));
+                greeting.Text = "Corrected";
+                dialogRoot.Find<Button>("apply")!.DispatchClick();
+                Assert.That(store.Load().EffectiveValues["greeting"].AsString(), Is.EqualTo("Corrected"));
+                dialogRoot.Find<Button>("cancel")!.DispatchClick();
+                window.RequestClose();
+            });
+
+            var fullStore = Enumerable.Range(0, SettingsStore.MaximumEntries)
+                .ToDictionary(index => $"retained-{index}", index => SettingsValue.From(index.ToString(System.Globalization.CultureInfo.InvariantCulture)), StringComparer.Ordinal);
+            Assert.That(store.Save(fullStore).Succeeded, Is.True);
+            byte[] fullStoreBytes = File.ReadAllBytes(settingsPath);
+            UiForm fullStoreForm = (UiForm)Activator.CreateInstance(assembly.GetType("Gubb.Preferences.MainForm", throwOnError: true)!,
+                InstanceMembers, binder: null, args: [store], culture: null)!;
+            ShippingBillingBindingAcceptanceTests.RunActualForm(fullStoreForm, window =>
+            {
+                UiInstance root = window.Content.Root.Children.OfType<UiInstance>().Single();
+                Label greetingSummary = root.Find<Label>("greeting")!;
+                root.Find<Button>("open-preferences")!.DispatchClick();
+                UiWindow dialogWindow = GetOwnedWindows(window).Single();
+                UiInstance dialogRoot = StatusContent(dialogWindow);
+                TextBox greeting = dialogRoot.Find<TextBox>("greeting")!;
+                Label status = dialogRoot.Find<Label>("status")!;
+                greeting.Text = "Cannot fit without dropping saved keys";
+                dialogRoot.Find<Button>("apply")!.DispatchClick();
+                Assert.That(status.Text, Does.Contain($"store limit is {SettingsStore.MaximumEntries} saved values"));
+                Assert.That(status.Text, Does.Contain("existing keys were kept"));
+                Assert.That(greeting.Text, Is.EqualTo("Cannot fit without dropping saved keys"));
+                Assert.That(greetingSummary.Text, Is.EqualTo("Hello"));
+                Assert.That(File.ReadAllBytes(settingsPath), Is.EqualTo(fullStoreBytes));
+                dialogRoot.Find<Button>("cancel")!.DispatchClick();
+                window.RequestClose();
+            });
+        }
+        finally
+        {
+            Directory.Delete(rootPath, recursive: true);
+        }
     }
 
     [Test]
@@ -186,11 +378,171 @@ public sealed class PackageSampleFormAcceptanceTests
         });
     }
 
+    [Test]
+    public void Log_Explorer_sample_starts_with_ten_thousand_retained_rows_and_closes()
+    {
+        Assembly assembly = CompileSample("GubbLogExplorerSample", "LogExplorer",
+            ["LogExplorerView.cs"], [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb")]);
+        UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
+
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            UiInstance root = window.Content.Root.Children.OfType<UiInstance>().Single();
+            DataGrid grid = root.Find<DataGrid>("grid")!;
+            Label status = root.Find<Label>("status")!;
+
+            Assert.That(grid.RowCount, Is.EqualTo(10_000));
+            Assert.That(status.Text, Does.Contain($"{10_000:N0} matching of {10_000:N0} retained"));
+            Assert.That(status.Text, Does.Contain($"{2_000:N0} older records dropped"));
+
+            window.RequestClose();
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+        }, prepareTextGeometry: true);
+    }
+
+    [Test]
+    public void Log_Explorer_reads_bounded_utf8_lines_and_resumes_a_partial_record()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "fixture.log");
+        string replacementPath = Path.Combine(directory.Path, "replacement.log");
+        string boundaryLine = new string('b', 4095);
+        string maximumLine = new string('m', 16_384);
+        string tooLongLine = new string('x', 16_385);
+        string controlLine = "2026-12-21T10:15:30.0000000+00:00\tWarning\tworker-02\tbefore\u0085\u007f\u2028\u2029after";
+        File.WriteAllText(path,
+            boundaryLine + "\r\n" + controlLine + "\r\n" + maximumLine + "\r\n" + tooLongLine + "\r\n",
+            new UTF8Encoding(false));
+        string duplicateLine = "2026-12-21T10:15:30.0000000+00:00\tError\tworker-02\tRepeated duplicate record.";
+        using (var replacement = new StreamWriter(replacementPath, append: false, new UTF8Encoding(false)))
+        {
+            for (int index = 0; index < 10_000; index++)
+                replacement.WriteLine(index is 100 or 9_000 ? duplicateLine :
+                    $"2026-12-21T10:15:{index % 60:D2}.0000000+00:00\tWarning\tworker-{index % 8:D2}\tRecord {index:D5}.");
+        }
+
+        Assembly assembly = CompileSample("GubbLogExplorerFileSample", "LogExplorer",
+            ["LogExplorerView.cs"], [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb")]);
+        UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
+        string partialRecord = "2026-12-21T10:15:31.0000000+00:00\tInfo\tworker-03\tprice ";
+        byte[] partialBytes = new UTF8Encoding(false).GetBytes(partialRecord + "€");
+        int euroStart = partialBytes.Length - 3;
+
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, (window, _) =>
+        {
+            UiInstance root = window.Content.Root.Children.OfType<UiInstance>().Single();
+            DataGrid grid = root.Find<DataGrid>("grid")!;
+            TextBox search = root.Find<TextBox>("search")!;
+            Button pause = root.Find<Button>("pause")!;
+            Button latest = root.Find<Button>("latest")!;
+            TextEditor details = root.Find<TextEditor>("record-text")!;
+            Label status = root.Find<Label>("status")!;
+
+            ShippingBillingBindingAcceptanceTests.OpenLogExplorerFile(window, path);
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                () => grid.RowCount == 3 || status.Text.StartsWith("Reader stopped:", StringComparison.Ordinal));
+            Assert.That(grid.RowCount, Is.EqualTo(3), status.Text);
+            Assert.That(grid.GetCellText(0, 3), Is.EqualTo(boundaryLine));
+            Assert.That(grid.GetCellText(1, 3), Is.EqualTo("before    after"));
+            Assert.That(grid.GetCellText(2, 3), Is.EqualTo(maximumLine));
+            Assert.That(status.Text, Does.Contain($"{1:N0} overlong lines skipped"));
+
+            search.Text = "worker-02";
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 1);
+            Assert.That(grid.GetCellText(0, 2), Is.EqualTo("worker-02"));
+            string controlKey = GridKeys(grid).Single();
+            Assert.That(grid.TrySelectCell(controlKey, 3), Is.True);
+            Assert.That(details.Text, Is.EqualTo(controlLine), "Grid sanitisation must not change the selected record details.");
+            search.Text = string.Empty;
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 3);
+
+            Assert.That(window.TryInvoke(pause), Is.True);
+            Assert.That(pause.Caption, Is.EqualTo("Resume"));
+            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                stream.Write(partialBytes, 0, euroStart + 1);
+            Assert.That(window.TryInvoke(pause), Is.True);
+            Assert.That(pause.Caption, Is.EqualTo("Pause"));
+            // Let the reader consume the first UTF-8 byte and return to temporary EOF.
+            Thread.Sleep(350);
+            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                stream.Write(partialBytes, euroStart + 1, partialBytes.Length - euroStart - 1);
+            byte[] ending = Encoding.UTF8.GetBytes("\r\n");
+            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                stream.Write(ending);
+
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 4);
+            Assert.That(grid.GetCellText(3, 3), Is.EqualTo(partialRecord + "€"));
+            Assert.That(status.Text, Does.Contain("4 matching of 4 retained"));
+
+            search.Text = "Repeated duplicate record.";
+            ShippingBillingBindingAcceptanceTests.OpenLogExplorerFile(window, replacementPath);
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                () => status.Text.Contains($"{2:N0} matching of {10_000:N0} retained", StringComparison.Ordinal) ||
+                    status.Text.StartsWith("Reader stopped:", StringComparison.Ordinal));
+            Assert.That(status.Text, Does.Contain($"{2:N0} matching of {10_000:N0} retained"));
+            Assert.That(grid.RowCount, Is.EqualTo(2));
+            Assert.That(WaitForExclusiveReadWrite(path), Is.True, "Replacing the source must release the old stream.");
+
+            string[] duplicateKeys = GridKeys(grid);
+            Assert.That(duplicateKeys, Has.Length.EqualTo(2));
+            string selectedDuplicateKey = duplicateKeys.Single(key => key.EndsWith(":9001", StringComparison.Ordinal));
+            Assert.That(grid.TrySelectCell(selectedDuplicateKey, 3), Is.True);
+            Assert.That(details.Text, Is.EqualTo(duplicateLine));
+
+            using (var stream = new FileStream(replacementPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                stream.Write(Encoding.UTF8.GetBytes("2026-12-21T10:15:59.0000000+00:00\tWarning\tworker-04\tNon-matching eviction.\r\n"));
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                () => status.Text.Contains($"{1:N0} older records dropped", StringComparison.Ordinal));
+            Assert.That(grid.RowCount, Is.EqualTo(2));
+            Assert.That(grid.SelectedRowKey, Is.EqualTo(selectedDuplicateKey));
+            Assert.That(grid.SelectedCell?.Column, Is.EqualTo(3));
+            Assert.That(details.Text, Is.EqualTo(duplicateLine));
+
+            using (var stream = new FileStream(replacementPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                stream.Write(Encoding.UTF8.GetBytes(duplicateLine + "\r\n"));
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 3);
+
+            using (var writer = new StreamWriter(replacementPath, append: true, new UTF8Encoding(false)))
+            {
+                for (int index = 0; index < 99; index++)
+                    writer.WriteLine($"2026-12-21T10:16:{index % 60:D2}.0000000+00:00\tWarning\tworker-04\tNon-matching filler {index:D2}.");
+            }
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                () => status.Text.Contains($"{101:N0} older records dropped", StringComparison.Ordinal));
+            Assert.That(grid.RowCount, Is.EqualTo(2));
+            Assert.That(grid.SelectedRowKey, Is.EqualTo(selectedDuplicateKey));
+            Assert.That(grid.SelectedCell?.Row, Is.EqualTo(0));
+            Assert.That(grid.SelectedCell?.Column, Is.EqualTo(3));
+            Assert.That(details.Text, Is.EqualTo(duplicateLine));
+
+            search.Text = string.Empty;
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                () => status.Text.Contains($"{10_000:N0} matching of {10_000:N0} retained", StringComparison.Ordinal));
+            Assert.That(grid.RowCount, Is.EqualTo(10_000));
+
+            string earlyKey = GridKeys(grid).Single(key => key.EndsWith(":102", StringComparison.Ordinal));
+            Assert.That(grid.TrySelectCell(earlyKey, 3), Is.True);
+            Assert.That(window.TryFocus(grid), Is.True);
+            AssertSelectedCellVisible(window, grid);
+
+            string latestKey = GridKeys(grid).Single(key => key.EndsWith(":10101", StringComparison.Ordinal));
+            Assert.That(window.TryInvoke(latest), Is.True);
+            Assert.That(grid.SelectedRowKey, Is.EqualTo(latestKey));
+            AssertSelectedCellVisible(window, grid);
+
+            window.RequestClose();
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+        }, prepareTextGeometry: true);
+
+        Assert.That(WaitForExclusiveReadWrite(replacementPath), Is.True,
+            "Closing the hosted form must release its active reader stream.");
+    }
+
     private static Assembly CompileSample(string assemblyName, string sampleFolder, string[] sources,
         (string Html, string Resource)[] forms)
     {
         string directory = Path.Combine(RepositoryRoot(), "samples", sampleFolder);
-        const string globals = "global using System; global using System.Collections.Generic; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;";
+        const string globals = "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;";
         var trees = new List<SyntaxTree> { CSharpSyntaxTree.ParseText(globals) };
         trees.AddRange(sources.Select(source => CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(directory, source)),
             path: Path.Combine(directory, source))));
@@ -231,6 +583,47 @@ public sealed class PackageSampleFormAcceptanceTests
 
     private static object? ReadField(object instance, string name) =>
         instance.GetType().GetField(name, InstanceMembers)!.GetValue(instance);
+
+    private static string[] GridKeys(DataGrid grid)
+    {
+        object rowsByKey = ReadField(grid, "_rowsByKey")!;
+        PropertyInfo keys = rowsByKey.GetType().GetProperty("Keys")!;
+        return ((IEnumerable<string>)keys.GetValue(rowsByKey)!).ToArray();
+    }
+
+    private static bool WaitForExclusiveReadWrite(string path) => SpinWait.SpinUntil(() =>
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }, TimeSpan.FromSeconds(5));
+
+    private static void AssertSelectedCellVisible(UiWindow window, DataGrid grid)
+    {
+        Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(window.Coordinator!.TryGetDisplayPlacement(grid.SelectedEditor!,
+            out LogicalBounds selectedBounds, out LogicalBounds selectedClip, completedLayoutOnly: true), Is.True);
+        Assert.That(selectedBounds.Intersect(selectedClip).Width, Is.GreaterThan(0));
+        Assert.That(selectedBounds.Intersect(selectedClip).Height, Is.GreaterThan(0));
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        internal TemporaryDirectory() => Path = Directory.CreateTempSubdirectory("gubb-log-explorer-").FullName;
+
+        internal string Path { get; }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+        }
+    }
 
     private static void WaitForWorkerCompletion(object request)
     {

@@ -4630,6 +4630,36 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void SuppliedThemesGiveTextEditorRoundedFramesAndDarkRestingInk()
+    {
+        var root = new UiRoot();
+        var editor = new TextEditor();
+        root.AddChild(editor);
+        var resolver = new StyleResolver();
+        var editorBounds = new LogicalBounds(0, 0, 100, 40);
+        var layoutBox = new LayoutBox(editorBounds, editorBounds, editorBounds, editorBounds);
+
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        resolver.Update(root);
+        DrawingSurfaceCapture lightSurface = editor.CaptureDrawingSurface(layoutBox)!.Value;
+        Assert.That(lightSurface.ContentContour!.Value.TopLeft, Is.EqualTo(new RoundedCornerRadii(4, 4)));
+
+        root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);
+        resolver.Update(root);
+        DrawingSurfaceCapture darkSurface = editor.CaptureDrawingSurface(layoutBox)!.Value;
+        Assert.That(darkSurface.ContentContour!.Value.TopLeft, Is.EqualTo(new RoundedCornerRadii(4, 4)));
+
+        TextEditorDrawing resting = (TextEditorDrawing)editor.CaptureDrawing();
+        Assert.That(resting.FrameColor, Is.EqualTo(new RgbColor(105, 116, 134)));
+
+        editor.SetInteractionState(focused: true);
+        resolver.Update(root);
+        TextEditorDrawing focused = (TextEditorDrawing)editor.CaptureDrawing(
+            new ControlDrawingCaptureContext(HasFocus: true));
+        Assert.That(focused.FrameColor, Is.EqualTo(new RgbColor(130, 179, 255)));
+    }
+
+    [Test]
     public void FocusedTextEditorDrawKeepsCaretWidthAtBothViewportBoundaries()
     {
         const string text = "abcdefghijklmnop";

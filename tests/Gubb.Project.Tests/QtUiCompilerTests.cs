@@ -892,6 +892,260 @@ public sealed class QtUiCompilerTests
     }
 
     [Test]
+    public void Registered_component_takes_precedence_over_a_new_stock_widget_mapping()
+    {
+        var declarations = new GubbComponentDeclarations(
+        [
+            new GubbComponentDeclaration("example.rating", "Example.Controls", "Example.Controls.RatingControl",
+                [new ComponentMarkupName("qt", "GubbRating")], []),
+            new GubbComponentDeclaration("example.button", "Example.Controls", "Example.Controls.CustomButton",
+                [new ComponentMarkupName("qt", "QPushButton")], [])
+        ]);
+        const string declaration = "<customwidgets><customwidget><class>GubbRating</class>" +
+            "<extends>QPushButton</extends><header>GubbRating.h</header></customwidget></customwidgets>";
+        string source = Form.Replace("<class>Actions</class>", "<class>Actions</class>" + declaration)
+            .Replace("class=\"QPushButton\" name=\"left\"", "class=\"GubbRating\" name=\"left\"")
+            .Replace("<property name=\"text\"><string>Left</string></property>", "")
+            .Replace("<tabstop>right</tabstop><tabstop>left</tabstop>", "<tabstop>right</tabstop>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        CompiledUiDescription description = QtUiCompiler.CompileForBuild(input, "Actions.ui", projectRoot: null,
+            includeSourceMap: false, componentDeclarations: declarations).Description;
+        CompiledNodeDefinition component = description.Nodes.Single(node => node.Id == "left");
+
+        Assert.That(component.Kind, Is.EqualTo("component"));
+        Assert.That(component.Properties.Single(property => property.Key == "component-key").Value.Value,
+            Is.EqualTo("example.rating"));
+        Assert.That(description.Nodes.Single(node => node.Id == "right").Kind, Is.EqualTo("button"));
+    }
+
+    [Test]
+    public void Promoted_GubbRating_compiles_with_default_style_and_tab_order()
+    {
+        string source = Form
+            .Replace("<class>Actions</class>", "<class>Actions</class><customwidgets><customwidget><class>GubbRating</class><extends>QWidget</extends><header>GubbRating.h</header></customwidget></customwidgets>")
+            .Replace("class=\"QPushButton\" name=\"left\"", "class=\"GubbRating\" name=\"left\"")
+            .Replace("<property name=\"text\"><string>Left</string></property>", "<property name=\"gubbMaximum\"><number>3</number></property><property name=\"gubbValue\"><number>7</number></property>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+        CompiledUiDescription description = QtUiCompiler.Compile(input, "Actions.ui", includeSourceMap: false);
+        CompiledNodeDefinition definition = description.Nodes.Single(node => node.Id == "left");
+
+        Assert.That(definition.Kind, Is.EqualTo("rating"));
+        Assert.That(definition.Tag, Is.EqualTo("div"));
+        Assert.That(definition.Classes.Count(value => value == "gubb-rating"), Is.EqualTo(1));
+        Assert.That(definition.Properties.Select(property => property.Key), Is.EquivalentTo(new[] { "maximum", "value" }));
+        Assert.That(description.Nodes.Skip(1).Select(node => node.Id), Is.EqualTo(new[] { "right", "left" }));
+
+        using var root = new UiRoot();
+        using var form = CompiledUiLoader.PrepareForRoot(root, description, new Dictionary<string, EventHandler>());
+        Rating rating = form.Instance.Find<Rating>("left")!;
+        Assert.That((rating.Maximum, rating.Value), Is.EqualTo((3, 3)));
+    }
+
+    [TestCase("<customwidget><class>GubbRating</class><extends>QPushButton</extends><header>GubbRating.h</header></customwidget>", "must extend QWidget")]
+    [TestCase("<customwidget><class>GubbRating</class><extends>QWidget</extends><header>GubbRating.h</header></customwidget><customwidget><class>GubbRating</class><extends>QWidget</extends></customwidget>", "Duplicate custom widget class")]
+    public void Promoted_Qt_widget_declarations_validate_the_base_and_class_name(string declaration, string expectedError)
+    {
+        string source = Form.Replace("<class>Actions</class>", $"<class>Actions</class><customwidgets>{declaration}</customwidgets>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        XmlException error = Assert.Throws<XmlException>(() => QtUiCompiler.Compile(input, "Actions.ui", includeSourceMap: false))!;
+
+        Assert.That(error.Message, Does.Contain(expectedError));
+    }
+
+    [Test]
+    public void Qt_scalar_stock_widgets_compile_to_their_existing_Gubb_kinds()
+    {
+        (string WidgetClass, string Properties, string Kind, string Tag)[] cases =
+        [
+            ("QRadioButton", "<property name=\"text\"><string/></property><property name=\"gubbGroup\"><string>delivery</string></property>", "radiobutton", "input"),
+            ("QPushButton", "<property name=\"text\"><string>Favourite</string></property><property name=\"checkable\"><bool>true</bool></property>", "togglebutton", "button"),
+            ("QPlainTextEdit", "<property name=\"plainText\"><string>First&#10;Second</string></property>" +
+                "<property name=\"readOnly\"><bool>true</bool></property>" +
+                "<property name=\"lineWrapMode\"><enum>QPlainTextEdit::WidgetWidth</enum></property>", "textarea", "textarea"),
+            ("QSpinBox", "<property name=\"minimum\"><number>-4</number></property><property name=\"maximum\"><number>20</number></property><property name=\"value\"><number>8</number></property>", "numericupdown", "div"),
+            ("QSlider", "<property name=\"orientation\"><enum>Qt::Horizontal</enum></property><property name=\"maximum\"><number>20</number></property><property name=\"value\"><number>8</number></property>", "slider", "input"),
+            ("QProgressBar", "<property name=\"minimum\"><number>0</number></property><property name=\"maximum\"><number>200</number></property><property name=\"value\"><number>100</number></property>", "progress", "progress"),
+            ("GubbRangeSlider", "<property name=\"lowerValue\"><number>10</number></property><property name=\"upperValue\"><number>40</number></property>", "rangeslider", "div"),
+            ("GubbSplitButton", "<property name=\"text\"><string>Run</string></property><property name=\"gubbClick\"><string>Run</string></property>", "splitbutton", "button"),
+            ("GubbLinkLabel", "<property name=\"text\"><string>Help</string></property><property name=\"gubbClick\"><string>Help</string></property>", "linklabel", "span"),
+            ("QDateEdit", "<property name=\"date\"><date><year>2026</year><month>12</month><day>23</day></date></property>", "datepicker", "div"),
+            ("QTimeEdit", "<property name=\"time\"><time><hour>9</hour><minute>30</minute><second>0</second></time></property>", "timepicker", "div"),
+            ("QCalendarWidget", "<property name=\"selectedDate\"><date><year>2026</year><month>12</month><day>23</day></date></property>", "calendar", "div"),
+            ("GubbColourField", "<property name=\"text\"><string>#204060</string></property>", "colourfield", "div"),
+            ("GubbColourPicker", "<property name=\"selectedColour\"><color><red>32</red><green>64</green><blue>96</blue><alpha>255</alpha></color></property>", "colourpicker", "div")
+        ];
+
+        foreach ((string widgetClass, string properties, string expectedKind, string expectedTag) in cases)
+        {
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(StockWidgetForm(widgetClass, properties)));
+            CompiledUiDescription description = QtUiCompiler.Compile(input, "Stock.ui", includeSourceMap: false);
+            CompiledNodeDefinition node = description.Nodes.Single(item => item.Id == "control");
+
+            Assert.That((node.Kind, node.Tag), Is.EqualTo((expectedKind, expectedTag)), widgetClass);
+            if (widgetClass == "QPlainTextEdit")
+                Assert.That(node.Properties.Single(property => property.Key == "word-wrap").Value.Value, Is.EqualTo(true));
+            using var root = new UiRoot();
+            using var form = CompiledUiLoader.PrepareForRoot(root, description,
+                new Dictionary<string, EventHandler>
+                {
+                    ["Run"] = static (_, _) => { },
+                    ["Help"] = static (_, _) => { }
+                });
+            Assert.That(form.Instance.Find<UiElement>("control"), Is.Not.Null, widgetClass);
+        }
+    }
+
+    [Test]
+    public void Tabstops_include_new_focusable_model_controls()
+    {
+        string source = Form.Replace("class=\"QPushButton\" name=\"left\"", "class=\"QComboBox\" name=\"left\"")
+            .Replace("<property name=\"text\"><string>Left</string></property>", "");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        CompiledUiDescription description = QtUiCompiler.Compile(input, "Choices.ui", includeSourceMap: false);
+
+        Assert.That(description.Nodes.Skip(1).Select(node => node.Id), Is.EqualTo(new[] { "right", "left" }));
+    }
+
+    [Test]
+    public void Label_buddy_can_name_a_field_inside_a_container()
+    {
+        const string source = """
+            <ui version="4.0">
+             <class>Fields</class>
+             <widget class="QWidget" name="form">
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QLabel" name="caption">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="text"><string>Quantity</string></property>
+                 <property name="buddy"><cstring>quantity</cstring></property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QGroupBox" name="group">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="title"><string>Quantity</string></property>
+                 <widget class="QLineEdit" name="quantity">
+                  <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                  <property name="text"><string/></property>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </ui>
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        CompiledUiDescription description = QtUiCompiler.Compile(input, "Fields.ui", includeSourceMap: false);
+
+        Assert.That(description.Nodes.Single(node => node.Id == "caption").Properties
+            .Single(property => property.Key == "label-for").Value.Value, Is.EqualTo("quantity"));
+    }
+
+    [Test]
+    public void Checked_radio_groups_include_controls_inside_containers()
+    {
+        const string source = """
+            <ui version="4.0">
+             <class>Delivery</class>
+             <widget class="QWidget" name="form">
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="QGroupBox" name="first">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="title"><string>Standard</string></property>
+                 <widget class="QRadioButton" name="standard">
+                  <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                  <property name="text"><string/></property>
+                  <property name="checked"><bool>true</bool></property>
+                  <property name="gubbGroup"><string>delivery</string></property>
+                 </widget>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QGroupBox" name="second">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 <property name="title"><string>Express</string></property>
+                 <widget class="QRadioButton" name="express">
+                  <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                  <property name="text"><string/></property>
+                  <property name="checked"><bool>true</bool></property>
+                  <property name="gubbGroup"><string>delivery</string></property>
+                 </widget>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </ui>
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        XmlException error = Assert.Throws<XmlException>(() =>
+            QtUiCompiler.Compile(input, "Delivery.ui", includeSourceMap: false))!;
+
+        Assert.That(error.Message, Does.Contain("already has an initially checked member"));
+    }
+
+    [Test]
+    public void Qt_radio_button_uses_an_explicit_group_and_accepts_a_label_buddy()
+    {
+        string source = Form
+            .Replace("class=\"QPushButton\" name=\"left\"", "class=\"QRadioButton\" name=\"left\"")
+            .Replace("<property name=\"text\"><string>Left</string></property>", "<property name=\"text\"><string/></property><property name=\"gubbGroup\"><string>delivery</string></property>")
+            .Replace("class=\"QPushButton\" name=\"right\"", "class=\"QLabel\" name=\"right\"")
+            .Replace("<property name=\"text\"><string>Right</string></property>", "<property name=\"text\"><string>Standard delivery</string></property><property name=\"buddy\"><cstring>left</cstring></property>")
+            .Replace("<tabstop>right</tabstop><tabstop>left</tabstop>", "<tabstop>left</tabstop>");
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(source));
+
+        CompiledUiDescription description = QtUiCompiler.Compile(input, "Delivery.ui", includeSourceMap: false);
+        CompiledNodeDefinition radio = description.Nodes.Single(node => node.Id == "left");
+
+        Assert.That(radio.Kind, Is.EqualTo("radiobutton"));
+        Assert.That(radio.Content, Is.Empty);
+        Assert.That(radio.Properties.Single(property => property.Key == "group-key").Value.Value, Is.EqualTo("delivery"));
+        Assert.That(description.Nodes.Single(node => node.Id == "right").Properties.Single(property => property.Key == "label-for").Value.Value,
+            Is.EqualTo("left"));
+    }
+
+    [TestCase("<property name=\"text\"><string/></property>", "requires a non-blank gubbGroup")]
+    [TestCase("<property name=\"text\"><string>Delivery</string></property><property name=\"gubbGroup\"><string>delivery</string></property>", "captions are unsupported")]
+    public void Qt_radio_button_requires_a_group_and_an_empty_caption(string properties, string expectedError)
+    {
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(StockWidgetForm("QRadioButton", properties)));
+
+        XmlException error = Assert.Throws<XmlException>(() => QtUiCompiler.Compile(input, "Radio.ui", includeSourceMap: false))!;
+
+        Assert.That(error.Message, Does.Contain(expectedError));
+    }
+
+    private static string StockWidgetForm(string widgetClass, string properties)
+    {
+        string customWidgets = widgetClass.StartsWith("Gubb", StringComparison.Ordinal)
+            ? $"<customwidgets><customwidget><class>{widgetClass}</class><extends>QWidget</extends><header>{widgetClass}.h</header></customwidget></customwidgets>"
+            : "";
+        return $$"""
+            <ui version="4.0">
+             <class>StockForm</class>
+             {{customWidgets}}
+             <widget class="QWidget" name="form">
+              <layout class="QGridLayout" name="grid">
+               <item row="0" column="0">
+                <widget class="{{widgetClass}}" name="control">
+                 <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+                 {{properties}}
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </ui>
+            """;
+    }
+
+    [Test]
     public void Declared_component_properties_use_shared_binding_slots_and_descriptor_defaults()
     {
         var declarations = new GubbComponentDeclarations(
@@ -989,7 +1243,7 @@ public sealed class QtUiCompilerTests
 
     [TestCase("<string/>", "<string>Gift</string>", "QCheckBox captions")]
     [TestCase("<property name=\"checked\"><bool>true</bool></property>", "<property name=\"checked\"><bool>true</bool></property><property name=\"tristate\"><bool>true</bool></property>", "tristate")]
-    [TestCase("<cstring>quantity</cstring>", "<cstring>missing</cstring>", "must name a QLineEdit or QCheckBox")]
+    [TestCase("<cstring>quantity</cstring>", "<cstring>missing</cstring>", "must name a QLineEdit, QCheckBox or QRadioButton")]
     [TestCase("<property name=\"text\"><string>2</string></property>", "<property name=\"text\"><string>2</string></property><property name=\"checked\"><bool>true</bool></property>", "Unsupported QLineEdit property 'checked'")]
     public void Unsupported_checkbox_and_buddy_metadata_has_source_diagnostics(string before, string after, string reason)
     {
@@ -1022,7 +1276,7 @@ public sealed class QtUiCompilerTests
     [TestCase("QGridLayout", "QFormLayout", "QGridLayout")]
     [TestCase("<connections/>", "<connections><connection/></connections>", "connection")]
     [TestCase("<tabstop>left</tabstop>", "<tabstop>right</tabstop>", "exactly once")]
-    [TestCase("QPushButton", "QComboBox", "QComboBox")]
+    [TestCase("QPushButton", "QDial", "QDial")]
     [TestCase("<string>Left</string>", "<string>&amp;Left</string>", "mnemonics")]
     public void Unsupported_input_reports_the_source_position_without_a_map(string before, string after, string reason)
     {

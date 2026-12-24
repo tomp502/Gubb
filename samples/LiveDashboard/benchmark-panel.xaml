@@ -1,0 +1,29 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="benchmark-panel-root" Class="benchmark-panel-root" Css="benchmark-panel.css">
+  <Label x:Name="panel-heading" Class="panel-heading" Text="Benchmark Control Panel" />
+  <Panel x:Name="workload-row" Class="workload-row">
+    <Label x:Name="workload-label" Class="workload-label" For="workload" Text="Workload" />
+    <DropDownList x:Name="workload" Class="workload" />
+  </Panel>
+  <Panel x:Name="update-mode-row" Class="update-mode-row">
+    <Label x:Name="update-mode-label" Class="update-mode-label" For="update-mode" Text="Update mode" />
+    <DropDownList x:Name="update-mode" Class="update-mode" />
+  </Panel>
+  <Panel x:Name="switches-row" Class="switches-row">
+    <Panel x:Name="motion-row" Class="motion-row">
+      <CheckBox x:Name="motion" Class="motion-checkbox" />
+      <Label x:Name="motion-label" Class="motion-label" For="motion" Text="Motion" />
+    </Panel>
+    <Panel x:Name="flashes-row" Class="flashes-row">
+      <CheckBox x:Name="flashes" Class="flashes-checkbox" />
+      <Label x:Name="flashes-label" Class="flashes-label" For="flashes" Text="Price flashes" />
+    </Panel>
+  </Panel>
+  <Panel x:Name="start-row" Class="start-row">
+    <Button x:Name="start" Class="start-button" Text="Start" Click="start-benchmark" />
+    <Label x:Name="status" Class="panel-status" Text="Ready to start." />
+  </Panel>
+  <Label x:Name="receipt-heading" Class="receipt-heading" Text="Latest receipt" />
+  <TextEditor x:Name="receipt" Class="receipt" Wrap="off" IsReadOnly="true"
+              Placeholder="No benchmark receipt yet." />
+</View>

@@ -187,7 +187,8 @@ foreach ($project in $inventory.projects) {
     if ($project.kind -ceq 'source') { $arguments += '-p:GubbPackageVersion=' }
     $platformProperty = Read-OptionalProperty $project 'platformProperty'
     if ($platformProperty) { $arguments += "-p:$platformProperty=$hostToken" }
-    if ($project.kind -ceq 'package' -and $name -ceq 'Gubb.BackgroundWork.Consumer') { $arguments += "-p:GubbPackageVersion=$sdkVersion" }
+    $versionProperty = Read-OptionalProperty $project 'versionProperty'
+    if ($project.kind -ceq 'package' -and $versionProperty) { $arguments += "-p:$versionProperty=$sdkVersion" }
     $savedPackageEnvironment = @{
         DOTNET_CLI_HOME = $env:DOTNET_CLI_HOME
         NUGET_PACKAGES = $env:NUGET_PACKAGES

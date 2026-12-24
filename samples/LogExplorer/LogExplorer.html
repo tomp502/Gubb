@@ -1,0 +1,20 @@
+<link rel="stylesheet" href="LogExplorer.css">
+<div id="root">
+  <h1 id="title">Log Explorer</h1>
+  <p id="help">Local UTF-8 tab-delimited log reader. The first 10,000 recent records are retained.</p>
+  <div id="toolbar">
+    <button id="open" onclick="open">Open…</button>
+    <label id="severity-label" for="severity">Severity</label>
+    <select id="severity"></select>
+    <label id="search-label" for="search">Search</label>
+    <input id="search" type="text" placeholder="Search all fields">
+    <button id="pause" onclick="pause">Pause</button>
+    <button id="latest" onclick="latest">Go to latest</button>
+  </div>
+  <div id="grid" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Time","width":190},{"header":"Severity","width":100},{"header":"Source","width":160},{"header":"Message","width":480}],"rows":[]}'></div>
+  <div id="details">
+    <label id="details-label">Selected record</label>
+    <textarea id="record-text" readonly></textarea>
+  </div>
+  <label id="status">Loading fictional sample…</label>
+</div>

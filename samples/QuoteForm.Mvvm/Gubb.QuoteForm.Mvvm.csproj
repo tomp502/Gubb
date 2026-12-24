@@ -16,9 +16,9 @@
     <GubbQuoteFormEntry>QuoteForm.Mvvm.html</GubbQuoteFormEntry>
     <GubbQuoteFormEntry Condition="'$(GubbSampleMarkup)' == 'xaml'">QuoteForm.Mvvm.xaml</GubbQuoteFormEntry>
     <GubbQuoteFormBindingClass>Gubb.QuoteForm.Mvvm.QuoteFormBindings</GubbQuoteFormBindingClass>
-    <GubbQuoteFormDirectory Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Mvvm.html')">$(MSBuildThisFileDirectory)..\Shared\QuoteForm\</GubbQuoteFormDirectory>
+    <GubbQuoteFormDirectory Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\$(GubbQuoteFormEntry)')">$(MSBuildThisFileDirectory)..\Shared\QuoteForm\</GubbQuoteFormDirectory>
     <GubbQuoteFormDirectory Condition="'$(GubbQuoteFormDirectory)' == ''">$(MSBuildThisFileDirectory)Forms\</GubbQuoteFormDirectory>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Mvvm.html')">0.8.1</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\$(GubbQuoteFormEntry)')">0.8.1</GubbPackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
     <DebugSymbols>true</DebugSymbols>

@@ -90,6 +90,26 @@ public sealed class CSharpHighlightingLexicalCoverageTests
         Assert.That(snapshot.GetForeground(text.Length - 1, Fallback), Is.EqualTo(Fallback));
     }
 
+    [TestCase("var variable = new Rating();")]
+    [TestCase("var variable = new Rating(); // café")]
+    public void VarUsesKeywordColourInAsciiAndNonAsciiText(string text)
+    {
+        TextEditorHighlightingSnapshot snapshot = TextEditorHighlighting.CreateBuiltInTestProfile(
+            TextEditorLanguage.CSharp, TextEditorHighlightingPalette.Light,
+            TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)).CreateSnapshot(text);
+        Assert.That(snapshot.Diagnostic, Is.Null);
+
+        Assert.That(
+            snapshot.GetForeground(text.IndexOf("var", StringComparison.Ordinal), Fallback),
+            Is.EqualTo(Keyword));
+        Assert.That(
+            snapshot.GetForeground(text.IndexOf("new", StringComparison.Ordinal), Fallback),
+            Is.EqualTo(Keyword));
+        Assert.That(
+            snapshot.GetForeground(text.IndexOf("variable", StringComparison.Ordinal), Fallback),
+            Is.EqualTo(Fallback));
+    }
+
     [Test]
     public void RuleSpansAreHalfOpenAtTokenEdges()
     {

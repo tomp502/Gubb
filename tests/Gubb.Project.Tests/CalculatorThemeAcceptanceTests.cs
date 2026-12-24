@@ -507,8 +507,15 @@ public sealed class CalculatorThemeAcceptanceTests
                 ?? throw new InvalidOperationException("Missing embedded compiled Calculator UI.");
             Assert.That(resource.Length, Is.GreaterThan(0), "Calculator compiled UI bytes must be present in its sample assembly.");
             Description = CompiledUiCodec.Read(resource);
+            using (Stream iconStream = formAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-icon.png")
+                ?? throw new InvalidOperationException("Missing embedded Calculator icon."))
+            {
+                RasterImage icon = RasterImage.LoadPng(iconStream);
+                Assert.That(icon.Width, Is.GreaterThan(0), "Calculator icon width must be positive.");
+                Assert.That(icon.Height, Is.GreaterThan(0), "Calculator icon height must be positive.");
+            }
             StyleSheet instrument;
-            using (Stream stream = calculatorAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-instrument.gubb")
+            using (Stream stream = formAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-instrument.gubb")
                 ?? throw new InvalidOperationException("Missing embedded compiled Calculator Instrument sheet."))
                 instrument = CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
             State = new CalculatorState();

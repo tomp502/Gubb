@@ -3,15 +3,17 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Gubb.Compilation;
+using Gubb.Drawing;
 using Gubb.Html;
 using Gubb.Styling;
 
 namespace Gubb.Qt;
 
 /// <summary>Compiles a bounded Qt Widgets Designer grid and one level of included grids to a Gubb form.</summary>
-public static class QtUiCompiler
+public static partial class QtUiCompiler
 {
     private const int MaximumIncludedFiles = 32;
+    private const int MaximumWidgetNesting = 16;
     /// <summary>Reads a Qt 4.0 UI document without taking ownership of the stream.</summary>
     /// <param name="input">XML containing one QWidget with a QGridLayout.</param>
     /// <param name="file">The source path to retain in the optional source map.</param>
@@ -48,8 +50,9 @@ public static class QtUiCompiler
         XElement ui = XElement.Load(reader, LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace);
         if (ui.Name != "ui" || (string?)ui.Attribute("version") != "4.0")
             throw Error(ui, "Expected a Qt Designer <ui version=\"4.0\"> document.");
-        Check(ui, ["version"], ["class", "widget", "tabstops", "resources", "connections"]);
+        Check(ui, ["version"], ["class", "widget", "tabstops", "resources", "connections", "customwidgets"]);
         Text(One(ui, "class"));
+        ValidateCustomWidgets(ui, componentDeclarations);
         foreach (string name in new[] { "resources", "connections" })
             if (Optional(ui, name) is { } empty) Check(empty, [], []);
 
@@ -76,9 +79,7 @@ public static class QtUiCompiler
             .Select(item => ReadItem(item, names, file, projectRoot, includeCache, imageReader, componentDeclarations, includeDepth)).ToArray();
         if (items.Length is 0 or > 128)
             throw Error(layout, "A grid must have between 1 and 128 items.");
-
         var visual = items.OrderBy(item => item.Row).ThenBy(item => item.Column).ToArray();
-        ResolveBuddies(items);
         int columns = visual.Max(item => item.Column + item.Span);
         var css = GridCss(layout, rootName, columns, items.Any(item => item.Included is not null));
         int nextCell = 0;
@@ -103,19 +104,33 @@ public static class QtUiCompiler
         var container = new CompiledNodeDefinition("element", rootName, "div", Classes(properties), content: content);
         List<CompiledSourceLocation>? locations = includeSourceMap ? [] : null;
         locations?.Add(Location(root, CompiledSourceRecordKind.Node, 0, file));
-        for (int i = 0; i < items.Length; i++)
-        {
-            locations?.Add(Location(items[i].Widget, CompiledSourceRecordKind.Node, i + 1, file));
-            if (items[i].Click is { } click)
-                locations?.Add(Location(click, CompiledSourceRecordKind.EventBinding, i + 1, file));
-        }
-
+        var allItems = new List<Item>(items);
         var nodes = new List<CompiledNodeDefinition> { container };
         nodes.AddRange(items.Select(item => item.Node));
-        var rules = new List<CompiledStyleRule>();
-        for (int itemIndex = 0; itemIndex < items.Length; itemIndex++)
+        for (int itemIndex = 0; itemIndex < allItems.Count; itemIndex++)
         {
-            Item item = items[itemIndex];
+            Item item = allItems[itemIndex];
+            int nodeIndex = itemIndex + 1;
+            locations?.Add(Location(item.Widget, CompiledSourceRecordKind.Node, nodeIndex, file));
+            if (item.Click is { } click)
+                locations?.Add(Location(click, CompiledSourceRecordKind.EventBinding, nodeIndex, file));
+
+            if (item.Children is not { Count: > 0 } children) continue;
+
+            int firstChildIndex = allItems.Count + 1;
+            allItems.AddRange(children);
+            nodes.AddRange(children.Select(child => child.Node));
+            nodes[nodeIndex] = new CompiledNodeDefinition(item.Node.Kind, item.Node.Id, item.Node.Tag,
+                item.Node.Classes, item.Node.Properties, item.Node.InlineStyle,
+                Enumerable.Range(firstChildIndex, children.Count).Select(CompiledContent.Child).ToArray(),
+                item.Node.Events, item.Node.IsInstanceBoundary);
+        }
+        ResolveBuddies(allItems);
+        ValidateRadioSelections(allItems);
+        var rules = new List<CompiledStyleRule>();
+        for (int itemIndex = 0; itemIndex < allItems.Count; itemIndex++)
+        {
+            Item item = allItems[itemIndex];
             if (item.Included is not { } included) continue;
             int itemNodeIndex = itemIndex + 1;
             var childRoot = included.Nodes[included.RootNodeIndex];
@@ -164,13 +179,13 @@ public static class QtUiCompiler
             ? Path.GetFileName(file)
             : Path.GetRelativePath(projectRoot, Path.GetFullPath(Path.IsPathRooted(file) ? file : Path.Combine(projectRoot, file)))
                 .Replace(Path.DirectorySeparatorChar, '/');
-        FormBindings? bindings = CreateBindings(modelType, items, sourceFile);
-        var inputs = items.Where(item => item.IncludedFile is not null).Select(item => item.IncludedFile!)
-            .Concat(items.Where(item => item.Included is not null).SelectMany(item => item.IncludedInputs))
-            .Concat(items.Where(item => item.ImageInput is not null).Select(item => item.ImageInput!))
+        FormBindings? bindings = CreateBindings(modelType, allItems, sourceFile);
+        var inputs = allItems.Where(item => item.IncludedFile is not null).Select(item => item.IncludedFile!)
+            .Concat(allItems.Where(item => item.Included is not null).SelectMany(item => item.IncludedInputs))
+            .Concat(allItems.Where(item => item.ImageInput is not null).Select(item => item.ImageInput!))
             .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
         var result = new FormBuildResult(inputs, bindings);
-        bool hasUnresolvedAssetBindings = items.Any(item =>
+        bool hasUnresolvedAssetBindings = allItems.Any(item =>
             HasDirectBoundComponentResource(item.Node, item.Bindings) ||
             item.Included is { } included && item.IncludedBindings is { } includedBindings &&
             HasIncludedBoundComponentResource(included, includedBindings.Declarations));
@@ -205,7 +220,8 @@ public static class QtUiCompiler
         IReadOnlyList<(string Slot, string Property, string Mode, XElement Source)> Bindings,
         CompiledUiDescription? Included = null, FormBindings? IncludedBindings = null,
         XElement? ModelMember = null, string? IncludedFile = null,
-        IReadOnlyList<string>? InputFiles = null, string? ImageInput = null)
+        IReadOnlyList<string>? InputFiles = null, string? ImageInput = null,
+        IReadOnlyList<Item>? Children = null)
     {
         public IReadOnlyList<string> IncludedInputs => InputFiles ?? [];
     }
@@ -387,34 +403,69 @@ public static class QtUiCompiler
         int span = item.Attribute("colspan") is { } value ? Number(value, 1, 128 - column) : 1;
 
         XElement widget = One(item, "widget");
-        Check(widget, ["class", "name"], widget.Attribute("class")?.Value == "QListWidget"
-            ? ["property", "item"]
-            : ["property"]);
-        string name = ObjectName(widget, names);
+        return ReadWidget(item, widget, names, file, projectRoot, includeCache, imageReader,
+            componentDeclarations, includeDepth, row, column, span, widgetNesting: 0);
+    }
+
+    private static Item ReadWidget(XElement item, XElement widget, HashSet<string> names, string file, string? projectRoot,
+        Dictionary<string, (CompiledUiDescription Description, FormBuildResult BuildResult)> includeCache,
+        ImageReadContext imageReader, GubbComponentDeclarations? componentDeclarations, int includeDepth,
+        int row, int column, int span, int widgetNesting)
+    {
+        if (widgetNesting > MaximumWidgetNesting)
+            throw Error(widget, $"Widget nesting cannot exceed {MaximumWidgetNesting} levels.");
+
         string widgetClass = Required(widget, "class").Value;
+        GubbComponentDeclaration? componentDeclaration = ResolveAppComponentBeforeStock(
+            widget, widgetClass, componentDeclarations);
+        string? modelKind = componentDeclaration is null ? ModelWidgetKind(widgetClass) : null;
+        string? containerKind = componentDeclaration is null ? ContainerWidgetKind(widgetClass) : null;
+        if (containerKind is null)
+        {
+            Check(widget, ["class", "name"], widgetClass == "QListWidget" || modelKind == "qcombobox"
+                ? ["property", "item"]
+                : ["property"]);
+        }
+        string name = ObjectName(widget, names);
         if (widgetClass == "QWidget" && widget.Elements("property").Any(property => (string?)property.Attribute("name") == "gubbSource"))
             return ReadInclude(item, widget, name, row, column, span, file, projectRoot, includeCache, imageReader,
                 componentDeclarations, includeDepth);
-        bool isBuiltIn = widgetClass is "QLabel" or "QPushButton" or "QLineEdit" or "QCheckBox" or "QListWidget";
-        GubbComponentDeclaration? componentDeclaration = isBuiltIn ? null : ResolveRegisteredComponent(widget, widgetClass, componentDeclarations);
-        string kind = componentDeclaration is not null ? "component" : widgetClass switch
-        {
-            "QLabel" => "label",
-            "QPushButton" => "button",
-            "QLineEdit" => "textbox",
-            "QCheckBox" => "checkbox",
-            "QListWidget" => "listbox",
-            _ => throw Error(widget, $"Unsupported grid widget '{widgetClass}'. Expected QLabel, QPushButton, QLineEdit, QCheckBox or QListWidget, or a component declared for the qt compiler.")
-        };
+
+        if (containerKind is not null)
+            return ReadContainerWidget(item, widget, name, row, column, span, containerKind, names,
+                child => ReadWidget(child, child, names, file, projectRoot, includeCache, imageReader,
+                    componentDeclarations, includeDepth, 0, 0, 1, widgetNesting + 1));
+
+        if (modelKind is not null)
+            return ReadModelWidget(item, widget, name, row, column, span, modelKind);
+
+        string? stockKind = componentDeclaration is null ? StockKind(widgetClass) : null;
+        string kind = componentDeclaration is not null
+            ? "component"
+            : stockKind ?? throw Error(widget, $"Unsupported grid widget '{widgetClass}'. Expected a supported Qt widget or a component declared for the qt compiler.");
         string[] allowedProperties = kind switch
         {
             "label" => ["text", "buddy", "pixmap", "scaledContents", "gubbClass", "sizePolicy"],
             "listbox" => ["currentRow", "selectionMode", "sortingEnabled", "gubbClass", "sizePolicy"],
-            "button" => ["text", "gubbClass", "gubbClick", "sizePolicy", "gubbBindCaption", "gubbBindCaptionMode",
+            "button" => ["text", "checkable", "checked", "gubbClass", "gubbClick", "sizePolicy", "gubbBindCaption", "gubbBindCaptionMode",
                 "gubbBindCommand", "gubbBindCommandMode", "gubbBindCommandParameter", "gubbBindCommandParameterMode"],
             "component" => ["gubbClass", "sizePolicy", "gubbBindIsEnabled", "gubbBindIsEnabledMode"],
             "textbox" => ["text", "gubbClass", "sizePolicy"],
             "checkbox" => ["text", "checked", "tristate", "gubbClass", "sizePolicy"],
+            "radiobutton" => ["text", "checked", "gubbGroup", "gubbClass", "sizePolicy"],
+            "togglebutton" => ["text", "checked", "gubbClass", "sizePolicy"],
+            "linklabel" or "splitbutton" => ["text", "gubbClick", "gubbClass", "sizePolicy"],
+            "textarea" => ["plainText", "readOnly", "placeholderText", "lineWrapMode", "gubbClass", "sizePolicy"],
+            "numericupdown" => ["value", "minimum", "maximum", "singleStep", "gubbClass", "sizePolicy"],
+            "slider" => ["value", "minimum", "maximum", "orientation", "singleStep", "pageStep", "gubbClass", "sizePolicy"],
+            "rangeslider" => ["lowerValue", "upperValue", "minimum", "maximum", "orientation", "singleStep", "pageStep", "gubbClass", "sizePolicy"],
+            "progress" => ["value", "minimum", "maximum", "gubbClass", "sizePolicy"],
+            "datepicker" => ["date", "gubbClass", "sizePolicy"],
+            "timepicker" => ["time", "gubbClass", "sizePolicy"],
+            "calendar" => ["selectedDate", "gubbClass", "sizePolicy"],
+            "colourfield" => ["text", "gubbClass", "sizePolicy"],
+            "colourpicker" => ["selectedColour", "gubbClass", "sizePolicy"],
+            "rating" => ["gubbMaximum", "gubbValue", "gubbClass", "sizePolicy"],
             _ => throw new InvalidOperationException($"No property list for '{kind}'.")
         };
         var bindingSlots = kind switch
@@ -436,6 +487,16 @@ public static class QtUiCompiler
         string[] bindingPropertyNames = bindingSlots.SelectMany(binding => new[] { binding.Item1, binding.Item3 }).ToArray();
         allowedProperties = allowedProperties.Concat(bindingPropertyNames).Append("gubbBindMode").ToArray();
         var properties = Properties(widget, allowedProperties);
+        if (kind == "button" && properties.TryGetValue("checkable", out XElement? checkable) && Boolean(checkable))
+        {
+            if (properties.ContainsKey("gubbClick") || bindingSlots.Any(binding => binding.Item2 != "enabled" && properties.ContainsKey(binding.Item1)))
+                throw Error(checkable, "A checkable QPushButton cannot declare button click or caption bindings.");
+            kind = "togglebutton";
+        }
+        else if (kind == "button" && properties.TryGetValue("checked", out XElement? checkedButton) && Boolean(checkedButton))
+        {
+            throw Error(checkedButton, "A QPushButton can be checked only when checkable is true.");
+        }
         XElement? mode = properties.GetValueOrDefault("gubbBindMode");
         var bindingDeclarations = new List<(string Slot, string Property, string Mode, XElement Source)>();
         foreach ((string key, string slot, string modeKey) in bindingSlots)
@@ -514,7 +575,7 @@ public static class QtUiCompiler
             return new Item(item, widget, row, column, span, listNode, null, null, null, bindingDeclarations);
         }
 
-        properties.TryGetValue("text", out var text);
+        XElement? text = properties.GetValueOrDefault("text") ?? properties.GetValueOrDefault("plainText");
         XElement? pixmap = properties.GetValueOrDefault("pixmap");
         bool isPixmap = kind == "label" && pixmap is not null;
         if (isPixmap)
@@ -530,9 +591,9 @@ public static class QtUiCompiler
         }
         else if (kind == "label" && properties.TryGetValue("scaledContents", out XElement? scaledWithoutImage))
             throw Error(scaledWithoutImage, "scaledContents is supported only for a pixmap QLabel.");
-        if (kind is "label" or "button" && text is null && !isPixmap)
+        if (kind is "label" or "button" or "togglebutton" or "splitbutton" or "linklabel" && text is null && !isPixmap)
             throw Error(widget, $"Widget '{name}' needs an explicit text property.");
-        if (text is not null && (text.Value.Length > 4096 || text.Value.Any(char.IsControl)))
+        if (kind != "textarea" && text is not null && (text.Value.Length > 4096 || text.Value.Any(char.IsControl)))
             throw Error(text, "Expected plain single-line text up to 4096 characters.");
         if (kind == "textbox" && text is not null && !IsValidTextBoxText(text.Value))
             throw Error(text, "QLineEdit text must contain well-formed UTF-16 without control characters or Unicode line separators.");
@@ -541,19 +602,95 @@ public static class QtUiCompiler
             throw Error(text, "QLabel text that could select rich text is unsupported.");
         if (kind == "label" && !isPixmap && text!.Value.Contains('&'))
             throw Error(text, "QLabel mnemonic captions are unsupported.");
-        if (kind == "button" && text!.Value.Contains('&'))
+        if (kind is "button" or "togglebutton" && text!.Value.Contains('&'))
             throw Error(text, "QPushButton mnemonics and escaped ampersands are unsupported.");
+        if (kind == "linklabel" && !IsValidTextBoxText(text!.Value))
+            throw Error(text, "GubbLinkLabel text must be a single line without control characters or Unicode line separators.");
         if (kind == "checkbox" && text is { Value.Length: > 0 })
             throw Error(text, "QCheckBox captions are unsupported; use an adjacent QLabel buddy with an empty checkbox caption.");
+        if (kind == "radiobutton" && text is { Value.Length: > 0 })
+            throw Error(text, "QRadioButton captions are unsupported; use an adjacent QLabel buddy with an empty radio caption.");
         if (kind == "checkbox" && properties.TryGetValue("tristate", out var tristate) && Boolean(tristate))
             throw Error(tristate, "QCheckBox tristate is unsupported.");
         properties.TryGetValue("gubbClick", out var click);
-        if (click is not null && (kind != "button" || string.IsNullOrWhiteSpace(click.Value)))
-            throw Error(click, "gubbClick requires a non-blank handler key on a QPushButton.");
+        if (click is not null && (kind is not ("button" or "linklabel" or "splitbutton") || string.IsNullOrWhiteSpace(click.Value)))
+            throw Error(click, "gubbClick requires a non-blank handler key on a clickable stock widget.");
+        if (kind == "linklabel" && click is null)
+            throw Error(widget, "GubbLinkLabel requires a gubbClick handler.");
         var nodeProperties = new List<CompiledPropertyValue>();
         if (kind == "textbox" && text is not null) nodeProperties.Add(new("text", CompiledValue.From(text.Value)));
         if (kind == "checkbox" && properties.TryGetValue("checked", out var checkedValue))
             nodeProperties.Add(new("is-checked", CompiledValue.From(Boolean(checkedValue))));
+        if (kind == "rating")
+        {
+            if (properties.TryGetValue("gubbMaximum", out XElement? maximum))
+                nodeProperties.Add(new("maximum", CompiledValue.From((double)Number(maximum, 1))));
+            if (properties.TryGetValue("gubbValue", out XElement? ratingValue))
+                nodeProperties.Add(new("value", CompiledValue.From((double)Number(ratingValue, int.MinValue))));
+        }
+        if (kind == "radiobutton")
+        {
+            XElement group = properties.GetValueOrDefault("gubbGroup")
+                ?? throw Error(widget, "QRadioButton requires a non-blank gubbGroup property.");
+            if (string.IsNullOrWhiteSpace(group.Value)) throw Error(group, "gubbGroup requires a non-blank group name.");
+            nodeProperties.Add(new("group-key", CompiledValue.From(group.Value)));
+            if (properties.TryGetValue("checked", out XElement? checkedRadio))
+                nodeProperties.Add(new("is-checked", CompiledValue.From(Boolean(checkedRadio))));
+        }
+        if (kind == "togglebutton" && properties.TryGetValue("checked", out XElement? checkedToggle))
+            nodeProperties.Add(new("is-checked", CompiledValue.From(Boolean(checkedToggle))));
+        if (kind == "textarea")
+        {
+            if (text is not null) nodeProperties.Add(new("text", CompiledValue.From(text.Value)));
+            if (properties.TryGetValue("readOnly", out XElement? readOnly))
+                nodeProperties.Add(new("is-read-only", CompiledValue.From(Boolean(readOnly))));
+            if (properties.TryGetValue("placeholderText", out XElement? placeholder))
+                nodeProperties.Add(new("placeholder", CompiledValue.From(placeholder.Value)));
+            if (properties.TryGetValue("lineWrapMode", out XElement? wrapMode))
+            {
+                bool wordWrap = Text(wrapMode) switch
+                {
+                    "QPlainTextEdit::WidgetWidth" => true,
+                    "QPlainTextEdit::NoWrap" => false,
+                    _ => throw Error(wrapMode, "QPlainTextEdit lineWrapMode must be WidgetWidth or NoWrap.")
+                };
+                nodeProperties.Add(new("word-wrap", CompiledValue.From(wordWrap)));
+            }
+        }
+        if (kind == "numericupdown")
+            AddNumericUpDownProperties(nodeProperties, properties, widget);
+        if (kind == "slider")
+            AddSliderProperties(nodeProperties, properties, widget);
+        if (kind == "rangeslider")
+            AddRangeSliderProperties(nodeProperties, properties, widget);
+        if (kind == "progress")
+            AddProgressProperties(nodeProperties, properties, widget);
+        if (kind == "datepicker")
+        {
+            XElement date = properties.GetValueOrDefault("date") ?? throw Error(widget, "QDateEdit requires a date property.");
+            nodeProperties.Add(new("selected-date", CompiledValue.From(ReadDate(date).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))));
+        }
+        if (kind == "timepicker")
+        {
+            XElement time = properties.GetValueOrDefault("time") ?? throw Error(widget, "QTimeEdit requires a time property.");
+            nodeProperties.Add(new("selected-time", CompiledValue.From(ReadTime(time).ToString("HH:mm:ss", CultureInfo.InvariantCulture))));
+        }
+        if (kind == "calendar")
+        {
+            XElement selectedDate = properties.GetValueOrDefault("selectedDate") ?? throw Error(widget, "QCalendarWidget requires a selectedDate property.");
+            DateOnly date = ReadDate(selectedDate);
+            DateOnly displayMonth = new(date.Year, date.Month, 1);
+            nodeProperties.Add(new("model", CompiledValue.From(CalendarModel(displayMonth, date))));
+        }
+        if (kind == "colourfield" && text is not null)
+            nodeProperties.Add(new("text", CompiledValue.From(text.Value)));
+        if (kind == "linklabel" && text is not null)
+            nodeProperties.Add(new("text", CompiledValue.From(text.Value)));
+        if (kind == "colourpicker")
+        {
+            XElement colour = properties.GetValueOrDefault("selectedColour") ?? throw Error(widget, "GubbColourPicker requires a selectedColour property.");
+            nodeProperties.Add(new("selected-colour", CompiledValue.From(ReadColour(colour))));
+        }
         if (kind == "label" && !isPixmap && properties.TryGetValue("buddy", out var buddyValue))
             nodeProperties.Add(new("label-for", CompiledValue.From(buddyValue.Value)));
         string? imageInput = null;
@@ -570,21 +707,39 @@ public static class QtUiCompiler
             }
         }
         if (isPixmap) kind = "image";
-        string tag = kind == "image" ? "img" : kind is "textbox" or "checkbox" ? "input" : kind;
+        string tag = kind switch
+        {
+            "image" => "img",
+            "textbox" or "checkbox" or "radiobutton" or "slider" => "input",
+            "togglebutton" or "splitbutton" => "button",
+            "linklabel" => "span",
+            "progress" => "progress",
+            "textarea" => "textarea",
+            "rating" or "component" or "numericupdown" or "rangeslider" => "div",
+            "datepicker" or "timepicker" or "calendar" or "colourfield" or "colourpicker" => "div",
+            _ => kind
+        };
         if (kind == "component")
         {
             nodeProperties.Add(new("component-key", CompiledValue.From(componentDeclaration!.Key)));
-            tag = "div";
         }
-        var node = new CompiledNodeDefinition(kind, name, tag, Classes(properties), properties: nodeProperties,
-            content: isPixmap || text is null || kind is "textbox" or "checkbox" ? [] : [CompiledContent.TextRun(text.Value)],
+        string[] classes = Classes(properties);
+        if (kind == "rating") classes = classes.Append("gubb-rating").Distinct(StringComparer.Ordinal).ToArray();
+        if (kind == "progress" && !classes.Contains("gubb-progress", StringComparer.Ordinal)) classes = classes.Append("gubb-progress").ToArray();
+        if (kind == "slider" && !classes.Contains("gubb-slider", StringComparer.Ordinal)) classes = classes.Append("gubb-slider").ToArray();
+        if (kind == "rangeslider")
+            classes = classes.Append("gubb-slider").Append("gubb-range-slider").Distinct(StringComparer.Ordinal).ToArray();
+        if (kind == "splitbutton" && !classes.Contains("gubb-split-button", StringComparer.Ordinal))
+            classes = classes.Append("gubb-split-button").ToArray();
+        var node = new CompiledNodeDefinition(kind, name, tag, classes, properties: nodeProperties,
+            content: isPixmap || text is null || kind is "textbox" or "checkbox" or "radiobutton" or "textarea" or "colourfield" or "linklabel" ? [] : [CompiledContent.TextRun(text.Value)],
             events: click is null ? [] : [new CompiledEventBinding("Click", click.Value)]);
         string? buddy = properties.TryGetValue("buddy", out var buddyProperty) ? buddyProperty.Value : null;
         XElement? buddySource = properties.GetValueOrDefault("buddy");
         return new Item(item, widget, row, column, span, node, click, buddy, buddySource, bindingDeclarations, ImageInput: imageInput);
     }
 
-    private static FormBindings? CreateBindings(XElement? modelType, Item[] items, string sourceFile)
+    private static FormBindings? CreateBindings(XElement? modelType, IReadOnlyList<Item> items, string sourceFile)
     {
         bool hasDeclarations = items.Any(item => item.Bindings.Count != 0 || item.ModelMember is not null);
         if (modelType is null && !hasDeclarations) return null;
@@ -654,32 +809,104 @@ public static class QtUiCompiler
         return branches;
     }
 
-    private static void ResolveBuddies(Item[] items)
+    private static void ResolveBuddies(IReadOnlyList<Item> items)
     {
-        var fields = items.Where(item => item.Node.Kind is "textbox" or "checkbox")
+        var fields = items.Where(item => item.Node.Kind is "textbox" or "checkbox" or "radiobutton")
             .Select(item => item.Node.Id!).ToHashSet(StringComparer.Ordinal);
         foreach (Item item in items.Where(item => item.Buddy is not null))
             if (!fields.Contains(item.Buddy!))
-                throw Error(item.BuddySource!, $"QLabel buddy '{item.Buddy}' must name a QLineEdit or QCheckBox in this grid.");
+                throw Error(item.BuddySource!, $"QLabel buddy '{item.Buddy}' must name a QLineEdit, QCheckBox or QRadioButton in this form.");
+    }
+
+    private static void ValidateRadioSelections(IReadOnlyList<Item> items)
+    {
+        var checkedGroups = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Item item in items.Where(item => item.Node.Kind == "radiobutton" &&
+            item.Node.Properties.Any(property => property.Key == "is-checked" && property.Value.Value is true)))
+        {
+            string group = (string)item.Node.Properties.Single(property => property.Key == "group-key").Value.Value!;
+            if (!checkedGroups.Add(group))
+                throw Error(item.Widget, $"RadioButton group '{group}' already has an initially checked member.");
+        }
     }
 
     private static void ApplyTabOrder(XElement stops, Item[] items)
     {
         Check(stops, [], ["tabstop"]);
-        var focusStops = items.Where(item => item.Node.Kind is "button" or "textbox" or "checkbox" or "listbox")
+        var focusStops = items.Where(item => IsTabStopKind(item.Node.Kind))
             .ToDictionary(item => item.Node.Id!);
         var ordered = new Queue<Item>();
         foreach (var stop in stops.Elements())
         {
             string name = Text(stop);
             if (!focusStops.Remove(name, out Item? button))
-                throw Error(stop, $"Tab stop '{name}' must name a QPushButton, QLineEdit, QCheckBox or QListWidget exactly once.");
+                throw Error(stop, $"Tab stop '{name}' must name a focusable widget exactly once.");
             ordered.Enqueue(button);
         }
         if (focusStops.Count != 0)
-            throw Error(stops, "List every QPushButton, QLineEdit, QCheckBox and QListWidget in the Tab order or omit tabstops.");
+            throw Error(stops, "List every focusable widget in the Tab order or omit tabstops.");
         for (int i = 0; i < items.Length; i++)
-            if (items[i].Node.Kind is "button" or "textbox" or "checkbox" or "listbox") items[i] = ordered.Dequeue();
+            if (IsTabStopKind(items[i].Node.Kind)) items[i] = ordered.Dequeue();
+    }
+
+    private static bool IsTabStopKind(string kind) =>
+        kind is "button" or "textbox" or "checkbox" or "radiobutton" or "togglebutton" or "splitbutton" or
+            "linklabel" or "textarea" or "numericupdown" or "domainupdown" or "slider" or "rangeslider" or "listbox" or
+            "rating" or "select" or "combobox" or "treeview" or "listview" or "datagrid" or "propertygrid" or
+            "richtextview" or "datepicker" or "timepicker" or "calendar" or "colourfield" or "colourpicker" or
+            "filebrowser";
+
+    private static string? StockKind(string widgetClass) => widgetClass switch
+    {
+        "QLabel" => "label",
+        "QPushButton" => "button",
+        "QLineEdit" => "textbox",
+        "QCheckBox" => "checkbox",
+        "QListWidget" => "listbox",
+        "QRadioButton" => "radiobutton",
+        "QPlainTextEdit" => "textarea",
+        "QSpinBox" => "numericupdown",
+        "QSlider" => "slider",
+        "QProgressBar" => "progress",
+        "QDateEdit" => "datepicker",
+        "QTimeEdit" => "timepicker",
+        "QCalendarWidget" => "calendar",
+        "GubbRating" => "rating",
+        "GubbRangeSlider" => "rangeslider",
+        "GubbSplitButton" => "splitbutton",
+        "GubbLinkLabel" => "linklabel",
+        "GubbColourField" => "colourfield",
+        "GubbColourPicker" => "colourpicker",
+        _ => null
+    };
+
+    private static void ValidateCustomWidgets(XElement ui, GubbComponentDeclarations? componentDeclarations)
+    {
+        XElement? customWidgets = Optional(ui, "customwidgets");
+        if (customWidgets is null) return;
+
+        Check(customWidgets, [], ["customwidget"]);
+        var declaredClasses = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XElement customWidget in customWidgets.Elements("customwidget"))
+        {
+            Check(customWidget, [], ["class", "extends", "header"]);
+            string widgetClass = Text(One(customWidget, "class"));
+            if (string.IsNullOrWhiteSpace(widgetClass))
+                throw Error(customWidget, "A custom widget requires a non-blank class.");
+            if (!declaredClasses.Add(widgetClass))
+                throw Error(customWidget, $"Duplicate custom widget class '{widgetClass}'.");
+
+            string baseClass = Text(One(customWidget, "extends"));
+            if (string.IsNullOrWhiteSpace(baseClass))
+                throw Error(customWidget, $"Custom widget '{widgetClass}' requires a non-blank base class.");
+            bool hasRegisteredComponent = ResolveAppComponentBeforeStock(
+                customWidget, widgetClass, componentDeclarations) is not null;
+            bool hasStockMapping = StockKind(widgetClass) is not null || ModelWidgetKind(widgetClass) is not null ||
+                ContainerWidgetKind(widgetClass) is not null;
+            if (!hasRegisteredComponent && hasStockMapping && baseClass != "QWidget")
+                throw Error(customWidget, $"Custom widget '{widgetClass}' must extend QWidget.");
+
+        }
     }
 
     private static StringBuilder GridCss(XElement layout, string rootName, int columns, bool hasIncludes)
@@ -701,6 +928,129 @@ public static class QtUiCompiler
         return css;
     }
 
+    private static void AddNumericUpDownProperties(List<CompiledPropertyValue> nodeProperties,
+        Dictionary<string, XElement> properties, XElement widget)
+    {
+        int minimum = ReadOptionalInteger(properties, "minimum", 0);
+        int maximum = ReadOptionalInteger(properties, "maximum", 99);
+        int value = ReadOptionalInteger(properties, "value", 0);
+        int increment = ReadOptionalInteger(properties, "singleStep", 1);
+        if (minimum > maximum)
+            throw Error(properties.GetValueOrDefault("maximum") ?? properties.GetValueOrDefault("minimum") ?? widget,
+                "QSpinBox minimum must not exceed maximum.");
+        if (increment <= 0)
+            throw Error(properties["singleStep"], "QSpinBox singleStep must be positive.");
+
+        value = Math.Clamp(value, minimum, maximum);
+        nodeProperties.Add(new("minimum", CompiledValue.FromDecimal(minimum)));
+        nodeProperties.Add(new("maximum", CompiledValue.FromDecimal(maximum)));
+        nodeProperties.Add(new("increment", CompiledValue.FromDecimal(increment)));
+        nodeProperties.Add(new("value", CompiledValue.FromDecimal(value)));
+    }
+
+    private static void AddSliderProperties(List<CompiledPropertyValue> nodeProperties,
+        Dictionary<string, XElement> properties, XElement widget)
+    {
+        int minimum = ReadOptionalInteger(properties, "minimum", 0);
+        int maximum = ReadOptionalInteger(properties, "maximum", 99);
+        int value = ReadOptionalInteger(properties, "value", 0);
+        if (minimum > maximum)
+            throw Error(properties.GetValueOrDefault("maximum") ?? properties.GetValueOrDefault("minimum") ?? widget,
+                "QSlider minimum must not exceed maximum.");
+        ValidateHorizontalSliderProperties(properties);
+
+        nodeProperties.Add(new("minimum", CompiledValue.From((double)minimum)));
+        nodeProperties.Add(new("maximum", CompiledValue.From((double)maximum)));
+        nodeProperties.Add(new("value", CompiledValue.From((double)Math.Clamp(value, minimum, maximum))));
+    }
+
+    private static void AddRangeSliderProperties(List<CompiledPropertyValue> nodeProperties,
+        Dictionary<string, XElement> properties, XElement widget)
+    {
+        int minimum = ReadOptionalInteger(properties, "minimum", 0);
+        int maximum = ReadOptionalInteger(properties, "maximum", 100);
+        int lower = ReadOptionalInteger(properties, "lowerValue", minimum);
+        int upper = ReadOptionalInteger(properties, "upperValue", maximum);
+        if (minimum > maximum || lower < minimum || lower > upper || upper > maximum)
+            throw Error(properties.GetValueOrDefault("lowerValue") ?? properties.GetValueOrDefault("upperValue") ?? widget,
+                "GubbRangeSlider values must be ordered inside its minimum and maximum.");
+        ValidateHorizontalSliderProperties(properties);
+
+        nodeProperties.Add(new("minimum", CompiledValue.From((double)minimum)));
+        nodeProperties.Add(new("maximum", CompiledValue.From((double)maximum)));
+        nodeProperties.Add(new("lower-value", CompiledValue.From((double)lower)));
+        nodeProperties.Add(new("upper-value", CompiledValue.From((double)upper)));
+    }
+
+    private static void AddProgressProperties(List<CompiledPropertyValue> nodeProperties,
+        Dictionary<string, XElement> properties, XElement widget)
+    {
+        int minimum = ReadOptionalInteger(properties, "minimum", 0);
+        int maximum = ReadOptionalInteger(properties, "maximum", 100);
+        int value = ReadOptionalInteger(properties, "value", minimum);
+        if (minimum == 0 && maximum == 0)
+        {
+            nodeProperties.Add(new("indeterminate", CompiledValue.From(true)));
+            return;
+        }
+        if (minimum >= maximum)
+            throw Error(properties.GetValueOrDefault("maximum") ?? properties.GetValueOrDefault("minimum") ?? widget,
+                "QProgressBar maximum must exceed minimum, except for the 0–0 indeterminate range.");
+
+        long clampedValue = Math.Clamp((long)value, minimum, maximum);
+        double progress = (double)(clampedValue - minimum) * 100d / (maximum - (long)minimum);
+        nodeProperties.Add(new("value", CompiledValue.From((double)Math.Clamp((int)Math.Round(progress), 0, 100))));
+    }
+
+    private static void ValidateHorizontalSliderProperties(Dictionary<string, XElement> properties)
+    {
+        if (properties.TryGetValue("orientation", out XElement? orientation) && Text(orientation) is not ("Horizontal" or "Qt::Horizontal"))
+            throw Error(orientation, "Qt vertical sliders are unsupported.");
+        if (properties.TryGetValue("singleStep", out XElement? smallStep) && Number(smallStep, 1) != 1)
+            throw Error(smallStep, "Qt singleStep values other than the Gubb default are unsupported.");
+        if (properties.TryGetValue("pageStep", out XElement? largeStep) && Number(largeStep, 1) != 10)
+            throw Error(largeStep, "Qt pageStep values other than the Gubb default are unsupported.");
+    }
+
+    private static int ReadOptionalInteger(Dictionary<string, XElement> properties, string key, int fallback) =>
+        properties.TryGetValue(key, out XElement? value) ? Number(value, int.MinValue) : fallback;
+
+    private static DateOnly ReadDate(XElement source)
+    {
+        Check(source, [], ["year", "month", "day"]);
+        int year = Number(One(source, "year"), 1, 9999);
+        int month = Number(One(source, "month"), 1, 12);
+        int day = Number(One(source, "day"), 1, 31);
+        try { return new DateOnly(year, month, day); }
+        catch (ArgumentOutOfRangeException) { throw Error(source, "Expected a valid Qt calendar date."); }
+    }
+
+    private static TimeOnly ReadTime(XElement source)
+    {
+        Check(source, [], ["hour", "minute", "second"]);
+        int hour = Number(One(source, "hour"), 0, 23);
+        int minute = Number(One(source, "minute"), 0, 59);
+        int second = Number(One(source, "second"), 0, 59);
+        return new TimeOnly(hour, minute, second);
+    }
+
+    private static string CalendarModel(DateOnly displayMonth, DateOnly? selectedDate) =>
+        "{\"displayMonth\":\"" + displayMonth.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) +
+        "\",\"selectedDate\":" + (selectedDate is { } selected
+            ? "\"" + selected.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "\""
+            : "null") + "}";
+
+    private static RgbColor ReadColour(XElement source)
+    {
+        Check(source, [], ["red", "green", "blue", "alpha"]);
+        byte red = (byte)Number(One(source, "red"), 0, byte.MaxValue);
+        byte green = (byte)Number(One(source, "green"), 0, byte.MaxValue);
+        byte blue = (byte)Number(One(source, "blue"), 0, byte.MaxValue);
+        if (Optional(source, "alpha") is { } alpha && Number(alpha, 0, byte.MaxValue) != byte.MaxValue)
+            throw Error(alpha, "GubbColourPicker does not support a transparent selectedColour.");
+        return new RgbColor(red, green, blue);
+    }
+
     private static Dictionary<string, XElement> Properties(XElement owner, params string[] allowed)
     {
         var result = new Dictionary<string, XElement>(StringComparer.Ordinal);
@@ -710,17 +1060,23 @@ public static class QtUiCompiler
             if (!allowed.Contains(name)) throw Error(property, $"Unsupported {owner.Attribute("class")?.Value} property '{name}'.");
             string type = name.StartsWith("gubbBind", StringComparison.Ordinal) ? "string" : name switch
             {
+                "title" or "gubbCaption" or "gubbViewportId" or "gubbOrientation" or "gubbModel" => "string",
+                "widgetResizable" or "gubbIsExpanded" or "editable" => "bool",
+                "horizontalScrollBarPolicy" or "verticalScrollBarPolicy" or "orientation" => "enum",
                 "geometry" => "rect",
                 "sizePolicy" => "sizepolicy",
                 "pixmap" => "pixmap",
-                "text" or "gubbClass" or "gubbClick" or "gubbModelType" or "gubbSource" or "gubbBindModel" or
+                "selectedColour" => "color",
+                "date" or "selectedDate" => "date",
+                "time" => "time",
+                "text" or "plainText" or "placeholderText" or "gubbGroup" or "gubbClass" or "gubbClick" or "gubbModelType" or "gubbSource" or "gubbBindModel" or
                     "gubbBindValue" or "gubbBindChecked" or "gubbBindText" or "gubbBindCaption" or "gubbBindIsEnabled" or
                     "gubbBindCommand" or "gubbBindCommandParameter" or "gubbBindMode" or "gubbBindValueMode" or
                     "gubbBindCheckedMode" or "gubbBindTextMode" or "gubbBindCaptionMode" or "gubbBindIsEnabledMode" or
                     "gubbBindCommandMode" or "gubbBindCommandParameterMode" => "string",
                 "buddy" => "cstring",
-                "checked" or "tristate" or "scaledContents" or "sortingEnabled" => "bool",
-                "selectionMode" => "enum",
+                "checked" or "checkable" or "readOnly" or "tristate" or "scaledContents" or "sortingEnabled" => "bool",
+                "selectionMode" or "lineWrapMode" => "enum",
                 _ => "number"
             };
             Check(property, ["name", "stdset"], [type]);
@@ -740,6 +1096,15 @@ public static class QtUiCompiler
         try { return declarations.Resolve(widgetClass, "qt"); }
         catch (KeyNotFoundException) { return null; }
         catch (InvalidOperationException error) { throw Error(widget, error.Message); }
+    }
+
+    private static GubbComponentDeclaration? ResolveAppComponentBeforeStock(XElement widget, string widgetClass,
+        GubbComponentDeclarations? declarations)
+    {
+        if (widgetClass is "QLabel" or "QPushButton" or "QLineEdit" or "QCheckBox" or "QListWidget")
+            return null;
+
+        return ResolveRegisteredComponent(widget, widgetClass, declarations);
     }
 
     private static bool Boolean(XElement source)

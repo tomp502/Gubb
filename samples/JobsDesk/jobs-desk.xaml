@@ -1,0 +1,26 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="jobs-root" Css="jobs-desk.css" Class="jobs-root" Model="Gubb.JobsDesk.JobsDeskModel">
+  <Panel x:Name="header">
+    <Label x:Name="title" Text="New quote" />
+    <Panel x:Name="customer-row">
+      <Label x:Name="customer-label" For="customer" Text="Customer" />
+      <DropDownList x:Name="customer" BindItems="Customers" OptionText="CustomerName" OptionValue="CustomerId" BindSelectedValue="CustomerId" BindIsEnabled="CanChangeLines" />
+    </Panel>
+  </Panel>
+  <Panel x:Name="line-slot">
+    <DataGrid x:Name="line-grid" BindItems="Lines" BindColumns="Columns" BindSelectedItem="SelectedLine" BindVisible="HasLines" BindIsEnabled="CanChangeLines">
+      <Model>{"columns":[{"header":"Description","width":300},{"header":"Qty","width":80},{"header":"Unit price","width":140},{"header":"Amount","width":140}],"rows":[]}</Model>
+    </DataGrid>
+    <Label x:Name="empty-state" BindVisible="IsEmpty" Text="No quote lines yet. Add a line to start this quote." />
+  </Panel>
+  <Panel x:Name="footer">
+    <Button x:Name="remove-line" Text="Remove selected line" BindIsEnabled="CanRemoveLine" BindCommand="RemoveLineCommand" />
+    <Button x:Name="add-line" Text="Add line" BindIsEnabled="CanAddLine" BindCommand="AddLineCommand" />
+    <Button x:Name="save-quote" Text="Save quote" BindIsEnabled="CanChangeLines" BindCommand="SaveCommand" />
+    <Button x:Name="open-quote" Text="Open quote" BindIsEnabled="CanChangeLines" BindCommand="OpenCommand" />
+    <Panel x:Name="total-group">
+      <Label x:Name="total-label" Text="Quote total" />
+      <Label x:Name="quote-total" BindText="TotalText" />
+    </Panel>
+  </Panel>
+  <Label x:Name="status" Class="status" />
+</View>

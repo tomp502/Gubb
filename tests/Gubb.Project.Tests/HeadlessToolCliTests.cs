@@ -1790,9 +1790,12 @@ public sealed class HeadlessToolCliTests
             string[] appearance = asset.Html == "calculator.html"
                 ? ["--css", "samples/Calculator/calculator-appearance.css", Path.Combine(project, "calculator-appearance.css")]
                 : [];
+            string[] bindings = asset.Project == "JobsDesk"
+                ? ["--bindings", "Gubb.JobsDesk.JobsDeskFormBindings", Path.Combine(temporary.Path, "jobs-desk.bindings.g.cs")]
+                : [];
             CliResult compile = await InvokeEntryPointAsync("Gubb.Build", ["compile-html", html, generated, "--no-source-map",
                 "--document-id", "samples/" + asset.Project + "/" + asset.Html,
-                "--css", "samples/" + asset.Project + "/" + asset.Css, css, .. appearance]);
+                "--css", "samples/" + asset.Project + "/" + asset.Css, css, .. appearance, .. bindings]);
 
             Assert.That(compile.ExitCode, Is.EqualTo(0), $"{asset.Project}/{asset.Html}: {compile.StandardError}");
             byte[] expected = File.ReadAllBytes(checkedIn);

@@ -1,13 +1,23 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
+    <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">Win32</GubbPlatform>
+    <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">Wayland</GubbPlatform>
+    <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbPlatform>
+    <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbPlatform>
+    <GubbPlatform Condition="'$(GubbPlatform)' == ''">Wayland</GubbPlatform>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <TargetFramework></TargetFramework>
-    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'linux-x64'">net10.0</TargetFramework>
-    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(OS)' == 'Windows_NT'">net10.0-windows</TargetFramework>
-    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(GubbPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbPlatform)' == 'Wayland'">net10.0</TargetFramework>
     <RootNamespace>Gubb.ProjectWorkbench</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
     <OutputType>WinExe</OutputType>
@@ -18,22 +28,33 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(GubbWorkbenchFormResource)" LogicalName="Gubb.ProjectWorkbench.workbench.gubb" Condition="'$(GubbWorkbenchFormResource)' != ''" />
-    <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
-    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
-    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
-    <ProjectReference Include="../../src/Gubb.Settings/Gubb.Settings.csproj" />
+    <ProjectReference Include="../../src/Gubb/Gubb.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
+    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
+    <ProjectReference Include="../../src/Gubb.Settings/Gubb.Settings.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
+    <GubbForm Include="workbench.html" OutputFile="workbench.gubb" ResourceName="Gubb.ProjectWorkbench.workbench.gubb" Condition="'$(GubbUsePackages)' == 'true' and '$(GubbWorkbenchFormResource)' == ''" />
   </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(TargetFramework)' == 'net10.0-windows'">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(TargetFramework)' == 'net10.0-windows'">
     <ProjectReference Include="../../src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(TargetFramework)' == 'net10.0'">
     <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" />
   </ItemGroup>
+  <Target Name="RequireMatchedGubbPackageVersion" BeforeTargets="Restore"
+          Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion explicitly to the matched Gubb.Windows or Gubb.Wayland package version." />
+  </Target>
   <Target Name="ValidateWorkbenchFormResource" BeforeTargets="PrepareForBuild" Condition="'$(GubbWorkbenchFormResource)' != ''">
     <Error Condition="!Exists('$(GubbWorkbenchFormResource)')" Text="GubbWorkbenchFormResource does not exist: $(GubbWorkbenchFormResource)" />
   </Target>
-  <ItemGroup Condition="'$(GubbWorkbenchFormResource)' == ''">
+  <ItemGroup Condition="'$(GubbWorkbenchFormResource)' == '' and '$(GubbUsePackages)' != 'true'">
     <GubbStarterForm Include="workbench.html" OutputFile="workbench.gubb" ResourceName="Gubb.ProjectWorkbench.workbench.gubb" />
   </ItemGroup>
-  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbWorkbenchFormResource)' == ''" />
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbWorkbenchFormResource)' == '' and '$(GubbUsePackages)' != 'true'" />
 </Project>

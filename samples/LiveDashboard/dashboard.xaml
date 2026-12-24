@@ -1,0 +1,22 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="dashboard" Class="dashboard" Css="dashboard.css">
+  <Panel x:Name="header" Class="dashboard-header">
+    <Label x:Name="title" Class="dashboard-title" Text="Live dashboard" />
+    <Panel x:Name="motion-marker-slot" Class="motion-marker-slot" />
+    <Button x:Name="benchmark-panel" Class="benchmark-panel-button" Text="Benchmark Control Panel"
+            Click="open-benchmark-panel" />
+  </Panel>
+  <Panel x:Name="debug-row" Class="debug-row">
+    <Label x:Name="debug-label" Class="debug-label" Text="Debug" />
+    <Button x:Name="timing-monitor" Class="timing-monitor-button" Text="Timing Monitor"
+            Click="open-timing-monitor" />
+    <Button x:Name="debug-pause" Class="debug-pause-button" Text="Pause source UI · 2.5 s"
+            Click="pause-source-ui" />
+  </Panel>
+  <Panel x:Name="typing-row" Class="typing-row">
+    <Label x:Name="typing-label" Class="typing-label" For="typing" Text="Typing check" />
+    <TextBox x:Name="typing" Class="typing-check" Placeholder="Type here while updates run" />
+  </Panel>
+  <Panel x:Name="price-table-slot" Class="price-table-slot" />
+  <Label x:Name="status" Class="dashboard-status" Text="Ready · no run active" />
+</View>

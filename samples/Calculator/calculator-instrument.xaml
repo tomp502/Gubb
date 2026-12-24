@@ -1,0 +1,2 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      x:Name="calculator-instrument" Class="calculator" Css="calculator-instrument.css" />

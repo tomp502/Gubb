@@ -113,6 +113,7 @@ internal static class HostedPlayground
                 new UiWindowOptions("Gubb Control Gallery", 1200, 800, Frame: frame)
                 { MinimumContentWidth = 1000, MinimumContentHeight = 680 });
             UiWindow ownerWindow = owner;
+            sample.AttachWindow(ownerWindow);
             owner.Closed += (_, _) => ownerReturned = true;
             testing = GubbTestHost.ConnectIfRequested(owner);
             if (testing is not null) sample.SetSplitButtonUiPilotIds();

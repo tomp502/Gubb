@@ -11,6 +11,7 @@ using Gubb.Hosting;
 using Gubb.Hosting.Wayland;
 using Gubb.Html;
 using Gubb.Layout;
+using Gubb.Notifications.Generator;
 using Gubb.ProjectWorkbench;
 using Gubb.Shortcuts;
 using Gubb.Styling;
@@ -5469,11 +5470,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
             TextBox billing = Partial(window, "billing").Find<TextBox>("postcode")!;
             UiInstance formInstance = FormInstance(window);
             TextBox manual = formInstance.Find<TextBox>("manual-postcode")!;
+            Label manualValue = formInstance.Find<Label>("manual-value")!;
             Label summary = formInstance.Find<Label>("summary")!;
 
             Assert.That(shipping.Text, Is.EqualTo("SW1A 2AA"));
             Assert.That(billing.Text, Is.EqualTo("EH1 1YZ"));
             Assert.That(manual.Text, Is.EqualTo("AB1 2CD"));
+            Assert.That(manualValue.Text, Is.EqualTo("AB1 2CD"));
             AssertSummary(summary, "SW1A 2AA", "EH1 1YZ");
             Assert.That(summary.Text, Does.Not.Contain("AB1 2CD"));
         });
@@ -5488,6 +5491,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             TextBox billing = Partial(window, "billing").Find<TextBox>("postcode")!;
             UiInstance formInstance = FormInstance(window);
             TextBox manual = formInstance.Find<TextBox>("manual-postcode")!;
+            Label manualValue = formInstance.Find<Label>("manual-value")!;
             Label summary = formInstance.Find<Label>("summary")!;
             object order = Field(form, "_order");
             object shippingModel = Property(order, "ShippingAddress");
@@ -5508,6 +5512,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
             manual.Text = "AB3 4CD";
             Assert.That(Property(manualModel, "Postcode"), Is.EqualTo("AB3 4CD"));
+            Assert.That(manualValue.Text, Is.EqualTo("AB3 4CD"));
             Assert.That(Property(shippingModel, "Postcode"), Is.EqualTo("SW2 1AA"));
             Assert.That(Property(billingModel, "Postcode"), Is.EqualTo("EH2 3YZ"));
             AssertSummary(summary, "SW2 1AA", "EH2 3YZ");
@@ -5543,6 +5548,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             TextBox billing = Partial(window, "billing").Find<TextBox>("postcode")!;
             UiInstance formInstance = FormInstance(window);
             TextBox manual = formInstance.Find<TextBox>("manual-postcode")!;
+            Label manualValue = formInstance.Find<Label>("manual-value")!;
             Label summary = formInstance.Find<Label>("summary")!;
 
             SetProperty(shippingModel, "Postcode", "SW3 5AA");
@@ -5556,6 +5562,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(shipping.Text, Is.EqualTo("SW3 5AA"));
             Assert.That(billing.Text, Is.EqualTo("EH3 6YZ"));
             Assert.That(manual.Text, Is.EqualTo("AB5 6CD"));
+            Assert.That(manualValue.Text, Is.EqualTo("AB5 6CD"));
             AssertSummary(summary, "SW3 5AA", "EH3 6YZ");
         });
     }
@@ -5592,12 +5599,13 @@ public sealed class ShippingBillingBindingAcceptanceTests
             TextBox billing = Partial(window, "billing").Find<TextBox>("postcode")!;
             UiInstance formInstance = FormInstance(window);
             TextBox manual = formInstance.Find<TextBox>("manual-postcode")!;
+            Label manualValue = formInstance.Find<Label>("manual-value")!;
             Label summary = formInstance.Find<Label>("summary")!;
             Button update = formInstance.Find<Button>("update-billing")!;
 
             Assert.That(EventHandlerCount(shippingModel), Is.EqualTo(2), "Order summary and generated TextBox binding subscribe to shipping.");
             Assert.That(EventHandlerCount(billingModel), Is.EqualTo(2), "Order summary and generated TextBox binding subscribe to billing.");
-            Assert.That(EventHandlerCount(manualModel), Is.EqualTo(1), "The manual TextBox has one manual binding.");
+            Assert.That(EventHandlerCount(manualModel), Is.EqualTo(2), "The manual TextBox and readout each subscribe once.");
             Close(window);
 
             Assert.That(EventHandlerCount(shippingModel), Is.Zero);
@@ -5612,6 +5620,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(shipping.IsDisposed, Is.True);
             Assert.That(billing.IsDisposed, Is.True);
             Assert.That(manual.IsDisposed, Is.True);
+            Assert.That(manualValue.IsDisposed, Is.True);
             Assert.That(summary.IsDisposed, Is.True);
             Assert.That(update.IsDisposed, Is.True);
         });
@@ -6525,6 +6534,16 @@ public sealed class ShippingBillingBindingAcceptanceTests
         CSharpCompilation compilation = CSharpCompilation.Create("ShippingBillingSample_" + Guid.NewGuid().ToString("N"), trees,
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new ModelBindingSourceGenerator().AsSourceGenerator()],
+            parseOptions: (CSharpParseOptions)trees[0].Options);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var generatedCompilation, out _);
+        GeneratorDriverRunResult generatorResult = driver.GetRunResult();
+        Diagnostic[] generatorErrors = generatorResult.Diagnostics
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        Assert.That(generatorErrors, Is.Empty, string.Join(Environment.NewLine, generatorErrors));
+        compilation = (CSharpCompilation)generatedCompilation;
         using var image = new MemoryStream();
         using var resource = new MemoryStream();
         CompiledUiCodec.Write(resource, compiled.Description);
@@ -6572,6 +6591,34 @@ public sealed class ShippingBillingBindingAcceptanceTests
             return ready();
         }, TimeSpan.FromSeconds(5));
         Assert.That(reached, Is.True, "The picker child did not reach the requested current listing or operation result.");
+    }
+
+    internal static void DrainWindowUntil(UiWindow window, Func<bool> ready) => DrainPickerUntil(window, ready);
+
+    internal static void OpenLogExplorerFile(UiWindow owner, string path)
+    {
+        string directory = Path.GetDirectoryName(path)!;
+        string fileName = Path.GetFileName(path);
+        UiInstance root = FormInstance(owner);
+        Button open = root.Find<Button>("open")!;
+        Label status = root.Find<Label>("status")!;
+        DataGrid grid = root.Find<DataGrid>("grid")!;
+
+        Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(owner.TryInvoke(open), Is.True);
+        (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+        UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+        browser.Navigate(directory);
+        DrainPickerUntil(child, () => browser.CurrentDirectory == directory && !browser.NavigationPending);
+
+        ListBox list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+        ListItem item = list.Items.Single(candidate => candidate.Text == fileName);
+        ClickPickerRow(child, list, item);
+        Button choose = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open");
+        Assert.That(child.TryInvoke(choose), Is.True);
+        DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
+        DrainWindowUntil(owner, () =>
+            status.Text.StartsWith($"{fileName} ·", StringComparison.Ordinal) && grid.RowCount > 0);
     }
 
     private static void ClickPickerRow(UiWindow child, ListBox list, ListItem item, bool shift = false, bool control = false)

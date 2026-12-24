@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbPreferencesPlatform>
+    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Windows_NT'">Win32</GubbPreferencesPlatform>
+    <GubbPreferencesPlatform Condition="'$(GubbPreferencesPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Unix'">Wayland</GubbPreferencesPlatform>
+    <TargetFramework Condition="'$(GubbPreferencesPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbPreferencesPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.1</GubbPackageVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPreferencesPlatform)' == 'Wayland'" />
+    <GubbForm Include="Forms/Main/Form.html" OutputFile="MainForm.gubb" ResourceName="Gubb.Preferences.Main.gubb" />
+    <GubbForm Include="Forms/Preferences/Form.html" OutputFile="PreferencesForm.gubb" ResourceName="Gubb.Preferences.Dialog.gubb" />
+  </ItemGroup>
+</Project>
