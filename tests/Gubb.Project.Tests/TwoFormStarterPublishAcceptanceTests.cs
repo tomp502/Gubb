@@ -28,9 +28,7 @@ public sealed class TwoFormStarterPublishAcceptanceTests
         Assert.That(initialPublish.ExitCode, Is.Zero, initialPublish.Output);
 
         string intermediate = Path.Combine(projectDirectory, "obj", "Release", platform == "Win32" ? "net10.0-windows" : "net10.0");
-        string runtime = platform == "Win32" ? "win-x64" : "linux-x64";
-        string outputDirectory = Path.Combine(projectDirectory, "bin", "Release", platform == "Win32" ? "net10.0-windows" : "net10.0", runtime, "publish");
-        string assemblyPath = Path.Combine(outputDirectory, "Gubb.Starter.TwoForm.dll");
+        string assemblyPath = Path.Combine(PublishDirectory(projectDirectory), "Gubb.Starter.TwoForm.dll");
         var outputPaths = new[]
         {
             Path.Combine(intermediate, "CounterForm.gubb"),
@@ -40,12 +38,14 @@ public sealed class TwoFormStarterPublishAcceptanceTests
         Dictionary<string, byte[]> knownGood = Snapshot(outputPaths);
 
         SetFormMetadata(projectFile, "Forms/Status/Form.html", "OutputFile", "nested/../CounterForm.gubb");
-        await AssertFailurePreservesAsync(projectDirectory, projectFile, feed, platform, outputPaths, knownGood,
+        await AssertFailurePreservesAsync(
+            projectDirectory, projectFile, feed, platform, outputPaths, knownGood,
             "outputs resolve to the same path");
 
         SetFormMetadata(projectFile, "Forms/Status/Form.html", "OutputFile", "StatusForm.gubb");
         SetFormMetadata(projectFile, "Forms/Status/Form.html", "ResourceName", "GubbStarter.TwoForm.Counter.gubb");
-        await AssertFailurePreservesAsync(projectDirectory, projectFile, feed, platform, outputPaths, knownGood,
+        await AssertFailurePreservesAsync(
+            projectDirectory, projectFile, feed, platform, outputPaths, knownGood,
             "Duplicate embedded resource name 'GubbStarter.TwoForm.Counter.gubb'");
 
         SetFormMetadata(projectFile, "Forms/Status/Form.html", "ResourceName", "GubbStarter.TwoForm.Status.gubb");
@@ -108,12 +108,17 @@ public sealed class TwoFormStarterPublishAcceptanceTests
             Assert.That(File.Exists(fullMsbuild), Is.True, $"GUBB_FULL_MSBUILD_EXE does not exist: {fullMsbuild}");
             return RunProcessAsync(fullMsbuild, directory, feed, TimeSpan.FromMinutes(5),
                 projectFile, "/restore", "/target:" + target, "/property:Configuration=Release",
-                "/property:GubbStarterPlatform=" + platform, "/nologo", "/verbosity:minimal");
+                "/property:GubbStarterPlatform=" + platform, "/property:PublishDir=" + PublishDirectory(directory),
+                "/nologo", "/verbosity:minimal");
         }
 
         return RunProcessAsync("dotnet", directory, feed, TimeSpan.FromMinutes(5),
-            target == "Build" ? "build" : "publish", projectFile, "-c", "Release", "-p:GubbStarterPlatform=" + platform);
+            target == "Build" ? "build" : "publish", projectFile, "-c", "Release",
+            "-p:GubbStarterPlatform=" + platform, "-p:PublishDir=" + PublishDirectory(directory));
     }
+
+    private static string PublishDirectory(string projectDirectory) =>
+        Path.Combine(projectDirectory, "bin", "test-publish");
 
     private static async Task<ProcessResult> RunProcessAsync(string executable, string directory, string feed,
         TimeSpan timeout, params string[] arguments)
