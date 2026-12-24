@@ -11,7 +11,7 @@ internal sealed class ShippingBillingForm : UiForm
     private FormBindings.ReplacementAttachment? _replacementBindings;
 
     internal ShippingBillingForm()
-        : base("ShippingBilling.Binding.Form.gubb", new UiWindowOptions("Shipping and billing", 640, 600))
+        : base("ShippingBilling.Binding.Form.gubb", new UiWindowOptions("Shipping and billing", 640, 420))
     {
     }
 
