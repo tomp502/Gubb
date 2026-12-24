@@ -444,7 +444,8 @@ public sealed class PackageSampleFormAcceptanceTests
 
             ShippingBillingBindingAcceptanceTests.OpenLogExplorerFile(window, path);
             ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
-                () => grid.RowCount == 3 || status.Text.StartsWith("Reader stopped:", StringComparison.Ordinal));
+                () => (grid.RowCount == 3 && status.Text.Contains("overlong lines skipped", StringComparison.Ordinal)) ||
+                    status.Text.StartsWith("Reader stopped:", StringComparison.Ordinal));
             Assert.That(grid.RowCount, Is.EqualTo(3), status.Text);
             Assert.That(grid.GetCellText(0, 3), Is.EqualTo(boundaryLine));
             Assert.That(grid.GetCellText(1, 3), Is.EqualTo("before    after"));
@@ -475,8 +476,11 @@ public sealed class PackageSampleFormAcceptanceTests
                 stream.Write(ending);
 
             ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 4);
-            Assert.That(grid.GetCellText(3, 3), Is.EqualTo(partialRecord + "€"));
+            Assert.That(grid.GetCellText(3, 3), Is.EqualTo("price €"));
             Assert.That(status.Text, Does.Contain("4 matching of 4 retained"));
+            string partialRecordKey = GridKeys(grid).Single(key => key.EndsWith(":4", StringComparison.Ordinal));
+            Assert.That(grid.TrySelectCell(partialRecordKey, 3), Is.True);
+            Assert.That(details.Text, Is.EqualTo(partialRecord + "€"));
 
             search.Text = "Repeated duplicate record.";
             ShippingBillingBindingAcceptanceTests.OpenLogExplorerFile(window, replacementPath);
