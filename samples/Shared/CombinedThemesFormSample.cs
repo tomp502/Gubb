@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Globalization;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
@@ -10,7 +8,7 @@ using Gubb.Ui;
 
 namespace Gubb.Playground;
 
-internal sealed class CombinedThemesFormSample : IDisposable
+internal sealed partial class CombinedThemesFormSample : IDisposable
 {
     private sealed record GalleryEntry(string Key, string Name, string Group);
     private static readonly GalleryEntry[] GalleryEntries =
@@ -66,8 +64,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private UiWindow? _window;
     private CombinedThemesDialogSample? _openChild;
     private bool _applyingTheme;
-    private readonly bool _messageBoxTestProof;
-    private readonly bool _captionThemeSwitchTestProof;
     private bool _closing;
     private int _themeIndex = 1;
     private int _clicks;
@@ -79,7 +75,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
     internal event Action? OpenRequested;
     internal event Action? ThemeChanged;
     internal string CurrentThemeName => _themes[_themeIndex].Name;
-    internal bool CaptionThemeSwitchTestProof => _captionThemeSwitchTestProof;
     internal IReadOnlyList<StyleSheet> FrameThemeStyleSheets =>
         [_themes[_themeIndex].Sheet];
 
@@ -92,18 +87,9 @@ internal sealed class CombinedThemesFormSample : IDisposable
         _layoutExpander.IsExpanded = !_layoutExpander.IsExpanded;
     }
 
-    internal CombinedThemesFormSample() : this(includeMessageBoxTestAction: false) { }
-
-    internal CombinedThemesFormSample(bool includeMessageBoxTestAction, bool captionThemeSwitchTestProof = false)
+    internal CombinedThemesFormSample()
     {
-        _messageBoxTestProof = includeMessageBoxTestAction;
-        _captionThemeSwitchTestProof = captionThemeSwitchTestProof;
         _themes = LoadThemes();
-        if (captionThemeSwitchTestProof)
-        {
-            _themeIndex = Array.FindIndex(_themes, theme => theme.Name == "Windows XP Blue");
-            if (_themeIndex < 0) throw new InvalidOperationException("The combined theme gallery does not include Windows XP Blue.");
-        }
         CompiledUiDescription description = LoadDescription();
         Root.AddClass("gubb-surface");
         Menu = new ContextMenuFormSample(Root, includeEditorViews: false);
@@ -135,15 +121,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
             if (args.NewNode?.Key is { } key) SelectControl(key);
         };
         RebuildControlTree();
-        if (_messageBoxTestProof) ShowMenusPage();
-    }
-
-    internal void SelectNextTheme()
-    {
-        if (_closing || _applyingTheme || Root.IsDisposed || !_captionThemeSwitchTestProof) return;
-        int next = _themeIndex + 1;
-        if (next >= _themes.Length) next = 0;
-        _themeSelect.SelectedIndex = next;
     }
 
     private void SetTheme(int index)
@@ -382,12 +359,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Menu.Restore.AddClass("combined-menu-restore");
         Menu.Status.AddClass("combined-menu-status");
         UpdateAppearanceReadout();
-        if (_messageBoxTestProof)
-        {
-            var messageBoxTest = new Button("Message box") { Id = "combined-message-box-test", Tag = "button" };
-            messageBoxTest.Click += (_, _) => StartConfirmationMessageBox();
-            _toolbar.AddChild(messageBoxTest);
-        }
     }
 
     private void SelectControl(string key)
@@ -527,18 +498,10 @@ internal sealed class CombinedThemesFormSample : IDisposable
             ?? throw new InvalidDataException("The gallery SplitButton command-count Label is missing.");
         _splitButtonCommandReadout.Text = "Commands: 0";
         GalleryExamples.SegmentedChoice(controls);
-        DatePicker maskedDate = instance.GetControl<DatePicker>("gallery-date-masked");
-        TextBox maskedDateEditor = maskedDate.Children.OfType<TextBox>().Single();
-        maskedDateEditor.Id = "gallery-date-masked-editor";
         GalleryExamples.DatePicker(controls);
 
-        TimePicker maskedTime = instance.GetControl<TimePicker>("gallery-time-masked");
-        TextBox maskedTimeEditor = maskedTime.Children.OfType<TextBox>().Single();
-        maskedTimeEditor.Id = "gallery-time-masked-editor";
         GalleryExamples.TimePicker(controls);
 
-        ColourField colourField = instance.GetControl<ColourField>("gallery-colour-field");
-        colourField.Editor.Id = "gallery-colour-field-editor";
         GalleryExamples.ColourField(controls);
 
         UiElement fileBrowserFrame = instance.Find<UiElement>("gallery-file-browser-frame")
@@ -630,13 +593,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
             : $"Copy failed: {result.Status}.";
     }
 
-    internal void SetSplitButtonUiPilotIds()
-    {
-        SplitButton button = _splitButton ?? throw new InvalidOperationException("The Gallery SplitButton is not prepared.");
-        button.PrimaryButton.Id = "gallery-split-primary";
-        button.ArrowButton.Id = "gallery-split-arrow";
-    }
-
     private static (string Name, StyleSheet Sheet)[] LoadThemes() =>
     [
         ("Gubb Light", SuppliedThemes.GubbLight), ("Gubb Dark", SuppliedThemes.GubbDark),
@@ -702,7 +658,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
             _ = instance.GetControl<UiElement>("combined-preview");
             instance.GetControl<TabView>("combined-tabs");
             Expander expander = instance.GetControl<Expander>("gallery-expander");
-            expander.HeaderButton.Id = "gallery-expander-header";
             Button openDialog = instance.GetControl<Button>("open-dialog-button");
             Button counter = instance.GetControl<Button>("gallery-counter");
             Button disableScroll = instance.GetControl<Button>("scrollbar-button");
@@ -721,7 +676,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
             previewTree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
             DropDownList themeSelect = instance.GetControl<DropDownList>("gallery-theme-select");
             ScrollPanel demoScroll = instance.GetControl<ScrollPanel>("gallery-scroll");
-            demoScroll.VerticalScrollBar.Id = "gallery-scroll-bar";
             instance.GetControl<ListBox>("gallery-list-box");
             instance.GetControl<TextEditor>("gallery-editor-highlighted").Highlighting =
                 TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp, TextEditorHighlightingPalette.Dark);

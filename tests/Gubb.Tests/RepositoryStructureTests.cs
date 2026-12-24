@@ -80,6 +80,7 @@ public sealed class RepositoryStructureTests
         "samples/LogExplorer/Gubb.LogExplorer.csproj",
         "samples/UiPilot.Examples/Gubb.UiPilot.Examples.csproj",
         "samples/Preferences/Gubb.Preferences.csproj",
+        "samples/Gallery/Gubb.Gallery.csproj",
         "tools/Gubb.VisualStudio/Gubb.VisualStudio.csproj",
         "tools/Gubb.VmRunner/Gubb.VmRunner.csproj"
     };

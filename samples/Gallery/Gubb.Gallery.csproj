@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbGalleryPlatform>
+    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Windows_NT'">Win32</GubbGalleryPlatform>
+    <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Unix'">Wayland</GubbGalleryPlatform>
+    <TargetFramework Condition="'$(GubbGalleryPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbGalleryPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.1</GubbPackageVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbGalleryPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbGalleryPlatform)' == 'Wayland'" />
+    <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
+    <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
+    <Compile Include="../Shared/OwnedDialogSample.cs" Link="OwnedDialogSample.cs" />
+    <Compile Include="../Shared/GalleryExampleSource.cs" Link="GalleryExampleSource.cs" />
+    <Compile Include="../Shared/GalleryExamples.cs" Link="GalleryExamples.cs" />
+    <GubbForm Include="../Shared/CombinedThemes/CustomCombined.html"
+              OutputFile="CombinedThemes/CustomCombined.gubb"
+              ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb"
+              ControlsClass="Gubb.Playground.GalleryControls" />
+    <GubbForm Include="../Shared/CombinedThemes/GalleryDialog.html"
+              OutputFile="CombinedThemes/GalleryDialog.gubb"
+              ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/CustomCombined.html"
+                      LogicalName="Gubb.Playground.Gallery.CustomCombined.html" />
+    <EmbeddedResource Include="../Shared/CombinedThemesFormSample.cs"
+                      LogicalName="Gubb.Playground.Gallery.CombinedThemesFormSample.cs" />
+    <EmbeddedResource Include="../Shared/GalleryExamples.cs"
+                      LogicalName="Gubb.Playground.Gallery.GalleryExamples.cs" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/*.xaml"
+                      LogicalName="Gubb.Playground.Gallery.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/*.ui"
+                      LogicalName="Gubb.Playground.Gallery.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
