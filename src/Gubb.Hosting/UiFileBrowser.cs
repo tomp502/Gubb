@@ -181,7 +181,6 @@ public class UiFileBrowser : UiElement
 
         _entries = new ListBox { SelectionMode = multipleSelection ? ListBoxSelectionMode.Extended : ListBoxSelectionMode.Single };
         _entries.EnterActivationRequested = DispatchEnter;
-        _entries.UseFlexAssignedViewportHeight = true;
         _entries.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
         _entries.OwnerSelectionChanged += OnSelectionChanged;
         _entries.CompletedPointerClick = OnCompletedRowClick;

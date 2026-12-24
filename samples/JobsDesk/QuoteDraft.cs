@@ -60,7 +60,17 @@ internal sealed partial class QuoteDraft : IDisposable
     internal static IReadOnlyList<QuoteDraft> CreateSamples() => Array.AsReadOnly(new[]
     {
         new QuoteDraft(new QuoteCustomer("customer-001", "Alder & Finch"),
-        [new QuoteLine("Call-out", 2, 12.50m), new QuoteLine("Parts", 5, 7.99m)]),
+        [
+            new QuoteLine("Call-out", 2, 12.50m),
+            new QuoteLine("Inner tubes", 2, 5.95m),
+            new QuoteLine("Stainless brake cables", 2, 3.25m),
+            new QuoteLine("Cable housing (m)", 2, 2.10m),
+            new QuoteLine("Brake pads (pair)", 1, 8.50m),
+            new QuoteLine("Rim tape", 2, 2.75m),
+            new QuoteLine("Cable ferrules", 4, 0.30m),
+            new QuoteLine("Cable ends", 2, 0.25m),
+            new QuoteLine("Frame clips", 3, 0.55m)
+        ]),
         new QuoteDraft(new QuoteCustomer("customer-002", "Northstar Studio"),
         [new QuoteLine("Site visit", 1, 45m), new QuoteLine("Materials", 2, 8.50m)]),
         new QuoteDraft(new QuoteCustomer("customer-003", "Morrow & Co"),

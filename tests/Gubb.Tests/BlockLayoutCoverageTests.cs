@@ -1500,7 +1500,6 @@ public sealed class BlockLayoutCoverageTests
         var host = Flex(240, 80);
         host.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
         var entries = new ListBox();
-        entries.UseFlexAssignedViewportHeight = true;
         entries.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
         for (int index = 0; index < 12; index++) entries.AddItem(new ListItem($"File {index:D2}"));
         var band = new FileBrowserEntriesBand(entries);
@@ -1568,6 +1567,58 @@ public sealed class BlockLayoutCoverageTests
 
         root.SetStyleSheets([]);
         AssertBandGeometry(Calculate(), 96, StyleOrigin.Framework, 14, StyleOrigin.Framework, 240);
+    }
+
+    [Test]
+    public void ListBoxViewportCanFollowAnExplicitPercentageHeightInsideFlex()
+    {
+        var root = new UiRoot();
+        var host = Flex(240);
+        host.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+
+        var list = new ListBox();
+        list.Id = "contacts";
+        list.LocalStyle.Set(LayoutProperties.FlexGrow, 1);
+        list.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Auto);
+        list.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+        list.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        foreach (int index in Enumerable.Range(0, 12)) list.AddItem(new ListItem($"Contact {index:D2}"));
+        host.AddChild(list);
+        root.AddChild(host);
+
+        ScrollViewport viewport = (ScrollViewport)list.Children.Single();
+
+        new StyleResolver().Update(root);
+        BlockLayoutResult defaultLayout = BlockLayout.Calculate(root,
+            new LogicalBounds(0, 0, 360, 360), null, null, MeasureWords);
+        Assert.That(defaultLayout.TryGetBounds(viewport, out LayoutBox defaultViewportBox), Is.True);
+        Assert.That(defaultViewportBox.ContentBox.Height, Is.EqualTo(240).Within(0.001));
+        Assert.That(defaultLayout.TryGetScrollState(viewport, out var defaultScrollState), Is.True);
+        Assert.That(defaultScrollState.Height, Is.EqualTo(240).Within(0.001));
+
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#contacts .listbox-viewport",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Percentage(100))))
+        ])]);
+
+        void AssertViewportFollowsFlexHeight(double height)
+        {
+            new StyleResolver().Update(root);
+            BlockLayoutResult layout = BlockLayout.Calculate(root,
+                new LogicalBounds(0, 0, 360, height), null, null, MeasureWords);
+
+            Assert.That(layout.TryGetBounds(list, out LayoutBox listBox), Is.True);
+            Assert.That(layout.TryGetBounds(viewport, out LayoutBox viewportBox), Is.True);
+            Assert.That(viewportBox.ContentBox.Height, Is.EqualTo(listBox.ContentBox.Height).Within(0.001));
+            Assert.That(layout.TryGetScrollState(viewport, out var scrollState), Is.True);
+            Assert.That(scrollState.Height, Is.EqualTo(listBox.ContentBox.Height).Within(0.001));
+            Assert.That(scrollState.ExtentY, Is.GreaterThan(scrollState.Height));
+        }
+
+        AssertViewportFollowsFlexHeight(200);
+        AssertViewportFollowsFlexHeight(260);
     }
 
     [Test]

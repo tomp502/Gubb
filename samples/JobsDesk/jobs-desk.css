@@ -17,6 +17,9 @@
 #title {
   display: block;
   width: auto;
+  height: 32px;
+  font-size: 20px;
+  font-weight: bold;
 }
 #customer-row {
   display: flex;
@@ -47,8 +50,6 @@
   flex-basis: 0px;
   min-height: 0px;
   width: auto;
-  margin-right: 18px;
-  margin-left: 18px;
 }
 #line-grid {
   width: 100%;
@@ -96,12 +97,15 @@
 #total-label {
   display: block;
   width: auto;
+  font-size: 14px;
   flex-shrink: 0;
   text-align: right;
 }
 #quote-total {
   display: block;
   width: auto;
+  font-size: 22px;
+  font-weight: bold;
   min-width: 0px;
   flex-shrink: 0;
   text-align: right;

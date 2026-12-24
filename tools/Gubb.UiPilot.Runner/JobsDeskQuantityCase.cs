@@ -3,6 +3,7 @@ using Gubb.UiPilot;
 internal static class JobsDeskQuantityCase
 {
     private const string GridId = "line-grid";
+    private const int InitialLineCount = 9;
     private const string LineDescription = "Call-out";
     private const string InitialQuantity = "2";
     private const string InitialAmount = "£25.00";
@@ -101,8 +102,8 @@ internal static class JobsDeskQuantityCase
 
         await window.ById("remove-line").ClickAsync(token);
         GubbTestDataGridState remaining = await grid.ReadStateAsync(cancellationToken: token);
-        Require(remaining.RowCount == 1,
-            $"Removing the selected Call-out line left {remaining.RowCount} rows instead of one.");
+        Require(remaining.RowCount == InitialLineCount - 1,
+            $"Removing the selected Call-out line left {remaining.RowCount} rows instead of eight.");
         await window.ById("quote-total").ExpectTextAsync("£39.95", token);
     }
 
@@ -111,7 +112,7 @@ internal static class JobsDeskQuantityCase
         int amountColumn, CancellationToken token, string action)
     {
         GubbTestDataGridState state = await grid.ReadStateAsync(requestedCells, token);
-        Require(state.RowCount == 2 && state.DraftCell == quantity && state.DraftText == InvalidQuantityDraft,
+        Require(state.RowCount == InitialLineCount && state.DraftCell == quantity && state.DraftText == InvalidQuantityDraft,
             $"{action} changed the rejected quantity draft or row count: rows={state.RowCount}, draft={state.DraftCell}, text={state.DraftText ?? "<null>"}.");
         Require(ReadCell(state, quantity.Row, quantity.Column).CommittedText == InitialQuantity,
             $"{action} changed the committed quantity while its draft was rejected.");

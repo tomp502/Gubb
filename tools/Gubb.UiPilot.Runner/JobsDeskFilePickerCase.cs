@@ -50,6 +50,8 @@ internal static class JobsDeskFilePickerCase
                 JsonElement firstLine = lines[0];
                 Require(quoteRoot.GetProperty("customerId").GetString() == "customer-001",
                     "Save quote did not write the current customer's ID to the selected temporary file.");
+                Require(lines.GetArrayLength() == 9,
+                    $"Save quote wrote {lines.GetArrayLength()} lines instead of the nine-line customer draft.");
                 Require(firstLine.GetProperty("description").GetString() == "Call-out" &&
                     firstLine.GetProperty("quantity").GetInt32() == 7 &&
                     firstLine.GetProperty("unitPrice").GetDecimal() == 12.50m,
@@ -80,15 +82,15 @@ internal static class JobsDeskFilePickerCase
                     new GubbTestDataGridCellAddress(0, 0),
                     new GubbTestDataGridCellAddress(0, 1),
                     new GubbTestDataGridCellAddress(0, 2),
-                    new GubbTestDataGridCellAddress(1, 0),
-                    new GubbTestDataGridCellAddress(1, 1),
-                    new GubbTestDataGridCellAddress(1, 2)
+                    new GubbTestDataGridCellAddress(8, 0),
+                    new GubbTestDataGridCellAddress(8, 1),
+                    new GubbTestDataGridCellAddress(8, 2)
                 ], caseToken);
-                Require(reopened.RowCount == 2, "Opening the saved quote did not restore its two lines.");
+                Require(reopened.RowCount == 9, "Opening the saved quote did not restore its nine lines.");
                 Require(CellText(reopened, 0, 0) == "Call-out" && CellText(reopened, 0, 1) == "7" &&
-                    CellText(reopened, 0, 2) == "12.5" && CellText(reopened, 1, 0) == "Parts" &&
-                    CellText(reopened, 1, 1) == "5" && CellText(reopened, 1, 2) == "7.99",
-                    "Opening the saved quote did not restore the saved descriptions, quantities and prices.");
+                    CellText(reopened, 0, 2) == "12.5" && CellText(reopened, 8, 0) == "Frame clips" &&
+                    CellText(reopened, 8, 1) == "3" && CellText(reopened, 8, 2) == "0.55",
+                    "Opening the saved quote did not restore the edited Call-out and final Frame clips rows.");
             }, options, token);
 
             if (wayland && receipt.Window is not { Host: "Wayland", Handle: 0 })

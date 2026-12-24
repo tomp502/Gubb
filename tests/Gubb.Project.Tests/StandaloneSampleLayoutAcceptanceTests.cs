@@ -170,13 +170,15 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
         {
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             UiElement slot = Find<UiElement>(window.Content.Root, "line-slot");
+            UiElement customerRow = Find<UiElement>(window.Content.Root, "customer-row");
             DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
             UiElement footer = Find<UiElement>(window.Content.Root, "footer");
             UiElement open = Find<UiElement>(window.Content.Root, "open-quote");
             UiElement totalGroup = Find<UiElement>(window.Content.Root, "total-group");
-            UiElement totalLabel = Find<UiElement>(window.Content.Root, "total-label");
-            UiElement quoteTotal = Find<UiElement>(window.Content.Root, "quote-total");
+            Label totalLabel = Find<Label>(window.Content.Root, "total-label");
+            Label quoteTotal = Find<Label>(window.Content.Root, "quote-total");
             LayoutBox slotBox = Layout(window, slot);
+            LayoutBox customerRowBox = Layout(window, customerRow);
             LayoutBox gridBox = Layout(window, grid);
             ScrollBar verticalBar = UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
                 .Single(bar => bar.Orientation == ScrollBarOrientation.Vertical);
@@ -200,7 +202,8 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                     Assert.That(totalGroupBox.BorderBox.X, Is.GreaterThanOrEqualTo(footerBox.ContentBox.X));
                     Assert.That(totalGroupBox.BorderBox.Right, Is.EqualTo(footerBox.ContentBox.Right));
                     Assert.That(quoteTotalBox.BorderBox.X - totalLabelBox.BorderBox.Right, Is.InRange(6, 10));
-                    Assert.That(totalLabelBox.BorderBox.Y, Is.EqualTo(quoteTotalBox.BorderBox.Y));
+                    Assert.That(totalLabelBox.BorderBox.Y + totalLabelBox.BorderBox.Height / 2,
+                        Is.EqualTo(quoteTotalBox.BorderBox.Y + quoteTotalBox.BorderBox.Height / 2).Within(0.01));
                 });
             }
 
@@ -213,6 +216,8 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                 Assert.That(gridBox.BorderBox.X, Is.GreaterThanOrEqualTo(0));
                 Assert.That(gridBox.BorderBox.Right, Is.LessThanOrEqualTo(width));
                 Assert.That(gridBox.BorderBox.Bottom, Is.LessThanOrEqualTo(height));
+                Assert.That(gridBox.BorderBox.X, Is.EqualTo(customerRowBox.BorderBox.X).Within(0.01));
+                Assert.That(gridBox.BorderBox.Right, Is.EqualTo(customerRowBox.BorderBox.Right).Within(0.01));
                 Assert.That(verticalBar.ViewportLength, Is.GreaterThan(0));
                 Assert.That(verticalBar.ViewportLength, Is.LessThan(slotBox.ContentBox.Height));
                 Assert.That(verticalBarBox.BorderBox.Height, Is.EqualTo(verticalBar.ViewportLength));
@@ -221,10 +226,38 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                 Assert.That(horizontalBarBox.BorderBox.Bottom, Is.LessThanOrEqualTo(gridBox.BorderBox.Bottom));
             });
 
+            UiElement rows = grid.RowsContainerForStyleResolution;
+            UiElement firstRow = rows.Children.OfType<UiElement>().First();
+            UiElement lastRow = rows.Children.OfType<UiElement>().Last();
+            LayoutBox firstRowBox = Layout(window, firstRow);
+            LayoutBox lastRowBox = Layout(window, lastRow);
+            Control lastAmountCell = lastRow.Children.OfType<Control>().Last();
+            LayoutBox lastAmountCellBox = Layout(window, lastAmountCell);
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstRowBox.BorderBox.Y, Is.GreaterThanOrEqualTo(gridBox.ContentBox.Y));
+                Assert.That(lastRowBox.BorderBox.Bottom, Is.LessThanOrEqualTo(slotBox.ContentBox.Bottom));
+                Assert.That(slotBox.ContentBox.Bottom - lastRowBox.BorderBox.Bottom,
+                    Is.GreaterThanOrEqualTo(lastRowBox.BorderBox.Height));
+                Assert.That(horizontalBar.Extent, Is.EqualTo(horizontalBar.ViewportLength).Within(0.01));
+                Assert.That(customerRowBox.BorderBox.Right - lastAmountCellBox.BorderBox.Right,
+                    Is.EqualTo(verticalBarBox.BorderBox.Width).Within(0.01));
+            });
+
             AssertFooterFits();
 
             ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 600, 440);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            LayoutBox narrowGridBox = Layout(window, grid);
+            UiElement narrowFirstRow = grid.RowsContainerForStyleResolution.Children.OfType<UiElement>().First();
+            Control narrowUnitPriceCell = narrowFirstRow.Children.OfType<Control>().ElementAt(2);
+            LayoutBox narrowUnitPriceCellBox = Layout(window, narrowUnitPriceCell);
+            Assert.Multiple(() =>
+            {
+                Assert.That(horizontalBar.Extent, Is.GreaterThan(horizontalBar.ViewportLength));
+                Assert.That(narrowUnitPriceCellBox.BorderBox.Right,
+                    Is.LessThanOrEqualTo(narrowGridBox.ContentBox.X + horizontalBar.ViewportLength));
+            });
             AssertFooterFits();
         });
     }

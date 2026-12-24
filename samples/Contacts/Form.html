@@ -1,15 +1,22 @@
 <link rel="stylesheet" href="Form.css">
 <div id="contacts-form" class="contacts" data-gubb-model="Gubb.Contacts.ContactsViewModel">
-  <h1 id="title">Contacts</h1>
-  <button id="appearance" type="button">Toggle compact design (F6)</button>
+  <div class="heading">
+    <h1 id="title">Contacts</h1>
+    <button id="appearance" type="button">Toggle compact design (F6)</button>
+  </div>
   <div class="panes">
-    <ul id="contacts" data-gubb-listbox="true" data-gubb-item-template="ContactCard.gubb"
-        data-gubb-item-text="Name" data-gubb-check-boxes="true"
-        data-gubb-bind-items="Contacts" data-gubb-bind-selected-item="SelectedContact"></ul>
+    <div class="list-pane">
+      <ul id="contacts" data-gubb-listbox="true" data-gubb-item-template="ContactCard.gubb"
+          data-gubb-item-text="Name" data-gubb-check-boxes="true"
+          data-gubb-bind-items="Contacts" data-gubb-bind-selected-item="SelectedContact"></ul>
+    </div>
     <div class="details">
-      <contact-card id="selected-contact" data-gubb-bind-item="SelectedContact"></contact-card>
-      <button id="edit" data-gubb-bind-caption="EditCaption" data-gubb-bind-enabled="CanEdit"
-          data-gubb-bind-command="EditCommand" data-gubb-bind-command-parameter="SelectedContact"></button>
+      <div class="selection">
+        <button id="edit" data-gubb-bind-caption="EditCaption" data-gubb-bind-enabled="CanEdit"
+            data-gubb-bind-command="EditCommand" data-gubb-bind-command-parameter="SelectedContact"></button>
+        <contact-card id="selected-contact" class="selected-contact" data-gubb-bind-item="SelectedContact"></contact-card>
+      </div>
+      <label id="empty-selection" data-gubb-bind-text="EmptySelectionText"></label>
     </div>
   </div>
   <div class="commands">

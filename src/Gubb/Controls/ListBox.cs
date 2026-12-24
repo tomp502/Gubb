@@ -319,7 +319,6 @@ public partial class ListBox : UiElement
     private string? _authoredTemplateKey;
     private string? _authoredPrimaryField;
     private bool _creatingTemplateRow;
-    private bool _useFlexAssignedViewportHeight;
     private ListItem[] _selectedItems = [];
     private ListItem? _selectedItem => _selectedItems.Length == 0 ? null : _selectedItems[0];
     private ListBoxSelectionMode _selectionMode;
@@ -483,17 +482,26 @@ public partial class ListBox : UiElement
         _itemTemplateTextLabelId = textLabelId;
     }
 
-    internal bool UseFlexAssignedViewportHeight
-    {
-        get { VerifyOwnerThread(); return _useFlexAssignedViewportHeight; }
-        set { VerifyOwnerThread(); _useFlexAssignedViewportHeight = value; }
-    }
-
     internal bool OwnsViewport(ScrollViewport viewport) => ReferenceEquals(_viewport, viewport) &&
         ReferenceEquals(viewport.Parent, this) && InternalChildren.Count == 1;
 
+    private bool OwnsFlexAssignedViewport => OwnsViewport(_viewport) &&
+        _viewport.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> height) &&
+        height.Value == LayoutLength.Percentage(100);
+
     internal override bool AllowsAllocatedViewportHeight(UiElement child) =>
-        child is ScrollViewport viewport && OwnsViewport(viewport) && UseFlexAssignedViewportHeight;
+        ReferenceEquals(child, _viewport) && OwnsFlexAssignedViewport;
+
+    internal override UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) =>
+        OwnsFlexAssignedViewport && definiteContentHeight is double height && double.IsFinite(height) && height >= 0
+            ? this
+            : null;
+
+    internal override double? GetAllocatedChildParentContentHeight(UiElement parent, UiElement child,
+        double availableParentContentHeight) =>
+        ReferenceEquals(parent, this) && ReferenceEquals(child, _viewport) && OwnsFlexAssignedViewport
+            ? availableParentContentHeight
+            : null;
 
     internal override long FocusModelRevision => Revision;
     internal override bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => Revision == modelRevision;

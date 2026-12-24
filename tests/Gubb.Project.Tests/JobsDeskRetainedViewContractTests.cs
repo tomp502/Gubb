@@ -105,9 +105,14 @@ public sealed class JobsDeskRetainedViewContractTests
             Assert.Multiple(() =>
             {
                 Assert.That(grid.RowCount, Is.EqualTo(drafts[0].Lines.Count));
+                Assert.That(grid.RowCount, Is.EqualTo(9));
                 Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Call-out"));
                 Assert.That(grid.GetCellText(0, 2), Is.EqualTo("12.5"));
                 Assert.That(grid.GetCellText(0, 3), Is.EqualTo(QuoteDraft.FormatAmount(drafts[0].Lines[0].Amount)));
+                Assert.That(grid.GetCellText(8, 0), Is.EqualTo("Frame clips"));
+                Assert.That(grid.GetCellText(8, 1), Is.EqualTo("3"));
+                Assert.That(grid.GetCellText(8, 2), Is.EqualTo("0.55"));
+                Assert.That(grid.GetCellText(8, 3), Is.EqualTo("£1.65"));
                 Assert.That(grid.IsCellReadOnly(0, 3), Is.True);
                 Assert.That(total.Text, Is.EqualTo(QuoteDraft.FormatAmount(drafts[0].Total)));
             });
@@ -182,6 +187,11 @@ public sealed class JobsDeskRetainedViewContractTests
     public void PriceValidationAndCompiledAddRemoveActionsKeepModelGridAndTotalInStep()
     {
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        drafts[0].ReplaceLines(
+        [
+            new QuoteLine("Call-out", 2, 12.50m),
+            new QuoteLine("Parts", 5, 7.99m)
+        ]);
         QuoteDraft draft = drafts[0];
         QuoteLine firstLine = draft.Lines[0];
         QuoteLine secondLine = draft.Lines[1];
@@ -359,7 +369,7 @@ public sealed class JobsDeskRetainedViewContractTests
             Assert.Multiple(() =>
             {
                 Assert.That(customer.SelectedIndex, Is.Zero);
-                Assert.That(grid.RowCount, Is.EqualTo(2));
+                Assert.That(grid.RowCount, Is.EqualTo(firstDraft.Lines.Count));
                 Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Call-out"));
                 Assert.That(grid.TestingDraftText, Is.EqualTo("0"));
                 Assert.That(grid.HasPendingEdit, Is.True);
@@ -520,7 +530,8 @@ public sealed class JobsDeskRetainedViewContractTests
             Assert.That(model.SelectedLine, Is.Null);
             Assert.That(model.Lines, Is.EqualTo(new[] { openedLine }));
             Assert.That(model.TotalText, Is.EqualTo("£20.00"));
-            Assert.That(drafts[0].Lines.Count, Is.EqualTo(2));
+            Assert.That(drafts[0].Lines.Count, Is.EqualTo(9));
+            Assert.That(drafts[0].Lines[^1].Description, Is.EqualTo("Frame clips"));
             Assert.That(lineSourceChanges, Is.EqualTo(1));
             Assert.That(totalChanges, Is.EqualTo(1));
         });

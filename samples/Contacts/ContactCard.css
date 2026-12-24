@@ -8,3 +8,12 @@
 .contact-card label {
   overflow-wrap: anywhere;
 }
+
+#name {
+  font-weight: bold;
+}
+
+.detail-caption,
+#note {
+  display: none;
+}

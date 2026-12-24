@@ -8,7 +8,7 @@ using Gubb.Ui;
 namespace Gubb.Contacts;
 
 [NotifyChanges]
-internal sealed partial class Contact(string name, string email, string telephone)
+internal sealed partial class Contact(string name, string email, string telephone, string note)
 {
     [Notify]
     public partial string Name { get; set; } = name;
@@ -18,6 +18,8 @@ internal sealed partial class Contact(string name, string email, string telephon
 
     [Notify]
     public partial string Telephone { get; set; } = telephone;
+
+    public string Note => note;
 }
 
 internal sealed class ContactsForm : UiForm
@@ -44,23 +46,31 @@ internal sealed class ContactsForm : UiForm
 }
 
 [NotifyChanges]
-internal sealed partial class ContactsViewModel(Action<Contact> editContact)
+internal sealed partial class ContactsViewModel
 {
+    private readonly Action<Contact> _editContact;
+
+    internal ContactsViewModel(Action<Contact> editContact)
+    {
+        _editContact = editContact;
+        SelectedContact = Contacts[0];
+    }
+
     public ObservableCollection<Contact> Contacts { get; } =
     [
-        new("Alex Morgan", "alex.morgan@example.test", "020 5550 0101"),
-        new("Alex Morgan", "alex.second@example.test", "020 5550 0102"),
-        new("Priya Shah", "priya.shah@example.test", "020 5550 0103"),
-        new("Morgan Lee", "morgan.lee@example.test", "020 5550 0104"),
-        new("Sam Rivera", "sam.rivera@example.test", "020 5550 0105"),
-        new("Amina Yusuf", "amina.yusuf@example.test", "020 5550 0106"),
-        new("Jamie Chen", "jamie.chen@example.test", "020 5550 0107"),
-        new("Noah Patel", "noah.patel@example.test", "020 5550 0108"),
-        new("Erin Walsh", "erin.walsh@example.test", "020 5550 0109"),
-        new("Tariq Ali", "tariq.ali@example.test", "020 5550 0110"),
-        new("Grace Kim", "grace.kim@example.test", "020 5550 0111"),
-        new("Robin Bell", "robin.bell@example.test", "020 5550 0112"),
-        new("Luca Moretti", "luca.moretti@example.test", "020 5550 0113")
+        new("Alex Morgan", "alex.morgan@example.test", "020 5550 0101", "Discussed the renewal date and next steps."),
+        new("Alex Morgan", "alex.second@example.test", "020 5550 0102", "Sent the updated appointment details."),
+        new("Priya Shah", "priya.shah@example.test", "020 5550 0103", "Follow up on the quote by Friday."),
+        new("Morgan Lee", "morgan.lee@example.test", "020 5550 0104", "Confirmed delivery for the new address."),
+        new("Sam Rivera", "sam.rivera@example.test", "020 5550 0105", "Asked for a call after 14:00."),
+        new("Amina Yusuf", "amina.yusuf@example.test", "020 5550 0106", "Received the signed form."),
+        new("Jamie Chen", "jamie.chen@example.test", "020 5550 0107", "Shared the revised project schedule."),
+        new("Noah Patel", "noah.patel@example.test", "020 5550 0108", "Requested a copy of the last invoice."),
+        new("Erin Walsh", "erin.walsh@example.test", "020 5550 0109", "Confirmed the meeting for Tuesday."),
+        new("Tariq Ali", "tariq.ali@example.test", "020 5550 0110", "Waiting for the updated contact number."),
+        new("Grace Kim", "grace.kim@example.test", "020 5550 0111", "Sent the event details."),
+        new("Robin Bell", "robin.bell@example.test", "020 5550 0112", "Asked us to check in next month."),
+        new("Luca Moretti", "luca.moretti@example.test", "020 5550 0113", "Confirmed the change of address.")
     ];
 
     [Notify]
@@ -69,16 +79,23 @@ internal sealed partial class ContactsViewModel(Action<Contact> editContact)
     public string EditCaption => "Edit";
 
     [DependsOn(nameof(SelectedContact))]
+    public string EmptySelectionText => SelectedContact is null ? "No contact selected." : string.Empty;
+
+    [DependsOn(nameof(SelectedContact))]
     public bool CanEdit => SelectedContact is not null;
 
     [Command]
-    private void Add() => Contacts.Add(new Contact($"New contact {Contacts.Count + 1}", "", ""));
+    private void Add()
+    {
+        string name = $"New contact {Contacts.Count + 1}";
+        Contacts.Add(new Contact(name, "", "", "No recent activity recorded."));
+    }
 
     [Command(CanExecute = nameof(CanEdit))]
     private void Edit(Contact contact)
     {
         if (ReferenceEquals(contact, SelectedContact))
-            editContact(contact);
+            _editContact(contact);
     }
 
     [Command(CanExecute = nameof(CanEdit))]

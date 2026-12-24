@@ -113,11 +113,16 @@ internal static class ContactsCase
         await StepAsync("select the second duplicate contact by its email field", async () =>
         {
             GubbTestListBoxState initial = await contacts.ReadStateAsync(token);
-            Require(initial.Count == 13 && initial.SelectedIndexes.Count == 0,
+            Require(initial.Count == 13 && initial.SelectedIndexes.SequenceEqual([0]),
                 $"Unexpected initial ListBox state: {initial}.");
             GubbTestListBoxRow first = await contacts.ReadRowAsync(0, "email", token);
             GubbTestListBoxRow second = await contacts.ReadRowAsync(1, "email", token);
             Require(first.Identity != second.Identity, "Duplicate captions did not have distinct row identities.");
+            Require(first.Selected, "The first seeded contact was not selected on launch.");
+            await ExpectScopedTextAsync(window, "name", "Alex Morgan", token);
+            await ExpectScopedTextAsync(window, "email", "alex.morgan@example.test", token);
+            await ExpectScopedTextAsync(window, "telephone", "020 5550 0101", token);
+            await ExpectScopedTextAsync(window, "note", "Discussed the renewal date and next steps.", token);
             GubbTestListBoxRowLocator secondHit = await contacts.RowAsync(1, "email", token);
             await contacts.ClickAsync(secondHit, token);
             GubbTestListBoxRow selected = await contacts.ReadRowAsync(1, "email", token);
