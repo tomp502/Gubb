@@ -42,7 +42,7 @@ internal sealed partial class CombinedThemesFormSample
 
     internal void SelectNextTheme()
     {
-        if (_closing || _applyingTheme || Root.IsDisposed || !_captionThemeSwitchTestProof)
+        if (_closing || IsApplyingTheme || Root.IsDisposed || !_captionThemeSwitchTestProof)
             return;
 
         int nextThemeIndex = _themeIndex + 1;

@@ -63,7 +63,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
     private Label? _rangeSliderReadout;
     private UiWindow? _window;
     private CombinedThemesDialogSample? _openChild;
-    private bool _applyingTheme;
+    private bool IsApplyingTheme { get; set; }
     private bool _closing;
     private int _themeIndex = 1;
     private int _clicks;
@@ -126,7 +126,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
     private void SetTheme(int index)
     {
         if ((uint)index >= (uint)_themes.Length || _closing || Root.IsDisposed) return;
-        _applyingTheme = true;
+        IsApplyingTheme = true;
         try
         {
             bool changed = _themeIndex != index;
@@ -137,7 +137,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
             UpdateAppearanceReadout();
             SetStatus($"Theme: {_themes[index].Name}. Control values and selections are retained.");
         }
-        finally { _applyingTheme = false; }
+        finally { IsApplyingTheme = false; }
     }
 
     private void UpdateAppearanceReadout()
@@ -599,34 +599,10 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         UiInstance? instance = null;
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
-            ["open-dialog"] = (_, _) =>
-                RequestOpen(),
-            ["show-menus"] = (_, _) => ShowMenusPage(),
-            ["about-dialog"] = (_, _) => StartMessageDialog("About Gubb",
-                "Gubb is a native GUI toolkit with HTML and CSS authoring."),
-            ["counter"] = (_, _) => _counter.Caption = $"Clicks: {++_clicks}",
-            ["gallery-split-save"] = (_, _) => SetSplitButtonStatus("Save"),
             ["gallery-rating-setup-copy"] = (_, _) => CopyGallerySource(instance!, "rating-setup"),
-            ["gallery-rating-usage-copy"] = (_, _) => CopyGallerySource(instance!, "rating-usage"),
-            ["gallery-toolbar-refresh"] = (_, _) => SetStatus("Preview toolbar: Refreshed."),
-            ["gallery-toolbar-open"] = (_, _) => SetStatus("Preview toolbar: Open selected."),
-            ["gallery-toolbar-save"] = (_, _) => SetStatus("Preview toolbar: Saved."),
-            ["disable-scroll"] = (_, _) =>
-            {
-                bool enabled = !_demoScroll.Viewport.IsEnabled;
-                _demoScroll.Viewport.IsEnabled = enabled;
-                _demoScroll.VerticalScrollBar.IsEnabled = enabled;
-                _disableScroll.Caption = enabled ? "Disable scrolling" : "Enable scrolling";
-                SetStatus(enabled ? "ScrollPanel scrolling enabled." : "ScrollPanel scrolling disabled by the application.");
-            },
-            ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated."),
-            ["range-slider-readout"] = (_, args) =>
-            {
-                if (args is RangeSliderSelectionChangedEventArgs selection &&
-                    _rangeSliderReadout is { IsDisposed: false } readout)
-                    readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
-            }
+            ["gallery-rating-usage-copy"] = (_, _) => CopyGallerySource(instance!, "rating-usage")
         };
+        ConfigureGalleryHandlers(handlers);
         PreparedUi? prepared = null;
         try
         {

@@ -19,13 +19,6 @@ internal static class GalleryExamples
     }
     // gallery-source:button.usage:end
 
-    // gallery-source:split-button.usage:start
-    internal static void SplitButton(GalleryControls controls)
-    {
-        controls.GallerySplitSave.Text = "Save";
-    }
-    // gallery-source:split-button.usage:end
-
     // gallery-source:toggle-button.usage:start
     internal static void ToggleButton(GalleryControls controls)
     {
@@ -69,14 +62,6 @@ internal static class GalleryExamples
         controls.GallerySlider.Value = 48;
     }
     // gallery-source:slider.usage:end
-
-    // gallery-source:range-slider.usage:start
-    internal static void RangeSlider(GalleryControls controls)
-    {
-        controls.GalleryRangeSlider.LowerValue = 20;
-        controls.GalleryRangeSlider.UpperValue = 80;
-    }
-    // gallery-source:range-slider.usage:end
 
     // gallery-source:numeric-up-down.usage:start
     internal static void NumericUpDown(GalleryControls controls)
@@ -241,13 +226,6 @@ internal static class GalleryExamples
     }
     // gallery-source:property-grid.usage:end
 
-    // gallery-source:scroll-panel.usage:start
-    internal static void ScrollPanel(GalleryControls controls)
-    {
-        controls.GalleryScroll.Viewport.ScrollTo(0);
-    }
-    // gallery-source:scroll-panel.usage:end
-
     // gallery-source:scroll-bar.usage:start
     internal static void ScrollBar(GalleryControls controls)
     {
@@ -283,20 +261,6 @@ internal static class GalleryExamples
     }
     // gallery-source:status-bar.usage:end
 
-    // gallery-source:tool-bar.usage:start
-    internal static void ToolBar(GalleryControls controls)
-    {
-        controls.GalleryToolbarAction.Caption = "Refresh";
-    }
-    // gallery-source:tool-bar.usage:end
-
-    // gallery-source:link-label.usage:start
-    internal static void LinkLabel(GalleryControls controls)
-    {
-        controls.GalleryLink.Text = "Open details";
-    }
-    // gallery-source:link-label.usage:end
-
     // gallery-source:image.usage:start
     internal static void Image(GalleryControls controls)
     {
@@ -324,13 +288,6 @@ internal static class GalleryExamples
         controls.GalleryBindingUpdate.Click += (_, _) => { model.Text = "From model"; model.Checked = true; };
     }
     // gallery-source:binding.usage:end
-
-    // gallery-source:menus.usage:start
-    internal static void Menus(GalleryControls controls)
-    {
-        controls.GalleryMenuAbout.Caption = "About Gubb";
-    }
-    // gallery-source:menus.usage:end
 
     // gallery-source:button.cs:start
     internal static Button CreateButton() => new("Apply");
@@ -465,7 +422,14 @@ internal static class GalleryExamples
     // gallery-source:scroll-panel.cs:end
 
     // gallery-source:scroll-bar.cs:start
-    internal static ScrollBar CreateScrollBar(ScrollPanel panel) => new(panel.Viewport);
+    internal static (ScrollViewport Viewport, ScrollBar Vertical, ScrollBar Horizontal) CreateScrollBars()
+    {
+        var viewport = new ScrollViewport();
+        var vertical = new ScrollBar(viewport, ScrollBarOrientation.Vertical);
+        var horizontal = new ScrollBar(viewport, ScrollBarOrientation.Horizontal);
+
+        return (viewport, vertical, horizontal);
+    }
     // gallery-source:scroll-bar.cs:end
 
     // gallery-source:progress-bar.cs:start
@@ -538,4 +502,55 @@ internal sealed class GalleryBindingModel : INotifyPropertyChanged
     }
 
     internal string Readout => $"{Text} | {(Checked ? "On" : "Off")}";
+}
+
+internal sealed partial class CombinedThemesFormSample
+{
+    private void ConfigureGalleryHandlers(Dictionary<string, EventHandler> handlers)
+    {
+        // gallery-source:split-button.usage:start
+        handlers["gallery-split-save"] = (_, _) => SetSplitButtonStatus("Save");
+        // gallery-source:split-button.usage:end
+
+        // gallery-source:range-slider.usage:start
+        handlers["range-slider-readout"] = (_, args) =>
+        {
+            if (args is RangeSliderSelectionChangedEventArgs selection &&
+                _rangeSliderReadout is { IsDisposed: false } readout)
+                readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
+        };
+        // gallery-source:range-slider.usage:end
+
+        // gallery-source:scroll-panel.usage:start
+        handlers["disable-scroll"] = (_, _) =>
+        {
+            bool enabled = !_demoScroll.Viewport.IsEnabled;
+            _demoScroll.Viewport.IsEnabled = enabled;
+            _demoScroll.VerticalScrollBar.IsEnabled = enabled;
+            _disableScroll.Caption = enabled ? "Disable scrolling" : "Enable scrolling";
+            SetStatus(enabled
+                ? "ScrollPanel scrolling enabled."
+                : "ScrollPanel scrolling disabled by the application.");
+        };
+        // gallery-source:scroll-panel.usage:end
+
+        // gallery-source:tool-bar.usage:start
+        handlers["gallery-toolbar-refresh"] = (_, _) => SetStatus("Preview toolbar: Refreshed.");
+        handlers["gallery-toolbar-open"] = (_, _) => SetStatus("Preview toolbar: Open selected.");
+        handlers["gallery-toolbar-save"] = (_, _) => SetStatus("Preview toolbar: Saved.");
+        // gallery-source:tool-bar.usage:end
+
+        // gallery-source:link-label.usage:start
+        handlers["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated.");
+        // gallery-source:link-label.usage:end
+
+        // gallery-source:menus.usage:start
+        handlers["open-dialog"] = (_, _) => RequestOpen();
+        handlers["about-dialog"] = (_, _) => StartMessageDialog("About Gubb",
+            "Gubb is a native GUI toolkit with HTML and CSS authoring.");
+        handlers["counter"] = (_, _) => _counter.Caption = $"Clicks: {++_clicks}";
+        // gallery-source:menus.usage:end
+
+        handlers["show-menus"] = (_, _) => ShowMenusPage();
+    }
 }
