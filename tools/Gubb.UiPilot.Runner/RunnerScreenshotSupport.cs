@@ -170,6 +170,23 @@ internal static class RunnerScreenshotSupport
             return count;
         }
 
+        internal bool ContainsVerticalRun(Func<Rgb, bool> matches, int minimumHeight)
+        {
+            ArgumentNullException.ThrowIfNull(matches);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minimumHeight);
+            for (int x = 0; x < Width; x++)
+            {
+                int currentHeight = 0;
+                for (int y = 0; y < Height; y++)
+                {
+                    currentHeight = matches(_pixels[x, y]) ? currentHeight + 1 : 0;
+                    if (currentHeight >= minimumHeight) return true;
+                }
+            }
+
+            return false;
+        }
+
         internal int CountChangedPixels(PixelPatch other)
         {
             RequireSameSize(other);

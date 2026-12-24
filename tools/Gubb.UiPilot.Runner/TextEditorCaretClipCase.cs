@@ -7,6 +7,9 @@ internal static class TextEditorCaretClipCase
     private const byte CaretGreen = 0;
     private const byte CaretRed = 255;
     private const int FirstProofLineLength = 254;
+    private const double CaretEdgeSearchWidth = 8;
+    private const double FirstVisibleLineSearchHeight = 24;
+    private const double MinimumCaretRunHeight = 4;
 
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
@@ -34,39 +37,45 @@ internal static class TextEditorCaretClipCase
         Require(horizontal.HorizontalBarVisible && horizontal.HorizontalUpperBound > 32 &&
             horizontal.HorizontalBar is not null,
             "The opted-in TextEditor did not expose the expected horizontal scroll range.");
-        await CheckCaretPixelsAsync(window, present: true, "visible caret at the line start", pixelFailures, token);
+        await CheckCaretPixelsAsync(window, horizontal, present: true, nearRightEdge: false,
+            "visible caret at the line start", pixelFailures, token);
 
         GubbTestTextEditorScrollState leftClamped = await ClickTrackToEdgeAsync(editor, horizontal,
             leftCaret, atEnd: true, "scrolling the line start beyond the left edge", token);
         Require(leftClamped.HorizontalUpperBound - leftClamped.HorizontalOffset <= 1.5,
             "The horizontal scrollbar did not reach its committed right endpoint.");
-        await CheckCaretPixelsAsync(window, present: false, "line-start caret outside the left edge", pixelFailures, token);
+        await CheckCaretPixelsAsync(window, leftClamped, present: false, nearRightEdge: false,
+            "line-start caret outside the left edge", pixelFailures, token);
 
         GubbTestTextEditorScrollState restoredLeft = await ClickTrackToEdgeAsync(editor, leftClamped,
             leftCaret, atEnd: false, "restoring the line-start caret", token);
         Require(restoredLeft.HorizontalOffset <= 1.5,
             "The horizontal scrollbar did not return to its committed left endpoint.");
-        await CheckCaretPixelsAsync(window, present: true, "restored line-start caret", pixelFailures, token);
+        await CheckCaretPixelsAsync(window, restoredLeft, present: true, nearRightEdge: false,
+            "restored line-start caret", pixelFailures, token);
 
         await window.PressAsync(GubbTestKey.End, token);
         GubbTestTextState rightCaret = await editor.ReadTextStateAsync(token);
         RequireUnselectedEditor(rightCaret, "End");
         Require(rightCaret.CaretIndex == FirstProofLineLength,
             "End did not place the caret at the first newline after the long first line.");
-        await CheckCaretPixelsAsync(window, present: true, "visible caret at the line end", pixelFailures, token);
-
         GubbTestTextEditorScrollState horizontalAtEnd = await editor.ReadTextEditorScrollAsync(token);
+        await CheckCaretPixelsAsync(window, horizontalAtEnd, present: true, nearRightEdge: true,
+            "visible caret at the line end", pixelFailures, token);
+
         GubbTestTextEditorScrollState rightClamped = await ClickTrackToEdgeAsync(editor, horizontalAtEnd,
             rightCaret, atEnd: false, "scrolling the line end beyond the right edge", token);
         Require(rightClamped.HorizontalOffset <= 1.5,
             "The horizontal scrollbar did not reach its committed left endpoint.");
-        await CheckCaretPixelsAsync(window, present: false, "line-end caret outside the right edge", pixelFailures, token);
+        await CheckCaretPixelsAsync(window, rightClamped, present: false, nearRightEdge: true,
+            "line-end caret outside the right edge", pixelFailures, token);
 
         GubbTestTextEditorScrollState restoredRight = await ClickTrackToEdgeAsync(editor, rightClamped,
             rightCaret, atEnd: true, "restoring the line-end caret", token);
         Require(restoredRight.HorizontalUpperBound - restoredRight.HorizontalOffset <= 1.5,
             "The horizontal scrollbar did not return to its committed right endpoint.");
-        await CheckCaretPixelsAsync(window, present: true, "restored line-end caret", pixelFailures, token);
+        await CheckCaretPixelsAsync(window, restoredRight, present: true, nearRightEdge: true,
+            "restored line-end caret", pixelFailures, token);
         if (pixelFailures.Count != 0)
             throw new InvalidOperationException(string.Join(Environment.NewLine, pixelFailures));
     }
@@ -115,28 +124,48 @@ internal static class TextEditorCaretClipCase
         ? state.HorizontalUpperBound - state.HorizontalOffset <= 1.5
         : state.HorizontalOffset <= 1.5;
 
-    private static async Task CheckCaretPixelsAsync(GubbTestWindow window, bool present, string stage,
+    private static async Task CheckCaretPixelsAsync(GubbTestWindow window, GubbTestTextEditorScrollState viewport,
+        bool present, bool nearRightEdge, string stage,
         List<string> failures, CancellationToken token)
     {
-        GubbTestScreenshot screenshot = await window.CaptureScreenshotAsync(token);
-        byte[] pixels = screenshot.Pixels;
-        if (pixels.Length != checked(screenshot.Width * screenshot.Height * 4))
-            throw new InvalidDataException("The authenticated screenshot pixel buffer does not match its dimensions.");
-
-        bool found = false;
-        for (int index = 0; index < pixels.Length; index += 4)
+        if (!present)
         {
-            if (pixels[index] == CaretBlue && pixels[index + 1] == CaretGreen && pixels[index + 2] == CaretRed)
+            GubbTestScreenshot screenshot = await window.CaptureScreenshotAsync(token);
+            byte[] pixels = screenshot.Pixels;
+            if (pixels.Length != checked(screenshot.Width * screenshot.Height * 4))
+                throw new InvalidDataException("The authenticated screenshot pixel buffer does not match its dimensions.");
+
+            for (int index = 0; index < pixels.Length; index += 4)
             {
-                found = true;
-                break;
+                if (pixels[index] == CaretBlue && pixels[index + 1] == CaretGreen && pixels[index + 2] == CaretRed)
+                {
+                    failures.Add($"The TextEditor caret's distinctive RGB ink remained in the authenticated screenshot: {stage}.");
+                    return;
+                }
             }
+
+            return;
         }
 
-        if (found != present)
-            failures.Add(present
-                ? $"The TextEditor caret's distinctive RGB ink was absent from the authenticated screenshot: {stage}."
-                : $"The TextEditor caret's distinctive RGB ink remained in the authenticated screenshot: {stage}.");
+        GubbTestWindowInfo content = window.WindowInfo
+            ?? throw new InvalidDataException("The authenticated window content offset was not available for the caret patch.");
+        var (geometry, stableScreenshot) = await RunnerScreenshotSupport.CaptureStableAsync(window, token);
+        if (!double.IsFinite(viewport.ViewportClipWidth) || viewport.ViewportClipWidth <= 0 ||
+            !double.IsFinite(viewport.ViewportClipHeight) || viewport.ViewportClipHeight <= 0)
+            throw new InvalidDataException("The TextEditor did not report a usable clipped viewport for caret pixels.");
+
+        double patchWidth = Math.Min(CaretEdgeSearchWidth, viewport.ViewportClipWidth);
+        double patchHeight = Math.Min(FirstVisibleLineSearchHeight, viewport.ViewportClipHeight);
+        double patchLeft = nearRightEdge
+            ? viewport.ViewportClipLeft + viewport.ViewportClipWidth - patchWidth
+            : viewport.ViewportClipLeft;
+        RunnerScreenshotSupport.PixelPatch patch = RunnerScreenshotSupport.CapturePatch(stableScreenshot,
+            geometry, content, patchLeft, viewport.ViewportClipTop, patchWidth, patchHeight);
+        int requiredRunHeight = Math.Max(3, (int)Math.Ceiling(MinimumCaretRunHeight * geometry.Scale));
+        RunnerScreenshotSupport.Rgb caretInk = new(CaretRed, CaretGreen, CaretBlue);
+        if (!patch.ContainsVerticalRun(pixel => pixel == caretInk, requiredRunHeight))
+            failures.Add($"The TextEditor caret's distinctive RGB ink did not form a {requiredRunHeight}-pixel vertical run near the " +
+                $"{(nearRightEdge ? "right" : "left")} edge of the first visible line: {stage}.");
     }
 
     private static async Task RequireTextStateAsync(GubbTestElement editor, GubbTestTextState expected,
