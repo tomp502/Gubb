@@ -2355,6 +2355,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
                 new UiWindowOptions("Bound dropdown input", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
             try
             {
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
@@ -2369,7 +2370,10 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 OpenPopupBySpace(popupWindow, choices);
                 DropDownListSession replacedDuringPress = CurrentDropDownSession(popupWindow);
                 (double pressedX, double pressedY) = PopupRowCentre(replacedDuringPress, "Alpha");
+                int ownershipEndsBeforePress = native.EndMenuNativeOwnershipCount;
                 Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, pressedX, pressedY), Is.True);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(ownershipEndsBeforePress));
 
                 model.Items =
                 [
@@ -2379,9 +2383,17 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
                 Assert.That(replacedDuringPress.IsOpen, Is.False,
                     "Replacing bound options during a press retires the popup that owns the pointer-down target.");
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False,
+                    "Replacing bound options releases native pointer capture owned by the retired popup.");
+                int ownershipEndsAfterReplacement = native.EndMenuNativeOwnershipCount;
+                Assert.That(ownershipEndsAfterReplacement, Is.EqualTo(ownershipEndsBeforePress + 1),
+                    "Replacing bound options ends the old popup's native ownership exactly once.");
                 Assert.That((choices.SelectedValue, model.SelectedId), Is.EqualTo(("beta", "beta")));
                 int writesBeforeRelease = model.SelectedIdWriteCount;
-                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, pressedX, pressedY), Is.True);
+                _ = popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, pressedX, pressedY);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(ownershipEndsAfterReplacement),
+                    "Releasing the retired popup's press must not end native ownership again.");
                 Assert.That(model.SelectedIdWriteCount, Is.EqualTo(writesBeforeRelease),
                     "The release must not select Gamma at the old Alpha row or write the model again.");
                 Assert.That((choices.SelectedValue, model.SelectedId), Is.EqualTo(("beta", "beta")));

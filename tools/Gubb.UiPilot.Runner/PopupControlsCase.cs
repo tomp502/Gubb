@@ -36,19 +36,21 @@ internal static class PopupControlsCase
         GubbTestAnchoredPopupScope defaultsPopup = await window.OpenAnchoredPopupAsync(token);
         await defaultsPopup.ById("popup-controls-apply").ClickAsync(token);
         GubbTestTextState defaultReadback = await window.ById("popup-controls-readback").ReadTextStateAsync(token);
+        const string appliedPrefix = "Applied 3: ";
         if (defaultReadback.Text is not { } defaultResult ||
-            !defaultResult.StartsWith("Applied 3:", StringComparison.Ordinal))
-            throw new InvalidOperationException($"The fresh public popup Apply click did not publish Applied 3: {defaultReadback}.");
+            !defaultResult.StartsWith(appliedPrefix, StringComparison.Ordinal))
+            throw new InvalidOperationException($"The fresh public popup Apply click did not publish '{appliedPrefix}': {defaultReadback}.");
 
-        RequireField(defaultResult, "text", "0123456789abcdefghijklmnopqrst");
-        RequireField(defaultResult, "slider", "40");
-        RequireField(defaultResult, "range", "20-60");
-        RequireField(defaultResult, "events", "0/0/0/0/0");
-        RequireField(defaultResult, "wheel", "0,0");
-        RequireField(defaultResult, "scroll", "0,0");
-        RequireField(defaultResult, "focus", "popup-controls-apply");
+        string defaultPayload = defaultResult[appliedPrefix.Length..];
+        RequireField(defaultPayload, "text", "0123456789abcdefghijklmnopqrst");
+        RequireField(defaultPayload, "slider", "40");
+        RequireField(defaultPayload, "range", "20-60");
+        RequireField(defaultPayload, "events", "0/0/0/0/0");
+        RequireField(defaultPayload, "wheel", "0,0");
+        RequireField(defaultPayload, "scroll", "0,0");
+        RequireField(defaultPayload, "focus", "popup-controls-apply");
 
-        string editorResult = Field(defaultResult, "editor");
+        string editorResult = Field(defaultPayload, "editor");
         if (!editorResult.StartsWith("editor line 00: ", StringComparison.Ordinal) ||
             !editorResult.Contains("|editor line 01: ", StringComparison.Ordinal) ||
             editorResult.Contains("replacement editor line", StringComparison.Ordinal))
