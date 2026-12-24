@@ -45,9 +45,6 @@
 .combined-radio-choice, .combined-check-choice { display:block; }
 .combined-gallery-button-field { align-items:flex-start; }
 .combined-gallery-natural-row { display:flex; flex-direction:row; min-width:0px; }
-.gallery-control-page#gallery-page-rating { display:flex; flex-direction:column; flex-grow:1; flex-basis:0px; min-width:0px; min-height:0px; padding:0px; }
-.gallery-control-page#gallery-page-rating.gallery-page-inactive { display:none; }
-.gallery-control-page#gallery-page-rating:not(.gallery-page-inactive) + #combined-scroll-panel { display:none; }
 .gallery-live { display:block; box-sizing:border-box; min-width:0px; padding:10px 14px; border-radius:8px; background-color:#ffffff; }
 .gallery-dark .gallery-live { background-color:#2e3034; }
 .gallery-live-row { display:flex; flex-direction:row; align-items:center; align-self:flex-start; width:auto; gap:12px; }
@@ -55,25 +52,29 @@
 .gallery-live-narrow { max-width:280px; }
 .gallery-live-medium { max-width:380px; }
 .gallery-live-wide { max-width:560px; }
+.gallery-control-page#gallery-page-rating { display:flex; flex-direction:column; flex:0 0 auto; min-width:0px; min-height:0px; padding:0px; }
+.gallery-control-page#gallery-page-rating.gallery-page-inactive { display:none; }
+.gallery-control-page#gallery-page-rating:not(.gallery-page-inactive) + #combined-scroll-panel { display:none; }
 .gallery-control-page.gallery-compact-page { display:flex; flex-direction:column; align-items:flex-start; }
 .gallery-control-page.gallery-compact-page.gallery-page-inactive { display:none; }
+.gallery-source-viewer.gallery-selection-hidden, .gallery-source-usage.gallery-selection-hidden { display:none; }
+.gallery-source-tabs > .gallery-selection-hidden { display:none; }
 .gallery-control-page.gallery-compact-page > .combined-page-intro { width:100%; }
 .gallery-live:not(.gallery-live-row) > * + * { margin-top:10px; }
 .gallery-split-preview > .gallery-split-readouts { margin-top:4px; gap:8px; }
-.gallery-rating-source, .gallery-rating-usage { display:flex; flex-direction:column; flex:1 1 0px; min-width:0px; min-height:0px; gap:6px; }
-.gallery-rating-source { margin-top:14px; }
-.gallery-rating-usage { margin-top:12px; }
-.gallery-rating-source-bar { display:flex; flex-direction:row; align-items:center; width:100%; gap:18px; }
-.gallery-rating-source-bar > .combined-gallery-caption { box-sizing:border-box; height:34px; padding:8px 0px 6px 0px; font-size:14px; }
-.gallery-rating-source-tabs { display:flex; flex-direction:row; align-items:stretch; flex:1 1 300px; width:100%; max-width:360px; min-width:0px; height:34px; }
-.gallery-rating-source-tabs > input { display:block; box-sizing:border-box; width:0px; height:0px; min-width:0px; min-height:0px; flex:0 0 0px; padding:0px; border:0px solid currentColor; -gubb-choice-marker-size:0px; }
-.gallery-rating-source-tabs > label { display:block; box-sizing:border-box; flex:1 1 0px; min-width:0px; height:34px; padding:8px 10px 6px 10px; text-align:center; border-bottom:2px solid #7b8791; }
-.gallery-rating-source-tabs > input:checked + label { border-bottom-color:#1674b8; font-weight:bold; }
-.gallery-rating-source-tabs > input:focus + label { box-shadow:inset 0px 0px 0px 2px #1674b8; }
-.gallery-rating-source-tabs > label:hover { background-color:rgba(128,160,192,0.22); }
-.gallery-rating-source-copy { flex:0 0 auto; margin-left:auto; }
-.gallery-rating-source-status { height:auto; min-height:22px; }
-.gallery-rating-source > .combined-editor-slot, .gallery-rating-usage > .combined-editor-slot { flex:1 1 0px; height:auto; min-height:52px; }
+.gallery-source-viewer { display:flex; flex-direction:column; flex:1 1 0px; min-width:0px; min-height:0px; margin-top:10px; gap:6px; }
+.gallery-source-setup, .gallery-source-usage { display:flex; flex-direction:column; flex:1 1 0px; min-width:0px; min-height:52px; gap:4px; }
+.gallery-source-bar { display:flex; flex-direction:row; align-items:center; width:100%; min-width:0px; gap:12px; }
+.gallery-source-bar > .combined-gallery-caption { box-sizing:border-box; height:34px; padding:8px 0px 6px 0px; font-size:14px; }
+.gallery-source-tabs { display:flex; flex-direction:row; align-items:stretch; flex:1 1 300px; width:100%; max-width:360px; min-width:0px; height:34px; }
+.gallery-source-tabs > input { display:block; box-sizing:border-box; width:0px; height:0px; min-width:0px; min-height:0px; flex:0 0 0px; padding:0px; border:0px solid currentColor; -gubb-choice-marker-size:0px; }
+.gallery-source-tabs > label { display:block; box-sizing:border-box; flex:1 1 0px; min-width:0px; height:34px; padding:8px 10px 6px 10px; text-align:center; border-bottom:2px solid #7b8791; }
+.gallery-source-tabs > input:checked + label { border-bottom-color:#1674b8; font-weight:bold; }
+.gallery-source-tabs > input:focus + label { box-shadow:inset 0px 0px 0px 2px #1674b8; }
+.gallery-source-tabs > label:hover { background-color:rgba(128,160,192,0.22); }
+.gallery-source-copy { flex:0 0 auto; margin-left:auto; }
+.gallery-source-status { height:auto; min-height:22px; }
+.gallery-source-setup > .combined-editor-slot, .gallery-source-usage > .combined-editor-slot { flex:1 1 0px; height:auto; min-height:52px; }
 .combined-choice-row { display:flex; flex-direction:row; align-items:center; box-sizing:border-box; width:100%; height:30px; min-width:0px; gap:10px; }
 .combined-choice-caption { display:block; flex-grow:1; flex-basis:0px; }
 .combined-radio-label { display:block; }
@@ -165,28 +166,6 @@
             <label id="gallery-rating-value" class="combined-gallery-caption">3 of 5</label>
             <!-- gallery-source:rating.html:end -->
           </div>
-          <div class="gallery-rating-source">
-            <div class="gallery-rating-source-bar">
-              <label id="gallery-rating-setup-caption" class="combined-gallery-caption">Setup</label>
-              <div class="gallery-rating-source-tabs">
-                <input id="gallery-rating-source-html" type="radio" data-gubb-group="gallery-rating-source" checked><label id="gallery-rating-source-html-label" for="gallery-rating-source-html">HTML</label>
-                <input id="gallery-rating-source-xaml" type="radio" data-gubb-group="gallery-rating-source"><label id="gallery-rating-source-xaml-label" for="gallery-rating-source-xaml">XAML</label>
-                <input id="gallery-rating-source-qt" type="radio" data-gubb-group="gallery-rating-source"><label id="gallery-rating-source-qt-label" for="gallery-rating-source-qt">Qt</label>
-                <input id="gallery-rating-source-cs" type="radio" data-gubb-group="gallery-rating-source"><label id="gallery-rating-source-cs-label" for="gallery-rating-source-cs">C#</label>
-              </div>
-              <button id="gallery-rating-setup-copy" class="gallery-rating-source-copy" onclick="gallery-rating-setup-copy">Copy</button>
-            </div>
-            <div class="combined-editor-slot"><textarea id="gallery-rating-setup-source" readonly></textarea></div>
-            <label id="gallery-rating-setup-source-status" class="combined-gallery-caption gallery-rating-source-status"></label>
-          </div>
-          <div class="gallery-rating-usage">
-            <div class="gallery-rating-source-bar">
-              <label class="combined-gallery-caption">Using Rating from HTML or XAML in C#</label>
-              <button id="gallery-rating-usage-copy" class="gallery-rating-source-copy" onclick="gallery-rating-usage-copy">Copy</button>
-            </div>
-            <div class="combined-editor-slot"><textarea id="gallery-rating-usage-source" readonly></textarea></div>
-            <label id="gallery-rating-usage-source-status" class="combined-gallery-caption gallery-rating-source-status"></label>
-          </div>
         </div>
         <div id="combined-scroll-panel" data-gubb-scrollpanel="true" class="combined-gallery-scroll">
           <div class="combined-gallery-pages">
@@ -268,6 +247,30 @@ var button = new Button("Save");</textarea></div></div><div class="combined-gall
             <div id="gallery-page-file-browser" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-084" class="combined-page-intro">Browse files in the application directory.</label><div class="gallery-live"><div id="gallery-file-browser-frame" class="combined-gallery-block"></div></div></div>
             <div id="gallery-page-binding" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-086" class="combined-page-intro">Edit the controls or update the model to see both directions.</label><div class="gallery-live gallery-live-wide"><div class="combined-gallery-block"><label id="gallery-binding-caption" class="combined-gallery-caption" for="gallery-binding-text">Text</label><input type="text" id="gallery-binding-text" value="Original" class="combined-gallery-text"></div><div class="combined-gallery-block"><label id="gallery-binding-check-caption" class="combined-gallery-caption" for="gallery-binding-check">Confirmation</label><input type="checkbox" id="gallery-binding-check" class="combined-check-choice"></div><label id="gallery-binding-readout" class="combined-gallery-binding-readout">Original | Off</label><div class="combined-gallery-natural-row"><button id="gallery-binding-update">Update model</button></div></div></div>
             <div id="gallery-page-menus" class="gallery-control-page gallery-page-inactive"><label id="gallery-static-label-088" class="combined-page-intro">Open a context menu or an owned dialog from the normal application actions.</label><div id="gallery-menus-live" class="gallery-live"><div id="combined-toolbar" data-gubb-toolbar="true" class="combined-header-actions"><button id="open-dialog-button" onclick="open-dialog">Open dialog</button><button id="gallery-menu-about" onclick="about-dialog">About Gubb</button></div><div id="gallery-menu-actions" class="combined-menu-actions"></div><div class="combined-gallery-natural-row"><button id="gallery-counter" onclick="counter">Clicks: 0</button></div></div></div>
+          </div>
+        </div>
+        <div id="gallery-source-viewer" class="gallery-source-viewer gallery-selection-hidden">
+          <div class="gallery-source-setup">
+            <div class="gallery-source-bar">
+              <label id="gallery-rating-setup-caption" class="combined-gallery-caption">Setup</label>
+              <div class="gallery-source-tabs">
+                <input id="gallery-rating-source-html" type="radio" data-gubb-group="gallery-source" checked><label id="gallery-rating-source-html-label" for="gallery-rating-source-html">HTML</label>
+                <input id="gallery-rating-source-xaml" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-xaml-label" for="gallery-rating-source-xaml">XAML</label>
+                <input id="gallery-rating-source-qt" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-qt-label" for="gallery-rating-source-qt">Qt</label>
+                <input id="gallery-rating-source-cs" type="radio" data-gubb-group="gallery-source"><label id="gallery-rating-source-cs-label" for="gallery-rating-source-cs">C#</label>
+              </div>
+              <button id="gallery-rating-setup-copy" class="gallery-source-copy" onclick="gallery-rating-setup-copy">Copy</button>
+            </div>
+            <div class="combined-editor-slot"><textarea id="gallery-rating-setup-source" readonly></textarea></div>
+            <label id="gallery-rating-setup-source-status" class="combined-gallery-caption gallery-source-status"></label>
+          </div>
+          <div id="gallery-source-usage" class="gallery-source-usage gallery-selection-hidden">
+            <div class="gallery-source-bar">
+              <label id="gallery-rating-usage-caption" class="combined-gallery-caption">Using in C#</label>
+              <button id="gallery-rating-usage-copy" class="gallery-source-copy" onclick="gallery-rating-usage-copy">Copy</button>
+            </div>
+            <div class="combined-editor-slot"><textarea id="gallery-rating-usage-source" readonly></textarea></div>
+            <label id="gallery-rating-usage-source-status" class="combined-gallery-caption gallery-source-status"></label>
           </div>
         </div>
       </div>

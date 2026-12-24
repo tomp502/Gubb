@@ -16,14 +16,17 @@
     <Compile Include="../Shared/CollectionsAcceptanceFormSample.cs" Link="CollectionsAcceptanceFormSample.cs" />
     <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
     <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
+    <Compile Include="../Shared/CombinedThemesPlaygroundProof.cs" Link="CombinedThemesPlaygroundProof.cs" />
     <Compile Include="../Shared/GalleryExampleSource.cs" Link="GalleryExampleSource.cs" />
     <Compile Include="../Shared/PopupControlsSample.cs" Link="PopupControlsSample.cs" />
-    <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" />
+    <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" ControlsClass="Gubb.Playground.GalleryControls" />
     <GubbStarterForm Include="CombinedThemes/GalleryDialog.html" OutputFile="Forms/CombinedThemes/GalleryDialog.gubb" ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
     <EmbeddedResource Include="../Shared/CombinedThemes/CustomCombined.html" LogicalName="Gubb.Playground.Gallery.CustomCombined.html" />
     <EmbeddedResource Include="../Shared/CombinedThemesFormSample.cs" LogicalName="Gubb.Playground.Gallery.CombinedThemesFormSample.cs" />
-    <EmbeddedResource Include="../Shared/CombinedThemes/Rating.xaml" LogicalName="Gubb.Playground.Gallery.Rating.xaml" />
-    <EmbeddedResource Include="../Shared/CombinedThemes/Rating.ui" LogicalName="Gubb.Playground.Gallery.Rating.ui" />
+    <Compile Include="../Shared/GalleryExamples.cs" Link="GalleryExamples.cs" />
+    <EmbeddedResource Include="../Shared/GalleryExamples.cs" LogicalName="Gubb.Playground.Gallery.GalleryExamples.cs" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/*.xaml" LogicalName="Gubb.Playground.Gallery.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Shared/CombinedThemes/*.ui" LogicalName="Gubb.Playground.Gallery.%(Filename)%(Extension)" />
     <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Wayland\Gubb.Hosting.Wayland.csproj" />
@@ -97,6 +100,7 @@
     <Compile Include="../Shared/VulkanCanvasSample.cs" Link="VulkanCanvasSample.cs" />
     <Compile Include="../Shared/PlaygroundProofEventListener.cs" Link="PlaygroundProofEventListener.cs" />
     <Compile Include="../Shared/OwnedDialogSample.cs" Link="OwnedDialogSample.cs" />
+    <Compile Include="../Shared/OwnedDialogResult.cs" Link="OwnedDialogResult.cs" />
     <Compile Include="../Shared/OwnedToolWindowSample.cs" Link="OwnedToolWindowSample.cs" />
     <Compile Include="../Shared/AppVulkanRenderer*.cs" Link="%(Filename)%(Extension)" />
     <ProjectReference Include="..\..\src\Gubb.Platform.Wayland\Gubb.Platform.Wayland.csproj" />

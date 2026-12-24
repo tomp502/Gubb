@@ -59,6 +59,8 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private readonly ScrollPanel _scrollPanel;
     private readonly ScrollPanel _demoScroll;
     private readonly Dictionary<string, UiElement> _pages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> _gallerySourceResources = new(StringComparer.Ordinal);
+    private string? _selectedGalleryKey;
     private PreparedUi? _preparedControlsLifetime;
     private Label? _rangeSliderReadout;
     private UiWindow? _window;
@@ -398,8 +400,68 @@ internal sealed class CombinedThemesFormSample : IDisposable
             else page.AddClass("gallery-page-inactive");
         }
         GalleryEntry? selected = GalleryEntries.FirstOrDefault(entry => entry.Key == key);
-        if (selected is not null) _previewTitle.Text = selected.Name;
+        if (selected is not null)
+        {
+            _previewTitle.Text = selected.Name;
+            _selectedGalleryKey = selected.Key;
+            SelectGallerySources(selected);
+        }
         if (!Root.IsDisposed) _scrollPanel.Viewport.ScrollTo(0);
+    }
+
+    private void SelectGallerySources(GalleryEntry selected)
+    {
+        UiInstance instance = _preparedControlsLifetime?.Instance
+            ?? throw new InvalidOperationException("The Gallery controls are not prepared.");
+        string[] sourceSuffixes = [".html", ".xaml", ".qt", ".cs"];
+        UiElement viewer = instance.GetControl<UiElement>("gallery-source-viewer");
+        var availableKeys = new List<string>();
+        foreach (string suffix in sourceSuffixes)
+        {
+            string key = selected.Key + suffix;
+            if (HasGallerySource(key)) availableKeys.Add(key);
+        }
+        if (availableKeys.Count == 0)
+        {
+            viewer.AddClass("gallery-selection-hidden");
+            instance.GetControl<UiElement>("gallery-source-usage").AddClass("gallery-selection-hidden");
+            return;
+        }
+
+        viewer.RemoveClass("gallery-selection-hidden");
+        foreach (string suffix in sourceSuffixes)
+        {
+            string format = suffix[1..];
+            RadioButton choice = instance.GetControl<RadioButton>($"gallery-rating-source-{format}");
+            Label caption = instance.GetControl<Label>($"gallery-rating-source-{format}-label");
+            bool available = availableKeys.Contains(selected.Key + suffix, StringComparer.Ordinal);
+            if (available)
+            {
+                choice.RemoveClass("gallery-selection-hidden");
+                caption.RemoveClass("gallery-selection-hidden");
+            }
+            else
+            {
+                choice.AddClass("gallery-selection-hidden");
+                caption.AddClass("gallery-selection-hidden");
+            }
+        }
+
+        string firstAvailableKey = availableKeys[0];
+        string selectedSuffix = firstAvailableKey[selected.Key.Length..];
+        RadioButton selectedChoice = instance.GetControl<RadioButton>($"gallery-rating-source-{selectedSuffix[1..]}");
+        if (ReferenceEquals(selectedChoice.Group.SelectedButton, selectedChoice))
+            SetGallerySource(instance, "rating-setup", firstAvailableKey);
+        else
+            selectedChoice.Group.SelectedButton = selectedChoice;
+        if (HasGallerySource(selected.Key + ".usage"))
+        {
+            instance.GetControl<UiElement>("gallery-source-usage").RemoveClass("gallery-selection-hidden");
+            instance.GetControl<Label>("gallery-rating-usage-caption").Text =
+                $"Using {selected.Name} in C# · Gubb.Playground.GalleryControls is the ControlsClass for CustomCombined.html";
+            SetGalleryUsage(instance, selected.Key);
+        }
+        else instance.GetControl<UiElement>("gallery-source-usage").AddClass("gallery-selection-hidden");
     }
 
     private void RebuildControlTree()
@@ -423,6 +485,10 @@ internal sealed class CombinedThemesFormSample : IDisposable
         if (selected is null)
         {
             foreach (UiElement page in _pages.Values) page.AddClass("gallery-page-inactive");
+            _selectedGalleryKey = null;
+            UiInstance instance = _preparedControlsLifetime!.Instance;
+            instance.GetControl<UiElement>("gallery-source-viewer").AddClass("gallery-selection-hidden");
+            instance.GetControl<UiElement>("gallery-source-usage").AddClass("gallery-selection-hidden");
             _previewTitle.Text = "No controls found";
             SetStatus("No controls match this search.");
         }
@@ -451,18 +517,15 @@ internal sealed class CombinedThemesFormSample : IDisposable
         RadioButton sourceChoice = instance.GetControl<RadioButton>("gallery-rating-source-html");
         sourceChoice.Group.SelectionChanged += (_, args) =>
         {
-            string? sourceKey = args.NewButton?.Id switch
-            {
-                "gallery-rating-source-html" => "rating.html",
-                "gallery-rating-source-xaml" => "rating.xaml",
-                "gallery-rating-source-qt" => "rating.qt",
-                "gallery-rating-source-cs" => "rating.cs",
-                _ => null
-            };
-            if (sourceKey is not null) SetGallerySource(instance, "rating-setup", sourceKey);
+            const string sourceChoicePrefix = "gallery-rating-source-";
+            string? choiceId = args.NewButton?.Id;
+            if (_selectedGalleryKey is not { } key || choiceId is null || !choiceId.StartsWith(sourceChoicePrefix, StringComparison.Ordinal))
+                return;
+
+            string exampleKey = key + "." + choiceId[sourceChoicePrefix.Length..];
+            if (HasGallerySource(exampleKey))
+                SetGallerySource(instance, "rating-setup", exampleKey);
         };
-        SetGallerySource(instance, "rating-setup", "rating.html");
-        SetGallerySource(instance, "rating-usage", "rating.usage");
         _splitButton = instance.Find<SplitButton>("gallery-split-save") ?? throw new InvalidDataException("The gallery SplitButton is missing.");
         _splitButtonStatus = instance.Find<Label>("gallery-split-status") ?? throw new InvalidDataException("The gallery SplitButton status label is missing.");
         _splitButtonCommandReadout = instance.Find<Label>("gallery-split-command-count")
@@ -538,17 +601,57 @@ internal sealed class CombinedThemesFormSample : IDisposable
     {
         TextEditor sourceEditor = instance.GetControl<TextEditor>(GalleryElementId(pageKey, "source"));
         string samplePath = GalleryExampleSource.SamplePath(exampleKey);
-        string resourceName = GalleryExampleSource.ResourceName(exampleKey);
-        using Stream stream = typeof(CombinedThemesFormSample).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidDataException($"The Gallery source resource '{resourceName}' is missing.");
-        using var reader = new StreamReader(stream);
-        sourceEditor.Text = GalleryExampleSource.Read(exampleKey, reader.ReadToEnd());
+        if (!TryGetGallerySource(exampleKey, out string source))
+            throw new InvalidDataException($"The Gallery source example '{exampleKey}' is missing from '{samplePath}'.");
+        sourceEditor.Text = source;
         TextEditorLanguage language = samplePath.EndsWith(".cs", StringComparison.Ordinal)
             ? TextEditorLanguage.CSharp
             : TextEditorLanguage.Html;
         sourceEditor.Highlighting = TextEditorHighlighting.FollowTheme(language);
         instance.GetControl<Label>(GalleryElementId(pageKey, "source-status")).Text =
             $"Source: {samplePath}";
+    }
+
+    private void SetGalleryUsage(UiInstance instance, string controlKey) =>
+        SetGallerySource(instance, "rating-usage", controlKey + ".usage");
+
+    private bool TryGetGallerySource(string key, out string source)
+    {
+        string resourceName = GalleryExampleSource.ResourceName(key);
+        if (!TryGetGallerySourceResource(resourceName, out string? resource) ||
+            resource is null || !GalleryExampleSource.HasExample(key, resource))
+        {
+            source = string.Empty;
+            return false;
+        }
+
+        source = GalleryExampleSource.Read(key, resource);
+        return true;
+    }
+
+    private bool HasGallerySource(string key)
+    {
+        string resourceName = GalleryExampleSource.ResourceName(key);
+        return TryGetGallerySourceResource(resourceName, out string? resource) &&
+            resource is not null && GalleryExampleSource.HasExample(key, resource);
+    }
+
+    private bool TryGetGallerySourceResource(string resourceName, out string? resource)
+    {
+        if (_gallerySourceResources.TryGetValue(resourceName, out resource)) return resource is not null;
+
+        using Stream? stream = typeof(CombinedThemesFormSample).Assembly.GetManifestResourceStream(resourceName);
+        if (stream is null)
+        {
+            _gallerySourceResources.Add(resourceName, null);
+            resource = null;
+            return false;
+        }
+
+        using var reader = new StreamReader(stream);
+        resource = reader.ReadToEnd();
+        _gallerySourceResources.Add(resourceName, resource);
+        return true;
     }
 
     private void CopyGallerySource(UiInstance instance, string pageKey)

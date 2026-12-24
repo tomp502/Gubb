@@ -1709,6 +1709,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     .Single(label => label.Id == "gallery-rating-value");
                 UiElement ratingPage = UiNode.EnumerateAllElements(root)
                     .Single(element => element.Id == "gallery-page-rating");
+                UiElement sourceViewer = UiNode.EnumerateAllElements(root)
+                    .Single(element => element.Id == "gallery-source-viewer");
                 DropDownList themeSelect = UiNode.EnumerateAllElements(root).OfType<DropDownList>()
                     .Single(list => list.Id == "gallery-theme-select");
                 UiElement ratingStrip = UiNode.EnumerateAllElements(root)
@@ -1955,17 +1957,17 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(grownUsageLayout.ContentBox.Height, Is.GreaterThan(initialUsageHeight));
 
                 ResizeHeight(650);
-                Assert.That(root.TryGetLayoutBounds(ratingPage, out LayoutBox shortPageLayout), Is.True);
+                Assert.That(root.TryGetLayoutBounds(sourceViewer, out LayoutBox shortSourceViewerLayout), Is.True);
                 Assert.That(root.TryGetLayoutBounds(setupEditor, out LayoutBox shortSetupLayout), Is.True);
                 Assert.That(root.TryGetLayoutBounds(usageEditor, out LayoutBox shortUsageLayout), Is.True);
                 Assert.That(shortSetupLayout.ContentBox.Height, Is.LessThan(grownSetupLayout.ContentBox.Height));
                 Assert.That(shortUsageLayout.ContentBox.Height, Is.LessThan(grownUsageLayout.ContentBox.Height));
                 Assert.That(shortSetupLayout.ContentBox.Height, Is.GreaterThanOrEqualTo(52));
                 Assert.That(shortUsageLayout.ContentBox.Height, Is.GreaterThanOrEqualTo(52));
-                Assert.That(shortSetupLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortPageLayout.ContentBox.Bottom + 1));
-                Assert.That(shortUsageLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortPageLayout.ContentBox.Bottom + 1));
+                Assert.That(shortSetupLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortSourceViewerLayout.ContentBox.Bottom + 1));
+                Assert.That(shortUsageLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortSourceViewerLayout.ContentBox.Bottom + 1));
                 Assert.That(root.TryGetLayoutBounds(usageStatus, out LayoutBox shortUsageStatusLayout), Is.True);
-                Assert.That(shortUsageStatusLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortPageLayout.ContentBox.Bottom + 1));
+                Assert.That(shortUsageStatusLayout.BorderBox.Bottom, Is.LessThanOrEqualTo(shortSourceViewerLayout.ContentBox.Bottom + 1));
                 ClickAt(setupCopy, Bounds(setupCopy).X + 8, Bounds(setupCopy).Y + 8);
                 Assert.That(setupStatus.Text, Is.EqualTo("Copy failed: Unavailable."));
                 Assert.That(usageStatus.Text, Does.StartWith("Source:"));
@@ -1976,6 +1978,21 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 ResizeHeight(800);
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
+
+                SelectPage("button");
+                string buttonHtml = setupEditor.Text;
+                Assert.That(buttonHtml, Does.Contain("gallery-button"),
+                    $"{backend} selecting Button shows its own live markup in the shared source viewer.");
+                Assert.That(usageEditor.Text, Does.Contain("GalleryControls"),
+                    $"{backend} the Button usage shows the generated controls helper.");
+                Assert.That(csharpSource.Classes.Contains("gallery-selection-hidden"), Is.False,
+                    $"{backend} Button's C# setup is available in the shared source tabs.");
+                ClickAt(csharpSourceLabel, Bounds(csharpSourceLabel).X + 8, Bounds(csharpSourceLabel).Y + 8);
+                Assert.That(setupEditor.Text, Is.Not.EqualTo(buttonHtml));
+                Assert.That(setupStatus.Text, Does.Contain("GalleryExamples.cs"));
+                SelectPage("rating");
+                Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")),
+                    $"{backend} switching previews and source files does not reset the live Rating.");
 
                 rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
                 rating.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));

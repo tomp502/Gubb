@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -9,49 +8,98 @@ public static class GalleryExampleSource
 {
     internal readonly record struct Example(string SamplePath, string ResourceName, bool WholeFile = false);
 
-    private static readonly IReadOnlyDictionary<string, Example> Examples =
-        new Dictionary<string, Example>(StringComparer.Ordinal)
-        {
-            ["rating.html"] = new("samples/Shared/CombinedThemes/CustomCombined.html", "Gubb.Playground.Gallery.CustomCombined.html"),
-            ["rating.xaml"] = new("samples/Shared/CombinedThemes/Rating.xaml", "Gubb.Playground.Gallery.Rating.xaml", WholeFile: true),
-            ["rating.qt"] = new("samples/Shared/CombinedThemes/Rating.ui", "Gubb.Playground.Gallery.Rating.ui", WholeFile: true),
-            ["rating.cs"] = new("samples/Shared/CombinedThemesFormSample.cs", "Gubb.Playground.Gallery.CombinedThemesFormSample.cs"),
-            ["rating.usage"] = new("samples/Shared/CombinedThemesFormSample.cs", "Gubb.Playground.Gallery.CombinedThemesFormSample.cs")
-        };
+    private const string GalleryResourcePrefix = "Gubb.Playground.Gallery.";
+    private const string HtmlSourcePath = "samples/Shared/CombinedThemes/CustomCombined.html";
+    private const string GalleryExamplesPath = "samples/Shared/GalleryExamples.cs";
+    private const string GalleryExamplesResource = GalleryResourcePrefix + "GalleryExamples.cs";
 
     public static string Read(string key, string source)
     {
-        if (!Examples.TryGetValue(key, out Example example))
-            throw new ArgumentException($"Unknown Gallery source example '{key}'.", nameof(key));
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(source);
 
-        string content;
+        Example example = Describe(key);
         if (example.WholeFile)
-            content = source;
-        else
-        {
-            int contentStart = MarkerBoundary(source, key, example.SamplePath,
-                $"gallery-source:{key}:start", afterLine: true);
-            int contentEnd = MarkerBoundary(source, key, example.SamplePath,
-                $"gallery-source:{key}:end", afterLine: false);
-            if (contentEnd < contentStart)
-                throw new InvalidDataException($"Gallery example '{key}' has reversed markers in '{example.SamplePath}'.");
+            return NonEmpty(key, source);
 
-            content = source[contentStart..contentEnd];
-        }
-        content = content.Trim('\r', '\n');
-        if (content.Length == 0)
-            throw new InvalidDataException($"Gallery example '{key}' is empty in '{example.SamplePath}'.");
-
-        return RemoveCommonIndentation(content);
+        string content = ExtractMarkedContent(key, source, example.SamplePath);
+        return NonEmpty(key, content);
     }
 
-    public static string SamplePath(string key) => Examples.TryGetValue(key, out Example example)
-        ? example.SamplePath
-        : throw new ArgumentException($"Unknown Gallery source example '{key}'.", nameof(key));
+    internal static bool HasExample(string key, string source)
+    {
+        Example example = Describe(key);
+        if (example.WholeFile) return !string.IsNullOrWhiteSpace(source);
 
-    public static string ResourceName(string key) => Examples.TryGetValue(key, out Example example)
-        ? example.ResourceName
-        : throw new ArgumentException($"Unknown Gallery source example '{key}'.", nameof(key));
+        string startMarker = $"gallery-source:{key}:start";
+        string endMarker = $"gallery-source:{key}:end";
+        int start = source.IndexOf(startMarker, StringComparison.Ordinal);
+        int end = source.IndexOf(endMarker, StringComparison.Ordinal);
+        bool hasStart = start >= 0;
+        bool hasEnd = end >= 0;
+        if (!hasStart && !hasEnd) return false;
+        if (!hasStart || !hasEnd)
+            throw new InvalidDataException($"Gallery example '{key}' has only one of its source markers in '{example.SamplePath}'.");
+        if (source.IndexOf(startMarker, start + startMarker.Length, StringComparison.Ordinal) >= 0 ||
+            source.IndexOf(endMarker, end + endMarker.Length, StringComparison.Ordinal) >= 0 || start >= end)
+            throw new InvalidDataException($"Gallery example '{key}' has duplicate or reversed source markers in '{example.SamplePath}'.");
+        return true;
+    }
+
+    public static string SamplePath(string key) => Describe(key).SamplePath;
+
+    public static string ResourceName(string key) => Describe(key).ResourceName;
+
+    private static Example Describe(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        if (key == "rating.cs")
+            return new("samples/Shared/CombinedThemesFormSample.cs", GalleryResourcePrefix + "CombinedThemesFormSample.cs");
+        if (key == "rating.usage")
+            return new("samples/Shared/CombinedThemesFormSample.cs", GalleryResourcePrefix + "CombinedThemesFormSample.cs");
+
+        int separator = key.LastIndexOf('.');
+        if (separator <= 0 || separator == key.Length - 1)
+            throw new ArgumentException($"Unknown Gallery source example '{key}'.", nameof(key));
+        string controlKey = key[..separator];
+        string suffix = key[(controlKey.Length + 1)..];
+        if (suffix == "html")
+            return new(HtmlSourcePath, GalleryResourcePrefix + "CustomCombined.html");
+        if (suffix is "cs" or "usage")
+            return new(GalleryExamplesPath, GalleryExamplesResource);
+        if (suffix == "xaml")
+        {
+            string name = PascalName(controlKey);
+            return new($"samples/Shared/CombinedThemes/{name}.xaml", GalleryResourcePrefix + name + ".xaml", WholeFile: true);
+        }
+        if (suffix == "qt")
+        {
+            string name = PascalName(controlKey);
+            return new($"samples/Shared/CombinedThemes/{name}.ui", GalleryResourcePrefix + name + ".ui", WholeFile: true);
+        }
+
+        throw new ArgumentException($"Unknown Gallery source example '{key}'.", nameof(key));
+    }
+
+    private static string ExtractMarkedContent(string key, string source, string samplePath)
+    {
+        int contentStart = MarkerBoundary(source, key, samplePath, $"gallery-source:{key}:start", afterLine: true);
+        int contentEnd = MarkerBoundary(source, key, samplePath, $"gallery-source:{key}:end", afterLine: false);
+        if (contentEnd < contentStart)
+            throw new InvalidDataException($"Gallery example '{key}' has reversed markers in '{samplePath}'.");
+
+        return RemoveCommonIndentation(source[contentStart..contentEnd].Trim('\r', '\n'));
+    }
+
+    private static string NonEmpty(string key, string content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            throw new InvalidDataException($"Gallery example '{key}' is empty.");
+        return content;
+    }
+
+    private static string PascalName(string key) => string.Concat(key.Split('-').Select(part =>
+        part.Length == 0 ? string.Empty : char.ToUpperInvariant(part[0]) + part[1..]));
 
     private static string RemoveCommonIndentation(string content)
     {
