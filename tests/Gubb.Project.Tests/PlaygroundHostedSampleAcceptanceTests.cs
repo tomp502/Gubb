@@ -1989,19 +1989,28 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 ResizeHeight(800);
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
 
-                SelectPage("button");
-                string buttonHtml = setupEditor.Text;
-                Assert.That(buttonHtml, Does.Contain("gallery-button"),
-                    $"{backend} selecting Button shows its own live markup in the shared source viewer.");
+                SelectPage("text-box");
+                TextBox combinedField = UiNode.EnumerateAllElements(root).OfType<TextBox>()
+                    .Single(element => element.Id == "combined-field");
+                string textBoxHtml = setupEditor.Text;
+                Assert.That(textBoxHtml, Does.Contain("combined-field"),
+                    $"{backend} selecting TextBox shows its own live markup in the shared source viewer.");
                 Assert.That(usageEditor.Text, Does.Contain("GalleryControls"),
-                    $"{backend} the Button usage shows the generated controls helper.");
+                    $"{backend} the TextBox usage shows the generated controls helper.");
                 Assert.That(csharpSource.Classes.Contains("gallery-selection-hidden"), Is.False,
-                    $"{backend} Button's C# setup is available in the shared source tabs.");
+                    $"{backend} TextBox's C# setup is available in the shared source tabs.");
+                LogicalBounds combinedFieldBounds = Bounds(combinedField);
+                ClickAt(combinedField, combinedFieldBounds.X + 8, combinedFieldBounds.Y + 8);
+                window.HandleInput(coordinator => coordinator.InputText("Draft"));
+                Assert.That(combinedField.Text, Does.Contain("Draft"),
+                    $"{backend} the visible TextBox accepts input before changing source tabs.");
                 Label cssSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
                     .Single(label => label.Id == "gallery-rating-source-css-label");
                 ClickAt(csharpSourceLabel, Bounds(csharpSourceLabel).X + 8, Bounds(csharpSourceLabel).Y + 8);
-                Assert.That(setupEditor.Text, Is.Not.EqualTo(buttonHtml));
+                Assert.That(setupEditor.Text, Is.Not.EqualTo(textBoxHtml));
                 Assert.That(setupStatus.Text, Does.Contain("GalleryExamples.cs"));
+                Assert.That(combinedField.Text, Does.Contain("Draft"),
+                    $"{backend} switching the TextBox source leaves the live draft intact.");
                 SelectPage("rating");
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")),
                     $"{backend} switching previews and source files does not reset the live Rating.");
