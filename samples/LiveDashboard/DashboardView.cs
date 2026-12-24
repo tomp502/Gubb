@@ -42,21 +42,17 @@ internal sealed class DashboardView : IDisposable
             _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
-            _status = ui.Find<Label>("status")
-                ?? throw new InvalidOperationException("The authored dashboard status label is missing.");
-            _benchmarkPanel = ui.Find<Button>("benchmark-panel")
-                ?? throw new InvalidOperationException("The authored dashboard benchmark button is missing.");
-            UiElement debugRow = ui.Find<UiElement>("debug-row")
-                ?? throw new InvalidOperationException("The authored dashboard debug row is missing.");
+            var controls = new DashboardControls(ui);
+            _status = controls.Status;
+            _benchmarkPanel = controls.BenchmarkPanel;
+            UiElement debugRow = controls.DebugRow;
             debugRow.LocalStyle.Set(LayoutProperties.Display, showTimingMonitorControls ? LayoutDisplay.Flex : LayoutDisplay.None);
 
-            UiElement markerSlot = ui.Find<UiElement>("motion-marker-slot")
-                ?? throw new InvalidOperationException("The authored dashboard motion marker slot is missing.");
+            UiElement markerSlot = controls.MotionMarkerSlot;
             _marker.Id = "motion-marker";
             ReplaceSlot(markerSlot, _marker);
 
-            UiElement tableSlot = ui.Find<UiElement>("price-table-slot")
-                ?? throw new InvalidOperationException("The authored dashboard price table slot is missing.");
+            UiElement tableSlot = controls.PriceTableSlot;
             _table.Root.Id = "price-table";
             ReplaceSlot(tableSlot, _table.Root);
         }

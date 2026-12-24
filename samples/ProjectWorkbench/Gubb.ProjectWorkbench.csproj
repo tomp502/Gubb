@@ -26,13 +26,16 @@
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <OutputType>Exe</OutputType>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(GubbWorkbenchFormResource)' != ''">
+    <DefineConstants>$(DefineConstants);GUBB_WORKBENCH_FORM_RESOURCE</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(GubbWorkbenchFormResource)" LogicalName="Gubb.ProjectWorkbench.workbench.gubb" Condition="'$(GubbWorkbenchFormResource)' != ''" />
     <ProjectReference Include="../../src/Gubb/Gubb.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
     <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
     <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
     <ProjectReference Include="../../src/Gubb.Settings/Gubb.Settings.csproj" Condition="'$(GubbUsePackages)' != 'true'" />
-    <GubbForm Include="workbench.html" OutputFile="workbench.gubb" ResourceName="Gubb.ProjectWorkbench.workbench.gubb" Condition="'$(GubbUsePackages)' == 'true' and '$(GubbWorkbenchFormResource)' == ''" />
+    <GubbForm Include="workbench.html" OutputFile="workbench.gubb" ResourceName="Gubb.ProjectWorkbench.workbench.gubb" ControlsClass="Gubb.ProjectWorkbench.ProjectWorkbenchControls" Condition="'$(GubbUsePackages)' == 'true' and '$(GubbWorkbenchFormResource)' == ''" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(TargetFramework)' == 'net10.0-windows'">
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
@@ -54,7 +57,7 @@
     <Error Condition="!Exists('$(GubbWorkbenchFormResource)')" Text="GubbWorkbenchFormResource does not exist: $(GubbWorkbenchFormResource)" />
   </Target>
   <ItemGroup Condition="'$(GubbWorkbenchFormResource)' == '' and '$(GubbUsePackages)' != 'true'">
-    <GubbStarterForm Include="workbench.html" OutputFile="workbench.gubb" ResourceName="Gubb.ProjectWorkbench.workbench.gubb" />
+    <GubbStarterForm Include="workbench.html" OutputFile="workbench.gubb" ResourceName="Gubb.ProjectWorkbench.workbench.gubb" ControlsClass="Gubb.ProjectWorkbench.ProjectWorkbenchControls" />
   </ItemGroup>
   <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbWorkbenchFormResource)' == '' and '$(GubbUsePackages)' != 'true'" />
 </Project>

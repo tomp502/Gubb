@@ -21,7 +21,7 @@
   <ItemGroup>
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbLogPlatform)' == 'Win32'" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbLogPlatform)' == 'Wayland'" />
-    <GubbForm Include="LogExplorer.html" OutputFile="LogExplorer.gubb" ResourceName="Gubb.LogExplorer.LogExplorer.gubb" />
+    <GubbForm Include="LogExplorer.html" OutputFile="LogExplorer.gubb" ResourceName="Gubb.LogExplorer.LogExplorer.gubb" ControlsClass="Gubb.LogExplorer.LogExplorerControls" />
   </ItemGroup>
   <Target Name="RequireMatchedGubbPackage" BeforeTargets="Restore;PrepareForBuild" Condition="'$(GubbPackageVersion)' == ''">
     <Error Text="Set GubbPackageVersion to the exact matched Gubb.Windows/Gubb.Wayland and Gubb.Build package version before restoring or building this package-only sample." />

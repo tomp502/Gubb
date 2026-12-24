@@ -56,37 +56,25 @@ internal sealed class BenchmarkPanelView : IDisposable
             _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
-            _workload = ui.Find<DropDownList>("workload")
-                ?? throw new InvalidOperationException("The authored workload selector is missing.");
-            _updateMode = ui.Find<DropDownList>("update-mode")
-                ?? throw new InvalidOperationException("The authored update mode selector is missing.");
+            var controls = new BenchmarkPanelControls(ui);
+            _workload = controls.Workload;
+            _updateMode = controls.UpdateMode;
             if (!_workload.ReplaceOptions(Presets.Select(value => new DropDownOption(ScenarioCaption(value), value.ToString())),
                     Math.Max(0, Array.IndexOf(Presets, scenario))) ||
                 !_updateMode.ReplaceOptions(UpdateModes.Select(value => new DropDownOption(UpdateModeCaption(value), value.ToString())),
                     Math.Max(0, Array.IndexOf(UpdateModes, updateMode))))
                 throw new InvalidOperationException("The authored benchmark options changed while being initialised.");
-            _motion = ui.Find<CheckBox>("motion")
-                ?? throw new InvalidOperationException("The authored motion checkbox is missing.");
-            _flashes = ui.Find<CheckBox>("flashes")
-                ?? throw new InvalidOperationException("The authored price flashes checkbox is missing.");
-            _start = ui.Find<Button>("start")
-                ?? throw new InvalidOperationException("The authored benchmark start button is missing.");
-            _status = ui.Find<Label>("status")
-                ?? throw new InvalidOperationException("The authored benchmark status label is missing.");
-            _receipt = ui.Find<TextEditor>("receipt")
-                ?? throw new InvalidOperationException("The authored benchmark receipt editor is missing.");
-            Label panelHeading = ui.Find<Label>("panel-heading")
-                ?? throw new InvalidOperationException("The authored benchmark panel heading is missing.");
-            Label workloadLabel = ui.Find<Label>("workload-label")
-                ?? throw new InvalidOperationException("The authored workload label is missing.");
-            Label updateModeLabel = ui.Find<Label>("update-mode-label")
-                ?? throw new InvalidOperationException("The authored update mode label is missing.");
-            Label motionLabel = ui.Find<Label>("motion-label")
-                ?? throw new InvalidOperationException("The authored motion label is missing.");
-            Label flashesLabel = ui.Find<Label>("flashes-label")
-                ?? throw new InvalidOperationException("The authored price flashes label is missing.");
-            Label receiptHeading = ui.Find<Label>("receipt-heading")
-                ?? throw new InvalidOperationException("The authored receipt heading is missing.");
+            _motion = controls.Motion;
+            _flashes = controls.Flashes;
+            _start = controls.Start;
+            _status = controls.Status;
+            _receipt = controls.Receipt;
+            Label panelHeading = controls.PanelHeading;
+            Label workloadLabel = controls.WorkloadLabel;
+            Label updateModeLabel = controls.UpdateModeLabel;
+            Label motionLabel = controls.MotionLabel;
+            Label flashesLabel = controls.FlashesLabel;
+            Label receiptHeading = controls.ReceiptHeading;
 
             panelHeading.IsTabStop = false;
             workloadLabel.IsTabStop = false;

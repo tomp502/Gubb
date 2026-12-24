@@ -342,18 +342,13 @@ internal sealed class TimingMonitorView
             _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
-            _status = ui.Find<Label>("status")
-                ?? throw new InvalidOperationException("The authored timing monitor status label is missing.");
-            _published = ui.Find<Label>("published")
-                ?? throw new InvalidOperationException("The authored timing monitor snapshot label is missing.");
-            _drawRate = ui.Find<Label>("draw-rate")
-                ?? throw new InvalidOperationException("The authored timing monitor draw-rate label is missing.");
-            _draw = ui.Find<Label>("draw")
-                ?? throw new InvalidOperationException("The authored timing monitor draw label is missing.");
-            _post = ui.Find<Label>("post")
-                ?? throw new InvalidOperationException("The authored timing monitor post label is missing.");
-            _durations = ui.Find<Label>("durations")
-                ?? throw new InvalidOperationException("The authored timing monitor durations label is missing.");
+            var controls = new TimingMonitorControls(ui);
+            _status = controls.Status;
+            _published = controls.Published;
+            _drawRate = controls.DrawRate;
+            _draw = controls.Draw;
+            _post = controls.Post;
+            _durations = controls.Durations;
         }
         catch
         {

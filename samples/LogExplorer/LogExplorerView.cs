@@ -43,13 +43,14 @@ internal sealed class LogExplorerView : UiForm
     {
         _window = window;
         _posts = window.Posts;
-        _grid = GetControl<DataGrid>("grid");
-        _severity = GetControl<DropDownList>("severity");
-        _search = GetControl<TextBox>("search");
-        _pause = GetControl<Button>("pause");
-        _latest = GetControl<Button>("latest");
-        _details = GetControl<TextEditor>("record-text");
-        _status = GetControl<Label>("status");
+        var controls = new LogExplorerControls(Instance);
+        _grid = controls.Grid;
+        _severity = controls.Severity;
+        _search = controls.Search;
+        _pause = controls.Pause;
+        _latest = controls.Latest;
+        _details = controls.RecordText;
+        _status = controls.Status;
         _details.IsReadOnly = true;
         _pause.IsEnabled = false;
 

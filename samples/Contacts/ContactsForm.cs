@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Notifications;
 using Gubb.Shortcuts;
@@ -28,11 +27,12 @@ internal sealed class ContactsForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
+        var controls = new ContactsControls(Instance);
         var appearance = new ContactsAppearance(compact => SetCompactAppearance(Instance, compact));
         var model = new ContactsViewModel(contact =>
             window.OpenModalForm(new ContactEditForm(contact, appearance), _ => { }));
         Own(ContactsFormBindings.Attach(Instance, model));
-        GetControl<Button>("appearance").Click += (_, _) => appearance.Toggle();
+        controls.Appearance.Click += (_, _) => appearance.Toggle();
         Own(Hotkeys.Register(window, new KeyChord(Hotkey.F6), appearance.Toggle));
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
@@ -118,10 +118,11 @@ internal sealed class ContactEditForm(Contact contact, ContactsAppearance appear
 {
     protected override void OnLoad(UiWindow window)
     {
+        var controls = new EditFormControls(Instance);
         var model = new EditContactViewModel(contact, RequestAccept, RequestCancel);
         Own(EditFormBindings.Attach(Instance, model));
         ContactsForm.SetCompactAppearance(Instance, appearance.IsCompact);
-        GetControl<Button>("appearance").Click += (_, _) => ToggleAppearance();
+        controls.Appearance.Click += (_, _) => ToggleAppearance();
         Own(Hotkeys.Register(window, new KeyChord(Hotkey.F6), ToggleAppearance));
     }
 

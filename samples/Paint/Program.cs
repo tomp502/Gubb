@@ -207,18 +207,13 @@ internal sealed class PaintApplication : IDisposable
             _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
-            _selection = ui.Find<Label>("selection")
-                ?? throw new InvalidOperationException("The authored Paint selection label is missing.");
-            _status = ui.Find<Label>("status")
-                ?? throw new InvalidOperationException("The authored Paint status label is missing.");
-            _widthLabel = ui.Find<Label>("brush-width-label")
-                ?? throw new InvalidOperationException("The authored Paint brush width label is missing.");
-            _widthSlider = ui.Find<Slider>("brush-width")
-                ?? throw new InvalidOperationException("The authored Paint brush width slider is missing.");
-            UiElement paletteSlot = ui.Find<UiElement>("palette")
-                ?? throw new InvalidOperationException("The authored Paint palette slot is missing.");
-            UiElement canvasFrame = ui.Find<UiElement>("canvas-frame")
-                ?? throw new InvalidOperationException("The authored Paint canvas frame is missing.");
+            var controls = new PaintControls(ui);
+            _selection = controls.Selection;
+            _status = controls.Status;
+            _widthLabel = controls.BrushWidthLabel;
+            _widthSlider = controls.BrushWidth;
+            UiElement paletteSlot = controls.Palette;
+            UiElement canvasFrame = controls.CanvasFrame;
 
             palette =
             [

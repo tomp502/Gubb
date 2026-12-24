@@ -7,6 +7,7 @@ namespace Gubb.BackgroundWork.Consumer;
 
 internal sealed class BackgroundWorkForm : UiForm
 {
+    private BackgroundWorkControls _controls = null!;
     private UiPostHandle? _posts;
     private WorkRequest? _currentRequest;
     private long _nextRequestId;
@@ -20,20 +21,19 @@ internal sealed class BackgroundWorkForm : UiForm
     protected override void OnLoad(UiWindow window)
     {
         _posts = window.Posts;
-        Button start = GetControl<Button>("start");
-        Button cancel = GetControl<Button>("cancel");
-        TextBox limit = GetControl<TextBox>("limit");
-        CheckBox failNext = GetControl<CheckBox>("fail-next");
-        Label status = GetControl<Label>("status");
-        start.Click += (_, _) => Start(limit, failNext, status);
-        cancel.Click += (_, _) => Cancel(status);
+        _controls = new BackgroundWorkControls(Instance);
+        _controls.Start.Click += (_, _) => Start();
+        _controls.Cancel.Click += (_, _) => Cancel();
         window.Closed += (_, _) => RetireCurrent();
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);
     }
 
-    private void Start(TextBox limitControl, CheckBox failControl, Label status)
+    private void Start()
     {
+        TextBox limitControl = _controls.Limit;
+        CheckBox failControl = _controls.FailNext;
+        Label status = _controls.Status;
         if (!int.TryParse(limitControl.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int limit) ||
             limit is < 1 or > 500_000)
         {
@@ -52,8 +52,9 @@ internal sealed class BackgroundWorkForm : UiForm
         _ = RunWorkerAsync(request, input, posts);
     }
 
-    private void Cancel(Label status)
+    private void Cancel()
     {
+        Label status = _controls.Status;
         if (_currentRequest is null)
         {
             status.Text = "No work is running.";
@@ -112,14 +113,14 @@ internal sealed class BackgroundWorkForm : UiForm
         if (!ReferenceEquals(_currentRequest, request)) return;
 
         _currentRequest = null;
-        Label status = GetControl<Label>("status");
+        Label status = _controls.Status;
         if (outcome.Error is not null)
         {
             status.Text = outcome.Error;
             return;
         }
 
-        GetControl<Label>("result").Text = $"Last successful result: {outcome.Sum.ToString(CultureInfo.InvariantCulture)}";
+        _controls.Result.Text = $"Last successful result: {outcome.Sum.ToString(CultureInfo.InvariantCulture)}";
         status.Text = $"Request {request.Id} completed.";
     }
 

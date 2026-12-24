@@ -25,9 +25,10 @@ internal sealed class StatusForm : UiForm
     {
         if (_failOnLoad) throw new StatusStartupFailureException("the sample requested a failure from Status.OnLoad");
 
-        GetControl<Label>("status").Text = "OnLoad ran before the first frame.";
-        GetControl<Button>("action").Click += (_, _) =>
-            GetControl<Label>("status").Text = "Status action ran.";
+        var controls = new StatusControls(Instance);
+        Label status = controls.Status;
+        status.Text = "OnLoad ran before the first frame.";
+        controls.Action.Click += (_, _) => status.Text = "Status action ran.";
 
         if (_ownerCloseAttempts is null) return;
         window.CloseRequested += (_, args) =>
@@ -36,7 +37,7 @@ internal sealed class StatusForm : UiForm
             if (_hasVetoedOwnerClose) return;
             _hasVetoedOwnerClose = true;
             _ownerVetoedClose?.Invoke();
-            GetControl<Label>("status").Text = "First owner-close was vetoed. Close the owner again to retry.";
+            status.Text = "First owner-close was vetoed. Close the owner again to retry.";
             args.Cancel = true;
         };
     }

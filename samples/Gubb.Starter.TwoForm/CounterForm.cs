@@ -15,12 +15,13 @@ internal sealed class CounterForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        Label count = GetControl<Label>("count");
-        Button increment = GetControl<Button>("increment");
-        Label message = GetControl<Label>("message");
-        Button openOwned = GetControl<Button>("open-owned");
-        Button openIndependent = GetControl<Button>("open-independent");
-        Button openFailing = GetControl<Button>("open-failing");
+        var controls = new CounterControls(Instance);
+        Label count = controls.Count;
+        Button increment = controls.Increment;
+        Label message = controls.Message;
+        Button openOwned = controls.OpenOwned;
+        Button openIndependent = controls.OpenIndependent;
+        Button openFailing = controls.OpenFailing;
         increment.Click += (_, _) => count.Text = $"Count: {++_count}";
         openOwned.Click += (_, _) =>
         {

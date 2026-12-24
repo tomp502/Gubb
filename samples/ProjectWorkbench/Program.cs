@@ -188,30 +188,46 @@ internal sealed class ProjectWorkbenchView : IDisposable
             _root.SetStyleSheets([_prepared.StyleSheet]);
             _root.AddChild(_prepared.Instance);
             UiInstance ui = _prepared.Instance;
-            _tree = ui.Find<TreeView>("tree")
-                ?? throw new InvalidOperationException("The authored TreeView is missing.");
+#if GUBB_WORKBENCH_FORM_RESOURCE
+            // An arbitrary compiled override has no source declaration for ControlsClass generation.
+            _tree = ui.GetControl<TreeView>("tree");
+            _editor = ui.GetControl<TextEditor>("editor");
+            _fixture = ui.GetControl<Label>("fixture");
+            _active = ui.GetControl<Label>("active");
+            _status = ui.GetControl<Label>("status");
+            _split = ui.GetControl<SplitContainer>("split");
+            _save = ui.GetControl<Button>("save");
+            _revert = ui.GetControl<Button>("revert");
+            _openFolder = ui.GetControl<Button>("open-folder");
+            _openSample = ui.GetControl<Button>("open-sample");
+            _cancelScan = ui.GetControl<Button>("cancel-scan");
+            _findNext = ui.GetControl<Button>("find-next");
+            _findPrevious = ui.GetControl<Button>("find-previous");
+            _findClose = ui.GetControl<Button>("find-close");
+            _toolbar = ui.GetControl<UiElement>("toolbar");
+            _findBar = ui.GetControl<UiElement>("find-bar");
+            _findQuery = ui.GetControl<TextBox>("find-query");
+#else
+            var controls = new ProjectWorkbenchControls(ui);
+            _tree = controls.Tree;
+            _editor = controls.Editor;
+            _fixture = controls.Fixture;
+            _active = controls.Active;
+            _status = controls.Status;
+            _split = controls.Split;
+            _save = controls.Save;
+            _revert = controls.Revert;
+            _openFolder = controls.OpenFolder;
+            _openSample = controls.OpenSample;
+            _cancelScan = controls.CancelScan;
+            _findNext = controls.FindNext;
+            _findPrevious = controls.FindPrevious;
+            _findClose = controls.FindClose;
+            _toolbar = controls.Toolbar;
+            _findBar = controls.FindBar;
+            _findQuery = controls.FindQuery;
+#endif
             _tree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            _editor = ui.Find<TextEditor>("editor")
-                ?? throw new InvalidOperationException("The authored text editor is missing.");
-            _fixture = ui.Find<Label>("fixture")
-                ?? throw new InvalidOperationException("The authored fixture label is missing.");
-            _active = ui.Find<Label>("active")
-                ?? throw new InvalidOperationException("The authored active path label is missing.");
-            _status = ui.Find<Label>("status")
-                ?? throw new InvalidOperationException("The authored status label is missing.");
-            _split = ui.Find<SplitContainer>("split")
-                ?? throw new InvalidOperationException("The authored SplitContainer is missing.");
-            _save = ui.Find<Button>("save") ?? throw new InvalidOperationException("The authored Save button is missing.");
-            _revert = ui.Find<Button>("revert") ?? throw new InvalidOperationException("The authored Revert button is missing.");
-            _openFolder = ui.Find<Button>("open-folder") ?? throw new InvalidOperationException("The authored Open Folder button is missing.");
-            _openSample = ui.Find<Button>("open-sample") ?? throw new InvalidOperationException("The authored Open Sample button is missing.");
-            _cancelScan = ui.Find<Button>("cancel-scan") ?? throw new InvalidOperationException("The authored Cancel Scan button is missing.");
-            _findNext = ui.Find<Button>("find-next") ?? throw new InvalidOperationException("The authored Find Next button is missing.");
-            _findPrevious = ui.Find<Button>("find-previous") ?? throw new InvalidOperationException("The authored Find Previous button is missing.");
-            _findClose = ui.Find<Button>("find-close") ?? throw new InvalidOperationException("The authored Find Close button is missing.");
-            _toolbar = ui.Find<UiElement>("toolbar") ?? throw new InvalidOperationException("The authored toolbar is missing.");
-            _findBar = ui.Find<UiElement>("find-bar") ?? throw new InvalidOperationException("The authored Find bar is missing.");
-            _findQuery = ui.Find<TextBox>("find-query") ?? throw new InvalidOperationException("The authored Find field is missing.");
 
             _fixture.Text = project is null ? "Project: sample unavailable" : $"Project: sample · {project.RootPath}";
             _split.PreferredFirstSize = preferences.ExplorerWidth;

@@ -16,7 +16,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <GubbStarterForm Include="paint.html" OutputFile="paint.gubb" ResourceName="Gubb.Paint.paint.gubb" />
+    <GubbStarterForm Include="paint.html" OutputFile="paint.gubb" ResourceName="Gubb.Paint.paint.gubb" ControlsClass="Gubb.Paint.PaintControls" />
     <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
     <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
     <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />

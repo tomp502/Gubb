@@ -31,7 +31,7 @@
   <ItemGroup>
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBackgroundPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBackgroundPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
-    <GubbForm Include="BackgroundWork.html" OutputFile="BackgroundWork.gubb" ResourceName="Gubb.BackgroundWork.Consumer.BackgroundWork.gubb" />
+    <GubbForm Include="BackgroundWork.html" OutputFile="BackgroundWork.gubb" ResourceName="Gubb.BackgroundWork.Consumer.BackgroundWork.gubb" ControlsClass="Gubb.BackgroundWork.Consumer.BackgroundWorkControls" />
   </ItemGroup>
 
   <Target Name="RequireMatchedGubbPackage" BeforeTargets="Restore;PrepareForBuild" Condition="'$(GubbPackageVersion)' == ''">
