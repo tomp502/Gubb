@@ -47,8 +47,8 @@ internal static class TextEditorSharedPickerCase
                 await picker.PressChordAsync(GubbTestChord.ControlA, cancellation);
                 await RequireFileSelectionAsync(picker, names, null, cancellation);
                 await picker.ByButtonLabel("Open").ClickAsync(cancellation);
-                await status.ExpectTextAsync("Selected 3 files.", cancellation);
                 await picker.WaitForRetirementAsync(cancellation);
+                await status.ExpectTextAsync("Selected 3 files.", cancellation);
                 await RequireEditorTextAsync(editor, initialText, cancellation);
                 RequireFixtureFiles(paths, names, contents);
 
@@ -147,6 +147,7 @@ internal static class TextEditorSharedPickerCase
             GubbTestDialog open = await OpenPickerAsync(window, "text-editor-open-file", "Open file", wayland, cancellation);
             await open.FileRow("sample.txt").ClickAsync(cancellation);
             await open.ByButtonLabel("Open").ClickAsync(cancellation);
+            await open.WaitForRetirementAsync(cancellation);
             await status.ExpectTextAsync("Opened sample.txt.", cancellation);
             await RequireEditorTextAsync(editor, ExpectedText, cancellation);
 
@@ -156,6 +157,7 @@ internal static class TextEditorSharedPickerCase
             await save.PressChordAsync(GubbTestChord.ControlA, cancellation);
             await fileName.TypeTextAsync("copy.txt", cancellation);
             await save.ByButtonLabel("Save").ClickAsync(cancellation);
+            await save.WaitForRetirementAsync(cancellation);
             await status.ExpectTextAsync("Saved copy.txt.", cancellation);
             RequireBytes(copyPath, sampleBytes, "Save As did not write the exact sample bytes");
 
@@ -182,9 +184,9 @@ internal static class TextEditorSharedPickerCase
             await replaceName.TypeTextAsync("copy.txt", cancellation);
             await replaceOverwrite.ByButtonLabel("Save").ClickAsync(cancellation);
             await replaceOverwrite.OverwriteAction("Replace").ClickAsync(cancellation);
+            await replaceOverwrite.WaitForRetirementAsync(cancellation);
             await status.ExpectTextAsync("Saved copy.txt.", cancellation);
             RequireBytes(copyPath, replacementBytes, "Replacing the existing copy did not write the exact replacement bytes");
-            await replaceOverwrite.WaitForRetirementAsync(cancellation);
 
             GubbTestDialog newFolderPicker = await OpenPickerAsync(window, "text-editor-save-as", "Save as", wayland, cancellation);
             GubbTestDialogPartState existingCopy = await newFolderPicker.FileRow("copy.txt").ReadDialogPartStateAsync(cancellation);
