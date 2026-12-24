@@ -9,6 +9,7 @@
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <widget class="QPushButton" name="gallery_toolbar_action">
+            <property name="gubbClick"><string>gallery-toolbar-refresh</string></property>
             <property name="sizePolicy">
               <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
             </property>
@@ -17,10 +18,12 @@
             </property>
           </widget>
           <widget class="QPushButton" name="gallery_toolbar_open">
+            <property name="gubbClick"><string>gallery-toolbar-open</string></property>
             <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
             <property name="text"><string>Open</string></property>
           </widget>
           <widget class="QPushButton" name="gallery_toolbar_save">
+            <property name="gubbClick"><string>gallery-toolbar-save</string></property>
             <property name="sizePolicy">
               <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
             </property>
