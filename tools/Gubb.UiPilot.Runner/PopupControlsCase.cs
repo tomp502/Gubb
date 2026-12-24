@@ -12,10 +12,11 @@ internal static class PopupControlsCase
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;
+        GubbTestElement opener = window.ById("popup-controls-open");
         InstanceResult ordinaryResult = await ExerciseAsync(window.ById, key => window.PressAsync(key, token),
             chord => window.PressChordAsync(chord, token), window.ById("popup-controls-readback"), 1, token);
 
-        await window.ById("popup-controls-open").ClickAsync(token);
+        await opener.ClickAsync(token);
         GubbTestAnchoredPopupScope popup = await window.OpenAnchoredPopupAsync(token);
         InstanceResult popupResult = await ExerciseAsync(popup.ById, key => popup.PressAsync(key, token), chord => popup.PressChordAsync(chord, token),
             window.ById("popup-controls-readback"), 2, token);
@@ -25,16 +26,40 @@ internal static class PopupControlsCase
             Math.Abs(ordinaryResult.TextEditorHorizontalMovement - popupResult.TextEditorHorizontalMovement) > 0.1)
             throw new InvalidOperationException($"The same input journey produced different ordinary and anchored-popup values or TextEditor wheel movement: '{ordinaryResult}' versus '{popupResult}'.");
 
-        await window.ById("popup-controls-open").ExpectFocusedAsync(token);
+        await opener.ExpectFocusedAsync(token);
         GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(token);
         if (geometry.ProcessId == 0 || geometry.Host == "Win32" && geometry.Handle == 0 ||
             geometry.Host == "Wayland" && geometry.Handle != 0)
             throw new InvalidOperationException("The owning window was not available after the anchored popup committed.");
 
-        await window.ById("popup-controls-open").ClickAsync(token);
-        GubbTestAnchoredPopupScope secondPopup = await window.OpenAnchoredPopupAsync(token);
-        await secondPopup.PressAsync(GubbTestKey.Escape, token);
-        await window.ById("popup-controls-open").ExpectFocusedAsync(token);
+        await opener.ClickAsync(token);
+        GubbTestAnchoredPopupScope defaultsPopup = await window.OpenAnchoredPopupAsync(token);
+        await defaultsPopup.ById("popup-controls-apply").ClickAsync(token);
+        GubbTestTextState defaultReadback = await window.ById("popup-controls-readback").ReadTextStateAsync(token);
+        if (defaultReadback.Text is not { } defaultResult ||
+            !defaultResult.StartsWith("Applied 3:", StringComparison.Ordinal))
+            throw new InvalidOperationException($"The fresh public popup Apply click did not publish Applied 3: {defaultReadback}.");
+
+        RequireField(defaultResult, "text", "0123456789abcdefghijklmnopqrst");
+        RequireField(defaultResult, "slider", "40");
+        RequireField(defaultResult, "range", "20-60");
+        RequireField(defaultResult, "events", "0/0/0/0/0");
+        RequireField(defaultResult, "wheel", "0,0");
+        RequireField(defaultResult, "scroll", "0,0");
+        RequireField(defaultResult, "focus", "popup-controls-apply");
+
+        string editorResult = Field(defaultResult, "editor");
+        if (!editorResult.StartsWith("editor line 00: ", StringComparison.Ordinal) ||
+            !editorResult.Contains("|editor line 01: ", StringComparison.Ordinal) ||
+            editorResult.Contains("replacement editor line", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Fresh popup Apply did not report the initial TextEditor content: '{editorResult}'.");
+
+        await opener.ExpectFocusedAsync(token);
+
+        await opener.ClickAsync(token);
+        GubbTestAnchoredPopupScope escapePopup = await window.OpenAnchoredPopupAsync(token);
+        await escapePopup.PressAsync(GubbTestKey.Escape, token);
+        await opener.ExpectFocusedAsync(token);
 
         GubbTestElement ordinarySlider = window.ById("popup-controls-slider");
         await ordinarySlider.ClickAsync(token);
@@ -249,6 +274,13 @@ internal static class PopupControlsCase
         string prefix = name + "=";
         string? item = report.Split("; ").FirstOrDefault(part => part.StartsWith(prefix, StringComparison.Ordinal));
         return item is null ? string.Empty : item[prefix.Length..];
+    }
+
+    private static void RequireField(string report, string name, string expected)
+    {
+        string actual = Field(report, name);
+        if (actual != expected)
+            throw new InvalidOperationException($"Fresh popup Apply field '{name}' expected '{expected}', observed '{actual}' in '{report}'.");
     }
 
     private static string SelectedText(GubbTestTextState state, string operation)

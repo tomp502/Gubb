@@ -2367,6 +2367,26 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That((choices.SelectedValue, model.SelectedId), Is.EqualTo(("beta", "beta")));
 
                 OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession replacedDuringPress = CurrentDropDownSession(popupWindow);
+                (double pressedX, double pressedY) = PopupRowCentre(replacedDuringPress, "Alpha");
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Press, left, pressedX, pressedY), Is.True);
+
+                model.Items =
+                [
+                    new BoundDropDownChoice("gamma", "Gamma"),
+                    new BoundDropDownChoice("beta", "Beta")
+                ];
+
+                Assert.That(replacedDuringPress.IsOpen, Is.False,
+                    "Replacing bound options during a press retires the popup that owns the pointer-down target.");
+                Assert.That((choices.SelectedValue, model.SelectedId), Is.EqualTo(("beta", "beta")));
+                int writesBeforeRelease = model.SelectedIdWriteCount;
+                Assert.That(popupWindow.RoutePopupPointer(PopupPointerEvent.Release, left, pressedX, pressedY), Is.True);
+                Assert.That(model.SelectedIdWriteCount, Is.EqualTo(writesBeforeRelease),
+                    "The release must not select Gamma at the old Alpha row or write the model again.");
+                Assert.That((choices.SelectedValue, model.SelectedId), Is.EqualTo(("beta", "beta")));
+
+                OpenPopupBySpace(popupWindow, choices);
                 DropDownListSession retiredSession = CurrentDropDownSession(popupWindow);
                 ObservableCollection<BoundDropDownChoice> retiredItems = model.Items;
                 model.Items =
@@ -6689,6 +6709,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     {
         private ObservableCollection<BoundDropDownChoice> _items = items;
         private string? _selectedId = selectedId;
+        public int SelectedIdWriteCount { get; private set; }
 
         public event PropertyChangedEventHandler? PropertyChanged;
         public ObservableCollection<BoundDropDownChoice> Items
@@ -6707,6 +6728,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             get => _selectedId;
             set
             {
+                SelectedIdWriteCount++;
                 if (StringComparer.Ordinal.Equals(_selectedId, value)) return;
                 _selectedId = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedId)));
