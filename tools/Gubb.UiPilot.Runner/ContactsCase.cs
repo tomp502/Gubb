@@ -2,6 +2,99 @@ using Gubb.UiPilot;
 
 internal static class ContactsCase
 {
+    internal static async Task RunAppearanceAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestListBox contacts = window.ListBox("contacts");
+        GubbTestElement appearance = window.ById("appearance");
+
+        await appearance.ClickAsync(token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await window.PressAsync(GubbTestKey.Home, token);
+        await window.PressAsync(GubbTestKey.Down, token);
+        await window.PressAsync(GubbTestKey.Space, token);
+        GubbTestListBoxState selectedState = await contacts.ReadStateAsync(token);
+        if (!selectedState.SelectedIndexes.SequenceEqual([1]))
+            throw new InvalidOperationException($"Keyboard navigation did not select the second contact: {selectedState}.");
+        GubbTestListBoxRow compactRow = await contacts.ReadRowAsync(1, "email", token);
+        if (!compactRow.Selected || !compactRow.Checked || !compactRow.Focused)
+            throw new InvalidOperationException($"The second duplicate did not retain selected ListBox focus and check state: {compactRow}.");
+
+        await window.PressAsync(GubbTestKey.F6, token);
+        GubbTestListBoxRow expandedRow = await contacts.ReadRowAsync(1, "email", token);
+        if ((expandedRow.Left, expandedRow.Top, expandedRow.Width, expandedRow.Height) ==
+            (compactRow.Left, compactRow.Top, compactRow.Width, compactRow.Height) ||
+            !expandedRow.Selected || !expandedRow.Checked || !expandedRow.Focused || expandedRow.Identity != compactRow.Identity)
+        {
+            throw new InvalidOperationException($"F6 did not change the selected duplicate's layout while retaining its state: before={compactRow}; after={expandedRow}.");
+        }
+
+        await window.PressAsync(GubbTestKey.F6, token);
+        GubbTestListBoxRow restoredRow = await contacts.ReadRowAsync(1, "email", token);
+        if ((restoredRow.Left, restoredRow.Top, restoredRow.Width, restoredRow.Height) !=
+            (compactRow.Left, compactRow.Top, compactRow.Width, compactRow.Height) ||
+            !restoredRow.Selected || !restoredRow.Checked || !restoredRow.Focused || restoredRow.Identity != compactRow.Identity)
+        {
+            throw new InvalidOperationException($"The second F6 did not restore the selected duplicate's layout and state: before={compactRow}; after={restoredRow}.");
+        }
+
+        GubbTestListBoxRow selectedRow = restoredRow;
+
+        string originalEmail = "alex.second@example.test";
+        await window.PressAsync(GubbTestKey.Tab, token);
+        GubbTestElement edit = window.ById("edit");
+        await edit.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        GubbTestDialog dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Edit contact", token);
+        GubbTestElement email = dialog.ById("email");
+        await email.ClickAsync(token);
+        await dialog.PressAsync(GubbTestKey.End, token);
+        await dialog.PressAsync(GubbTestKey.Backspace, token);
+        await dialog.PressChordAsync(GubbTestChord.ShiftHome, token);
+        GubbTestTextState selectedDraft = await email.ReadTextStateAsync(token);
+        if (selectedDraft.Text != "alex.second@example.tes" || selectedDraft.SelectionStart != 0 ||
+            selectedDraft.SelectionLength != selectedDraft.Text.Length || selectedDraft.CaretIndex != 0)
+        {
+            throw new InvalidOperationException($"The dirty email draft did not retain its selected text and caret: {selectedDraft}.");
+        }
+
+        await dialog.PressAsync(GubbTestKey.F6, token);
+        GubbTestTextState toggledDraft = await email.ReadTextStateAsync(token);
+        GubbTestListBoxRow modalChangedOwnerRow = await contacts.ReadRowAsync(1, "email", token);
+        await email.ExpectFocusedAsync(token);
+        bool ownerLayoutChanged =
+            (modalChangedOwnerRow.Left, modalChangedOwnerRow.Top, modalChangedOwnerRow.Width, modalChangedOwnerRow.Height) !=
+            (compactRow.Left, compactRow.Top, compactRow.Width, compactRow.Height);
+        bool ownerSelectionRetained = modalChangedOwnerRow.Identity == selectedRow.Identity &&
+            modalChangedOwnerRow.LabelText == originalEmail;
+        if (toggledDraft != selectedDraft || !ownerSelectionRetained || !ownerLayoutChanged)
+        {
+            throw new InvalidOperationException(
+                $"F6 did not change the owner layout or preserve the dirty editor: owner={modalChangedOwnerRow}; before={selectedDraft}; after={toggledDraft}.");
+        }
+
+        await dialog.PressAsync(GubbTestKey.F6, token);
+        GubbTestTextState restoredDraft = await email.ReadTextStateAsync(token);
+        GubbTestListBoxRow modalRestoredOwnerRow = await contacts.ReadRowAsync(1, "email", token);
+        await email.ExpectFocusedAsync(token);
+        bool ownerLayoutRestored =
+            (modalRestoredOwnerRow.Left, modalRestoredOwnerRow.Top, modalRestoredOwnerRow.Width, modalRestoredOwnerRow.Height) ==
+            (compactRow.Left, compactRow.Top, compactRow.Width, compactRow.Height);
+        if (restoredDraft != selectedDraft || !ownerLayoutRestored)
+        {
+            throw new InvalidOperationException(
+                $"The second F6 did not restore the owner layout or preserve the dirty editor: owner={modalRestoredOwnerRow}; before={selectedDraft}; after={restoredDraft}.");
+        }
+
+        await dialog.PressAsync(GubbTestKey.Escape, token);
+        await dialog.WaitForRetirementAsync(token);
+        await edit.ExpectFocusedAsync(token);
+        GubbTestListBoxRow retained = await contacts.ReadRowAsync(1, "email", token);
+        if (retained.LabelText != originalEmail || retained.Identity != selectedRow.Identity || !retained.Selected)
+            throw new InvalidOperationException($"Escape did not retain the original selected contact: {retained}.");
+        Console.WriteLine("PASS F6 changes and restores compact layout, preserving a selected dirty contact draft until Escape.");
+    }
+
     internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
     {
         GubbTestWindow window = app.MainWindow;

@@ -65,6 +65,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["xp-win7-controls"] = XpWin7ControlsCase.RunAsync,
     ["collections-acceptance"] = CollectionsAcceptanceCase.RunAsync,
     ["contacts"] = ContactsCase.RunAsync,
+    ["contacts-appearance"] = ContactsCase.RunAppearanceAsync,
     ["progress-bar-form"] = ProgressBarFormCase.RunAsync,
     ["slider-values"] = SliderValueCase.RunAsync,
     ["list-view-resize"] = ListViewResizeCase.RunAsync,
@@ -224,7 +225,7 @@ else if (OperatingSystem.IsLinux() && !sharedDesignerCase)
         "message-box" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or
         "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme" or "tool-window-caption" or
         "jobs-desk-quantity" or "gallery-split" or "workbench" or "paint-actions" or "live-dashboard-actions" or "data-grid-binding" or
-        "search-field-actions" or "search-field-tag-retirement"))
+        "search-field-actions" or "search-field-tag-retirement" or "contacts-appearance"))
         return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
     if (caseName == "workbench" && childArguments.Length != 0)
         return UsageError("The workbench case creates its own temporary project fixture and accepts no child arguments.");

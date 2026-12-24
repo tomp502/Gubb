@@ -134,7 +134,13 @@ public sealed class PackageSampleFormAcceptanceTests
                 Label greetingSummary = root.Find<Label>("greeting")!;
                 Assert.That(root.Find<Label>("welcome")!.Text, Is.EqualTo("and welcome to Preferences."));
                 Label listSummary = root.Find<Label>("list-summary")!;
-                root.Find<Button>("open-preferences")!.DispatchClick();
+                Button openPreferences = root.Find<Button>("open-preferences")!;
+                window.HandleInput(coordinator =>
+                {
+                    coordinator.SetKeyboardFocus(true);
+                    Assert.That(coordinator.SetKeyboardTarget(openPreferences), Is.True);
+                });
+                openPreferences.DispatchClick();
 
                 UiWindow dialogWindow = GetOwnedWindows(window).Single();
                 UiInstance dialogRoot = StatusContent(dialogWindow);
@@ -157,19 +163,26 @@ public sealed class PackageSampleFormAcceptanceTests
                 Assert.That(status.Text, Is.EqualTo("Enter a whole page size from 1 to 500."));
                 Assert.That(greetingSummary.Text, Is.EqualTo("Hello"));
 
-                greeting.Text = "  Kia ora  ";
+                greeting.Text = "Kia ora";
                 hints.IsChecked = false;
-                pageSize.Text = "2";
+                pageSize.Text = "501";
+                apply.DispatchClick();
+                Assert.That(pageSize.Text, Is.EqualTo("501"));
+                Assert.That(status.Text, Is.EqualTo("Enter a whole page size from 1 to 500."));
+                Assert.That(greetingSummary.Text, Is.EqualTo("Hello"));
+
+                greeting.Text = "  Kia ora  ";
+                pageSize.Text = "3";
                 apply.DispatchClick();
                 Assert.That(status.Text, Does.StartWith("Settings saved."));
                 Assert.That(greetingSummary.Text, Is.EqualTo("Kia ora"));
-                Assert.That(listSummary.Text, Does.Contain("showing 2 of 8 examples (page size 2)"));
+                Assert.That(listSummary.Text, Does.Contain("showing 3 of 8 examples (page size 3)"));
                 Assert.That(GetOwnedWindows(window), Has.Count.EqualTo(1), "Apply must leave the modal form open.");
 
                 SettingsLoadResult saved = store.Load();
                 Assert.That(saved.EffectiveValues["greeting"].AsString(), Is.EqualTo("Kia ora"));
                 Assert.That(saved.EffectiveValues["hintsEnabled"].AsBoolean(), Is.False);
-                Assert.That(saved.EffectiveValues["pageSize"].AsInt64(), Is.EqualTo(2));
+                Assert.That(saved.EffectiveValues["pageSize"].AsInt64(), Is.EqualTo(3));
                 Assert.That(saved.SavedOverrides["futureOption"].AsString(), Is.EqualTo("keep me"));
 
                 greeting.Text = "Hello";
@@ -209,11 +222,31 @@ public sealed class PackageSampleFormAcceptanceTests
                 File.WriteAllBytes(settingsPath, savedBytes);
 
                 greeting.Text = "Unapplied draft";
-                dialogRoot.Find<Button>("cancel")!.DispatchClick();
+                dialogWindow.HandleInput(coordinator =>
+                {
+                    coordinator.SetKeyboardFocus(true);
+                    Assert.That(coordinator.SetKeyboardTarget(greeting), Is.True);
+                });
+                Assert.That(dialogWindow.TryHandleCancelButtonEscape(repeat: false), Is.True,
+                    "Escape should dismiss the owned Preferences form while its greeting is dirty.");
+                Assert.That(dialogWindow.ConsumeFormActionKeyRelease(MenuKeyInput.Escape), Is.True);
                 Assert.That(dialogWindow.State, Is.EqualTo(UiWindowState.Closed));
                 Assert.That(GetOwnedWindows(window), Is.Empty);
                 Assert.That(store.Load().EffectiveValues["greeting"].AsString(), Is.EqualTo(maximumGreeting));
                 Assert.That(greetingSummary.Text, Is.EqualTo(maximumGreeting));
+                UiElement? restoredFocus = null;
+                window.HandleInput(coordinator => restoredFocus = coordinator.CaptureKeyboardFocus().Control);
+                Assert.That(restoredFocus, Is.SameAs(openPreferences),
+                    "Closing Preferences with Escape should restore focus to its owner button.");
+
+                openPreferences.DispatchClick();
+                UiWindow cancelWindow = GetOwnedWindows(window).Single();
+                UiInstance cancelRoot = StatusContent(cancelWindow);
+                TextBox cancelGreeting = cancelRoot.Find<TextBox>("greeting")!;
+                cancelGreeting.Text = "Cancel button draft";
+                cancelRoot.Find<Button>("cancel")!.DispatchClick();
+                Assert.That(cancelWindow.State, Is.EqualTo(UiWindowState.Closed));
+                Assert.That(store.Load().EffectiveValues["greeting"].AsString(), Is.EqualTo(maximumGreeting));
                 window.RequestClose();
                 Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
             });
