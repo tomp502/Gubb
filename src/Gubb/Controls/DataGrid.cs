@@ -384,6 +384,7 @@ public partial class DataGrid : UiElement
         private readonly DataGrid _owner = owner;
         private readonly RowState _row = row;
         private readonly int _column = column;
+        internal override bool? EnabledSelectorState => IsEnabledForSelector;
         internal override bool IsCompositeFocusTarget => _owner.IsGridCellControl(this);
         internal override bool IsTabTraversalCandidate => _owner.IsGridCellControl(this);
         internal override UiElement? ResolveFocusedInputOwner() => _owner;

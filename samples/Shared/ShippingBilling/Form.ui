@@ -43,6 +43,7 @@
     <widget class="QLabel" name="manualLabel">
      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
      <property name="text"><string>Manual draft</string></property>
+     <property name="gubbClass"><string>postcode-label</string></property>
      <property name="buddy"><cstring>manualPostcode</cstring></property>
     </widget>
    </item>

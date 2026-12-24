@@ -83,23 +83,81 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
     [TestCase(true, 584, 640)]
     public void Paint_compiled_composition_captures_the_full_authored_canvas(bool useGdi, int width, int height)
     {
+        static double CaptionWidth(UiElement element, string text)
+        {
+            Assert.That(element.TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> fontSize), Is.True);
+            return text.EnumerateRunes().Count() * fontSize.Value * .56;
+        }
+
         using var app = new PaintApplication(useGdi);
         using var host = new ManagedSampleWindow(app.Root, width, height,
             UiFrameMode.GubbDrawn, minimumWidth: 584, minimumHeight: 640);
 
         Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Label widthLabel = Find<Label>(app.Root, "brush-width-label");
+        Slider widthSlider = Find<Slider>(app.Root, "brush-width");
+        Button clear = Find<Button>(app.Root, "clear");
+        Button save = Find<Button>(app.Root, "save-bmp");
+        Button[] swatches = Find<UiElement>(app.Root, "palette").Children.OfType<Button>().ToArray();
+        LayoutBox brushRow = Layout(host.Window, Find<UiElement>(app.Root, "brush-row"));
+        LayoutBox palette = Layout(host.Window, Find<UiElement>(app.Root, "palette"));
+        LayoutBox labelBox = Layout(host.Window, widthLabel);
+        LayoutBox sliderBox = Layout(host.Window, widthSlider);
+        LayoutBox clearBox = Layout(host.Window, clear);
+        LayoutBox saveBox = Layout(host.Window, save);
+        LayoutBox[] swatchBoxes = swatches.Select(swatch => Layout(host.Window, swatch)).ToArray();
         Control canvas = Descendants(app.Root).OfType<Control>()
             .Single(control => control is HostedVulkanControl or GdiPaintCanvasControl);
         LayoutBox canvasBox = Layout(host.Window, canvas);
 
         Assert.Multiple(() =>
         {
+            Assert.That(labelBox.ContentBox.Width,
+                Is.GreaterThanOrEqualTo(CaptionWidth(widthLabel, widthLabel.Text)));
+            Assert.That(labelBox.BorderBox.Right, Is.LessThanOrEqualTo(sliderBox.BorderBox.X));
+            Assert.That(sliderBox.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(sliderBox.BorderBox.Right, Is.LessThanOrEqualTo(clearBox.BorderBox.X));
+            Assert.That(clearBox.ContentBox.Width,
+                Is.GreaterThanOrEqualTo(CaptionWidth(clear, clear.Caption)));
+            Assert.That(clearBox.BorderBox.Right, Is.LessThanOrEqualTo(saveBox.BorderBox.X));
+            Assert.That(saveBox.ContentBox.Width,
+                Is.GreaterThanOrEqualTo(CaptionWidth(save, save.Caption)));
+            Assert.That(saveBox.BorderBox.Right, Is.LessThanOrEqualTo(brushRow.ContentBox.Right));
+            Assert.That(swatchBoxes, Has.Length.EqualTo(6));
+            Assert.That(swatchBoxes.Select(box => box.BorderBox.Width).Max() -
+                swatchBoxes.Select(box => box.BorderBox.Width).Min(), Is.LessThan(0.01));
+            Assert.That(swatchBoxes.All(box => box.BorderBox.X >= palette.ContentBox.X &&
+                box.BorderBox.Right <= palette.ContentBox.Right), Is.True);
+            for (int index = 0; index < swatches.Length; index++)
+            {
+                Assert.That(swatchBoxes[index].ContentBox.Width,
+                    Is.GreaterThanOrEqualTo(CaptionWidth(swatches[index], swatches[index].Caption)),
+                    swatches[index].Caption);
+            }
             Assert.That(canvasBox.BorderBox.Width, Is.EqualTo(512));
             Assert.That(canvasBox.BorderBox.Height, Is.EqualTo(384));
             Assert.That(canvasBox.BorderBox.X, Is.GreaterThanOrEqualTo(0));
             Assert.That(canvasBox.BorderBox.Right, Is.LessThanOrEqualTo(width));
             Assert.That(canvasBox.BorderBox.Bottom, Is.LessThanOrEqualTo(height));
         });
+
+        widthSlider.Value = 9;
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        double singleDigitSliderX = Layout(host.Window, widthSlider).BorderBox.X;
+
+        widthSlider.Value = 10;
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        LayoutBox twoDigitSliderBox = Layout(host.Window, widthSlider);
+        LayoutBox twoDigitLabelBox = Layout(host.Window, widthLabel);
+        Assert.That(twoDigitSliderBox.BorderBox.X, Is.EqualTo(singleDigitSliderX).Within(0.01));
+        Assert.That(twoDigitLabelBox.ContentBox.Width,
+            Is.GreaterThanOrEqualTo(CaptionWidth(widthLabel, widthLabel.Text)));
+
+        widthSlider.Value = 24;
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(widthLabel.Text, Is.EqualTo("Brush width: 24 px"));
+        Assert.That(Layout(host.Window, widthLabel).ContentBox.Width,
+            Is.GreaterThanOrEqualTo(CaptionWidth(widthLabel, widthLabel.Text)));
         host.CloseNormally();
     }
 
@@ -113,6 +171,11 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             UiElement slot = Find<UiElement>(window.Content.Root, "line-slot");
             DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
+            UiElement footer = Find<UiElement>(window.Content.Root, "footer");
+            UiElement open = Find<UiElement>(window.Content.Root, "open-quote");
+            UiElement totalGroup = Find<UiElement>(window.Content.Root, "total-group");
+            UiElement totalLabel = Find<UiElement>(window.Content.Root, "total-label");
+            UiElement quoteTotal = Find<UiElement>(window.Content.Root, "quote-total");
             LayoutBox slotBox = Layout(window, slot);
             LayoutBox gridBox = Layout(window, grid);
             ScrollBar verticalBar = UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
@@ -121,6 +184,25 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                 .Single(bar => bar.Orientation == ScrollBarOrientation.Horizontal);
             LayoutBox verticalBarBox = Layout(window, verticalBar);
             LayoutBox horizontalBarBox = Layout(window, horizontalBar);
+
+            void AssertFooterFits()
+            {
+                LayoutBox footerBox = Layout(window, footer);
+                LayoutBox openBox = Layout(window, open);
+                LayoutBox totalGroupBox = Layout(window, totalGroup);
+                LayoutBox totalLabelBox = Layout(window, totalLabel);
+                LayoutBox quoteTotalBox = Layout(window, quoteTotal);
+
+                Assert.Multiple(() =>
+                {
+                    Assert.That(footerBox.ContentBox.Width, Is.GreaterThan(0));
+                    Assert.That(openBox.BorderBox.Intersects(totalGroupBox.BorderBox), Is.False);
+                    Assert.That(totalGroupBox.BorderBox.X, Is.GreaterThanOrEqualTo(footerBox.ContentBox.X));
+                    Assert.That(totalGroupBox.BorderBox.Right, Is.EqualTo(footerBox.ContentBox.Right));
+                    Assert.That(quoteTotalBox.BorderBox.X - totalLabelBox.BorderBox.Right, Is.InRange(6, 10));
+                    Assert.That(totalLabelBox.BorderBox.Y, Is.EqualTo(quoteTotalBox.BorderBox.Y));
+                });
+            }
 
             Assert.Multiple(() =>
             {
@@ -138,6 +220,12 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
                 Assert.That(verticalBarBox.BorderBox.Bottom, Is.LessThanOrEqualTo(gridBox.BorderBox.Bottom));
                 Assert.That(horizontalBarBox.BorderBox.Bottom, Is.LessThanOrEqualTo(gridBox.BorderBox.Bottom));
             });
+
+            AssertFooterFits();
+
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 600, 440);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            AssertFooterFits();
         });
     }
 

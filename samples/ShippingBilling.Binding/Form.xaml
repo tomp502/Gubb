@@ -13,14 +13,18 @@
       <Include x:Name="billing" Source="Address.xaml" BindModel="BillingAddress" />
     </Panel>
   </Panel>
-  <Button x:Name="update-billing" Text="Set billing from C#" />
-  <Button x:Name="close" Text="Close" />
-  <Button x:Name="replace-order" Text="Replace order model" />
+  <Panel Class="order-actions">
+    <Button x:Name="update-billing" Text="Set billing from C#" />
+    <Button x:Name="replace-order" Text="Replace order model" />
+    <Button x:Name="close" Text="Close" />
+  </Panel>
   <Panel Tag="section" Class="manual-comparison">
     <Label x:Name="manual-title" Class="section-title" Text="Manual C# binding comparison" />
     <Panel Tag="p">Uses <Panel Tag="code">UiBinding.BindText</Panel> in C#.</Panel>
-    <Label x:Name="manual-label" For="manual-postcode" Text="Manual postcode" />
-    <TextBox x:Name="manual-postcode" />
+    <Panel Class="postcode-row manual-postcode-row">
+      <Label x:Name="manual-label" For="manual-postcode" Text="Manual postcode" />
+      <TextBox x:Name="manual-postcode" />
+    </Panel>
     <Label x:Name="manual-value" />
   </Panel>
 </View>

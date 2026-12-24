@@ -1,6 +1,12 @@
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Hosting;
+using Gubb.Hosting.Win32;
 using Gubb.JobsDesk;
+using Gubb.Platform.Win32;
+using Gubb.Proofs.Win32;
+using Gubb.Styling;
+using Gubb.Themes;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -9,6 +15,85 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class JobsDeskRetainedViewContractTests
 {
+    [Test]
+    public void CommittedSelectedQuantityUsesEnabledThemeColoursAndRejectsOutOfRangeDraft()
+    {
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        QuoteLine line = drafts[0].Lines[0];
+        StyleSheet[] themes =
+        [
+            SuppliedThemes.GubbLight,
+            SuppliedThemes.GubbDark,
+            SuppliedThemes.WindowsXpBlue,
+            SuppliedThemes.Windows7
+        ];
+
+        Run(drafts, window =>
+        {
+            DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
+            Label total = Find<Label>(window.Content.Root, "quote-total");
+            using var surface = new GdiTextProofSurface("Arial", 14, FontWeight.Normal, 96, 160, 32);
+            using var renderer = new GdiRenderSession(0);
+
+            foreach (StyleSheet theme in themes)
+            {
+                window.Content.Root.SetThemeStyleSheets([theme]);
+                Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+                TextBox editor = grid.GetFocusCellEditor(0, 1)!;
+                editor.Text = "7";
+                Assert.That(grid.TryCommitEdit(), Is.True);
+                Assert.That(line.Quantity, Is.EqualTo(7));
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)),
+                    "The captured drawing must belong to the selected cell, not ordinary cell text.");
+
+                var drawing = (LabelDrawing)grid.GetFocusCellTarget(0, 1)!.CaptureDrawing();
+                RgbaColor background = drawing.BackgroundColor
+                    ?? throw new AssertionException($"{theme.ThemeAppearance} left the selected cell without a fill.");
+                RgbColor fillColour = new(background.R, background.G, background.B);
+                uint fillPixel = ToPixel(fillColour);
+                surface.FillPixels(0, 0, surface.Width, surface.Height, fillPixel);
+                using (var context = new GdiDrawingContext(surface.DeviceContext, 96,
+                    new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+                    new GdiFontFamilyResolver(), renderer))
+                using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
+                {
+                    drawing.Draw(context, surface.Width, surface.Height);
+                }
+
+                uint[] pixels = surface.ReadPixels();
+                Assert.Multiple(() =>
+                {
+                    Assert.That(drawing.Text, Is.EqualTo("7"));
+                    Assert.That(line.Amount, Is.EqualTo(87.50m));
+                    Assert.That(total.Text, Is.EqualTo("£127.45"));
+                    Assert.That(drawing.Foreground, Is.Not.EqualTo(fillColour),
+                        "The committed quantity must use a glyph colour distinct from its resolved fill.");
+                    Assert.That(pixels.Any(pixel => (pixel & 0x00FFFFFF) != fillPixel), Is.True,
+                        "The GDI glyph must change RGB pixels from the resolved fill; alpha alone does not count.");
+                });
+            }
+
+            Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+            TextBox rejectedEditor = grid.GetFocusCellEditor(0, 1)!;
+            rejectedEditor.Text = "77777";
+            Assert.That(grid.TryCommitEdit(), Is.False);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            var rejectedDrawing = (TextBoxDrawing)rejectedEditor.CaptureDrawing();
+            Assert.Multiple(() =>
+            {
+                Assert.That(grid.HasPendingEdit, Is.True);
+                Assert.That(line.Quantity, Is.EqualTo(7));
+                Assert.That(grid.GetCellText(0, 1), Is.EqualTo("7"));
+                Assert.That(grid.GetFocusCellEditor(0, 1), Is.SameAs(rejectedEditor));
+                Assert.That(rejectedDrawing.Text, Is.EqualTo("77777"));
+            });
+        });
+
+        static uint ToPixel(RgbColor colour) =>
+            (uint)(colour.R << 16 | colour.G << 8 | colour.B);
+    }
+
     [Test]
     public void AuthoredViewPopulatesGridTotalsAndCalculatedAmountLocks()
     {

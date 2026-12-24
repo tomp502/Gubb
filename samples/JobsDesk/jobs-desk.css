@@ -73,8 +73,6 @@
   margin-top: 8px;
 }
 #remove-line {
-  width: 150px;
-  min-width: 150px;
   flex-shrink: 0;
 }
 #add-line {
@@ -92,21 +90,23 @@
   height: 48px;
   min-height: 48px;
   flex-grow: 1;
-  flex-basis: 300px;
-  min-width: 0px;
+  flex-shrink: 0;
+  flex-basis: auto;
 }
 #total-label {
   display: block;
-  width: 92px;
+  width: auto;
+  flex-shrink: 0;
   text-align: right;
 }
 #quote-total {
   display: block;
-  width: 192px;
+  width: auto;
   min-width: 0px;
+  flex-shrink: 0;
   text-align: right;
 }
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   #footer {
     flex-wrap: wrap;
     align-content: center;

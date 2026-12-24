@@ -86,6 +86,13 @@ public sealed class QuoteQtBindingAcceptanceTests
             Label total = root.Find<Label>("total")!;
             Label validation = root.Find<Label>("validation")!;
             Button reset = root.Find<Button>("reset")!;
+            Label giftWrapLabel = root.Find<Label>("giftWrapLabel")!;
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(giftWrap, out var giftWrapBounds), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(giftWrapLabel, out var giftWrapLabelBounds), Is.True);
+            Assert.That(giftWrapLabelBounds.BorderBox.X - giftWrapBounds.BorderBox.X, Is.InRange(0, 44),
+                "The checkbox caption should follow its painted marker without a large grid-column gap.");
 
             quantity.Text = "abc";
             giftWrap.IsChecked = true;

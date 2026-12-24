@@ -2909,10 +2909,17 @@ public sealed class ShippingBillingBindingAcceptanceTests
             RunWorkbench(directory, (owner, view) =>
             {
                 Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ResizeHostedTestWindow(owner, 520, 320);
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 UiInstance instance = FormInstance(owner);
                 TreeView tree = instance.Find<TreeView>("tree")!;
                 TextEditor editor = instance.Find<TextEditor>("editor")!;
                 Label status = instance.Find<Label>("status")!;
+                Label fixture = instance.Find<Label>("fixture")!;
+                Label active = instance.Find<Label>("active")!;
+                Button openSample = instance.Find<Button>("open-sample")!;
+                UiElement fixtureRow = instance.Find<UiElement>("fixture-row")!;
+                UiElement toolbar = instance.Find<UiElement>("toolbar")!;
                 editor.Text = "Keep this draft while choosing another file.";
 
                 TreeNode openDocument = tree.Nodes.Single(node => node.Text == "notes.txt");
@@ -2938,6 +2945,27 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(Field(pendingPrompt!, "IsShown"), Is.True,
                     "The replacement request owns the prompt callback after it is shown.");
                 Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                UiElement promptCard = UiNode.EnumerateAllElements(owner.Content.Root)
+                    .Single(element => element.Classes.Contains("gubb-prompt"));
+                Assert.That(owner.Content.Root.TryGetLayoutBounds(promptCard, out LayoutBox promptBounds), Is.True);
+                Assert.That(owner.Content.Root.TryGetLayoutBounds(fixture, out LayoutBox fixtureBounds), Is.True);
+                Assert.That(owner.Content.Root.TryGetLayoutBounds(active, out LayoutBox activeBounds), Is.True);
+                Assert.That(owner.Content.Root.TryGetLayoutBounds(editor, out LayoutBox editorBounds), Is.True);
+                Assert.That(owner.Content.Root.TryGetLayoutBounds(openSample, out LayoutBox openSampleBounds), Is.True);
+                Assert.That(owner.Content.Root.TryGetLayoutBounds(fixtureRow, out LayoutBox fixtureRowBounds), Is.True);
+                Assert.That(owner.Content.Root.TryGetLayoutBounds(toolbar, out LayoutBox toolbarBounds), Is.True);
+                Assert.Multiple(() =>
+                {
+                    Assert.That(openSampleBounds.BorderBox.Right, Is.LessThanOrEqualTo(fixtureRowBounds.BorderBox.Right));
+                    Assert.That(openSampleBounds.BorderBox.Width, Is.GreaterThan(0));
+                    Assert.That(promptBounds.BorderBox.X, Is.GreaterThanOrEqualTo(0));
+                    Assert.That(promptBounds.BorderBox.Right, Is.LessThanOrEqualTo(520));
+                    Assert.That(promptBounds.BorderBox.Bottom, Is.LessThanOrEqualTo(320));
+                    Assert.That(promptBounds.BorderBox.Y, Is.GreaterThanOrEqualTo(activeBounds.BorderBox.Bottom));
+                    Assert.That(promptBounds.BorderBox.Y, Is.GreaterThan(editorBounds.BorderBox.Y + 18));
+                    Assert.That(promptBounds.BorderBox.Intersects(fixtureBounds.BorderBox), Is.False);
+                    Assert.That(promptBounds.BorderBox.Intersects(toolbarBounds.BorderBox), Is.False);
+                });
                 TestingDialogPartLookup cancel = GubbTestHost.ResolvePromptActionForTesting(owner, "cancel", "Cancel", null);
                 Assert.That(cancel.Status, Is.EqualTo("ok"));
                 Assert.That(owner.TryInvoke((Button)cancel.Control!), Is.True);
@@ -5500,10 +5528,37 @@ public sealed class ShippingBillingBindingAcceptanceTests
         {
             TextBox shipping = Partial(window, "shipping").Find<TextBox>("postcode")!;
             TextBox billing = Partial(window, "billing").Find<TextBox>("postcode")!;
+            Label shippingLabel = Partial(window, "shipping").Find<Label>("postcode-label")!;
+            Label billingLabel = Partial(window, "billing").Find<Label>("postcode-label")!;
             UiInstance formInstance = FormInstance(window);
             TextBox manual = formInstance.Find<TextBox>("manual-postcode")!;
+            Label manualLabel = formInstance.Find<Label>("manual-label")!;
             Label manualValue = formInstance.Find<Label>("manual-value")!;
             Label summary = formInstance.Find<Label>("summary")!;
+            Button firstAction = formInstance.Find<Button>("update-billing")!;
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiRoot root = window.Content.Root;
+            Assert.That(root.TryGetLayoutBounds(shipping, out var shippingBounds), Is.True);
+            Assert.That(root.TryGetLayoutBounds(billing, out var billingBounds), Is.True);
+            Assert.That(root.TryGetLayoutBounds(shippingLabel, out var shippingLabelBounds), Is.True);
+            Assert.That(root.TryGetLayoutBounds(billingLabel, out var billingLabelBounds), Is.True);
+            Assert.That(root.TryGetLayoutBounds(manual, out var manualBounds), Is.True);
+            Assert.That(root.TryGetLayoutBounds(manualLabel, out var manualLabelBounds), Is.True);
+            Assert.That(root.TryGetLayoutBounds(firstAction, out var actionBounds), Is.True);
+            Assert.That(shippingBounds.BorderBox.Height, Is.GreaterThan(0));
+            Assert.That(billingBounds.BorderBox.Height, Is.GreaterThan(0));
+            Assert.That(manualBounds.BorderBox.Height, Is.GreaterThan(0));
+            Assert.That(shippingBounds.BorderBox.X - shippingLabelBounds.BorderBox.Right, Is.InRange(0, 12));
+            Assert.That(billingBounds.BorderBox.X - billingLabelBounds.BorderBox.Right, Is.InRange(0, 12));
+            Assert.That(manualBounds.BorderBox.X - manualLabelBounds.BorderBox.Right, Is.InRange(0, 12));
+            Assert.That(Math.Abs(CentreY(shippingBounds) - CentreY(shippingLabelBounds)), Is.LessThanOrEqualTo(2));
+            Assert.That(Math.Abs(CentreY(billingBounds) - CentreY(billingLabelBounds)), Is.LessThanOrEqualTo(2));
+            Assert.That(Math.Abs(CentreY(manualBounds) - CentreY(manualLabelBounds)), Is.LessThanOrEqualTo(2));
+            Assert.That(actionBounds.BorderBox.Y, Is.GreaterThanOrEqualTo(Math.Max(
+                shippingBounds.BorderBox.Bottom, billingBounds.BorderBox.Bottom)));
+
+            static double CentreY(LayoutBox bounds) => bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
 
             Assert.That(shipping.Text, Is.EqualTo("SW1A 2AA"));
             Assert.That(billing.Text, Is.EqualTo("EH1 1YZ"));

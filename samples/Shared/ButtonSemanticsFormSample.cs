@@ -59,7 +59,7 @@ internal sealed class ButtonSemanticsFormSample
             new(_clear, new LogicalBounds(304, 164, 112, 36)),
             new(_caption, new LogicalBounds(424, 164, 152, 36)),
             new(_enabled, new LogicalBounds(584, 164, 144, 36)),
-            new(_invoke, new LogicalBounds(24, 212, 112, 36)),
+            new(_invoke, new LogicalBounds(508, 48, 112, 36)),
         });
 
     private static (UiInstance Instance, IReadOnlyList<ControlPlacement> Placements) CreateAddressEditor(

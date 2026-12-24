@@ -24,19 +24,22 @@
 #brush-row {
   margin-bottom: 14px;
 }
-#brush-width-label { width: 120px; }
+#brush-width-label { width: auto; min-width: 10.5em; }
 #brush-width {
-  width: 180px;
-  min-width: 0px;
+  width: auto;
+  min-width: 160px;
+  flex-grow: 1;
+  flex-basis: 0px;
 }
-#clear { width: 84px; }
-#save-bmp { width: 92px; }
+#clear, #save-bmp { width: auto; }
 #palette {
   margin-bottom: 16px;
 }
 #palette > .paint-swatch {
-  width: 68px;
-  min-width: 68px;
+  width: auto;
+  min-width: 0px;
+  flex-grow: 1;
+  flex-basis: 0px;
 }
 #canvas-frame {
   display: block;

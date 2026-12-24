@@ -15,6 +15,7 @@
     <widget class="QLabel" name="postcodeLabel">
      <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
      <property name="text"><string>Postcode</string></property>
+     <property name="gubbClass"><string>postcode-label</string></property>
      <property name="buddy"><cstring>postcode</cstring></property>
     </widget>
    </item>

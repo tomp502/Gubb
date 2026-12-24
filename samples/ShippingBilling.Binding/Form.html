@@ -13,14 +13,18 @@
       <div id="billing" data-gubb-include="Address.html" data-gubb-bind-model="BillingAddress"></div>
     </section>
   </div>
-  <button id="update-billing">Set billing from C#</button>
-  <button id="close">Close</button>
-  <button id="replace-order">Replace order model</button>
+  <div class="order-actions">
+    <button id="update-billing">Set billing from C#</button>
+    <button id="replace-order">Replace order model</button>
+    <button id="close">Close</button>
+  </div>
   <section class="manual-comparison">
     <h2 id="manual-title">Manual C# binding comparison</h2>
     <p>Uses <code>UiBinding.BindText</code> in C#.</p>
-    <label id="manual-label" for="manual-postcode">Manual postcode</label>
-    <input id="manual-postcode" type="text">
+    <div class="postcode-row manual-postcode-row">
+      <label id="manual-label" for="manual-postcode">Manual postcode</label>
+      <input id="manual-postcode" type="text">
+    </div>
     <label id="manual-value"></label>
   </section>
 </div>
