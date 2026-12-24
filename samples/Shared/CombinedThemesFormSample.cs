@@ -611,6 +611,13 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
             ToolBar toolbar = instance.GetControl<ToolBar>("combined-toolbar");
             _rangeSliderReadout = instance.GetControl<Label>("gallery-range-slider-readout");
             ScrollPanel scrollPanel = instance.GetControl<ScrollPanel>("combined-scroll-panel");
+            UiElement galleryColumn = instance.GetControl<UiElement>("combined-gallery-column");
+            scrollPanel.Viewport.ScrollChanged += (_, args) =>
+            {
+                if (args.Previous.ViewportHeight == args.Current.ViewportHeight) return;
+                galleryColumn.LocalStyle.Set(LayoutProperties.MinHeight,
+                    LayoutLength.Pixels(args.Current.ViewportHeight));
+            };
             _ = instance.GetControl<UiElement>("combined-preview");
             instance.GetControl<TabView>("combined-tabs");
             Expander expander = instance.GetControl<Expander>("gallery-expander");

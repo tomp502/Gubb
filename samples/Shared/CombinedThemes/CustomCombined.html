@@ -56,9 +56,6 @@
 .gallery-live-narrow { max-width:280px; }
 .gallery-live-medium { max-width:380px; }
 .gallery-live-wide { max-width:560px; }
-.gallery-control-page#gallery-page-rating { display:flex; flex-direction:column; flex:0 0 auto; min-width:0px; min-height:0px; padding:0px; }
-.gallery-control-page#gallery-page-rating.gallery-page-inactive { display:none; }
-.gallery-control-page#gallery-page-rating:not(.gallery-page-inactive) + #combined-scroll-panel { display:none; }
 .gallery-control-page.gallery-compact-page { display:flex; flex-direction:column; align-items:flex-start; }
 .gallery-control-page.gallery-compact-page.gallery-page-inactive { display:none; }
 .gallery-source-viewer.gallery-selection-hidden { display:none; }
@@ -66,7 +63,8 @@
 .gallery-control-page.gallery-compact-page > .combined-page-intro { width:100%; }
 .gallery-live:not(.gallery-live-row) > * + * { margin-top:10px; }
 .gallery-split-preview > .gallery-split-readouts { margin-top:4px; gap:8px; }
-.gallery-source-viewer { display:flex; flex-direction:column; flex:1 1 0px; min-width:0px; min-height:0px; margin-top:10px; gap:6px; }
+.combined-gallery-column { display:flex; flex-direction:column; width:100%; min-width:0px; }
+.gallery-source-viewer { display:flex; flex-direction:column; flex:1 1 0px; min-width:0px; min-height:238px; margin-top:10px; gap:6px; }
 .gallery-source-setup, .gallery-source-usage { display:flex; flex-direction:column; flex:1 1 0px; min-width:0px; min-height:52px; gap:4px; }
 .gallery-source-bar { display:flex; flex-direction:row; align-items:center; width:100%; min-width:0px; gap:12px; }
 .gallery-source-bar > .combined-gallery-caption { box-sizing:border-box; height:34px; padding:8px 0px 6px 0px; font-size:14px; }
@@ -168,17 +166,18 @@
           <label id="gallery-static-label-001" class="combined-preview-theme-label">Theme</label>
           <select id="gallery-theme-select" class="combined-theme-select"><option>Gubb Light</option><option>Gubb Dark</option><option>Windows XP Blue</option><option>Windows 7</option></select>
         </div>
-        <div id="gallery-page-rating" class="gallery-control-page gallery-page-inactive">
-          <label id="gallery-static-label-rating" class="combined-page-intro">Hover to preview a score. Click a star or use the arrow keys to set it.</label>
-          <div id="gallery-rating-live" class="gallery-live gallery-live-row">
-            <!-- gallery-source:rating.html:start -->
-            <div id="gallery-rating" data-gubb-rating="true" data-gubb-value="3" data-gubb-maximum="5"></div>
-            <label id="gallery-rating-value" class="combined-gallery-caption">3 of 5</label>
-            <!-- gallery-source:rating.html:end -->
-          </div>
-        </div>
         <div id="combined-scroll-panel" data-gubb-scrollpanel="true" class="combined-gallery-scroll">
-          <div class="combined-gallery-pages">
+          <div id="combined-gallery-column" class="combined-gallery-column">
+            <div class="combined-gallery-pages">
+            <div id="gallery-page-rating" class="gallery-control-page gallery-page-inactive gallery-compact-page">
+              <label id="gallery-static-label-rating" class="combined-page-intro">Hover to preview a score. Click a star or use the arrow keys to set it.</label>
+              <div id="gallery-rating-live" class="gallery-live gallery-live-row">
+                <!-- gallery-source:rating.html:start -->
+                <div id="gallery-rating" data-gubb-rating="true" data-gubb-value="3" data-gubb-maximum="5"></div>
+                <label id="gallery-rating-value" class="combined-gallery-caption">3 of 5</label>
+                <!-- gallery-source:rating.html:end -->
+              </div>
+            </div>
             <div id="gallery-page-button" class="gallery-control-page"><label id="gallery-static-label-003" class="combined-page-intro">Press the live actions and compare an unavailable variant.</label>
             <div class="gallery-live gallery-live-narrow">
             <!-- gallery-source:button.html:start -->
@@ -739,8 +738,7 @@ var button = new Button("Save");</textarea>
               </div>
             <!-- gallery-source:menus.html:end -->
             </div></div>
-          </div>
-        </div>
+            </div>
         <div id="gallery-source-viewer" class="gallery-source-viewer gallery-selection-hidden">
           <div class="gallery-source-setup">
             <div class="gallery-source-bar">
@@ -764,6 +762,8 @@ var button = new Button("Save");</textarea>
             </div>
             <div class="combined-editor-slot"><textarea id="gallery-rating-usage-source" readonly></textarea></div>
             <label id="gallery-rating-usage-source-status" class="combined-gallery-caption gallery-source-status"></label>
+          </div>
+        </div>
           </div>
         </div>
       </div>
