@@ -253,6 +253,74 @@ public sealed class JobsDeskRetainedViewContractTests
     }
 
     [Test]
+    public void CustomerChangeKeepsRejectedEditAndPreservesEachCustomerDraftAfterCorrection()
+    {
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        QuoteDraft firstDraft = drafts[0];
+        QuoteDraft secondDraft = drafts[1];
+
+        Run(drafts, window =>
+        {
+            DropDownList customer = Find<DropDownList>(window.Content.Root, "customer");
+            DataGrid grid = Find<DataGrid>(window.Content.Root, "line-grid");
+            Label total = Find<Label>(window.Content.Root, "quote-total");
+
+            Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+            TextBox quantityEditor = grid.GetFocusCellEditor(0, 1)!;
+            quantityEditor.Text = "0";
+
+            customer.SelectedIndex = 1;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(customer.SelectedIndex, Is.Zero);
+                Assert.That(grid.RowCount, Is.EqualTo(2));
+                Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Call-out"));
+                Assert.That(grid.TestingDraftText, Is.EqualTo("0"));
+                Assert.That(grid.HasPendingEdit, Is.True);
+                Assert.That(firstDraft.Lines[0].Quantity, Is.EqualTo(2));
+                Assert.That(firstDraft.Total, Is.EqualTo(64.95m));
+                Assert.That(secondDraft.Lines[0].Quantity, Is.EqualTo(1));
+                Assert.That(total.Text, Is.EqualTo("£64.95"));
+            });
+
+            quantityEditor.Text = "3";
+            customer.SelectedIndex = 1;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(customer.SelectedIndex, Is.EqualTo(1));
+                Assert.That(grid.HasPendingEdit, Is.False);
+                Assert.That(grid.GetCellText(0, 0), Is.EqualTo("Site visit"));
+                Assert.That(secondDraft.Total, Is.EqualTo(62m));
+                Assert.That(total.Text, Is.EqualTo("£62.00"));
+            });
+
+            Assert.That(grid.SelectCell(0, 1, beginEdit: true), Is.True);
+            grid.GetFocusCellEditor(0, 1)!.Text = "2";
+            Assert.That(grid.TryCommitEdit(), Is.True);
+            Assert.That(secondDraft.Lines[0].Quantity, Is.EqualTo(2));
+            Assert.That(secondDraft.Total, Is.EqualTo(107m));
+
+            customer.SelectedIndex = 0;
+            Assert.Multiple(() =>
+            {
+                Assert.That(grid.GetCellText(0, 1), Is.EqualTo("3"));
+                Assert.That(firstDraft.Total, Is.EqualTo(77.45m));
+                Assert.That(total.Text, Is.EqualTo("£77.45"));
+            });
+
+            customer.SelectedIndex = 1;
+            Assert.Multiple(() =>
+            {
+                Assert.That(grid.GetCellText(0, 1), Is.EqualTo("2"));
+                Assert.That(secondDraft.Total, Is.EqualTo(107m));
+                Assert.That(total.Text, Is.EqualTo("£107.00"));
+            });
+        });
+    }
+
+    [Test]
     public void AddLineDisablesAtCapacityAndReenablesAfterRemovingALine()
     {
         IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
