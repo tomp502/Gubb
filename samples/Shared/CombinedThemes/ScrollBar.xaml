@@ -8,4 +8,5 @@
     </Panel>
   </ScrollViewport>
   <ScrollBar x:Name="gallery-scrollbar" ViewportId="gallery-scroll-viewport" Orientation="vertical"/>
+  <ScrollBar x:Name="gallery-scrollbar-horizontal" ViewportId="gallery-scroll-viewport" Orientation="horizontal"/>
 </View>

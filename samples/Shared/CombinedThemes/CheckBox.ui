@@ -19,7 +19,7 @@
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <property name="text">
-            <string>Email updates</string>
+            <string>Checked</string>
           </property>
           <property name="buddy">
             <cstring>gallery_check</cstring>

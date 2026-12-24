@@ -16,6 +16,10 @@
               <string>Refresh</string>
             </property>
           </widget>
+          <widget class="QPushButton" name="gallery_toolbar_open">
+            <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+            <property name="text"><string>Open</string></property>
+          </widget>
           <widget class="QPushButton" name="gallery_toolbar_save">
             <property name="sizePolicy">
               <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>

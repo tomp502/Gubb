@@ -9,7 +9,7 @@
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <property name="gubbModel">
-            <string>{&quot;panels&quot;:[{&quot;text&quot;:&quot;Ready&quot;,&quot;width&quot;:120},{&quot;text&quot;:&quot;2 items&quot;,&quot;width&quot;:90}]}</string>
+            <string>{&quot;panels&quot;:[{&quot;text&quot;:&quot;Ready&quot;,&quot;width&quot;:120},{&quot;text&quot;:&quot;3 views&quot;,&quot;width&quot;:90}]}</string>
           </property>
         </widget>
       </item>

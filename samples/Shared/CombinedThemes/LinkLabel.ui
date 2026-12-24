@@ -9,7 +9,7 @@
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <property name="text">
-            <string>Open support guide</string>
+            <string>Open details</string>
           </property>
           <property name="gubbClick">
             <string>gallery-link</string>

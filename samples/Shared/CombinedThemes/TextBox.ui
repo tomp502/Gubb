@@ -4,12 +4,12 @@
   <widget class="QWidget" name="gallery_textBox_form">
     <layout class="QGridLayout" name="gallery_layout">
       <item row="0" column="0">
-        <widget class="QLineEdit" name="gallery_readonly">
+        <widget class="QLineEdit" name="combined_field">
           <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <property name="text">
-            <string>Ready to copy</string>
+            <string>A field that keeps its value when the theme changes</string>
           </property>
         </widget>
       </item>

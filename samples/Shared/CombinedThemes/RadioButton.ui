@@ -9,7 +9,7 @@
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <property name="gubbGroup">
-            <string>delivery</string>
+            <string>gallery-mode</string>
           </property>
           <property name="checked">
             <bool>true</bool>
@@ -22,7 +22,7 @@
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <property name="text">
-            <string>Standard delivery</string>
+            <string>Standard</string>
           </property>
           <property name="buddy">
             <cstring>gallery_radio</cstring>

@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ToggleButton x:Name="gallery-toggle" Text="Pause updates" IsChecked="true"/>
+  <ToggleButton x:Name="gallery-toggle" Text="Pin" IsChecked="false" />
 </View>

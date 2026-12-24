@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <CheckBox x:Name="gallery-check" IsChecked="true"/>
-  <Label x:Name="gallery-check-caption" Text="Email updates" For="gallery-check"/>
+  <Label x:Name="gallery-check-caption" Text="Checked" For="gallery-check"/>
 </View>

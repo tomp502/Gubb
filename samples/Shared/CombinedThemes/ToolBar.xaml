@@ -1,3 +1,5 @@
 <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ToolBar x:Name="gallery-toolbar"><Button x:Name="gallery-toolbar-refresh" Text="Refresh" /><Button x:Name="gallery-toolbar-save" Text="Save" /></ToolBar>
+  <ToolBar x:Name="gallery-toolbar"><Button x:Name="gallery-toolbar-action" Text="Refresh" Click="gallery-toolbar-refresh" />
+    <Button x:Name="gallery-toolbar-open" Text="Open" Click="gallery-toolbar-open" />
+    <Button x:Name="gallery-toolbar-save" Text="Save" Click="gallery-toolbar-save" /></ToolBar>
 </View>

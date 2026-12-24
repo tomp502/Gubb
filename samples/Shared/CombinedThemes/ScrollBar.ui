@@ -36,6 +36,13 @@
           </property>
         </widget>
       </item>
+      <item row="1" column="0" colspan="2">
+        <widget class="GubbScrollBar" name="gallery_scrollbar_horizontal">
+          <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property>
+          <property name="gubbViewportId"><string>gallery_scroll_viewport</string></property>
+          <property name="gubbOrientation"><string>horizontal</string></property>
+        </widget>
+      </item>
     </layout>
   </widget>
   <customwidgets>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <RadioButton x:Name="gallery-radio" Group="delivery" IsChecked="true"/>
-  <Label x:Name="gallery-static-label-011" Text="Standard delivery" For="gallery-radio"/>
+  <RadioButton x:Name="gallery-radio" Group="gallery-mode" IsChecked="true"/>
+  <Label x:Name="gallery-static-label-011" Text="Standard" For="gallery-radio"/>
 </View>

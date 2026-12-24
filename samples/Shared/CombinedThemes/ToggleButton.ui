@@ -9,13 +9,13 @@
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
           </property>
           <property name="text">
-            <string>Pause updates</string>
+            <string>Pin</string>
           </property>
           <property name="checkable">
             <bool>true</bool>
           </property>
           <property name="checked">
-            <bool>true</bool>
+            <bool>false</bool>
           </property>
         </widget>
       </item>

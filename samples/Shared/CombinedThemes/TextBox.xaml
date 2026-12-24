@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <TextBox x:Name="gallery-readonly" Value="Ready to copy"/>
+  <TextBox x:Name="combined-field" Value="A field that keeps its value when the theme changes"/>
 </View>
