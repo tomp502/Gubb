@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ScrollPanelExample</class>
+  <widget class="QWidget" name="gallery_scrollPanel_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QScrollArea" name="gallery_scroll">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="widgetResizable">
+            <bool>true</bool>
+          </property>
+          <widget class="QWidget" name="gallery_scroll_content">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <widget class="QLabel" name="gallery_scroll_cell_01">
+              <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+              </property>
+              <property name="text">
+                <string>Build output: 4 tasks</string>
+              </property>
+            </widget>
+            <widget class="QLabel" name="gallery_scroll_cell_02">
+              <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+              </property>
+              <property name="text">
+                <string>2 tasks completed</string>
+              </property>
+            </widget>
+          </widget>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

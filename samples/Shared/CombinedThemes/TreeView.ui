@@ -1,0 +1,10 @@
+<ui version="4.0">
+ <class>TreeViewExample</class>
+ <widget class="QWidget" name="gallery_treeView_form">
+  <layout class="QGridLayout" name="gallery_layout">
+   <item row="0" column="0"><widget class="GubbTreeView" name="gallery_tree"><property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"/></property><property name="gubbModel"><string>{&quot;nodes&quot;:[{&quot;key&quot;:&quot;projects&quot;,&quot;text&quot;:&quot;Projects&quot;,&quot;expanded&quot;:true,&quot;children&quot;:[{&quot;key&quot;:&quot;gubb&quot;,&quot;text&quot;:&quot;Gubb&quot;,&quot;expanded&quot;:false,&quot;children&quot;:[]}]}],&quot;selected&quot;:&quot;projects&quot;}</string></property></widget></item>
+  </layout>
+ </widget>
+ <customwidgets><customwidget><class>GubbTreeView</class><extends>QWidget</extends><header>GubbTreeView.h</header></customwidget></customwidgets>
+ <connections/>
+</ui>

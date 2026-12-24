@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ListView x:Name="gallery-list-view">
+    <Model>{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Stage&quot;,&quot;width&quot;:170},{&quot;caption&quot;:&quot;State&quot;,&quot;width&quot;:140}],&quot;rows&quot;:[[&quot;Compile&quot;,&quot;Ready&quot;],[&quot;Review&quot;,&quot;In progress&quot;],[&quot;Package&quot;,&quot;Pending&quot;],[&quot;Verify&quot;,&quot;Pending&quot;]],&quot;selectedIndex&quot;:null}</Model>
+  </ListView>
+</View>

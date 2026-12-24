@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ScrollPanel x:Name="gallery-scroll" ViewportHeight="150">
+    <Label x:Name="gallery-scroll-cell-01" Text="Build output: 4 tasks"/>
+    <Label x:Name="gallery-scroll-cell-02" Text="2 tasks completed"/>
+  </ScrollPanel>
+</View>

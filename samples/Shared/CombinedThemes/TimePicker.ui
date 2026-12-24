@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>TimePickerExample</class>
+  <widget class="QWidget" name="gallery_timePicker_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QTimeEdit" name="gallery_time">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="time">
+            <time>
+              <hour>9</hour>
+              <minute>30</minute>
+              <second>0</second>
+            </time>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

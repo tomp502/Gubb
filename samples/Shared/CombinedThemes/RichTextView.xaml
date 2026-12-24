@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <RichTextView x:Name="gallery-rich-text">
+    <Model>{&quot;runs&quot;:[{&quot;text&quot;:&quot;Build complete&quot;,&quot;foreground&quot;:null,&quot;fontSize&quot;:null}]}</Model>
+  </RichTextView>
+</View>

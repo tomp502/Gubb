@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ListViewExample</class>
+  <widget class="QWidget" name="gallery_listView_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbListView" name="gallery_list_view">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="gubbModel">
+            <string>{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Stage&quot;,&quot;width&quot;:170},{&quot;caption&quot;:&quot;State&quot;,&quot;width&quot;:140}],&quot;rows&quot;:[[&quot;Compile&quot;,&quot;Ready&quot;],[&quot;Review&quot;,&quot;In progress&quot;],[&quot;Package&quot;,&quot;Pending&quot;],[&quot;Verify&quot;,&quot;Pending&quot;]],&quot;selectedIndex&quot;:null}</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbListView</class>
+      <extends>QWidget</extends>
+      <header>GubbListView.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

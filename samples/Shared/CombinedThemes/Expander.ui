@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ExpanderExample</class>
+  <widget class="QWidget" name="gallery_expander_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbExpander" name="gallery_expander">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="gubbCaption">
+            <string>Advanced</string>
+          </property>
+          <property name="gubbIsExpanded">
+            <bool>true</bool>
+          </property>
+          <widget class="QLabel" name="gallery_expander_details">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <property name="text">
+              <string>Additional settings</string>
+            </property>
+          </widget>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbExpander</class>
+      <extends>QWidget</extends>
+      <header>GubbExpander.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>BarChartExample</class>
+  <widget class="QWidget" name="gallery_barChart_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbBarChart" name="gallery_chart">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="gubbModel">
+            <string>{&quot;maximum&quot;:10,&quot;bars&quot;:[{&quot;label&quot;:&quot;Complete&quot;,&quot;value&quot;:7},{&quot;label&quot;:&quot;Pending&quot;,&quot;value&quot;:3}]}</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbBarChart</class>
+      <extends>QWidget</extends>
+      <header>GubbBarChart.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

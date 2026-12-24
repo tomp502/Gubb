@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>GroupBoxExample</class>
+  <widget class="QWidget" name="gallery_groupBox_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QGroupBox" name="gallery_group">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="title">
+            <string>Workspace options</string>
+          </property>
+          <widget class="QLabel" name="gallery_group_check">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <property name="text">
+              <string>Show hidden files</string>
+            </property>
+          </widget>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

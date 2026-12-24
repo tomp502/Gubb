@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <BarChart x:Name="gallery-chart">
+    <Model>{&quot;maximum&quot;:10,&quot;bars&quot;:[{&quot;label&quot;:&quot;Complete&quot;,&quot;value&quot;:7},{&quot;label&quot;:&quot;Pending&quot;,&quot;value&quot;:3}]}</Model>
+  </BarChart>
+</View>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ProgressBarExample</class>
+  <widget class="QWidget" name="gallery_progressBar_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QProgressBar" name="gallery_progress">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="maximum">
+            <number>100</number>
+          </property>
+          <property name="value">
+            <number>64</number>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

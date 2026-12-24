@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>SplitContainerExample</class>
+  <widget class="QWidget" name="gallery_splitContainer_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QSplitter" name="gallery_split">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="gubbPreferredFirstSize">
+            <number>180</number>
+          </property>
+          <widget class="QWidget" name="gallery_split_left_panel">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <widget class="QLabel" name="gallery_split_left">
+              <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+              </property>
+              <property name="text">
+                <string>Preview</string>
+              </property>
+            </widget>
+          </widget>
+          <widget class="QWidget" name="gallery_split_right_panel">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <widget class="QLabel" name="gallery_split_right">
+              <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+              </property>
+              <property name="text">
+                <string>Details</string>
+              </property>
+            </widget>
+          </widget>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

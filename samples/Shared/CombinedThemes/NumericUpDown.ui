@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>NumericUpDownExample</class>
+  <widget class="QWidget" name="gallery_numericUpDown_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QSpinBox" name="gallery_number">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="minimum">
+            <number>0</number>
+          </property>
+          <property name="maximum">
+            <number>20</number>
+          </property>
+          <property name="value">
+            <number>4</number>
+          </property>
+          <property name="singleStep">
+            <number>1</number>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

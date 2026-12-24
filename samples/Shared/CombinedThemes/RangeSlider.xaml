@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <RangeSlider x:Name="gallery-range-slider" Minimum="0" Maximum="100" LowerValue="20" UpperValue="80"/>
+</View>

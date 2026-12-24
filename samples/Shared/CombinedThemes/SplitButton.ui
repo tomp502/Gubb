@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>SplitButtonExample</class>
+  <widget class="QWidget" name="gallery_splitButton_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbSplitButton" name="gallery_split_save">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="text">
+            <string>Save</string>
+          </property>
+          <property name="gubbClick">
+            <string>gallery-split-save</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbSplitButton</class>
+      <extends>QWidget</extends>
+      <header>GubbSplitButton.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

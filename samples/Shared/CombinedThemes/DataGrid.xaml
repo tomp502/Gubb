@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <DataGrid x:Name="gallery-grid">
+    <Model>{&quot;columns&quot;:[{&quot;header&quot;:&quot;Work item&quot;,&quot;width&quot;:190},{&quot;header&quot;:&quot;State&quot;,&quot;width&quot;:150}],&quot;rows&quot;:[[&quot;Window&quot;,&quot;Ready&quot;],[&quot;Renderer&quot;,&quot;Draft&quot;],[&quot;Input&quot;,&quot;Review&quot;]]}</Model>
+  </DataGrid>
+</View>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <TabView x:Name="combined-tabs" SelectedIndex="0">
+    <Page Title="First">
+      <Label x:Name="first-tab-label" Text="First tab. Edits stay when you visit Second."/>
+    </Page>
+    <Page Title="Second">
+      <Label x:Name="second-tab-label" Text="Second tab. The first tab remains attached."/>
+    </Page>
+  </TabView>
+</View>

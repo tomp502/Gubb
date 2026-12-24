@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>RichTextViewExample</class>
+  <widget class="QWidget" name="gallery_richTextView_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbRichTextView" name="gallery_rich_text">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="gubbModel">
+            <string>{&quot;runs&quot;:[{&quot;text&quot;:&quot;Build complete&quot;,&quot;foreground&quot;:null,&quot;fontSize&quot;:null}]}</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbRichTextView</class>
+      <extends>QWidget</extends>
+      <header>GubbRichTextView.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

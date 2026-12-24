@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <PropertyGrid x:Name="gallery-property-grid">
+    <Model>{&quot;items&quot;:[{&quot;key&quot;:&quot;theme&quot;,&quot;name&quot;:&quot;Theme&quot;,&quot;value&quot;:&quot;Gubb Dark&quot;,&quot;isReadOnly&quot;:false},{&quot;key&quot;:&quot;renderer&quot;,&quot;name&quot;:&quot;Renderer&quot;,&quot;value&quot;:&quot;Vulkan&quot;,&quot;isReadOnly&quot;:false}]}</Model>
+  </PropertyGrid>
+</View>

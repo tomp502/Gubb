@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>LabelExample</class>
+  <widget class="QWidget" name="gallery_label_plain_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QLabel" name="gallery_label_plain">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="text">
+            <string>A plain label</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

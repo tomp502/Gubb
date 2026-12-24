@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>RadioButtonExample</class>
+  <widget class="QWidget" name="gallery_radioButton_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QRadioButton" name="gallery_radio">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="gubbGroup">
+            <string>delivery</string>
+          </property>
+          <property name="checked">
+            <bool>true</bool>
+          </property>
+        </widget>
+      </item>
+      <item row="0" column="1">
+        <widget class="QLabel" name="gallery_static_label_011">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="text">
+            <string>Standard delivery</string>
+          </property>
+          <property name="buddy">
+            <cstring>gallery_radio</cstring>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>DatePickerExample</class>
+  <widget class="QWidget" name="gallery_datePicker_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QDateEdit" name="gallery_date">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="date">
+            <date>
+              <year>2026</year>
+              <month>11</month>
+              <day>22</day>
+            </date>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

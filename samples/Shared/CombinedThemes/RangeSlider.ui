@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>RangeSliderExample</class>
+  <widget class="QWidget" name="gallery_rangeSlider_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbRangeSlider" name="gallery_range_slider">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="minimum">
+            <number>0</number>
+          </property>
+          <property name="maximum">
+            <number>100</number>
+          </property>
+          <property name="lowerValue">
+            <number>20</number>
+          </property>
+          <property name="upperValue">
+            <number>80</number>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbRangeSlider</class>
+      <extends>QWidget</extends>
+      <header>GubbRangeSlider.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Calendar x:Name="gallery-calendar" SelectedDate="2026-11-22"/>
+</View>

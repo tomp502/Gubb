@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ListBox x:Name="gallery-list-box">
+    <Item>Compile</Item>
+    <Item>Review</Item>
+    <Item>Package</Item>
+    <Item>Verify</Item>
+  </ListBox>
+</View>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ComboBox x:Name="gallery-choice" Text="Win32">
+    <Item>Win32</Item>
+    <Item>Wayland</Item>
+    <Item>Vulkan</Item>
+  </ComboBox>
+</View>

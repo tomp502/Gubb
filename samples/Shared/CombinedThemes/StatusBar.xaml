@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StatusBar x:Name="gallery-status">
+    <Model>{&quot;panels&quot;:[{&quot;text&quot;:&quot;Ready&quot;,&quot;width&quot;:120},{&quot;text&quot;:&quot;2 items&quot;,&quot;width&quot;:90}]}</Model>
+  </StatusBar>
+</View>

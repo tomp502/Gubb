@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <LinkLabel x:Name="gallery-link" Text="Open support guide" Click="gallery-link"/>
+</View>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>PropertyGridExample</class>
+  <widget class="QWidget" name="gallery_propertyGrid_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbPropertyGrid" name="gallery_property_grid">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="gubbModel">
+            <string>{&quot;items&quot;:[{&quot;key&quot;:&quot;theme&quot;,&quot;name&quot;:&quot;Theme&quot;,&quot;value&quot;:&quot;Gubb Dark&quot;,&quot;isReadOnly&quot;:false},{&quot;key&quot;:&quot;renderer&quot;,&quot;name&quot;:&quot;Renderer&quot;,&quot;value&quot;:&quot;Vulkan&quot;,&quot;isReadOnly&quot;:false}]}</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbPropertyGrid</class>
+      <extends>QWidget</extends>
+      <header>GubbPropertyGrid.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

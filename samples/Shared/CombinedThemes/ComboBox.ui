@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ComboBoxExample</class>
+  <widget class="QWidget" name="gallery_comboBox_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QComboBox" name="gallery_choice">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="editable">
+            <bool>true</bool>
+          </property>
+          <property name="currentIndex">
+            <number>0</number>
+          </property>
+          <item>
+            <property name="text">
+              <string>Win32</string>
+            </property>
+          </item>
+          <item>
+            <property name="text">
+              <string>Wayland</string>
+            </property>
+          </item>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

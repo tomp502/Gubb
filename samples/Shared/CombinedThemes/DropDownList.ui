@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>DropDownListExample</class>
+  <widget class="QWidget" name="gallery_dropDownList_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QComboBox" name="gallery_dropdown">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="currentIndex">
+            <number>1</number>
+          </property>
+          <item>
+            <property name="text">
+              <string>Local</string>
+            </property>
+          </item>
+          <item>
+            <property name="text">
+              <string>Remote</string>
+            </property>
+          </item>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

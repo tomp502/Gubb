@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ToolBarExample</class>
+  <widget class="QWidget" name="gallery_toolBar_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbToolBar" name="gallery_toolbar">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <widget class="QPushButton" name="gallery_toolbar_action">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <property name="text">
+              <string>Refresh</string>
+            </property>
+          </widget>
+          <widget class="QPushButton" name="gallery_toolbar_save">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <property name="text">
+              <string>Save</string>
+            </property>
+          </widget>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbToolBar</class>
+      <extends>QWidget</extends>
+      <header>GubbToolBar.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ScrollBarExample</class>
+  <widget class="QWidget" name="gallery_scrollBar_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbScrollViewport" name="gallery_scroll_viewport">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <widget class="QWidget" name="gallery_scroll_content">
+            <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+            </property>
+            <widget class="QLabel" name="gallery_scroll_cell_01">
+              <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+              </property>
+              <property name="text">
+                <string>Scrollable report</string>
+              </property>
+            </widget>
+          </widget>
+        </widget>
+      </item>
+      <item row="0" column="1">
+        <widget class="GubbScrollBar" name="gallery_scrollbar">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="gubbViewportId">
+            <string>gallery_scroll_viewport</string>
+          </property>
+          <property name="gubbOrientation">
+            <string>vertical</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbScrollBar</class>
+      <extends>QWidget</extends>
+      <header>GubbScrollBar.h</header>
+    </customwidget>
+    <customwidget>
+      <class>GubbScrollViewport</class>
+      <extends>QWidget</extends>
+      <header>GubbScrollViewport.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

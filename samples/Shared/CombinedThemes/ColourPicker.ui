@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ColourPickerExample</class>
+  <widget class="QWidget" name="gallery_colourPicker_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbColourPicker" name="gallery_colour_picker">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="selectedColour">
+            <color>
+              <red>32</red>
+              <green>64</green>
+              <blue>96</blue>
+              <alpha>255</alpha>
+            </color>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbColourPicker</class>
+      <extends>QWidget</extends>
+      <header>GubbColourPicker.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

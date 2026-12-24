@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>ToggleButtonExample</class>
+  <widget class="QWidget" name="gallery_toggleButton_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QPushButton" name="gallery_toggle">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="text">
+            <string>Pause updates</string>
+          </property>
+          <property name="checkable">
+            <bool>true</bool>
+          </property>
+          <property name="checked">
+            <bool>true</bool>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

@@ -1,0 +1,17 @@
+<ui version="4.0">
+  <class>ImageExample</class>
+  <widget class="QWidget" name="gallery_image_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QLabel" name="gallery_image">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="pixmap"><pixmap>../Assets/RasterA.png</pixmap></property>
+          <property name="scaledContents"><bool>true</bool></property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>

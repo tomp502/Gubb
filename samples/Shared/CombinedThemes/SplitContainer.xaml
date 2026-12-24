@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <SplitContainer x:Name="gallery-split" Orientation="horizontal" PreferredFirstSize="180">
+    <Panel>
+      <Label x:Name="gallery-split-left" Text="Preview"/>
+    </Panel>
+    <Panel>
+      <Label x:Name="gallery-split-right" Text="Details"/>
+    </Panel>
+  </SplitContainer>
+</View>

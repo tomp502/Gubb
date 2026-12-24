@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>LinkLabelExample</class>
+  <widget class="QWidget" name="gallery_linkLabel_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="GubbLinkLabel" name="gallery_link">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="text">
+            <string>Open support guide</string>
+          </property>
+          <property name="gubbClick">
+            <string>gallery-link</string>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <customwidgets>
+    <customwidget>
+      <class>GubbLinkLabel</class>
+      <extends>QWidget</extends>
+      <header>GubbLinkLabel.h</header>
+    </customwidget>
+  </customwidgets>
+  <connections/>
+</ui>

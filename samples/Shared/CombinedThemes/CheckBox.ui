@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ui version="4.0">
+  <class>CheckBoxExample</class>
+  <widget class="QWidget" name="gallery_checkBox_form">
+    <layout class="QGridLayout" name="gallery_layout">
+      <item row="0" column="0">
+        <widget class="QCheckBox" name="gallery_check">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="checked">
+            <bool>true</bool>
+          </property>
+        </widget>
+      </item>
+      <item row="0" column="1">
+        <widget class="QLabel" name="gallery_check_caption">
+          <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Expanding"/>
+          </property>
+          <property name="text">
+            <string>Email updates</string>
+          </property>
+          <property name="buddy">
+            <cstring>gallery_check</cstring>
+          </property>
+        </widget>
+      </item>
+    </layout>
+  </widget>
+  <connections/>
+</ui>
