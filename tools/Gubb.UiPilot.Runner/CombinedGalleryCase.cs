@@ -489,16 +489,21 @@ internal static class CombinedGalleryCase
             throw new InvalidOperationException("RangeSlider Down then Left did not move only the lower end while preserving order.");
         await readout.ExpectTextAsync($"{final.LowerValue}–{final.UpperValue}", token);
 
+        await range.DragRangeSliderThumbToAsync(lowerThumb: false, value: 90, cancellationToken: token);
+        GubbTestRangeSliderState upperDragged = await range.ReadRangeSliderStateAsync(token);
+        if (upperDragged.LowerValue != final.LowerValue || upperDragged.UpperValue != 90)
+            throw new InvalidOperationException("Dragging the upper RangeSlider thumb did not update only the upper end to 90.");
+        await readout.ExpectTextAsync($"{upperDragged.LowerValue}–{upperDragged.UpperValue}", token);
+
         const int midpoint = 50;
         const int maximumPointerRounding = 1;
         await range.DragRangeSliderThumbToAsync(lowerThumb: true, value: 35, cancellationToken: token);
         GubbTestRangeSliderState beforeMidpointClick = await range.ReadRangeSliderStateAsync(token);
-        int lowerDistance = midpoint - beforeMidpointClick.LowerValue;
-        int upperDistance = beforeMidpointClick.UpperValue - midpoint;
-        if (!beforeMidpointClick.Focused || lowerDistance <= maximumPointerRounding ||
-            lowerDistance >= upperDistance || beforeMidpointClick.LowerValue > beforeMidpointClick.UpperValue)
+        if (!beforeMidpointClick.Focused || beforeMidpointClick.LowerValue != 35 ||
+            beforeMidpointClick.UpperValue != upperDragged.UpperValue)
             throw new InvalidOperationException(
-                $"RangeSlider lower endpoint should be clearly below and nearer the midpoint than the upper endpoint: {beforeMidpointClick}.");
+                $"Dragging the lower RangeSlider thumb to 35 should leave the upper endpoint at {upperDragged.UpperValue}: {beforeMidpointClick}.");
+        await readout.ExpectTextAsync($"{beforeMidpointClick.LowerValue}–{beforeMidpointClick.UpperValue}", token);
 
         int upperBeforeMidpointClick = beforeMidpointClick.UpperValue;
         await range.ClickAsync(token);
@@ -509,13 +514,6 @@ internal static class CombinedGalleryCase
             throw new InvalidOperationException(
                 $"Clicking the RangeSlider midpoint should move only the nearby lower endpoint to about {midpoint}; observed {midpointClick}.");
         await readout.ExpectTextAsync($"{midpointClick.LowerValue}–{midpointClick.UpperValue}", token);
-
-        GubbTestRangeSliderState beforeThumbDrags = await range.ReadRangeSliderStateAsync(token);
-        await range.DragRangeSliderThumbToAsync(lowerThumb: false, value: 90, cancellationToken: token);
-        GubbTestRangeSliderState upperDragged = await range.ReadRangeSliderStateAsync(token);
-        if (upperDragged.LowerValue != beforeThumbDrags.LowerValue || upperDragged.UpperValue != 90)
-            throw new InvalidOperationException("Dragging the upper RangeSlider thumb did not update only the upper end to 90.");
-        await readout.ExpectTextAsync($"{upperDragged.LowerValue}–{upperDragged.UpperValue}", token);
 
         await range.DragRangeSliderThumbToAsync(lowerThumb: true, value: upperDragged.UpperValue, cancellationToken: token);
         GubbTestRangeSliderState coincident = await range.ReadRangeSliderStateAsync(token);
