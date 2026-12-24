@@ -187,6 +187,36 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void Block_auto_margins_recenter_after_vertical_overflow_width_changes()
+    {
+        var root = new UiRoot();
+        UiElement viewport = Block(height: 60);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement form = Block();
+        form.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(320));
+        form.LocalStyle.SetSpacing(LayoutProperties.MarginLeft, LayoutLength.Auto);
+        form.LocalStyle.SetSpacing(LayoutProperties.MarginRight, LayoutLength.Auto);
+        form.AddChild(Block(height: 240));
+        UiElement content = Block();
+        content.AddChild(form);
+        viewport.AddChild(content);
+        root.AddChild(viewport);
+
+        void AssertLayout(double viewportWidth, double expectedX, double expectedFormWidth)
+        {
+            BlockLayoutResult result = Layout(root, viewportWidth, 60);
+            Assert.That(Box(result, form).BorderBox, Is.EqualTo(new LogicalBounds(expectedX, 0, expectedFormWidth, 240)));
+            Assert.That(result.TryGetScrollState(viewport, out var scroll), Is.True);
+            Assert.That(scroll.ExtentY, Is.EqualTo(240));
+            Assert.That(scroll.Height, Is.EqualTo(60));
+        }
+
+        AssertLayout(500, 90, 320);
+        AssertLayout(280, 0, 280);
+        AssertLayout(500, 90, 320);
+    }
+
+    [Test]
     public void Flex_auto_margins_take_positive_free_space_per_wrapped_line()
     {
         var root = new UiRoot();
