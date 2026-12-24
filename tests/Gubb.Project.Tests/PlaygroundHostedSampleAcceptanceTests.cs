@@ -2002,6 +2002,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 LogicalBounds combinedFieldBounds = Bounds(combinedField);
                 ClickAt(combinedField, combinedFieldBounds.X + 8, combinedFieldBounds.Y + 8);
                 window.HandleInput(coordinator => coordinator.InputText("Draft"));
+                window.Paint();
                 Assert.That(combinedField.Text, Does.Contain("Draft"),
                     $"{backend} the visible TextBox accepts input before changing source tabs.");
                 Label cssSourceLabel = UiNode.EnumerateAllElements(root).OfType<Label>()
