@@ -1375,6 +1375,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 .Single(panel => panel.Id == "gallery-scroll");
             Button scrollToggle = UiNode.EnumerateAllElements(root).OfType<Button>()
                 .Single(button => button.Id == "scrollbar-button");
+            Label setupCaption = UiNode.EnumerateAllElements(root).OfType<Label>()
+                .Single(label => label.Id == "gallery-rating-setup-caption");
             Label combinedStatus = UiNode.EnumerateAllElements(root).OfType<Label>()
                 .Single(label => label.Id == "combined-status");
             Assert.That(root.TryGetLayoutBounds(contentSlot, out LayoutBox contentSlotBox), Is.True,
@@ -1437,6 +1439,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     LogicalBounds titleBounds = Bounds(previewTitle);
                     LogicalBounds introBounds = Bounds(intro);
                     LogicalBounds liveBounds = Bounds(live);
+                    LogicalBounds setupBounds = Bounds(setupCaption);
+                    double liveToSetupGap = setupBounds.Y - liveBounds.Bottom;
 
                     if (key == "rich-text-view")
                     {
@@ -1459,6 +1463,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                         $"{pageDescription} live surface has no visible width.");
                     Assert.That(liveBounds.Height, Is.GreaterThan(0),
                         $"{pageDescription} live surface has no visible height.");
+                    Assert.That(liveToSetupGap, Is.InRange(8, 12),
+                        $"{pageDescription} Setup starts {liveToSetupGap:F1}px after the live preview; expected about 10px with no overlap.");
                     AssertBoundsContained(liveBounds, pageBounds, pageDescription);
                     Assert.That(root.TryGetLayoutBounds(live, out LayoutBox liveLayout), Is.True,
                         $"{pageDescription} has no completed live surface layout.");
@@ -1845,6 +1851,13 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                     window.Paint();
                 }
 
+                void AssertButtonSetupGap(UiElement buttonLive, double windowHeight)
+                {
+                    double gap = Bounds(setupCaption).Y - Bounds(buttonLive).Bottom;
+                    Assert.That(gap, Is.InRange(8, 12),
+                        $"{backend} Button Setup is {gap:F1}px below the live preview at 1200x{windowHeight}; expected about 10px.");
+                }
+
                 List<int> ratingChanges = [];
                 rating.ValueChanged += (_, args) => ratingChanges.Add(args.Value);
 
@@ -1960,13 +1973,21 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 Assert.That(setupEditor.Text, Does.Contain("data-gubb-rating=\"true\""));
                 Assert.That((rating.Value, ratingReadout.Text), Is.EqualTo((4, "4 of 5")));
 
+                SelectPage("button");
+                UiElement buttonPage = UiNode.EnumerateAllElements(root)
+                    .Single(element => element.Id == "gallery-page-button");
+                UiElement buttonLive = UiNode.EnumerateAllElements(buttonPage)
+                    .Single(element => element.Classes.Contains("gallery-live"));
+
                 ResizeHeight(1000);
+                AssertButtonSetupGap(buttonLive, 1000);
                 Assert.That(root.TryGetLayoutBounds(setupEditor, out LayoutBox grownSetupLayout), Is.True);
                 Assert.That(root.TryGetLayoutBounds(usageEditor, out LayoutBox grownUsageLayout), Is.True);
                 Assert.That(grownSetupLayout.ContentBox.Height, Is.GreaterThan(initialSetupHeight));
                 Assert.That(grownUsageLayout.ContentBox.Height, Is.GreaterThan(initialUsageHeight));
 
                 ResizeHeight(650);
+                AssertButtonSetupGap(buttonLive, 650);
                 Assert.That(root.TryGetLayoutBounds(sourceViewer, out LayoutBox shortSourceViewerLayout), Is.True);
                 Assert.That(root.TryGetLayoutBounds(setupEditor, out LayoutBox shortSetupLayout), Is.True);
                 Assert.That(root.TryGetLayoutBounds(usageEditor, out LayoutBox shortUsageLayout), Is.True);
