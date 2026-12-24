@@ -38,7 +38,8 @@
               ControlsClass="Gubb.Playground.GalleryControls" />
     <GubbForm Include="$(IntermediateOutputPath)GalleryForms/GalleryDialog.html"
               OutputFile="CombinedThemes/GalleryDialog.gubb"
-              ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
+              ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb"
+              ControlsClass="Gubb.Playground.GalleryDialogControls" />
     <EmbeddedResource Include="../Shared/CombinedThemes/CustomCombined.html"
                       LogicalName="Gubb.Playground.Gallery.CustomCombined.html" />
     <EmbeddedResource Include="../Shared/CombinedThemesFormSample.cs"

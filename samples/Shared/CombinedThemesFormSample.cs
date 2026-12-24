@@ -36,6 +36,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         new("binding", "Binding", "Application"), new("menus", "Menus & dialogs", "Application")
     ];
     private readonly (string Name, StyleSheet Sheet)[] _themes;
+    private readonly GalleryControls _controls;
     private readonly ToolBar _toolbar;
     private readonly StatusBarPanel _statusPanel;
     private readonly Label _statusLabel;
@@ -94,6 +95,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         Root.AddClass("gubb-surface");
         Menu = new ContextMenuFormSample(Root, includeEditorViews: false);
         var preparedControls = PrepareAuthoredControls(description);
+        _controls = preparedControls.Controls;
         _scrollPanel = preparedControls.ScrollPanel;
         _toolbar = preparedControls.Toolbar;
         _counter = preparedControls.Counter;
@@ -349,8 +351,8 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
             Root.RemoveChild(menuChild);
         UiInstance instance = _preparedControlsLifetime!.Instance;
         Root.AddChild(instance);
-        UiElement menuActions = instance.GetControl<UiElement>("gallery-menu-actions");
-        UiElement menusLive = instance.GetControl<UiElement>("gallery-menus-live");
+        UiElement menuActions = _controls.GalleryMenuActions;
+        UiElement menusLive = _controls.GalleryMenusLive;
         menuActions.AddChild(Menu.Target);
         menuActions.AddChild(Menu.Restore);
         menusLive.AddChild(Menu.Status);
@@ -382,36 +384,40 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
 
     private void SelectGallerySources(GalleryEntry selected)
     {
-        UiInstance instance = _preparedControlsLifetime?.Instance
-            ?? throw new InvalidOperationException("The Gallery controls are not prepared.");
-        UiElement viewer = instance.GetControl<UiElement>("gallery-source-viewer");
+        if (_preparedControlsLifetime is null)
+            throw new InvalidOperationException("The Gallery controls are not prepared.");
+        UiElement viewer = _controls.GallerySourceViewer;
         viewer.RemoveClass("gallery-selection-hidden");
 
-        foreach (string format in new[] { "css", "xaml", "qt", "cs" })
+        foreach ((string Format, RadioButton Choice, Label Caption) source in new[]
         {
-            RadioButton choice = instance.GetControl<RadioButton>($"gallery-rating-source-{format}");
-            Label caption = instance.GetControl<Label>($"gallery-rating-source-{format}-label");
-            bool available = HasOptionalGallerySource(selected.Key + "." + format);
+            ("css", _controls.GalleryRatingSourceCss, _controls.GalleryRatingSourceCssLabel),
+            ("xaml", _controls.GalleryRatingSourceXaml, _controls.GalleryRatingSourceXamlLabel),
+            ("qt", _controls.GalleryRatingSourceQt, _controls.GalleryRatingSourceQtLabel),
+            ("cs", _controls.GalleryRatingSourceCs, _controls.GalleryRatingSourceCsLabel)
+        })
+        {
+            bool available = HasOptionalGallerySource(selected.Key + "." + source.Format);
             if (available)
             {
-                choice.RemoveClass("gallery-selection-hidden");
-                caption.RemoveClass("gallery-selection-hidden");
+                source.Choice.RemoveClass("gallery-selection-hidden");
+                source.Caption.RemoveClass("gallery-selection-hidden");
             }
             else
             {
-                choice.AddClass("gallery-selection-hidden");
-                caption.AddClass("gallery-selection-hidden");
+                source.Choice.AddClass("gallery-selection-hidden");
+                source.Caption.AddClass("gallery-selection-hidden");
             }
         }
 
         string htmlExampleKey = selected.Key + ".html";
-        RadioButton selectedChoice = instance.GetControl<RadioButton>("gallery-rating-source-html");
+        RadioButton selectedChoice = _controls.GalleryRatingSourceHtml;
         if (ReferenceEquals(selectedChoice.Group.SelectedButton, selectedChoice))
-            SetGallerySource(instance, "rating-setup", htmlExampleKey);
+            SetGallerySource(_controls.GalleryRatingSetupSource, _controls.GalleryRatingSetupSourceStatus, htmlExampleKey);
         else
             selectedChoice.Group.SelectedButton = selectedChoice;
-        instance.GetControl<Label>("gallery-rating-usage-caption").Text = $"Using {selected.Name} in C#";
-        SetGalleryUsage(instance, selected.Key);
+        _controls.GalleryRatingUsageCaption.Text = $"Using {selected.Name} in C#";
+        SetGalleryUsage(selected.Key);
     }
 
     private void RebuildControlTree()
@@ -436,18 +442,16 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         {
             foreach (UiElement page in _pages.Values) page.AddClass("gallery-page-inactive");
             _selectedGalleryKey = null;
-            UiInstance instance = _preparedControlsLifetime!.Instance;
-            instance.GetControl<UiElement>("gallery-source-viewer").AddClass("gallery-selection-hidden");
+            _controls.GallerySourceViewer.AddClass("gallery-selection-hidden");
             _previewTitle.Text = "No controls found";
             SetStatus("No controls match this search.");
         }
         else _navigator.SelectedNode = _navigator.FindNode(selected.Key);
     }
 
-    private void AttachGallerySamples(UiInstance instance)
+    private void AttachGallerySamples(UiInstance instance, GalleryControls controls)
     {
         // gallery-source:rating.usage:start
-        var controls = new GalleryControls(instance);
         var rating = controls.GalleryRating;
 
         void UpdateRatingValue(int value) => controls.GalleryRatingValue.Text = $"{value} of {rating.Maximum}";
@@ -458,7 +462,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         var model = new GalleryBindingModel();
         GalleryExamples.Binding(controls, model, _galleryBindings);
 
-        RadioButton sourceChoice = instance.GetControl<RadioButton>("gallery-rating-source-html");
+        RadioButton sourceChoice = controls.GalleryRatingSourceHtml;
         sourceChoice.Group.SelectionChanged += (_, args) =>
         {
             const string sourceChoicePrefix = "gallery-rating-source-";
@@ -467,12 +471,11 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
                 return;
 
             string exampleKey = key + "." + choiceId[sourceChoicePrefix.Length..];
-            SetGallerySource(instance, "rating-setup", exampleKey);
+            SetGallerySource(_controls.GalleryRatingSetupSource, _controls.GalleryRatingSetupSourceStatus, exampleKey);
         };
-        _splitButton = instance.Find<SplitButton>("gallery-split-save") ?? throw new InvalidDataException("The gallery SplitButton is missing.");
-        _splitButtonStatus = instance.Find<Label>("gallery-split-status") ?? throw new InvalidDataException("The gallery SplitButton status label is missing.");
-        _splitButtonCommandReadout = instance.Find<Label>("gallery-split-command-count")
-            ?? throw new InvalidDataException("The gallery SplitButton command-count Label is missing.");
+        _splitButton = controls.GallerySplitSave;
+        _splitButtonStatus = controls.GallerySplitStatus;
+        _splitButtonCommandReadout = controls.GallerySplitCommandCount;
         _splitButtonCommandReadout.Text = "Commands: 0";
         GalleryExamples.SegmentedChoice(controls);
         GalleryExamples.DatePicker(controls);
@@ -481,8 +484,7 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
 
         GalleryExamples.ColourField(controls);
 
-        UiElement fileBrowserFrame = instance.Find<UiElement>("gallery-file-browser-frame")
-            ?? throw new InvalidDataException("The FileBrowser frame is missing.");
+        UiElement fileBrowserFrame = controls.GalleryFileBrowserFrame;
         var fileBrowser = new UiFileBrowser(AppContext.BaseDirectory) { Id = "gallery-file-browser" };
         fileBrowser.AddClass("combined-gallery-browser-frame");
         fileBrowserFrame.AddChild(fileBrowser);
@@ -496,11 +498,8 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         return rating;
     }
 
-    private static string GalleryElementId(string pageKey, string elementName) => $"gallery-{pageKey}-{elementName}";
-
-    private void SetGallerySource(UiInstance instance, string pageKey, string exampleKey)
+    private void SetGallerySource(TextEditor sourceEditor, Label sourceStatus, string exampleKey, string? note = null)
     {
-        TextEditor sourceEditor = instance.GetControl<TextEditor>(GalleryElementId(pageKey, "source"));
         string samplePath = GalleryExampleSource.SamplePath(exampleKey);
         sourceEditor.Text = ReadGallerySource(exampleKey);
         TextEditorLanguage language = exampleKey.EndsWith(".css", StringComparison.Ordinal)
@@ -509,17 +508,14 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
                 ? TextEditorLanguage.CSharp
                 : TextEditorLanguage.Html;
         sourceEditor.Highlighting = TextEditorHighlighting.FollowTheme(language);
-        instance.GetControl<Label>(GalleryElementId(pageKey, "source-status")).Text =
-            $"Source: {samplePath}";
+        sourceStatus.Text = $"Source: {samplePath}{note}";
     }
 
-    private void SetGalleryUsage(UiInstance instance, string controlKey)
+    private void SetGalleryUsage(string controlKey)
     {
         string exampleKey = controlKey + ".usage";
-        SetGallerySource(instance, "rating-usage", exampleKey);
-        string samplePath = GalleryExampleSource.SamplePath(exampleKey);
-        instance.GetControl<Label>(GalleryElementId("rating-usage", "source-status")).Text =
-            $"Source: {samplePath} · GalleryControls comes from CustomCombined.html (ControlsClass)";
+        SetGallerySource(_controls.GalleryRatingUsageSource, _controls.GalleryRatingUsageSourceStatus, exampleKey,
+            " · GalleryControls comes from CustomCombined.html (ControlsClass)");
     }
 
     private string ReadGallerySource(string key)
@@ -558,17 +554,16 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         return true;
     }
 
-    private void CopyGallerySource(UiInstance instance, string pageKey)
+    private void CopyGallerySource(TextEditor sourceEditor, Label sourceStatus)
     {
         if (_window is not { State: UiWindowState.Open } window)
         {
-            instance.GetControl<Label>(GalleryElementId(pageKey, "source-status")).Text = "Copy is unavailable while the Gallery window is closed.";
+            sourceStatus.Text = "Copy is unavailable while the Gallery window is closed.";
             return;
         }
 
-        TextEditor sourceEditor = instance.GetControl<TextEditor>(GalleryElementId(pageKey, "source"));
         ClipboardWriteResult result = window.Clipboard.WriteText(sourceEditor.Text);
-        instance.GetControl<Label>(GalleryElementId(pageKey, "source-status")).Text = result.Status == ClipboardStatus.Success
+        sourceStatus.Text = result.Status == ClipboardStatus.Success
             ? "Source copied. The live controls and values are unchanged."
             : $"Copy failed: {result.Status}.";
     }
@@ -593,14 +588,17 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
     private (ToolBar Toolbar, Button Counter, Button HelpHeader, Button FileHeader, Button DisableScroll,
         StatusBarPanel StatusPanel, Label StatusLabel,
         Label ThemeReadout, Label PreviewTitle, TextBox Search, TreeView Navigator, DropDownList ThemeSelect,
-        ScrollPanel ScrollPanel, ScrollPanel DemoScroll, Expander Expander, Dictionary<string, UiElement> Pages)
+        ScrollPanel ScrollPanel, ScrollPanel DemoScroll, Expander Expander, Dictionary<string, UiElement> Pages,
+        GalleryControls Controls)
         PrepareAuthoredControls(CompiledUiDescription description)
     {
         UiInstance? instance = null;
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
-            ["gallery-rating-setup-copy"] = (_, _) => CopyGallerySource(instance!, "rating-setup"),
-            ["gallery-rating-usage-copy"] = (_, _) => CopyGallerySource(instance!, "rating-usage")
+            ["gallery-rating-setup-copy"] = (_, _) => CopyGallerySource(
+                _controls.GalleryRatingSetupSource, _controls.GalleryRatingSetupSourceStatus),
+            ["gallery-rating-usage-copy"] = (_, _) => CopyGallerySource(
+                _controls.GalleryRatingUsageSource, _controls.GalleryRatingUsageSourceStatus)
         };
         ConfigureGalleryHandlers(handlers);
         PreparedUi? prepared = null;
@@ -608,50 +606,48 @@ internal sealed partial class CombinedThemesFormSample : IDisposable
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, description, handlers);
             instance = prepared.Instance;
-            ToolBar toolbar = instance.GetControl<ToolBar>("combined-toolbar");
-            _rangeSliderReadout = instance.GetControl<Label>("gallery-range-slider-readout");
-            ScrollPanel scrollPanel = instance.GetControl<ScrollPanel>("combined-scroll-panel");
-            UiElement galleryColumn = instance.GetControl<UiElement>("combined-gallery-column");
+            var controls = new GalleryControls(instance);
+            ToolBar toolbar = controls.CombinedToolbar;
+            _rangeSliderReadout = controls.GalleryRangeSliderReadout;
+            ScrollPanel scrollPanel = controls.CombinedScrollPanel;
+            UiElement galleryColumn = controls.CombinedGalleryColumn;
             scrollPanel.Viewport.ScrollChanged += (_, args) =>
             {
                 if (args.Previous.ViewportHeight == args.Current.ViewportHeight) return;
                 galleryColumn.LocalStyle.Set(LayoutProperties.MinHeight,
                     LayoutLength.Pixels(args.Current.ViewportHeight));
             };
-            _ = instance.GetControl<UiElement>("combined-preview");
-            instance.GetControl<TabView>("combined-tabs");
-            Expander expander = instance.GetControl<Expander>("gallery-expander");
-            Button openDialog = instance.GetControl<Button>("open-dialog-button");
-            Button counter = instance.GetControl<Button>("gallery-counter");
-            Button disableScroll = instance.GetControl<Button>("scrollbar-button");
-            Button helpHeader = instance.GetControl<Button>("combined-help");
-            Button fileHeader = instance.GetControl<Button>("combined-file-header");
-            StatusBar statusBar = instance.GetControl<StatusBar>("combined-status-bar");
+            Expander expander = controls.GalleryExpander;
+            Button openDialog = controls.OpenDialogButton;
+            Button counter = controls.GalleryCounter;
+            Button disableScroll = controls.ScrollbarButton;
+            Button helpHeader = controls.CombinedHelp;
+            Button fileHeader = controls.CombinedFileHeader;
+            StatusBar statusBar = controls.CombinedStatusBar;
             StatusBarPanel statusPanel = statusBar.Panels.Single();
             Label status = statusBar.Children.OfType<Label>().Single();
             status.Id = "combined-status";
-            Label themeReadout = instance.GetControl<Label>("combined-theme-readout");
-            Label previewTitle = instance.GetControl<Label>("gallery-preview-title");
-            TextBox search = instance.GetControl<TextBox>("gallery-control-search");
-            TreeView navigator = instance.GetControl<TreeView>("gallery-control-tree");
+            Label themeReadout = controls.CombinedThemeReadout;
+            Label previewTitle = controls.GalleryPreviewTitle;
+            TextBox search = controls.GalleryControlSearch;
+            TreeView navigator = controls.GalleryControlTree;
             navigator.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            TreeView previewTree = instance.GetControl<TreeView>("gallery-tree");
+            TreeView previewTree = controls.GalleryTree;
             previewTree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            DropDownList themeSelect = instance.GetControl<DropDownList>("gallery-theme-select");
-            ScrollPanel demoScroll = instance.GetControl<ScrollPanel>("gallery-scroll");
-            instance.GetControl<ListBox>("gallery-list-box");
-            instance.GetControl<TextEditor>("gallery-editor-highlighted").Highlighting =
+            DropDownList themeSelect = controls.GalleryThemeSelect;
+            ScrollPanel demoScroll = controls.GalleryScroll;
+            controls.GalleryEditorHighlighted.Highlighting =
                 TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp, TextEditorHighlightingPalette.Dark);
             var pages = GalleryEntries.ToDictionary(entry => entry.Key,
                 entry => instance.GetControl<UiElement>($"gallery-page-{entry.Key}"), StringComparer.Ordinal);
-            SplitContainer split = instance.GetControl<SplitContainer>("gallery-split");
+            SplitContainer split = controls.GallerySplit;
             split.FirstPane.AddClass("combined-gallery-pane");
             split.SecondPane.AddClass("combined-gallery-pane");
-            AttachGallerySamples(instance);
+            AttachGallerySamples(instance, controls);
             _preparedControlsLifetime = prepared;
             prepared = null;
             return (toolbar, counter, helpHeader, fileHeader, disableScroll, statusPanel, status, themeReadout, previewTitle,
-                search, navigator, themeSelect, scrollPanel, demoScroll, expander, pages);
+                search, navigator, themeSelect, scrollPanel, demoScroll, expander, pages, controls);
         }
         catch (Exception failure)
         {
@@ -694,9 +690,10 @@ internal sealed class CombinedThemesDialogSample : IDisposable
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, description);
             UiInstance instance = prepared.Instance;
-            _text = instance.GetControl<TextBox>("gallery-dialog-text");
-            _accept = instance.GetControl<Button>("gallery-dialog-accept");
-            _cancel = instance.GetControl<Button>("gallery-dialog-cancel");
+            var controls = new GalleryDialogControls(instance);
+            _text = controls.GalleryDialogText;
+            _accept = controls.GalleryDialogAccept;
+            _cancel = controls.GalleryDialogCancel;
             Root.SetStyleSheets([prepared.StyleSheet]);
             Root.SetThemeStyleSheets([initialTheme]);
             Root.AddChild(instance);

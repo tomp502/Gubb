@@ -20,7 +20,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
     private readonly QuoteModel _second = new() { Quantity = 5, UnitPrice = 7.99m };
     private readonly List<UiBindingAttachment<QuoteModel>> _bindings = [];
     private readonly PreparedUi _prepared;
-    private UiInstance _instance = null!;
+    private QuoteCalculatorControls _controls = null!;
     private NumericUpDown _quantity = null!;
     private NumericUpDown _price = null!;
     private Label _preset = null!;
@@ -32,7 +32,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
     private bool _bindingsDisconnected;
 
     internal UiRoot Root => _root;
-    internal Button ChangeInactiveButton => Find<Button>("change-inactive");
+    internal Button ChangeInactiveButton => _controls.ChangeInactive;
 
     internal QuoteCalculatorSample()
     {
@@ -53,21 +53,22 @@ internal sealed class QuoteCalculatorSample : IDisposable
         }, registry);
         try
         {
-            _instance = _prepared.Instance;
-            var quantity = Find<NumericUpDown>("quantity");
-            var price = Find<NumericUpDown>("price");
-            var preview = Find<UiElement>("preview");
+            UiInstance instance = _prepared.Instance;
+            _controls = new QuoteCalculatorControls(instance);
+            NumericUpDown quantity = _controls.Quantity;
+            NumericUpDown price = _controls.Price;
+            UiElement preview = _controls.Preview;
             _root.SetStyleSheets([_prepared.StyleSheet]);
-            _root.AddChild(_instance);
+            _root.AddChild(instance);
             _quantity = quantity;
             _price = price;
             _quantity.MaxDecimalPlaces = 0;
             _price.MaxDecimalPlaces = 2;
-            _preset = Find<Label>("preset");
-            _validation = Find<Label>("validation");
-            var subtotal = Find<Label>("subtotal");
-            var tax = Find<Label>("tax");
-            var total = Find<Label>("total");
+            _preset = _controls.Preset;
+            _validation = _controls.Validation;
+            Label subtotal = _controls.Subtotal;
+            Label tax = _controls.Tax;
+            Label total = _controls.Total;
 
             var standardRow = new UiElement { Tag = "div" };
             standardRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -182,9 +183,6 @@ internal sealed class QuoteCalculatorSample : IDisposable
         catch (Exception failure) { error = error is null ? failure : new AggregateException(error, failure); }
         if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     }
-
-    private T Find<T>(string id) where T : UiElement =>
-        _instance.Find<T>(id) ?? throw new InvalidOperationException($"The compiled quote control '{id}' is missing.");
 
     private void SelectPreset(bool first)
     {

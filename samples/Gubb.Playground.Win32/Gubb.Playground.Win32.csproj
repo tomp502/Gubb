@@ -19,7 +19,7 @@
     <Compile Include="..\Shared\GalleryExampleSource.cs" Link="GalleryExampleSource.cs" />
     <Compile Include="..\Shared\PopupControlsSample.cs" Link="PopupControlsSample.cs" />
     <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" ControlsClass="Gubb.Playground.GalleryControls" />
-    <GubbStarterForm Include="CombinedThemes/GalleryDialog.html" OutputFile="Forms/CombinedThemes/GalleryDialog.gubb" ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
+    <GubbStarterForm Include="CombinedThemes/GalleryDialog.html" OutputFile="Forms/CombinedThemes/GalleryDialog.gubb" ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" ControlsClass="Gubb.Playground.GalleryDialogControls" />
     <Compile Include="../Shared/GalleryExamples.cs" Link="GalleryExamples.cs" />
     <EmbeddedResource Include="../Shared/GalleryExamples.cs" LogicalName="Gubb.Playground.Gallery.GalleryExamples.cs" />
     <EmbeddedResource Include="../Shared/CombinedThemes/*.xaml" LogicalName="Gubb.Playground.Gallery.%(Filename)%(Extension)" />
@@ -89,7 +89,7 @@
     <Compile Include="..\Shared\OneWayBindingSample.cs" Link="OneWayBindingSample.cs" />
     <Compile Include="..\Shared\GeneratedNotificationSample.cs" Link="GeneratedNotificationSample.cs" />
     <Compile Include="..\Shared\QuoteCalculatorSample.cs" Link="QuoteCalculatorSample.cs" />
-    <GubbStarterForm Include="QuoteCalculator/quote-calculator.html" OutputFile="Forms/QuoteCalculator/quote-calculator.gubb" ResourceName="Gubb.Playground.QuoteCalculator.quote-calculator.gubb" />
+    <GubbStarterForm Include="QuoteCalculator/quote-calculator.html" OutputFile="Forms/QuoteCalculator/quote-calculator.gubb" ResourceName="Gubb.Playground.QuoteCalculator.quote-calculator.gubb" ControlsClass="Gubb.Playground.QuoteCalculatorControls" />
     <Compile Include="..\Shared\HostedVulkanSample.cs" Link="HostedVulkanSample.cs" />
     <Compile Include="..\Shared\RoundedRendererProofSample.cs" Link="RoundedRendererProofSample.cs" />
     <Compile Include="..\Shared\VulkanCanvasSample.cs" Link="VulkanCanvasSample.cs" />
