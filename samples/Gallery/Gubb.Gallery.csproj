@@ -32,11 +32,11 @@
     <Compile Include="../Shared/OwnedDialogResult.cs" Link="OwnedDialogResult.cs" />
     <Compile Include="../Shared/GalleryExampleSource.cs" Link="GalleryExampleSource.cs" />
     <Compile Include="../Shared/GalleryExamples.cs" Link="GalleryExamples.cs" />
-    <GubbForm Include="../Shared/CombinedThemes/CustomCombined.html"
+    <GubbForm Include="$(IntermediateOutputPath)GalleryForms/CustomCombined.html"
               OutputFile="CombinedThemes/CustomCombined.gubb"
               ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb"
               ControlsClass="Gubb.Playground.GalleryControls" />
-    <GubbForm Include="../Shared/CombinedThemes/GalleryDialog.html"
+    <GubbForm Include="$(IntermediateOutputPath)GalleryForms/GalleryDialog.html"
               OutputFile="CombinedThemes/GalleryDialog.gubb"
               ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
     <EmbeddedResource Include="../Shared/CombinedThemes/CustomCombined.html"
@@ -50,4 +50,11 @@
     <EmbeddedResource Include="../Shared/CombinedThemes/*.ui"
                       LogicalName="Gubb.Playground.Gallery.%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <Target Name="StageGalleryFormsForPackageBuild" BeforeTargets="AdaptGubbFormsToStarterForms">
+    <MakeDir Directories="$(IntermediateOutputPath)GalleryForms" />
+    <Copy SourceFiles="../Shared/CombinedThemes/CustomCombined.html;../Shared/CombinedThemes/GalleryDialog.html"
+          DestinationFolder="$(IntermediateOutputPath)GalleryForms"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>
