@@ -497,22 +497,17 @@ internal sealed class CombinedThemesFormSample : IDisposable
 
     private void AttachGallerySamples(UiInstance instance)
     {
-        var model = new GalleryBindingModel();
-        TextBox text = instance.GetControl<TextBox>("gallery-binding-text");
-        CheckBox check = instance.GetControl<CheckBox>("gallery-binding-check");
-        Label readout = instance.GetControl<Label>("gallery-binding-readout");
-        Button update = instance.GetControl<Button>("gallery-binding-update");
-        Label buttonWitness = instance.GetControl<Label>("gallery-button-label");
-        Button galleryButton = instance.GetControl<Button>("gallery-button");
-        galleryButton.Click += (_, _) => buttonWitness.Text = "Applied";
         // gallery-source:rating.usage:start
-        var rating = instance.GetControl<Rating>("gallery-rating");
-        Label ratingValue = instance.GetControl<Label>("gallery-rating-value");
+        var controls = new GalleryControls(instance);
+        var rating = controls.GalleryRating;
 
-        void UpdateRatingValue(int value) => ratingValue.Text = $"{value} of {rating.Maximum}";
+        void UpdateRatingValue(int value) => controls.GalleryRatingValue.Text = $"{value} of {rating.Maximum}";
         UpdateRatingValue(rating.Value);
         rating.ValueChanged += (_, args) => UpdateRatingValue(args.Value);
         // gallery-source:rating.usage:end
+        GalleryExamples.Button(controls);
+        var model = new GalleryBindingModel();
+        GalleryExamples.Binding(controls, model, _galleryBindings);
 
         RadioButton sourceChoice = instance.GetControl<RadioButton>("gallery-rating-source-html");
         sourceChoice.Group.SelectionChanged += (_, args) =>
@@ -531,54 +526,20 @@ internal sealed class CombinedThemesFormSample : IDisposable
         _splitButtonCommandReadout = instance.Find<Label>("gallery-split-command-count")
             ?? throw new InvalidDataException("The gallery SplitButton command-count Label is missing.");
         _splitButtonCommandReadout.Text = "Commands: 0";
-        RadioButton day = instance.Find<RadioButton>("gallery-segment-day")
-            ?? throw new InvalidDataException("The segmented choice Day radio is missing.");
-        RadioButton week = instance.Find<RadioButton>("gallery-segment-week")
-            ?? throw new InvalidDataException("The segmented choice Week radio is missing.");
-        RadioButton month = instance.Find<RadioButton>("gallery-segment-month")
-            ?? throw new InvalidDataException("The segmented choice Month radio is missing.");
-        Label periodReadout = instance.Find<Label>("gallery-segment-readout")
-            ?? throw new InvalidDataException("The segmented choice readout is missing.");
-        RadioButtonGroup period = week.Group;
-        string PeriodText(RadioButton? selected) => selected == day ? "Period: Day"
-            : selected == week ? "Period: Week"
-            : selected == month ? "Period: Month" : "Period: none";
-        periodReadout.Text = PeriodText(period.SelectedButton);
-        period.SelectionChanged += (_, args) => periodReadout.Text = PeriodText(args.NewButton);
-        _galleryBindings.Add(UiBinding.BindText(text, model, nameof(GalleryBindingModel.Text), source => source.Text,
-            (source, value) => source.Text = value));
-        _galleryBindings.Add(UiBinding.BindChecked(check, model, nameof(GalleryBindingModel.Checked), source => source.Checked,
-            (source, value) => source.Checked = value));
-        _galleryBindings.Add(UiBinding.BindOneWay(readout, model, nameof(GalleryBindingModel.Readout),
-            source => source.Readout, (target, value) => target.Text = value));
-        update.Click += (_, _) => { model.Text = "From model"; model.Checked = true; };
-
+        GalleryExamples.SegmentedChoice(controls);
         DatePicker maskedDate = instance.GetControl<DatePicker>("gallery-date-masked");
         TextBox maskedDateEditor = maskedDate.Children.OfType<TextBox>().Single();
         maskedDateEditor.Id = "gallery-date-masked-editor";
-        Label committedDate = instance.GetControl<Label>("gallery-date-masked-committed");
-        maskedDate.SelectionChanged += (_, args) =>
-            committedDate.Text = $"Committed date: {args.NewDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "<none>"}";
+        GalleryExamples.DatePicker(controls);
 
         TimePicker maskedTime = instance.GetControl<TimePicker>("gallery-time-masked");
         TextBox maskedTimeEditor = maskedTime.Children.OfType<TextBox>().Single();
         maskedTimeEditor.Id = "gallery-time-masked-editor";
-        Label committedTime = instance.GetControl<Label>("gallery-time-masked-committed");
-        maskedTime.SelectionChanged += (_, args) =>
-            committedTime.Text = $"Committed time: {args.NewTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)}";
+        GalleryExamples.TimePicker(controls);
 
         ColourField colourField = instance.GetControl<ColourField>("gallery-colour-field");
         colourField.Editor.Id = "gallery-colour-field-editor";
-        Label swatchReadout = instance.GetControl<Label>("gallery-colour-field-swatch");
-        void UpdateSwatchReadout()
-        {
-            colourField.Swatch.LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? background);
-            swatchReadout.Text = background is { } colour
-                ? $"Swatch: #{colour.R:x2}{colour.G:x2}{colour.B:x2}"
-                : "Swatch: none";
-        }
-        UpdateSwatchReadout();
-        colourField.Editor.TextChanged += (_, _) => UpdateSwatchReadout();
+        GalleryExamples.ColourField(controls);
 
         UiElement fileBrowserFrame = instance.Find<UiElement>("gallery-file-browser-frame")
             ?? throw new InvalidDataException("The FileBrowser frame is missing.");
@@ -674,36 +635,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
         SplitButton button = _splitButton ?? throw new InvalidOperationException("The Gallery SplitButton is not prepared.");
         button.PrimaryButton.Id = "gallery-split-primary";
         button.ArrowButton.Id = "gallery-split-arrow";
-    }
-
-    private sealed class GalleryBindingModel : INotifyPropertyChanged
-    {
-        private string _text = "Original";
-        private bool _checked;
-        public event PropertyChangedEventHandler? PropertyChanged;
-        internal string Text
-        {
-            get => _text;
-            set
-            {
-                if (_text == value) return;
-                _text = value;
-                PropertyChanged?.Invoke(this, new(nameof(Text)));
-                PropertyChanged?.Invoke(this, new(nameof(Readout)));
-            }
-        }
-        internal bool Checked
-        {
-            get => _checked;
-            set
-            {
-                if (_checked == value) return;
-                _checked = value;
-                PropertyChanged?.Invoke(this, new(nameof(Checked)));
-                PropertyChanged?.Invoke(this, new(nameof(Readout)));
-            }
-        }
-        internal string Readout => $"{Text} | {(Checked ? "On" : "Off")}";
     }
 
     private static (string Name, StyleSheet Sheet)[] LoadThemes() =>
