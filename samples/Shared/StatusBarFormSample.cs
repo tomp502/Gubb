@@ -9,7 +9,6 @@ internal sealed class StatusBarFormSample : IDisposable
 {
     private readonly UiRoot _root = new();
     private readonly PreparedUi _prepared;
-    private readonly StatusBarControls _controls;
     private readonly Button _updateText;
     private readonly Button _resize;
     private bool _updated;
@@ -25,15 +24,15 @@ internal sealed class StatusBarFormSample : IDisposable
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
         try
         {
-            _controls = new StatusBarControls(_prepared.Instance);
+            var controls = new StatusBarControls(_prepared.Instance);
             _root.SetStyleSheets([_prepared.StyleSheet]);
             _root.AddChild(_prepared.Instance);
 
-            UiElement surface = _controls.StatusBarSurface;
-            StatusBar statusBar = _controls.StatusBarControl;
+            UiElement surface = controls.StatusBarSurface;
+            StatusBar statusBar = controls.StatusBarControl;
             IReadOnlyList<StatusBarPanel> panels = statusBar.Panels;
-            _updateText = _controls.StatusBarUpdate;
-            _resize = _controls.StatusBarResize;
+            _updateText = controls.StatusBarUpdate;
+            _resize = controls.StatusBarResize;
 
             _updateText.Click += (_, _) =>
             {

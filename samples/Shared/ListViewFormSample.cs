@@ -10,7 +10,6 @@ namespace Gubb.Playground;
 internal sealed class ListViewFormSample : IDisposable
 {
     private readonly PreparedUi _prepared;
-    private readonly ListViewControls _controls;
     private bool _nameAscending;
     private bool _categoryAscending;
     internal UiRoot Root { get; } = new();
@@ -23,24 +22,24 @@ internal sealed class ListViewFormSample : IDisposable
         _prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream, registry), registry: registry);
         try
         {
-            _controls = new ListViewControls(_prepared.Instance);
+            var controls = new ListViewControls(_prepared.Instance);
             Root.SetStyleSheets([_prepared.StyleSheet]);
             Root.AddChild(_prepared.Instance);
-            ListView list = _controls.Listview;
+            ListView list = controls.Listview;
             list.CheckBoxes = true;
             list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(210));
-            Label selection = _controls.ListViewSelection;
-            Label columnWidths = _controls.ListviewColumnWidths;
-            Label sortOrder = _controls.ListviewSortOrder;
-            Label checkedSummary = _controls.ListViewChecked;
-            Label processed = _controls.ListViewUsed;
-            Button readWidths = _controls.ListviewReadWidths;
-            Button toggleCheckMode = _controls.ListViewToggleCheckMode;
-            Button useChecked = _controls.ListViewUseChecked;
-            Button toggleSelectionMode = _controls.ListViewToggleSelectionMode;
-            Button selectBatch = _controls.ListViewSelectBatch;
-            Button removeSelected = _controls.ListViewRemoveSelected;
-            Button useSelected = _controls.ListViewUseSelected;
+            Label selection = controls.ListViewSelection;
+            Label columnWidths = controls.ListviewColumnWidths;
+            Label sortOrder = controls.ListviewSortOrder;
+            Label checkedSummary = controls.ListViewChecked;
+            Label processed = controls.ListViewUsed;
+            Button readWidths = controls.ListviewReadWidths;
+            Button toggleCheckMode = controls.ListViewToggleCheckMode;
+            Button useChecked = controls.ListViewUseChecked;
+            Button toggleSelectionMode = controls.ListViewToggleSelectionMode;
+            Button selectBatch = controls.ListViewSelectBatch;
+            Button removeSelected = controls.ListViewRemoveSelected;
+            Button useSelected = controls.ListViewUseSelected;
 
             void RefreshSelectionSummary() => selection.Text = FormatSelectedItems("Selected", list.SelectedItems);
 
