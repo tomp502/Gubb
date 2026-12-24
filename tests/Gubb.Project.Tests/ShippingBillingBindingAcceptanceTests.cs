@@ -6597,12 +6597,22 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
     internal static void OpenLogExplorerFile(UiWindow owner, string path)
     {
+        string fileName = Path.GetFileName(path);
+        UiInstance root = FormInstance(owner);
+        Label status = root.Find<Label>("status")!;
+        DataGrid grid = root.Find<DataGrid>("grid")!;
+
+        ChooseLogExplorerFile(owner, path);
+        DrainWindowUntil(owner, () =>
+            status.Text.StartsWith($"{fileName} ·", StringComparison.Ordinal) && grid.RowCount > 0);
+    }
+
+    internal static void ChooseLogExplorerFile(UiWindow owner, string path)
+    {
         string directory = Path.GetDirectoryName(path)!;
         string fileName = Path.GetFileName(path);
         UiInstance root = FormInstance(owner);
         Button open = root.Find<Button>("open")!;
-        Label status = root.Find<Label>("status")!;
-        DataGrid grid = root.Find<DataGrid>("grid")!;
 
         Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
         Assert.That(owner.TryInvoke(open), Is.True);
@@ -6617,8 +6627,6 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Button choose = PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open");
         Assert.That(child.TryInvoke(choose), Is.True);
         DrainPickerUntil(child, () => child.State == UiWindowState.Closed);
-        DrainWindowUntil(owner, () =>
-            status.Text.StartsWith($"{fileName} ·", StringComparison.Ordinal) && grid.RowCount > 0);
     }
 
     private static void ClickPickerRow(UiWindow child, ListBox list, ListItem item, bool shift = false, bool control = false)

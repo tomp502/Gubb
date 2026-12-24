@@ -438,6 +438,106 @@ public sealed class PackageSampleFormAcceptanceTests
     }
 
     [Test]
+    public void Log_Explorer_keeps_selection_on_resize_and_visible_filter_and_stops_cleanly_after_open_failure_and_truncation()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "fixture.log");
+        string lockedPath = Path.Combine(directory.Path, "locked.log");
+        const string infoLine = "2026-12-21T10:15:30.0000000+00:00\tInfo\tworker-03\tSelected information.";
+        const string warningLine = "2026-12-21T10:15:31.0000000+00:00\tWarning\tworker-04\tOther warning.";
+        const string errorLine = "2026-12-21T10:15:32.0000000+00:00\tError\tworker-05\tOther error.";
+        File.WriteAllLines(path, [infoLine, warningLine, errorLine], new UTF8Encoding(false));
+        File.WriteAllText(lockedPath, "locked test file", new UTF8Encoding(false));
+
+        Assembly assembly = CompileSample("GubbLogExplorerFocusedFileSample", "LogExplorer",
+            ["LogExplorerView.cs"], [("LogExplorer.html", "Gubb.LogExplorer.LogExplorer.gubb")]);
+        UiForm form = CreateForm(assembly, "Gubb.LogExplorer.LogExplorerView");
+
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            UiRoot root = window.Content.Root;
+            UiInstance instance = root.Children.OfType<UiInstance>().Single();
+            DataGrid grid = instance.Find<DataGrid>("grid")!;
+            DropDownList severity = instance.Find<DropDownList>("severity")!;
+            TextEditor details = instance.Find<TextEditor>("record-text")!;
+            Label status = instance.Find<Label>("status")!;
+
+            void SelectSeverity(string value)
+            {
+                int index = Array.FindIndex(severity.Options.ToArray(), option => option.Value == value);
+                Assert.That(index, Is.GreaterThanOrEqualTo(0), $"The sample has no severity option '{value}'.");
+                severity.SelectedIndex = index;
+            }
+
+            ShippingBillingBindingAcceptanceTests.OpenLogExplorerFile(window, path);
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 3);
+            string[] initialKeys = GridKeys(grid);
+            int infoRow = Enumerable.Range(0, grid.RowCount)
+                .Single(row => grid.GetCellText(row, 1) == "Info");
+            string infoKey = initialKeys[infoRow];
+            Assert.That(grid.TrySelectCell(infoKey, 3), Is.True);
+            Assert.That(details.Text, Is.EqualTo(infoLine));
+
+            Assert.That(root.TryGetLayoutBounds(grid, out LayoutBox wideGridLayout), Is.True);
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 760, 760);
+            Assert.That(root.TryGetLayoutBounds(grid, out LayoutBox narrowGridLayout), Is.True);
+            Assert.That(narrowGridLayout.BorderBox.Width, Is.LessThan(wideGridLayout.BorderBox.Width));
+            Assert.That(grid.SelectedRowKey, Is.EqualTo(infoKey));
+            Assert.That(details.Text, Is.EqualTo(infoLine));
+
+            ShippingBillingBindingAcceptanceTests.ResizeHostedTestWindow(window, 1100, 760);
+            Assert.That(root.TryGetLayoutBounds(grid, out LayoutBox restoredGridLayout), Is.True);
+            Assert.That(restoredGridLayout.BorderBox.Width, Is.GreaterThan(narrowGridLayout.BorderBox.Width));
+            Assert.That(grid.SelectedRowKey, Is.EqualTo(infoKey));
+            Assert.That(details.Text, Is.EqualTo(infoLine));
+
+            SelectSeverity("Info");
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 1);
+            Assert.That(grid.SelectedRowKey, Is.EqualTo(infoKey));
+            Assert.That(details.Text, Is.EqualTo(infoLine));
+
+            SelectSeverity("Warning");
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                () => grid.RowCount == 1 && grid.SelectedRowKey is null && details.Text.Length == 0);
+            Assert.That(grid.GetCellText(0, 1), Is.EqualTo("Warning"));
+
+            SelectSeverity("All");
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window, () => grid.RowCount == 3);
+            Assert.That(grid.TrySelectCell(infoKey, 3), Is.True);
+            Assert.That(details.Text, Is.EqualTo(infoLine));
+
+            string[] retainedKeys = GridKeys(grid);
+            using (new FileStream(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                ShippingBillingBindingAcceptanceTests.ChooseLogExplorerFile(window, lockedPath);
+                ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                    () => status.Text.StartsWith("Open failed:", StringComparison.Ordinal));
+                Assert.That(grid.RowCount, Is.EqualTo(3));
+                Assert.That(GridKeys(grid), Is.EqualTo(retainedKeys));
+                Assert.That(grid.SelectedRowKey, Is.EqualTo(infoKey));
+                Assert.That(details.Text, Is.EqualTo(infoLine));
+            }
+
+            using (new FileStream(path, FileMode.Truncate, FileAccess.Write,
+                       FileShare.ReadWrite | FileShare.Delete))
+            {
+            }
+            ShippingBillingBindingAcceptanceTests.DrainWindowUntil(window,
+                () => status.Text.StartsWith("The file was removed or truncated before the read position.",
+                    StringComparison.Ordinal));
+            Assert.That(grid.RowCount, Is.EqualTo(3));
+            Assert.That(GridKeys(grid), Is.EqualTo(retainedKeys));
+            Assert.That(grid.SelectedRowKey, Is.EqualTo(infoKey));
+            Assert.That(details.Text, Is.EqualTo(infoLine));
+            Assert.That(WaitForExclusiveReadWrite(path), Is.True,
+                "A stopped truncated reader must release its file stream.");
+
+            window.RequestClose();
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+        }, prepareTextGeometry: true);
+    }
+
+    [Test]
     public void Log_Explorer_reads_bounded_utf8_lines_and_resumes_a_partial_record()
     {
         using var directory = new TemporaryDirectory();
