@@ -4212,7 +4212,8 @@ public sealed class StatusBarTransitionClockTests
     public void Win32VulkanDropdownOverlayLeavesStatusBandPixelsUnchanged()
     {
         using var fixture = new Win32NativeMessageFixture(
-            "Vulkan dropdown over status band", useVulkanRendering: true);
+            "Vulkan dropdown over status band", useVulkanRendering: true,
+            frameMode: UiFrameMode.Native);
         var choices = new DropDownList(
             [new DropDownOption("Route A", "A"), new DropDownOption("Route B", "B")], selectedIndex: 0);
         SetNativeAccessibilitySize(choices, 220, 32);
@@ -4220,6 +4221,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Window.SetStatusBar(new StatusBar([new StatusBarPanel("Ready")]),
             UiStatusBarEdge.Bottom, thickness: 32), Is.Null);
         fixture.Paint();
+        ActivateNativeFixtureWindow(fixture, "Vulkan dropdown over status band");
 
         UiGeometrySnapshot initialGeometry = fixture.Window.CachedTestingGeometry
             ?? throw new InvalidOperationException("The native window has not published current geometry.");
@@ -4260,17 +4262,14 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(openGeometry.PixelWidth, Is.EqualTo(initialGeometry.PixelWidth));
         Assert.That(openGeometry.PixelHeight, Is.EqualTo(initialGeometry.PixelHeight));
         Assert.That(openGeometry.Public.Scale, Is.EqualTo(initialGeometry.Public.Scale));
-        GubbTestScreenshot withPopupOpen = Capture();
-        Assert.That(withPopupOpen.Width, Is.EqualTo(beforeOpen.Width));
-        Assert.That(withPopupOpen.Height, Is.EqualTo(beforeOpen.Height));
-
         (double originX, double originY) = fixture.Window.ContentSurfaceOrigin(openGeometry);
         double scale = openGeometry.Public.Scale;
         var clientOrigin = new NativeMethods.Point();
         if (!ClientToScreen(fixture.Handle, ref clientOrigin))
             throw new Win32Exception(Marshal.GetLastPInvokeError(),
                 "ClientToScreen failed while mapping Vulkan popup pixels.");
-        bool RegionChanged(LogicalBounds bounds)
+
+        bool RegionChanged(GubbTestScreenshot screenshot, LogicalBounds bounds)
         {
             int left = clientOrigin.X + checked((int)Math.Round((bounds.X + originX) * scale,
                 MidpointRounding.AwayFromZero)) - frame.Left;
@@ -4284,23 +4283,44 @@ public sealed class StatusBarTransitionClockTests
             Assert.That(bottom, Is.GreaterThan(top), "The mapped screenshot region must have positive height.");
             Assert.That(left, Is.GreaterThanOrEqualTo(0));
             Assert.That(top, Is.GreaterThanOrEqualTo(0));
-            Assert.That(right, Is.LessThanOrEqualTo(withPopupOpen.Width));
-            Assert.That(bottom, Is.LessThanOrEqualTo(withPopupOpen.Height));
+            Assert.That(right, Is.LessThanOrEqualTo(screenshot.Width));
+            Assert.That(bottom, Is.LessThanOrEqualTo(screenshot.Height));
 
             int rowLength = checked((right - left) * 4);
             for (int y = top; y < bottom; y++)
             {
-                int offset = checked((y * withPopupOpen.Width + left) * 4);
+                int offset = checked((y * screenshot.Width + left) * 4);
                 if (!beforeOpen.Pixels.AsSpan(offset, rowLength).SequenceEqual(
-                    withPopupOpen.Pixels.AsSpan(offset, rowLength)))
+                    screenshot.Pixels.AsSpan(offset, rowLength)))
                     return true;
             }
             return false;
         }
 
-        Assert.That(RegionChanged(secondRow), Is.True,
+        void RequireCaptureDimensions(GubbTestScreenshot screenshot)
+        {
+            Assert.That(screenshot.Width, Is.EqualTo(beforeOpen.Width));
+            Assert.That(screenshot.Height, Is.EqualTo(beforeOpen.Height));
+        }
+
+        Assert.That(beforeOpen.Width, Is.EqualTo(frame.Right - frame.Left));
+        Assert.That(beforeOpen.Height, Is.EqualTo(frame.Bottom - frame.Top));
+
+        Stopwatch presentationWait = Stopwatch.StartNew();
+        GubbTestScreenshot withPopupOpen = Capture();
+        RequireCaptureDimensions(withPopupOpen);
+        bool dropdownPixelsChanged = RegionChanged(withPopupOpen, secondRow);
+        while (!dropdownPixelsChanged && presentationWait.Elapsed < TimeSpan.FromSeconds(1))
+        {
+            fixture.DrainNativeEventsAndPostedCallbacks();
+            withPopupOpen = Capture();
+            RequireCaptureDimensions(withPopupOpen);
+            dropdownPixelsChanged = RegionChanged(withPopupOpen, secondRow);
+        }
+
+        Assert.That(dropdownPixelsChanged, Is.True,
             "Opening the dropdown must change real HWND pixels in the visible second row.");
-        Assert.That(RegionChanged(statusBand), Is.False,
+        Assert.That(RegionChanged(withPopupOpen, statusBand), Is.False,
             "The popup overlay must leave the real status-band pixels unchanged.");
     }
 
@@ -5652,7 +5672,7 @@ public sealed class StatusBarTransitionClockTests
     {
         using var fixture = new Win32NativeMessageFixture(
             $"native tab seam {renderer}", useGdiRendering: !useVulkanRendering,
-            useVulkanRendering: useVulkanRendering);
+            useVulkanRendering: useVulkanRendering, frameMode: UiFrameMode.Native);
         var pages = new[]
         {
             new UiElement { Tag = "div", Id = "first-tab-page" },
@@ -5689,6 +5709,7 @@ public sealed class StatusBarTransitionClockTests
         fixture.Root.SetStyleSheets([authoredSheet]);
         fixture.Root.AddChild(tabs);
         fixture.PaintAndDrainAccessibility();
+        ActivateNativeFixtureWindow(fixture, $"native tab seam {renderer}");
         tabs.SelectedIndex = 3;
         fixture.PaintAndDrainAccessibility();
 
@@ -6223,16 +6244,13 @@ public sealed class StatusBarTransitionClockTests
 
         UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
             ?? throw new InvalidOperationException("The tab seam has no completed window geometry.");
-        NativeMethods.Rect frameBefore = ReadVisibleDwmFrame(fixture.Handle);
-        GubbTestScreenshot screenshot = Win32TestDesktop.CaptureScreenshot(fixture.Handle,
-            (uint)Environment.ProcessId, checked((int)geometry.PixelWidth), checked((int)geometry.PixelHeight),
-            geometry.Public.Scale);
-        Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frameBefore),
-            $"{label}: the screenshot frame changed while mapping the measured seam points.");
+        var capture = CaptureTabWitness(fixture, geometry, openingSampleX, borderSampleY,
+            pixel => ColourDistance(pixel, expectedPage) <= 48,
+            $"opaque page fill {expectedPage} within 48 RGB steps", label + " opening pixel");
 
-        RgbColor openingPixel = ReadScreenshotPixel(fixture, geometry, screenshot, frameBefore,
+        RgbColor openingPixel = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame,
             openingSampleX, borderSampleY);
-        RgbColor intactBorderPixel = ReadScreenshotPixel(fixture, geometry, screenshot, frameBefore,
+        RgbColor intactBorderPixel = ReadScreenshotPixel(fixture, geometry, capture.Screenshot, capture.Frame,
             intactBorderX, borderSampleY);
         Assert.That(ColourDistance(openingPixel, expectedPage), Is.LessThanOrEqualTo(48),
             $"{label}: the opening pixel {openingPixel} must be within 48 RGB steps of the opaque page fill {expectedPage}.");
