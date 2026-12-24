@@ -1,4 +1,3 @@
-using Gubb.Controls;
 using Gubb.Hosting;
 
 namespace Gubb.Counter;
@@ -30,11 +29,10 @@ internal sealed class CounterForm : UiForm
 
     protected override void OnLoad(UiWindow window)
     {
-        Label count = GetControl<Label>("count");
-        Button increment = GetControl<Button>("increment");
+        var controls = new CounterControls(Instance);
         _count = 7;
-        count.Text = $"Count: {_count}";
-        increment.Click += (_, _) => count.Text = $"Count: {++_count}";
+        controls.Count.Text = $"Count: {_count}";
+        controls.Increment.Click += (_, _) => controls.Count.Text = $"Count: {++_count}";
         _ = GubbTestHost.ConnectIfRequested(window);
     }
 }

@@ -28,7 +28,11 @@ public sealed class PackageSampleFormAcceptanceTests
     public void Starter_sample_loads_increments_and_closes_its_actual_form()
     {
         Assembly assembly = CompileSample("GubbStarterSample", "Gubb.Starter",
-            ["StarterForm.cs"], [("Form.html", "GubbStarter.Form.gubb")]);
+            ["StarterForm.cs"], [("Form.html", "GubbStarter.Form.gubb")],
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["Form.html"] = "Gubb.Starter.StarterControls"
+            });
         UiForm form = CreateForm(assembly, "Gubb.Starter.StarterForm");
 
         ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
@@ -539,7 +543,7 @@ public sealed class PackageSampleFormAcceptanceTests
     }
 
     private static Assembly CompileSample(string assemblyName, string sampleFolder, string[] sources,
-        (string Html, string Resource)[] forms)
+        (string Html, string Resource)[] forms, IReadOnlyDictionary<string, string>? controlsClasses = null)
     {
         string directory = Path.Combine(RepositoryRoot(), "samples", sampleFolder);
         const string globals = "global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Threading; global using System.Threading.Tasks;";
@@ -553,6 +557,11 @@ public sealed class PackageSampleFormAcceptanceTests
             string path = Path.Combine(directory, html);
             var (compiled, _, _, _) = HtmlUiCompiler.CompileWithRelativeCss(File.ReadAllText(path), path,
                 includeSourceMap: true, projectRoot: directory);
+            if (controlsClasses is not null && controlsClasses.TryGetValue(html, out string? controlsClass))
+            {
+                string controlsSource = ControlsClassEmitter.Generate(compiled, controlsClass, path);
+                trees.Add(CSharpSyntaxTree.ParseText(controlsSource, path: path + ".controls.g.cs"));
+            }
             using var encoded = new MemoryStream();
             CompiledUiCodec.Write(encoded, compiled);
             byte[] bytes = encoded.ToArray();

@@ -17,6 +17,102 @@ namespace Gubb.Project.Tests;
 public sealed class GeneratedHtmlBindingSetupTests
 {
     [Test]
+    public void Generated_controls_resolve_named_stock_and_declared_controls_with_lazy_per_instance_lookup()
+    {
+        using var directory = new TemporaryDirectory();
+        GubbComponentDeclarations declarations = GubbComponentDeclarations.ReadAssemblies(
+            [typeof(IndicatorButton).Assembly.Location]);
+        string htmlPath = Path.Combine(directory.Path, "form.html");
+        string partialPath = Path.Combine(directory.Path, "parts", "details.html");
+        Directory.CreateDirectory(Path.GetDirectoryName(partialPath)!);
+        const string html = """
+            <div id="form">
+              <label id="contact-name">Name</label>
+              <button id="save-now">Save</button>
+              <label id="equals">Equals</label>
+              <label id="status">Status</label>
+              <div id="rating-card" data-gubb-component="example.rating"></div>
+              <div id="details" data-gubb-include="parts/details.html"></div>
+            </div>
+            """;
+        File.WriteAllText(htmlPath, html);
+        File.WriteAllText(partialPath, "<div><label id=\"private-label\">Inside</label><label id=\"contact-name\">Nested name</label></div>");
+        CompiledUiDescription description = HtmlUiCompiler.CompileRelativeHtmlFile(htmlPath, "form.html",
+            includeSourceMap: true, projectRoot: directory.Path, componentDeclarations: declarations).Description;
+        string generated = ControlsClassEmitter.Generate(description, "Samples.FormControls", "form.html", declarations);
+        CSharpCompilation compilation = CreateCompilation(generated, "namespace Samples; public sealed class EmptyModel { }",
+            typeof(IndicatorButton).Assembly.Location);
+        HtmlCompilationException classNameCollision = Assert.Throws<HtmlCompilationException>(() =>
+            ControlsClassEmitter.Generate(description, "Samples.ContactName", "form.html", declarations))!;
+        Assert.That(classNameCollision.Message, Does.Contain("contact-name").And.Contain("ContactName"));
+        Assert.That(generated, Does.Contain("public new global::Gubb.Controls.Label Equals")
+            .And.Contain("public global::Gubb.Controls.Label Status"));
+        compilation = compilation.WithOptions(compilation.Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+
+        using var image = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult emitted = compilation.Emit(image);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+            emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+
+        image.Position = 0;
+        Assembly generatedAssembly = Assembly.Load(image.ToArray());
+        Type controlsType = generatedAssembly.GetType("Samples.FormControls", throwOnError: true)!;
+        Assert.That(controlsType.GetProperty("PrivateLabel"), Is.Null,
+            "A nested component owns its child IDs, so the outer helper does not expose them.");
+        Assert.That(controlsType.GetProperty("ContactName")!.PropertyType, Is.EqualTo(typeof(Label)));
+        Assert.That(controlsType.GetProperty("SaveNow")!.PropertyType, Is.EqualTo(typeof(Button)));
+        Assert.That(controlsType.GetProperty("RatingCard")!.PropertyType, Is.EqualTo(typeof(RatingControl)));
+
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .RegisterComponent(RatingControl.ComponentRegistration);
+        using PreparedUi first = CompiledUiLoader.Prepare(description, registry: registry);
+        using PreparedUi second = CompiledUiLoader.Prepare(description, registry: registry);
+        object firstControls = Activator.CreateInstance(controlsType, first.Instance)!;
+        object secondControls = Activator.CreateInstance(controlsType, second.Instance)!;
+        Label firstLabel = (Label)controlsType.GetProperty("ContactName")!.GetValue(firstControls)!;
+        IReadOnlyList<Label> repeatedLabels = first.Instance.FindAll<Label>("contact-name");
+        Assert.That(repeatedLabels.Select(label => label.Text), Is.EquivalentTo(new[] { "Name", "Nested name" }));
+        Assert.That(firstLabel, Is.SameAs(first.Instance.GetControl<Label>("contact-name")));
+        Assert.That(firstLabel.Text, Is.EqualTo("Name"),
+            "The generated outer-scope member resolves its own control despite the nested duplicate ID.");
+        Assert.That(controlsType.GetProperty("Form")!.GetValue(firstControls), Is.SameAs(first.Instance));
+        Assert.That(controlsType.GetProperty("SaveNow")!.GetValue(firstControls),
+            Is.SameAs(first.Instance.Find<Button>("save-now")));
+        Assert.That(controlsType.GetProperty("RatingCard")!.GetValue(firstControls),
+            Is.SameAs(first.Instance.Find<RatingControl>("rating-card")));
+        Assert.That(controlsType.GetProperty("ContactName")!.GetValue(secondControls),
+            Is.SameAs(second.Instance.Find<Label>("contact-name")));
+
+        Assert.That(first.Instance.RemoveChild(firstLabel), Is.True);
+        var replacement = new Label { Id = "contact-name" };
+        first.Instance.AddChild(replacement);
+        Assert.That(controlsType.GetProperty("ContactName")!.GetValue(firstControls), Is.SameAs(firstLabel),
+            "A resolved helper member keeps its current control reference.");
+        object freshControls = Activator.CreateInstance(controlsType, first.Instance)!;
+        Assert.That(controlsType.GetProperty("ContactName")!.GetValue(freshControls), Is.SameAs(replacement),
+            "A new helper resolves the current control in the supplied instance.");
+
+        using PreparedUi missingPrepared = CompiledUiLoader.Prepare(description, registry: registry);
+        Label missingTarget = missingPrepared.Instance.Find<Label>("contact-name")!;
+        Assert.That(missingPrepared.Instance.RemoveChild(missingTarget), Is.True);
+        object missingControls = Activator.CreateInstance(controlsType, missingPrepared.Instance)!;
+        PropertyInfo contactName = controlsType.GetProperty("ContactName")!;
+        TargetInvocationException missing = Assert.Throws<TargetInvocationException>(
+            () => contactName.GetValue(missingControls))!;
+        Assert.That(missing.InnerException, Is.TypeOf<InvalidOperationException>());
+        var wrongType = new Button { Id = "contact-name" };
+        missingPrepared.Instance.AddChild(wrongType);
+        TargetInvocationException wrong = Assert.Throws<TargetInvocationException>(
+            () => contactName.GetValue(missingControls))!;
+        Assert.That(wrong.InnerException, Is.TypeOf<InvalidOperationException>());
+        Assert.That(missingPrepared.Instance.RemoveChild(wrongType), Is.True);
+        var restored = new Label { Id = "contact-name" };
+        missingPrepared.Instance.AddChild(restored);
+        Assert.That(contactName.GetValue(missingControls), Is.SameAs(restored),
+            "A failed lookup is not cached, so adding the expected control allows a later access.");
+    }
+
+    [Test]
     public void Generated_dropdown_and_grid_bindings_attach_from_the_authored_items_metadata()
     {
         const string gridModel = "{\"columns\":[{\"header\":\"Name\",\"width\":100,\"binding\":\"EditableName\"},{\"header\":\"Code\",\"width\":80}],\"rows\":[]}";

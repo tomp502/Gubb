@@ -420,6 +420,8 @@ public sealed class HeadlessToolCliTests
         string producerOutput = Path.Combine(intermediate, "SearchBox.gubb");
         string bindingsOutput = Path.Combine(intermediate, "FormBindings.g.cs");
         string xamlBindingsOutput = Path.Combine(intermediate, "XamlFormBindings.g.cs");
+        string controlsOutput = Path.Combine(intermediate, "FormControls.g.cs");
+        string xamlControlsOutput = Path.Combine(intermediate, "XamlFormControls.g.cs");
         string manifest = Path.Combine(intermediate, "loose-assets.txt");
         string embeddedResources = Path.Combine(root, "embedded-resources.txt");
         string declarationsPath = Path.Combine(root, "components.json");
@@ -465,7 +467,7 @@ public sealed class HeadlessToolCliTests
         string qtCompiler = Path.Combine(FindRepositoryRoot(), "tools", "Gubb.Qt.Compiler", "bin", configuration, "net10.0",
             "Gubb.Qt.Compiler.dll");
         Assert.That(File.Exists(qtCompiler), Is.True);
-        string[] preflight = ["preflight-html",
+        string[] preflightWithoutControls = ["preflight-html",
             "--project-root", root, "--intermediate-root", intermediate,
             "--write-outputs", "--loose-assets-manifest", manifest,
             "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
@@ -475,9 +477,28 @@ public sealed class HeadlessToolCliTests
             "--form", "XamlForm.xaml", xamlOutput, "--resource-name", "Example.XamlForm.gubb",
             "--bindings", "Example.XamlFormBindings", xamlBindingsOutput,
             "--form", "SearchBox.html", producerOutput, "--resource-name", "Example.SearchBox.gubb"];
-        CliResult result = await InvokeEntryPointAsync("Gubb.Build", preflight);
+        CliResult baseline = await InvokeEntryPointAsync("Gubb.Build", preflightWithoutControls);
+        Assert.That(baseline.ExitCode, Is.Zero, baseline.StandardError);
+        byte[] compiledQtWithoutControls = File.ReadAllBytes(consumerOutput);
+        byte[] compiledXamlWithoutControls = File.ReadAllBytes(xamlOutput);
+
+        string[] preflightWithControls = ["preflight-html",
+            "--project-root", root, "--intermediate-root", intermediate,
+            "--write-outputs", "--loose-assets-manifest", manifest,
+            "--embedded-resources-file", embeddedResources, "--root-namespace", "Example",
+            "--form", "Form.ui", consumerOutput, "--resource-name", "Example.Form.gubb",
+            "--bindings", "Example.FormBindings", bindingsOutput,
+            "--controls", "Example.FormControls", controlsOutput,
+            "--compiler", qtCompiler, "--reports-build-result", "--component-declarations", declarationsPath,
+            "--form", "XamlForm.xaml", xamlOutput, "--resource-name", "Example.XamlForm.gubb",
+            "--bindings", "Example.XamlFormBindings", xamlBindingsOutput,
+            "--controls", "Example.XamlFormControls", xamlControlsOutput,
+            "--form", "SearchBox.html", producerOutput, "--resource-name", "Example.SearchBox.gubb"];
+        CliResult result = await InvokeEntryPointAsync("Gubb.Build", preflightWithControls);
 
         Assert.That(result.ExitCode, Is.Zero, result.StandardError);
+        Assert.That(File.ReadAllBytes(consumerOutput), Is.EqualTo(compiledQtWithoutControls));
+        Assert.That(File.ReadAllBytes(xamlOutput), Is.EqualTo(compiledXamlWithoutControls));
         using (FileStream stream = File.OpenRead(consumerOutput))
         {
             CompiledUiDescription description = CompiledUiCodec.Read(stream);
@@ -497,6 +518,8 @@ public sealed class HeadlessToolCliTests
         Assert.That(generatedBindings, Does.Contain("BindOneWayOwned").And.Contain("t.Command"));
         string generatedXamlBindings = File.ReadAllText(xamlBindingsOutput);
         Assert.That(generatedXamlBindings, Does.Contain("Query").And.Contain("Placeholder").And.Contain("SearchCommand").And.Contain("CanSearch"));
+        Assert.That(File.ReadAllText(controlsOutput), Does.Contain("public global::Gubb.Ui.UiElement SearchBox"));
+        Assert.That(File.ReadAllText(xamlControlsOutput), Does.Contain("public global::Gubb.Ui.UiElement SearchBox"));
 
         string looseAssetDirectory = Directory.CreateDirectory(Path.Combine(root, "assets")).FullName;
         File.Copy(producerOutput, Path.Combine(looseAssetDirectory, "SearchBox.gubb"));
@@ -808,6 +831,58 @@ public sealed class HeadlessToolCliTests
         Assert.That(File.Exists(firstOutput), Is.False);
         Assert.That(File.Exists(secondOutput), Is.False);
         Assert.That(Directory.Exists(intermediate), Is.False);
+    }
+
+    [Test]
+    public async Task BuildPreflightGeneratesOptionalControlsClassAndKeepsPreviousOutputsOnInvalidNames()
+    {
+        using var temporary = new TemporaryDirectory();
+        string html = Path.Combine(temporary.Path, "form.html");
+        string intermediate = Path.Combine(temporary.Path, "obj", "Release", "net10.0");
+        string compiledForm = Path.Combine(intermediate, "form.gubb");
+        string controls = Path.Combine(intermediate, "FormControls.g.cs");
+        string looseAssetsManifest = Path.Combine(intermediate, "loose-assets.txt");
+        const string validSource = "<div id=\"form\"><label id=\"contact-name\">Name</label></div>";
+        File.WriteAllText(html, validSource);
+
+        CliResult preflight = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", temporary.Path, "--intermediate-root", intermediate,
+            "--form", html, compiledForm, "--controls", "Samples.FormControls", controls);
+
+        Assert.That(preflight.ExitCode, Is.Zero, preflight.StandardError);
+        Assert.That(File.ReadAllText(html), Is.EqualTo(validSource));
+        Assert.That(File.Exists(compiledForm), Is.False, "Preflight validates generated helpers without publishing files.");
+        Assert.That(File.Exists(controls), Is.False);
+
+        CliResult written = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+            "--project-root", temporary.Path, "--intermediate-root", intermediate, "--write-outputs",
+            "--loose-assets-manifest", looseAssetsManifest,
+            "--form", html, compiledForm, "--controls", "Samples.FormControls", controls);
+
+        Assert.That(written.ExitCode, Is.Zero, written.StandardError);
+        byte[] originalForm = File.ReadAllBytes(compiledForm);
+        byte[] originalControls = File.ReadAllBytes(controls);
+        byte[] originalManifest = File.ReadAllBytes(looseAssetsManifest);
+        Assert.That(File.ReadAllText(controls), Does.Contain("public global::Gubb.Controls.Label ContactName"));
+
+        foreach ((string invalidSource, string expectedDiagnostic) in new[]
+        {
+            ("<div id=\"form\"><label id=\"1contact-name\">Invalid</label></div>", "valid, unique identifier"),
+            ("<div id=\"form\"><label id=\"save-now\">Save</label><label id=\"save_now\">Again</label></div>", "both map to 'SaveNow'")
+        })
+        {
+            File.WriteAllText(html, invalidSource);
+            CliResult invalid = await InvokeEntryPointAsync("Gubb.Build", "preflight-html",
+                "--project-root", temporary.Path, "--intermediate-root", intermediate, "--write-outputs",
+                "--loose-assets-manifest", looseAssetsManifest,
+                "--form", html, compiledForm, "--controls", "Samples.FormControls", controls);
+
+            Assert.That(invalid.ExitCode, Is.EqualTo(1));
+            Assert.That(invalid.StandardError, Does.Contain(expectedDiagnostic), expectedDiagnostic);
+            Assert.That(File.ReadAllBytes(compiledForm), Is.EqualTo(originalForm));
+            Assert.That(File.ReadAllBytes(controls), Is.EqualTo(originalControls));
+            Assert.That(File.ReadAllBytes(looseAssetsManifest), Is.EqualTo(originalManifest));
+        }
     }
 
     [Test]

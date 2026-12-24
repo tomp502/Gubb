@@ -3,10 +3,10 @@ using Gubb.Html;
 
 internal sealed record StarterFormRequest(string DeclaredInput, string OutputPath, string ResourceName,
     string? BindingClass, string? BindingPath, string? Compiler, string? StyleSheet,
-    bool ReportsBuildResult, string? ComponentDeclarationsPath);
+    bool ReportsBuildResult, string? ComponentDeclarationsPath, string? ControlsClass, string? ControlsPath);
 
 internal sealed record StarterFormCompiled(StarterFormRequest Request, string InputPath, string Language,
-    HtmlBindingPlan? BindingPlan, CompiledUiDescription Description, byte[] Encoded,
+    HtmlBindingPlan? BindingPlan, string? ControlsSource, CompiledUiDescription Description, byte[] Encoded,
     IReadOnlyList<(string Path, string Kind)> Inputs, bool ReadsRelativeInputs);
 
 internal sealed record StarterLooseAsset(string Path, string ResourceName, bool IsEmbedded);
@@ -149,6 +149,9 @@ internal sealed class StarterFormProjectCompiler
         if (bindingPlan is null && request.BindingClass is not null)
             throw new InvalidOperationException($"Form '{request.DeclaredInput}' has a BindingClass but no {language} binding model; remove BindingClass from its GubbForm or GubbStarterForm item.");
         if (bindingPlan is not null) bindingPlan.ValidateBindingClass(request.BindingClass!);
+        string? controlsSource = request.ControlsClass is null
+            ? null
+            : ControlsClassEmitter.Generate(description, request.ControlsClass, request.DeclaredInput, _componentDeclarations);
 
         using var encodedStream = new MemoryStream();
         CompiledUiCodec.Write(encodedStream, description);
@@ -162,7 +165,7 @@ internal sealed class StarterFormProjectCompiler
         inputs.AddRange(imageInputs.Select(input => (input.Path, "image asset")));
         inputs.AddRange(externalInputs.Select(path => (path, "external form compiler input")));
         inputs.AddRange(assetInputs.Select(input => (input.Key, input.Value)));
-        return new StarterFormCompiled(request, inputPath, language, bindingPlan, description,
+        return new StarterFormCompiled(request, inputPath, language, bindingPlan, controlsSource, description,
             encodedStream.ToArray(), inputs, inputs.Count > 1);
     }
 

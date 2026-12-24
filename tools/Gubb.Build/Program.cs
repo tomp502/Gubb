@@ -102,7 +102,7 @@ if (args.Length > 0 && args[0] == "prepare-component-declarations")
 
 if (args.Length > 0 && args[0] == "preflight-html")
 {
-    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> [--write-outputs --loose-assets-manifest <file> --embedded-resources-file <file> --root-namespace <name>] --form <input> <output.gubb> [--resource-name <name>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>] [--component-declarations <file.json>]] [--form ...]";
+    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> [--write-outputs --loose-assets-manifest <file> --embedded-resources-file <file> --root-namespace <name>] --form <input> <output.gubb> [--resource-name <name>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--controls <fully-qualified-controls-class> <output.g.cs>] [--compiler <tool.dll> [--reports-build-result] [--style-sheet <relative.css>] [--component-declarations <file.json>]] [--form ...]";
     if (args.Length < 8 || args[1] != "--project-root" || args[3] != "--intermediate-root")
     {
         Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(usage));
@@ -139,6 +139,8 @@ if (args.Length > 0 && args[0] == "preflight-html")
             string? resourceName = null;
             string? bindingClass = null;
             string? bindingPath = null;
+            string? controlsClass = null;
+            string? controlsPath = null;
             string? compiler = null;
             string? styleSheet = null;
             string? formComponentDeclarationsPath = null;
@@ -148,8 +150,17 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 if (args[index] == "--resource-name" && index + 1 < args.Length) { resourceName = args[index + 1]; index += 2; continue; }
                 else if (args[index] == "--bindings" && index + 2 < args.Length)
                 {
+                    if (bindingClass is not null) throw new ArgumentException(usage);
                     bindingClass = args[index + 1];
                     bindingPath = Path.GetFullPath(args[index + 2]);
+                    index += 3;
+                    continue;
+                }
+                else if (args[index] == "--controls" && index + 2 < args.Length)
+                {
+                    if (controlsClass is not null) throw new ArgumentException(usage);
+                    controlsClass = args[index + 1];
+                    controlsPath = Path.GetFullPath(args[index + 2]);
                     index += 3;
                     continue;
                 }
@@ -163,7 +174,8 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 throw new ArgumentException("External form compilers do not support BindingClass.");
             if (string.IsNullOrWhiteSpace(resourceName)) resourceName = Path.GetFileName(outputPath);
             requests.Add(new StarterFormRequest(declaredInput, outputPath, resourceName, bindingClass,
-                bindingPath, compiler, styleSheet, preflightReportsBuildResult, formComponentDeclarationsPath));
+                bindingPath, compiler, styleSheet, preflightReportsBuildResult, formComponentDeclarationsPath,
+                controlsClass, controlsPath));
         }
 
         if (requests.Count == 0) throw new ArgumentException(usage);
@@ -186,7 +198,8 @@ if (args.Length > 0 && args[0] == "preflight-html")
             requests, embeddedResources, componentDeclarations);
         IReadOnlyList<StarterFormCompiled> compiledForms = projectCompiler.CompileAll();
         var forms = compiledForms.Select(compiled => (compiled.Request.DeclaredInput, compiled.Request.OutputPath,
-            compiled.Request.BindingClass, compiled.Request.BindingPath, Inputs: compiled.Inputs,
+            compiled.Request.BindingClass, compiled.Request.BindingPath, compiled.Request.ControlsClass,
+            compiled.Request.ControlsPath, Inputs: compiled.Inputs,
             ReadsRelativeInputs: compiled.ReadsRelativeInputs)).ToList();
 
         var conflicts = new List<string>();
@@ -197,7 +210,7 @@ if (args.Length > 0 && args[0] == "preflight-html")
             if (!IsStrictlyUnder(FilePathIdentity.ResolvePhysicalPath(fullLooseAssetsManifest), physicalIntermediateRoot))
                 conflicts.Add($"Loose asset manifest must be under IntermediateOutputPath: '{fullLooseAssetsManifest}'.");
         }
-        var outputs = forms.SelectMany(form => FormOutputs(form.OutputPath, form.BindingPath)
+        var outputs = forms.SelectMany(form => FormOutputs(form.OutputPath, form.BindingPath, form.ControlsPath)
             .Select(path => (Form: form, Path: path, Physical: FilePathIdentity.ResolvePhysicalPath(path)))).ToArray();
         foreach (var output in outputs)
         {
@@ -206,9 +219,18 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 conflicts.Add($"Output for GubbStarterForm Identity='{output.Form.DeclaredInput}' resolves outside IntermediateOutputPath. Declared output='{output.Path}', resolved output='{output.Physical}', resolved intermediate directory='{physicalIntermediateRoot}'.");
         }
 
-        var bindingClasses = forms.Where(form => form.BindingClass is not null).Select(form => form.BindingClass!).ToArray();
-        if (bindingClasses.Distinct(StringComparer.Ordinal).Count() != bindingClasses.Length)
-            conflicts.Add("GubbStarterForm binding helper class names must be unique (case-sensitive).");
+        var generatedClasses = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var form in forms)
+        {
+            if (form.BindingClass is not null) AddGeneratedClass(form.BindingClass, form.DeclaredInput);
+            if (form.ControlsClass is not null) AddGeneratedClass(form.ControlsClass, form.DeclaredInput);
+        }
+        void AddGeneratedClass(string name, string form)
+        {
+            if (generatedClasses.TryGetValue(name, out string? existingForm))
+                conflicts.Add($"Generated helper class '{name}' is used by both GubbStarterForm '{existingForm}' and '{form}'.");
+            else generatedClasses.Add(name, form);
+        }
         for (int i = 0; i < outputs.Length; i++)
         for (int j = i + 1; j < outputs.Length; j++)
         {
@@ -240,7 +262,7 @@ if (args.Length > 0 && args[0] == "preflight-html")
         {
             if (!OperatingSystem.IsWindows() && outputForm.ReadsRelativeInputs)
             {
-                try { foreach (string output in FormOutputs(outputForm.OutputPath, outputForm.BindingPath)) RejectLinkedParent(output); }
+                try { foreach (string output in FormOutputs(outputForm.OutputPath, outputForm.BindingPath, outputForm.ControlsPath)) RejectLinkedParent(output); }
                 catch (IOException error)
                 {
                     conflicts.Add($"Output for GubbStarterForm Identity='{outputForm.DeclaredInput}' traverses a linked parent while compiling linked CSS: {error.Message}");
@@ -250,7 +272,7 @@ if (args.Length > 0 && args[0] == "preflight-html")
             foreach (var inputForm in forms)
             foreach (var input in inputForm.Inputs)
             {
-                foreach (string output in FormOutputs(outputForm.OutputPath, outputForm.BindingPath))
+                foreach (string output in FormOutputs(outputForm.OutputPath, outputForm.BindingPath, outputForm.ControlsPath))
                     if (FilePathIdentity.PathsAlias(output, input.Path))
                         conflicts.Add($"Output '{output}' for GubbStarterForm Identity='{outputForm.DeclaredInput}' aliases {input.Kind} '{input.Path}' used by GubbStarterForm Identity='{inputForm.DeclaredInput}'.");
             }
@@ -275,6 +297,11 @@ if (args.Length > 0 && args[0] == "preflight-html")
                         byte[] bindingBytes = new System.Text.UTF8Encoding(false).GetBytes(
                             form.BindingPlan.GenerateCSharp(form.Request.BindingClass!));
                         staged.Add((Stage(form.Request.BindingPath, bindingBytes), form.Request.BindingPath));
+                    }
+                    if (form.Request.ControlsPath is not null && form.ControlsSource is not null)
+                    {
+                        byte[] controlsBytes = new System.Text.UTF8Encoding(false).GetBytes(form.ControlsSource);
+                        staged.Add((Stage(form.Request.ControlsPath, controlsBytes), form.Request.ControlsPath));
                     }
                 }
                 string[] manifestLines = projectCompiler.LooseAssets.Where(asset => !asset.IsEmbedded)
@@ -301,10 +328,11 @@ if (args.Length > 0 && args[0] == "preflight-html")
         return 1;
     }
 
-    static IEnumerable<string> FormOutputs(string outputPath, string? bindingPath)
+    static IEnumerable<string> FormOutputs(string outputPath, string? bindingPath, string? controlsPath)
     {
         yield return outputPath;
         if (bindingPath is not null) yield return bindingPath;
+        if (controlsPath is not null) yield return controlsPath;
     }
 
     static IReadOnlyDictionary<string, string> ReadEmbeddedResourceMap(string? fullMapPath)

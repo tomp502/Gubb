@@ -85,8 +85,8 @@
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "b0b3b61b61a31043def62347faf980f014a0e9151b508eba707038a4b22228fa",
-        "line": 38,
+        "sha256": "acad4b660994bd8c9adb4a674b385bdfda453a5b18e6644ae53606cef0fe94ab",
+        "line": 36,
         "source": "samples/Shared/Counter/CounterForm.cs",
         "available": true,
         "text": "_ = GubbTestHost.ConnectIfRequested(window);"
@@ -120,8 +120,8 @@
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "b0b3b61b61a31043def62347faf980f014a0e9151b508eba707038a4b22228fa",
-        "line": 38,
+        "sha256": "acad4b660994bd8c9adb4a674b385bdfda453a5b18e6644ae53606cef0fe94ab",
+        "line": 36,
         "source": "samples/Shared/Counter/CounterForm.cs",
         "available": true,
         "text": "_ = GubbTestHost.ConnectIfRequested(window);"
@@ -245,15 +245,15 @@
       "kind": "single-window",
       "start": {
         "source": "samples/Gubb.Starter/StarterForm.cs",
-        "line": 17,
+        "line": 16,
         "function": "OnLoad",
-        "text": "Label count = GetControl<Label>(\"count\");",
-        "sha256": "73c96de96533e88e7fe08bcf1a547677d6e2aa99fd8aa4bfe0ace26e53f71bb4"
+        "text": "var controls = new StarterControls(Instance);",
+        "sha256": "11f1a919e7b2d3445e376afee628be820e5ac07ea804d018e669e115569b3359"
       },
       "ready": {
         "function": "OnLoad",
-        "sha256": "73c96de96533e88e7fe08bcf1a547677d6e2aa99fd8aa4bfe0ace26e53f71bb4",
-        "line": 23,
+        "sha256": "11f1a919e7b2d3445e376afee628be820e5ac07ea804d018e669e115569b3359",
+        "line": 21,
         "source": "samples/Gubb.Starter/StarterForm.cs",
         "available": true,
         "text": "if (testing is not null) Own(testing);"

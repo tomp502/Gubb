@@ -23,7 +23,7 @@
       <GubbBuildCommand>dotnet &quot;$(MSBuildThisFileDirectory)../tools/Gubb.Build/Gubb.Build.dll&quot;</GubbBuildCommand>
     </PropertyGroup>
     <ItemGroup>
-      <_GubbFormCompile Include="@(GubbForm)" KeepMetadata="OutputFile;ResourceName;BindingClass;StyleSheet">
+      <_GubbFormCompile Include="@(GubbForm)" KeepMetadata="OutputFile;ResourceName;BindingClass;ControlsClass;StyleSheet">
         <NormalizedIdentity>$([System.String]::Copy('%(GubbForm.Identity)').Replace('\', '/'))</NormalizedIdentity>
       </_GubbFormCompile>
       <_GubbFormCompile Update="@(_GubbFormCompile)">
@@ -39,7 +39,7 @@
         <OutputFile Condition="'%(_GubbFormCompile.OutputFile)' == ''">%(_GubbFormCompile.DefaultOutputFile)</OutputFile>
         <ResourceName Condition="'%(_GubbFormCompile.ResourceName)' == ''">$([System.String]::Copy('%(_GubbFormCompile.DefaultOutputFile)').Replace('\', '/'))</ResourceName>
       </_GubbFormCompile>
-      <GubbStarterForm Include="@(_GubbFormCompile)" KeepMetadata="OutputFile;ResourceName;BindingClass;StyleSheet" />
+      <GubbStarterForm Include="@(_GubbFormCompile)" KeepMetadata="OutputFile;ResourceName;BindingClass;ControlsClass;StyleSheet" />
     </ItemGroup>
   </Target>
 
