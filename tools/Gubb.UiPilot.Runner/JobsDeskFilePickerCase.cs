@@ -62,7 +62,8 @@ internal static class JobsDeskFilePickerCase
                 await customer.ExpectFocusedAsync(caseToken);
                 await window.PressAsync(GubbTestKey.Down, caseToken);
                 await total.ExpectTextAsync("£62.00", caseToken);
-                GubbTestDataGridState secondCustomer = await grid.ReadStateAsync(cancellationToken: caseToken);
+                GubbTestDataGridState secondCustomer = await grid.ReadStateAsync(
+                    [new GubbTestDataGridCellAddress(0, 0)], caseToken);
                 Require(secondCustomer.RowCount == 2 &&
                     secondCustomer.Cells.Any(cell => cell.Row == 0 && cell.Column == 0 && cell.CommittedText == "Site visit"),
                     "Selecting the second customer did not replace the grid with its draft.");
@@ -74,7 +75,15 @@ internal static class JobsDeskFilePickerCase
                 await status.ExpectTextAsync($"Opened Alder & Finch from {savedPath}.", caseToken);
                 await total.ExpectTextAsync("£127.45", caseToken);
 
-                GubbTestDataGridState reopened = await grid.ReadStateAsync(cancellationToken: caseToken);
+                GubbTestDataGridState reopened = await grid.ReadStateAsync(
+                [
+                    new GubbTestDataGridCellAddress(0, 0),
+                    new GubbTestDataGridCellAddress(0, 1),
+                    new GubbTestDataGridCellAddress(0, 2),
+                    new GubbTestDataGridCellAddress(1, 0),
+                    new GubbTestDataGridCellAddress(1, 1),
+                    new GubbTestDataGridCellAddress(1, 2)
+                ], caseToken);
                 Require(reopened.RowCount == 2, "Opening the saved quote did not restore its two lines.");
                 Require(CellText(reopened, 0, 0) == "Call-out" && CellText(reopened, 0, 1) == "7" &&
                     CellText(reopened, 0, 2) == "12.5" && CellText(reopened, 1, 0) == "Parts" &&
