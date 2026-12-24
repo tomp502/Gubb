@@ -2490,7 +2490,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         UiRoot root = (UiRoot)Get(sample, "Root");
         TreeView tree = UiNode.EnumerateAllElements(root).OfType<TreeView>().Single(view => view.Id == "gallery-control-tree");
         var capture = new CapturedFrameReceipt();
-        var context = new UiContext(new HostedTestNativeContext(1200, 380,
+        // Leave the source pane and a hit-testable preview while preserving content overflow.
+        var context = new UiContext(new HostedTestNativeContext(1200, 480,
                 backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
             new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
         UiWindow? window = null;
@@ -2498,7 +2499,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         try
         {
             window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
-                $"Combined themes wheel acceptance {backend}", 1200, 380, Frame: UiFrameMode.GubbDrawn));
+                $"Combined themes wheel acceptance {backend}", 1200, 480, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
             window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
             window.Paint();

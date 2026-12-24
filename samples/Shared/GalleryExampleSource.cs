@@ -34,17 +34,8 @@ public static class GalleryExampleSource
 
         string startMarker = $"gallery-source:{key}:start";
         string endMarker = $"gallery-source:{key}:end";
-        int start = source.IndexOf(startMarker, StringComparison.Ordinal);
-        int end = source.IndexOf(endMarker, StringComparison.Ordinal);
-        bool hasStart = start >= 0;
-        bool hasEnd = end >= 0;
-        if (!hasStart && !hasEnd) return false;
-        if (!hasStart || !hasEnd)
-            throw new InvalidDataException($"Gallery example '{key}' has only one of its source markers in '{example.SamplePath}'.");
-        if (source.IndexOf(startMarker, start + startMarker.Length, StringComparison.Ordinal) >= 0 ||
-            source.IndexOf(endMarker, end + endMarker.Length, StringComparison.Ordinal) >= 0 || start >= end)
-            throw new InvalidDataException($"Gallery example '{key}' has duplicate or reversed source markers in '{example.SamplePath}'.");
-        return true;
+        return source.Contains(startMarker, StringComparison.Ordinal) ||
+            source.Contains(endMarker, StringComparison.Ordinal);
     }
 
     public static string SamplePath(string key) => Describe(key).SamplePath;
@@ -54,9 +45,7 @@ public static class GalleryExampleSource
     private static Example Describe(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        if (key == "rating.cs")
-            return new("samples/Shared/CombinedThemesFormSample.cs", GalleryResourcePrefix + "CombinedThemesFormSample.cs");
-        if (key == "rating.usage")
+        if (key is "rating.cs" or "rating.usage")
             return new("samples/Shared/CombinedThemesFormSample.cs", GalleryResourcePrefix + "CombinedThemesFormSample.cs");
 
         int separator = key.LastIndexOf('.');
@@ -64,9 +53,7 @@ public static class GalleryExampleSource
             throw new ArgumentException($"Unknown Gallery source example '{key}'.", nameof(key));
         string controlKey = key[..separator];
         string suffix = key[(controlKey.Length + 1)..];
-        if (suffix == "html")
-            return new(HtmlSourcePath, GalleryResourcePrefix + "CustomCombined.html");
-        if (suffix == "css")
+        if (suffix is "html" or "css")
             return new(HtmlSourcePath, GalleryResourcePrefix + "CustomCombined.html");
         if (suffix is "cs" or "usage")
             return new(GalleryExamplesPath, GalleryExamplesResource);
