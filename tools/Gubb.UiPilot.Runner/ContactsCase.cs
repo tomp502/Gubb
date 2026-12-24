@@ -44,8 +44,18 @@ internal static class ContactsCase
         await window.PressAsync(GubbTestKey.Tab, token);
         GubbTestElement edit = window.ById("edit");
         await edit.ExpectFocusedAsync(token);
-        await window.PressAsync(GubbTestKey.Enter, token);
-        GubbTestDialog dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Edit contact", token);
+        GubbTestDialog dialog;
+        if (OperatingSystem.IsLinux())
+        {
+            dialog = await window.ClickAndWaitForDialogAsync(
+                "edit", GubbTestDialogRole.UiForm, "Edit contact", token);
+        }
+        else
+        {
+            await window.PressAsync(GubbTestKey.Enter, token);
+            dialog = await window.WaitForDialogAsync(GubbTestDialogRole.UiForm, "Edit contact", token);
+        }
+
         GubbTestElement email = dialog.ById("email");
         await email.ClickAsync(token);
         await dialog.PressAsync(GubbTestKey.End, token);
