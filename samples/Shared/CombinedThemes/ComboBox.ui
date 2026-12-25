@@ -11,19 +11,9 @@
           <property name="editable">
             <bool>true</bool>
           </property>
-          <property name="currentIndex">
-            <number>0</number>
+          <property name="gubbModel">
+            <string>{"items":["Win32","Wayland","Vulkan"],"text":"Win32","suggestionsEnabled":true}</string>
           </property>
-          <item>
-            <property name="text">
-              <string>Win32</string>
-            </property>
-          </item>
-          <item>
-            <property name="text">
-              <string>Wayland</string>
-            </property>
-          </item>
         </widget>
       </item>
     </layout>

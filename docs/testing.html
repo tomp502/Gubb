@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Testing — Gubb 0.8.1</title>
+  <title>Test a Gubb app with UiPilot</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -13,103 +13,144 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html" aria-current="page">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html" aria-current="page">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Check a button click with UiPilot</h1>
 <p class="lede">Launch the Win32 Playground, read the click count, press the button once and wait for the count to change. UiPilot drives the application window it started.</p>
+<h2 id="rating-journey">Resolve a custom Rating after resize</h2>
+<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/UiPilot.Examples/README.md">UiPilot examples</a> exercise the independent <code>Gubb.CustomControls.RatingControl</code>, not the stock Gallery <code>Rating</code>. The sample helper <code>RequireInteger</code> checks exposed Rating values. Start at score 3 and verify the disabled neighbouring Rating is still at score 0. Resize the window, check that star five remains visible, click it and read score 5 through the same target. The disabled neighbour stays at zero.</p>
+<pre><code class="language-csharp">GubbTestWindowGeometry before = await window.ReadGeometryAsync(token);
+GubbTestControlState disabledBefore = await window.ById("rating-disabled").ReadStateAsync(token);
+GubbTestControlDetails rating = await window.ById("rating").ReadDetailsAsync(token);
+RequireInteger(rating, "Score", 3);
+RequireInteger(rating, "Maximum", 5);
+
+double targetWidth = Math.Min(before.ContentWidth - 80, 600);
+await window.ResizeRightEdgeAsync(targetWidth, token);
+
+GubbTestControlDetails currentRating = await rating.Target.ReadDetailsAsync(token);
+GubbTestControlDetailRegion starFive = currentRating.Regions.SingleOrDefault(region =&gt; region.Name == "star-5")
+    ?? throw new InvalidDataException("The current Rating no longer exposes its star-5 region.");
+Require(starFive.ClippedBounds is { Width: &gt; 0, Height: &gt; 0 },
+    "The star-5 action region is not visible after resize.");
+await rating.Target.ClickRegionAsync("star-5", token);
+
+GubbTestControlDetails selectedRating = await rating.Target.ReadDetailsAsync(token);
+RequireInteger(selectedRating, "Score", 5);
+RequireInteger(selectedRating, "Maximum", 5);
+RequireInteger(await window.ById("rating-disabled").ReadDetailsAsync(token), "Score", 0);</code></pre>
+<figure><a class="screenshot-link" href="assets/screenshots/69-independent-controls.png"><img src="assets/screenshots/69-independent-controls.png" alt="The custom Rating changes from 3 to 5 after the test checks star five is visible and clicks through the same target."></a><figcaption>The custom Rating changes from 3 to 5 after the test checks star five is visible and clicks through the same target.</figcaption></figure>
+<p>This sample checks the control values and verifies the disabled neighbour remains at score 0. It does not add a separate model assertion.</p>
 <h2>Build a matching app and driver</h2>
 <p>For this example use a Windows x64 desktop. Build the Win32 Playground from the same source revision as <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb.UiPilot/Gubb.UiPilot.csproj">Gubb.UiPilot</a>. Reference that project in your test program. Alternatively, for a packaged Windows app reference the matching optional <code>Gubb.UiPilot</code> package, which depends on the same version of <code>Gubb.Windows</code>. The <a href="https://github.com/tomp502/Gubb/blob/main/tools/Gubb.UiPilot.Runner/ButtonSemanticsCase.cs">source runner’s Button Semantics case</a> shows the longer journey.</p>
 <pre><code class="language-shell">dotnet build samples/Gubb.Playground.Win32 -c Release</code></pre>
 <p>Use the full path of the built executable, not <code>dotnet run</code>. Leave the app in front and unobstructed and avoid moving the mouse or typing during the run.</p>
+<p>On Linux, build the driver from source and run it in a local Wayland session with access to <code>/dev/uinput</code>. The UiPilot NuGet package is for Windows.</p>
 <h2>Attach only when requested</h2>
 <p>The Playground already connects in its <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Win32/HostedPlayground.cs">window host</a>. In your own <code>UiForm</code>, use <code>Gubb.Hosting</code> and register the connection for the form’s lifetime.</p>
 <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
@@ -138,7 +179,17 @@ static async Task CheckButtonAsync(string executable, CancellationToken cancella
 <p>Pass the built <code>Gubb.Playground.Win32</code> executable as <code>executable</code>. This case needs an interactive, unobstructed Windows desktop and uses the sample's selected renderer.</p>
 <p>That check proves the launched sample exposed the expected control, accepted a click, and published the changed label. It does not prove appearance, accessibility, every keyboard route or behaviour outside the assertions. Extend a case only with IDs and actions that the application already supports.</p>
 <p>In the call above, <code>cancellationToken</code> cancels the run. Pass the callback’s <code>token</code> to each action. Once the script returns, <code>RunAsync</code> requests normal closure and waits for the child. Check the receipt for the exit status, forced termination or cleanup errors before treating closure as successful.</p>
-<figure><img src="assets/23-playground-button-semantics.png" alt="the Win32 Button Semantics sample showing Clicks: 1 after one click"><figcaption>the Win32 Button Semantics sample showing Clicks: 1 after one click</figcaption></figure>
+<figure><a class="screenshot-link" href="assets/screenshots/23-playground-button-semantics.png"><img src="assets/screenshots/23-playground-button-semantics.png" alt="The Button Semantics window shows Clicks: 1 after the UiPilot action."></a><figcaption>The Button Semantics window shows Clicks: 1 after the UiPilot action.</figcaption></figure>
+<h2>Window titles and typing</h2>
+<p>On Wayland, leave the main window title unchanged during the test. UiPilot sets a private title to identify the window and refuses further actions if the app changes it.</p>
+<p>For <code>TypeTextAsync</code> on Wayland, use printable ASCII characters available on the active keyboard layout. Turn off Caps Lock, Num Lock and Scroll Lock. Windows also accepts printable Latin-1. If an action stops partway through, check the input counts in the receipt before retrying.</p>
+<h2>Owned dialogues</h2>
+<p>The app opens the dialogue. Call <code>WaitForDialogAsync</code> on the owner with the dialogue’s role and exact title. UiPilot checks both and confirms which window owns it. The public API has no combined click-and-wait action.</p>
+<p>Use <code>GubbTestDialogRole.FilePicker</code> for Gubb’s own picker. To enter a file name or location on Wayland, select the field with <code>ByFileName()</code> or <code>ByLocation()</code>, focus it and call <code>TypeTextAsync</code>. These helpers identify the picker field directly. Wayland refuses typing into an owned dialogue’s ordinary <code>TextBox</code> selected with <code>ById</code>.</p>
+<p>UiPilot cannot select the operating system’s native folder chooser this way.</p>
+<p>If your app requests native folder selection on Windows, pass a non-cancellable token. An already cancelled token returns <code>Cancelled</code>. A live cancellable token returns <code>Unsupported</code>. Wayland can cancel the native chooser while it is open.</p>
+<details id="inspection-reference">
+<summary>Inspect controls and target named regions</summary>
 <h2>Inspect the current control tree</h2>
 <p><code>GubbTestWindow.InspectAsync</code> reads the current window tree in bounded pages. Pass an exact runtime ID to read only that control’s subtree. The result includes current object and attachment identities, parent links, visibility, focus, committed bounds and clipped bounds. It sends no input and does not turn an observed element into permission to act on it.</p>
 <pre><code class="language-csharp">IReadOnlyList&lt;GubbTestInspectionElement&gt; current = await window.InspectAsync(cancellationToken: token);
@@ -166,7 +217,7 @@ IReadOnlyList&lt;GubbTestInspectionElement&gt; updatedSubtree =
 GubbTestInspectionElement updated = updatedSubtree.Single();
 if (updated.CaptionStatus == GubbTestCaptionStatus.Exact)
     Console.WriteLine($"{updated.Caption}: {updated.ClippedBounds}"); // Clicks: 1</code></pre>
-<p>Caption status distinguishes exact text, an empty caption, hidden content, omitted or suppressed text, and text over the host limit. Exact text is bounded. The returned tree is the same read that supplies its element identities and geometry. Object identities and bounds describe the current process and layout; inspect again before making a later decision. Older hosts can still return direct control state without caption metadata, in which case <code>CaptionStatus</code> is null.</p>
+<p>Caption status distinguishes exact text, an empty caption, hidden content, omitted or suppressed text, and text over the host limit. Exact text is bounded. The returned tree is the same read that supplies its element identities and geometry. Object identities and bounds describe the current process and layout. Inspect again before making a later decision. Older hosts can still return direct control state without caption metadata, in which case <code>CaptionStatus</code> is null.</p>
 <h2>Read values a control exposes</h2>
 <p>A control can contribute current integer and Boolean values to live inspection. Gubb does not walk the application model or call these getters during an ordinary tree read. A derived control adds the same typed binding descriptor it already uses and any unbound values it chooses to expose:</p>
 <pre><code class="language-csharp">protected override void DescribeInspection(ControlInspection inspection)
@@ -182,11 +233,11 @@ GubbTestInspectionLookup&lt;int&gt; maximum = details.GetInteger("Maximum");
 if (score.Status != GubbTestInspectionLookupStatus.Available || score.Value is not { } currentScore ||
     maximum.Status != GubbTestInspectionLookupStatus.Available || maximum.Value is not { } currentMaximum)
     throw new InvalidOperationException("The Rating control did not expose its current range.");</code></pre>
-<p><code>ScoreProperty</code> is a typed <code>UiBindingProperty&lt;RatingControl, int&gt;</code> for that same control. The inspection read uses its current getter; it does not subscribe, write or change the value. An unbound <code>Maximum</code> needs no dummy binding. Call <code>base.DescribeInspection</code> so values offered by the base control remain available.</p>
-<p>The returned <code>Target</code> pins the same control and attachment for later actions. If the control came from <code>InspectAsync</code>, <code>window.Target(element).ReadDetailsAsync(token)</code> reads that exact observed object; a replacement at the same ID is refused. Missing names, unavailable values and the wrong scalar type have different lookup statuses, so integer zero and Boolean false remain available values. A failed contribution fails this detail read without making the ordinary tree walk call it.</p>
-<p>The supplied <code>IndicatorButton</code> contributes its <code>IsOnProperty</code> Boolean from the same override. A consumer reads it with <code>details.GetBoolean("IsOn")</code>; false is still an available value. These values describe current control state, not a saved application record. A Rating control may show a temporary hover preview; only committed <code>Score</code> is returned. The application decides when to save it.</p>
+<p><code>ScoreProperty</code> is a typed <code>UiBindingProperty&lt;RatingControl, int&gt;</code> for that same control. The inspection read uses its current getter. It does not subscribe, write or change the value. An unbound <code>Maximum</code> needs no dummy binding. Call <code>base.DescribeInspection</code> so values offered by the base control remain available.</p>
+<p>The returned <code>Target</code> pins the same control and attachment for later actions. If the control came from <code>InspectAsync</code>, <code>window.Target(element).ReadDetailsAsync(token)</code> reads that exact observed object. A replacement at the same ID is refused. Missing names, unavailable values and the wrong scalar type have different lookup statuses, so integer zero and Boolean false remain available values. A failed contribution fails this detail read without making the ordinary tree walk call it.</p>
+<p>The supplied <code>IndicatorButton</code> contributes its <code>IsOnProperty</code> Boolean from the same override. A consumer reads it with <code>details.GetBoolean("IsOn")</code>. False is still an available value. These values describe current control state, not a saved application record. A Rating control may show a temporary hover preview. Only committed <code>Score</code> is returned. The application decides when to save it.</p>
 <h2>Click a named part of a control</h2>
-<p>Use the same control-local rectangles for painting, pointer selection and inspection. An equal-cell Rating divides the complete content width by <code>Maximum</code>. Its draw path and pointer calculation call the same helper; <code>DescribeInspection</code> publishes the full selectable cell rectangles, including padding around the star artwork:</p>
+<p>The independent <code>RatingControl</code> fits and centres its star row inside the available content box. When it cannot fit at the preferred size, it scales both stars and gaps down. The outer margins are inactive. Drawing, hover preview, pointer selection and inspection all use the same fitted row and cell boundaries:</p>
 <pre><code class="language-csharp">protected override void DescribeInspection(ControlInspection inspection)
 {
     base.DescribeInspection(inspection);
@@ -195,11 +246,11 @@ if (score.Status != GubbTestInspectionLookupStatus.Available || score.Value is n
 
     if (inspection.ContentBounds is not { } content || content.Width &lt;= 0 || content.Height &lt;= 0)
         return;
+    RatingRow row = GetFittedRow(content.Width, content.Height);
     for (int index = 0; index &lt; Maximum; index++)
-        inspection.AddRegion($"star-{index + 1}",
-            GetCellBounds(index, Maximum, content.Width, content.Height));
+        inspection.AddRegion($"star-{index + 1}", GetCellBounds(index, row));
 }</code></pre>
-<p><code>BuildContentDrawing</code> and pointer selection call <code>GetCellBounds</code> directly; they do not create inspection keys or enumerate a temporary collection. Pass each content-local cell rectangle directly to <code>drawing.DrawImage</code>; <code>CustomControlDrawing</code> applies the content-origin translation. Pointer selection uses the current pointer width. <code>ContentBounds</code> is the full control-local logical content box and is null when there is no committed content placement. The rectangles are not cut to the visible fragment or renumbered when clipped.</p>
+<p><code>BuildContentDrawing</code> and pointer selection call the same <code>GetFittedRow</code> and <code>GetCellBounds</code> helpers. Each star cell includes the half-gap on its edges except at the outer boundaries. Points in the centred outer margins do not select a star. The rectangles remain content-local and unclipped here. UiPilot reports the visible clipped bounds separately and refuses to click a fully clipped or stale region.</p>
 <p>After discovery, click through the exact target returned with the detail read:</p>
 <pre><code class="language-csharp">GubbTestControlDetails rating = await window.ById("rating").ReadDetailsAsync(token);
 GubbTestControlDetailRegion star = rating.Regions.Single(region =&gt; region.Name == "star-3");
@@ -210,7 +261,7 @@ await rating.Target.ClickRegionAsync(star.Name, token);
 GubbTestControlDetails changed = await rating.Target.ReadDetailsAsync(token);
 if (changed.GetInteger("Score") is not { Status: GubbTestInspectionLookupStatus.Available, Value: 3 })
     throw new InvalidOperationException("The Rating did not commit the third star.");</code></pre>
-<p><code>LocalBounds</code> is the full rectangle in control-local logical units; <code>ClippedBounds</code> is its visible intersection in window logical units. The host checks the current control and key, then admits a point strictly inside the visible rectangle. A fully clipped, covered, unavailable or stale region fails without falling back to the control centre. In a focused input case, also click an off-centre star: three of five is the middle and would not prove region targeting.</p>
+<p><code>LocalBounds</code> is the full rectangle in control-local logical units. <code>ClippedBounds</code> is its visible intersection in window logical units. The host checks the current control and key, then admits a point strictly inside the visible rectangle. A fully clipped, covered, unavailable or stale region fails without falling back to the control centre. Resize the window, read the details again and then click star five through the same target. That also checks the selected region follows the fitted drawing geometry.</p>
 <h2>Type into an editable ComboBox</h2>
 <p>Ask the ComboBox for its current editor instead of walking its children or assigning the TextBox an ID. The target pins both objects. Type through the TextBox, then resolve a fresh option from the same ComboBox before committing it:</p>
 <pre><code class="language-csharp">GubbTestComboBox combo = window.ById("combo-box-primary").AsComboBox();
@@ -243,28 +294,24 @@ await window.Target(remove, lunch, GubbTestTargetRelation.SameRow).ClickAsync(to
 IReadOnlyList&lt;GubbTestInspectionElement&gt; after = await window.InspectAsync("tags", token);
 if (after.Any(element =&gt; element.Kind == "Label" &amp;&amp; element.Caption == "lunch"))
     throw new InvalidOperationException("The tag is still present.");</code></pre>
-<p>For an address editor whose Town Label and TextBox have no IDs, select both from that editor’s subtree and use <code>FollowingTextBoxBeforeNextLabel</code> only when the field is the TextBox after the Town Label and before the next Label under the same parent. Then call <code>ExpectFocusedAsync</code> and type through that target. If the segment does not match, stop instead of choosing the first TextBox. When a Label has an explicit <code>Target</code> association, use <code>LabelTarget</code>; the host checks that the association still names the same attachment. A marker and target must come from one inspection, and the host rechecks their relationship before input. Removal success is verified from a fresh read because the old button may no longer exist.</p>
+<p>The component sample associates each Town Label with its TextBox through <code>Label.Target</code>. Use <code>LabelTarget</code> so the driver checks the current association instead of guessing from sibling order. A marker and target must come from one inspection, and the host rechecks their relationship before input. Removal success is verified from a fresh read because the old button may no longer exist.</p>
 <pre><code class="language-csharp">IReadOnlyList&lt;GubbTestInspectionElement&gt; address =
     await window.InspectAsync("address-editor", token);
 GubbTestInspectionElement townLabel = address.Single(element =&gt;
     element.Kind == "Label" &amp;&amp; element.Caption == "Town");
-GubbTestInspectionElement[] siblings = address
-    .Where(element =&gt; element.ParentIdentity == townLabel.ParentIdentity)
-    .ToArray();
-GubbTestInspectionElement townField = siblings
-    .SkipWhile(element =&gt; element.Identity != townLabel.Identity ||
-        element.Attachment != townLabel.Attachment)
-    .Skip(1)
-    .TakeWhile(element =&gt; element.Kind != "Label")
-    .Single(element =&gt; element.Kind == "TextBox");
+GubbTestInspectionElement townField = address.Single(element =&gt;
+    element.Kind == "TextBox" &amp;&amp;
+    element.Identity == townLabel.AssociatedTargetIdentity &amp;&amp;
+    element.Attachment == townLabel.AssociatedTargetAttachment);
 GubbTestTarget town = window.Target(townField, townLabel,
-    GubbTestTargetRelation.FollowingTextBoxBeforeNextLabel);
+    GubbTestTargetRelation.LabelTarget);
 await town.ClickAsync(token);
 await town.ExpectFocusedAsync(token);
 await town.TypeTextAsync("York", token);
 GubbTestTextState townDraft = await town.ReadTextStateAsync(token);
 if (townDraft.Text != "York")
     throw new InvalidDataException("The Town field did not retain the typed value.");</code></pre>
+ </details>
 <h2>Decide whether input went through</h2>
 <ul>
 <li><strong>Not ready.</strong> The host may still be completing layout. Let <code>ExpectTextAsync</code> wait for the value up to its deadline.</li>
@@ -272,11 +319,11 @@ if (townDraft.Text != "York")
 <li><strong>Observation timed out.</strong> A click can have reached the app even when the expected text did not appear. Check the observation and action counts. Repeating the click could increment the count twice.</li>
 </ul>
 <p>The driver authenticates the launched process and checks that a requested control or action belongs to the supported current window state. A refused action may have sent no input, but earlier steps in the same run may already have reached the application. On failure, call <code>GubbTest.GetReceipt(error)</code> when available and inspect the failed step plus its attempted and inserted event counts before deciding what happened. A child that fails before authentication is a startup failure to investigate separately.</p>
-<p><code>ReadGeometryAsync</code> reads committed geometry for the exact main window on Win32 and Wayland. Wayland checks run in a local desktop with the source-built Linux runner; the Linux route has no UiPilot NuGet package. A Vulkan screenshot on Wayland captures the presented client surface, not compositor decorations or other windows covering it. The driver's assertion covers only the state and actions named in the case, not visual quality or full platform behaviour. See <a href="api/Gubb.Hosting.GubbTestHost.html">GubbTestHost</a> for the app connection and <a href="api/Gubb.UiPilot.GubbTest.html">GubbTest</a> for launch and receipt handling.</p>
+<p><code>ReadGeometryAsync</code> reads committed geometry for the exact main window on Win32 and Wayland. Wayland checks run in a local desktop with the source-built Linux runner. The Linux route has no UiPilot NuGet package. A Vulkan screenshot on Wayland captures the presented client surface, not compositor decorations or other windows covering it. The driver's assertion covers only the state and actions named in the case, not visual quality or full platform behaviour. See <a href="api/Gubb.Hosting.GubbTestHost.html">GubbTestHost</a> for the app connection and <a href="api/Gubb.UiPilot.GubbTest.html">GubbTest</a> for launch and receipt handling.</p>
 
 
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

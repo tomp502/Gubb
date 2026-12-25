@@ -161,7 +161,7 @@ function Assert-SdkPackageLicenseAndXml {
     }
 
     $libraryAssemblies = @($Archive.Entries | Where-Object {
-        $_.FullName -match '^lib/[^/]+/Gubb\.[^/]+\.dll$'
+        $_.FullName -match '^lib/[^/]+/Gubb(?:\.[^/]+)?\.dll$'
     })
     foreach ($assembly in $libraryAssemblies) {
         $xmlPath = [regex]::Replace($assembly.FullName, '\.dll$', '.xml')
@@ -195,7 +195,7 @@ function Assert-SdkCompilerInventory {
         $compilerPrefix = if ($archive -ceq $RuntimePackage) { $runtimePrefix } else { $buildPrefix }
         $assemblies = @($archive.Entries | Where-Object {
             $_.FullName.StartsWith($compilerPrefix, [StringComparison]::Ordinal) -and
-            $_.FullName -match '/Gubb\.[^/]+\.dll$' -and $_.FullName -notmatch '/Gubb\.Build\.dll$'
+            $_.FullName -match '/Gubb(?:\.[^/]+)?\.dll$' -and $_.FullName -notmatch '/Gubb\.Build\.dll$'
         })
         foreach ($assembly in $assemblies) {
             $xmlPath = [regex]::Replace($assembly.FullName, '\.dll$', '.xml')

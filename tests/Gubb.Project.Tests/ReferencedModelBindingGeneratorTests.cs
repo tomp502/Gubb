@@ -51,6 +51,7 @@ public sealed class ReferencedModelBindingGeneratorTests
             {
                 public string Inherited { get; set; } = "";
                 public string Hidden { get; set; } = "base";
+                public string Name { get; set; } = "base name";
             }
             public class Customer : CustomerBase, INotifyPropertyChanged
             {
@@ -72,6 +73,7 @@ public sealed class ReferencedModelBindingGeneratorTests
                     }
                 }
                 public string OtherPostcode { get; set; } = "";
+                public new string Name { private get; set; } = "hidden name";
                 public string Description => $"{Postcode} ({Inherited})";
                 public string PrivateSet { get; private set; } = "private";
                 public string InternalSet { get; internal set; } = "internal";
@@ -121,7 +123,7 @@ public sealed class ReferencedModelBindingGeneratorTests
                     attachment.Dispose();
                     replacement.Postcode = "after disposal";
                     string disposed = $"{target.Text}|{description.Text}";
-                    return [initial, modelEdit, targetEdit, replaced, retired, computed, disposed];
+                    return [initial, modelEdit, targetEdit, replaced, retired, computed, disposed, ReadHidden(source)];
                 }
                 public static string ReadHidden(ExternalFixture.Customer source) => source.Hidden;
             }
@@ -141,6 +143,8 @@ public sealed class ReferencedModelBindingGeneratorTests
         Assert.That(generated, Does.Contain("UiSourceProperty<global::ExternalFixture.Customer, string> InternalSet"));
         Assert.That(generated, Does.Contain("UiSourceProperty<global::ExternalFixture.Customer, string> InitOnly"));
         Assert.That(generated, Does.Contain("UiWritableSourceProperty<global::ExternalFixture.Customer, string> Hidden"));
+        Assert.That(generated, Does.Not.Contain(" Name { get; }"),
+            "A public declaration with an unreadable getter hides the base property from generated consumers.");
         Assert.That(generated, Does.Contain("OtherPostcode"));
         using var image = new MemoryStream();
         var emit = output.Emit(image);
@@ -161,7 +165,8 @@ public sealed class ReferencedModelBindingGeneratorTests
             "replacement|from target|from target (first)",
             "replacement|retired",
             "retired (changed inherited)",
-            "replacement|retired (changed inherited)"
+            "replacement|retired (changed inherited)",
+            "base"
         }));
         Assert.That(originalModel, Is.EqualTo(modelImage.ToArray()), "The referenced model bytes are not rewritten.");
     }

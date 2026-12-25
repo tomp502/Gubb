@@ -78,7 +78,7 @@ public sealed class ModelBindingSourceGenerator : IIncrementalGenerator
         var definitions = new List<string>();
         foreach (IPropertySymbol property in SelectVisibleProperties(model, compilation, companion))
         {
-            if (property.IsIndexer || property.IsStatic)
+            if (property.IsStatic)
                 continue;
 
             if (!IsUsableValueType(property.Type, compilation, companion))
@@ -131,12 +131,11 @@ public sealed class ModelBindingSourceGenerator : IIncrementalGenerator
             foreach (ISymbol member in type.GetMembers())
             {
                 if (!compilation.IsSymbolAccessibleWithin(member, companion)) continue;
-                if (member is IPropertySymbol declaredProperty && (declaredProperty.IsIndexer ||
-                    declaredProperty.GetMethod is null ||
-                    !compilation.IsSymbolAccessibleWithin(declaredProperty.GetMethod, companion)))
-                    continue;
+                if (member is IPropertySymbol { IsIndexer: true }) continue;
                 if (!seenNames.Add(member.Name)) continue;
-                if (member is IPropertySymbol property) yield return property;
+                if (member is not IPropertySymbol property) continue;
+                if (property.GetMethod is null || !compilation.IsSymbolAccessibleWithin(property.GetMethod, companion)) continue;
+                yield return property;
             }
         }
     }
@@ -190,7 +189,10 @@ public sealed class ModelBindingSourceGenerator : IIncrementalGenerator
         string arguments = writable
             ? $"nameof({modelType}.{name}), {getter}, static (model, value) => model.{name} = value"
             : $"nameof({modelType}.{name}), {getter}";
-        return $"{accessibility} static {definitionType} {name} {{ get; }} = new({arguments});";
+        string summary = writable
+            ? $"Provides a typed read/write definition for model property <c>{property.Name}</c>."
+            : $"Provides a typed read-only definition for model property <c>{property.Name}</c>.";
+        return $"/// <summary>{summary}</summary>\n    {accessibility} static {definitionType} {name} {{ get; }} = new({arguments});";
     }
 
     private static bool IsPubliclyAccessible(ITypeSymbol type)

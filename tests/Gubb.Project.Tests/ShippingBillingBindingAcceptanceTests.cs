@@ -5655,6 +5655,43 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Long_postcodes_keep_model_values_and_bound_label_readouts_fit()
+    {
+        RunForm((form, window) =>
+        {
+            object order = Field(form, "_order");
+            object shippingModel = Property(order, "ShippingAddress");
+            object billingModel = Property(order, "BillingAddress");
+            object manualModel = Field(form, "_manualAddress");
+            Label summary = FormInstance(window).Find<Label>("summary")!;
+            Label manualValue = FormInstance(window).Find<Label>("manual-value")!;
+            string shippingPostcode = new string('S', 5000);
+            string billingPostcode = new string('B', 5000);
+            string manualPostcode = new string('M', 5000);
+
+            SetProperty(shippingModel, "Postcode", shippingPostcode);
+            SetProperty(billingModel, "Postcode", billingPostcode);
+            SetProperty(manualModel, "Postcode", manualPostcode);
+
+            Assert.That(Property(shippingModel, "Postcode"), Is.EqualTo(shippingPostcode));
+            Assert.That(Property(billingModel, "Postcode"), Is.EqualTo(billingPostcode));
+            Assert.That(Property(manualModel, "Postcode"), Is.EqualTo(manualPostcode));
+            Assert.That(summary.Text.Length, Is.LessThanOrEqualTo(4096));
+            Assert.That(summary.Text, Does.Contain("    Billing: "));
+            Assert.That(summary.Text, Does.EndWith("…"));
+            Assert.That(manualValue.Text.Length, Is.EqualTo(4096));
+            Assert.That(manualValue.Text, Does.EndWith("…"));
+
+            SetProperty(billingModel, "Postcode", "EH2 3YZ");
+            SetProperty(shippingModel, "Postcode", "SW2 1AA");
+            SetProperty(manualModel, "Postcode", "AB3 4CD");
+
+            AssertSummary(summary, "SW2 1AA", "EH2 3YZ");
+            Assert.That(manualValue.Text, Is.EqualTo("AB3 4CD"));
+        });
+    }
+
+    [Test]
     public void Repeated_partial_control_ids_resolve_inside_each_partial_scope()
     {
         RunForm((_, window) =>

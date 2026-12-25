@@ -1,7 +1,15 @@
 # Picture chooser
 
-`../Shared/PictureChooser/PictureChooser.ui` uses a Qt Widgets Designer `.ui` file to author a Gubb form. The supported subset in this sample is a `QGridLayout`, a `QListWidget` with text items and `currentRow`, and `QLabel` text or PNG `pixmap` properties with `scaledContents`. The form embeds the two PNG files under `samples/Shared/Assets`; the preview starts on the landscape image and the thumbnails show their corresponding images.
+Follow a list selection into an image preview in `UpdatePreview`. The app starts with Landscape selected. Choose Portrait to replace the preview and show that image's pixel dimensions. Choose None to clear it. The images are supplied by the `.ui` file and displayed by Gubb's `ListBox` and `Image` controls. The selection handler is in [Program.cs](Program.cs).
 
-The list offers Landscape, Portrait and None. Selecting either image updates the preview and its pixel dimensions. Selecting None clears the preview. Qt `QListWidget` compiles to Gubb `ListBox`, and a `QLabel` with a `pixmap` compiles to Gubb `Image`; the preview and thumbnails use Gubb's drawn controls and the application has no Qt runtime dependency. This sample does not imply general Qt Widgets support.
+[![Picture chooser with the selected preview](../../docs/assets/screenshots/77-picture-chooser-qt.png)](../../docs/assets/screenshots/77-picture-chooser-qt.png)
 
-Build the source project with `dotnet build samples/PictureChooser.Qt/Gubb.PictureChooser.Qt.csproj`. The sample uses the same local source compiler target and package references as the other Qt form samples.
+The project compiles [PictureChooser.ui](../Shared/PictureChooser/PictureChooser.ui) and [PictureChooser.css](../Shared/PictureChooser/PictureChooser.css) from the shared sample folder. The form uses a Qt Designer grid, list items, image paths and scaled image properties. `Gubb.Qt.Compiler` runs at build time. You can edit the grid visually in Qt Widgets Designer.
+
+From the repository root with the .NET 10 SDK, run on Windows or in a Linux
+Wayland session with Vulkan. The source build needs `glslc` on `PATH` or
+via `VULKAN_SDK`.
+
+```sh
+dotnet run --project samples/PictureChooser.Qt
+```

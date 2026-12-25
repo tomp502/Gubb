@@ -264,10 +264,12 @@ public class DropDownList : Control
     /// <summary>Replaces the option snapshot and selects the supplied index.</summary>
     /// <param name="options">Options copied into the replacement snapshot.</param>
     /// <param name="selectedIndex">Selected option index, or -1 for no selection.</param>
-    /// <returns><see langword="true"/> when applied; <see langword="false"/> if cancelling the open interaction or a reentrant change made the operation stale.</returns>
+    /// <returns><see langword="true"/> if the replacement was applied. If cancelling the current interaction invalidates this request, the method returns <see langword="false"/> without overwriting changes made by the callback.</returns>
+    /// <remarks>While an items binding is active, change the bound source to update the options.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="options"/> contains a null entry.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="selectedIndex"/> is outside -1 through the last option.</exception>
+    /// <exception cref="InvalidOperationException">An items binding currently owns the options.</exception>
     public bool ReplaceOptions(IEnumerable<DropDownOption> options, int selectedIndex)
     {
         VerifyOwnerThread();

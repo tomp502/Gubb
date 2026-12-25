@@ -1,4 +1,4 @@
-# Gubb SDK 0.8.1
+# Gubb SDK 0.8.2
 
 This SDK contains four matched local NuGet packages and one HTML/CSS starter:
 
@@ -22,7 +22,7 @@ leave NuGet.org enabled. For command-line restores, set the environment
 variable to the same directory:
 
 ```powershell
-$env:GUBB_PACKAGE_FEED = 'C:\path\to\Gubb-SDK-0.8.1\packages'
+$env:GUBB_PACKAGE_FEED = 'C:\path\to\Gubb-SDK-0.8.2\packages'
 ```
 
 Keep NuGet.org enabled for dependencies which are not included in the local
@@ -33,7 +33,7 @@ feed. A local source does not make this an offline SDK.
 Copy `starter` to a working directory or install it as a `dotnet new` template:
 
 ```powershell
-dotnet new install C:\path\to\Gubb-SDK-0.8.1\starter
+dotnet new install C:\path\to\Gubb-SDK-0.8.2\starter
 dotnet new gubb-starter --name HelloGubb --output C:\work\HelloGubb
 ```
 
@@ -45,7 +45,7 @@ dotnet new gubb-starter --name HelloWayland --platform Wayland --output C:\work\
 ```
 
 The project references exactly `Gubb.Windows` or `Gubb.Wayland` at version
-`0.8.1`. The included local tool manifest also pins `Gubb.Build` to `0.8.1`.
+`0.8.2`. The included local tool manifest also pins `Gubb.Build` to `0.8.2`.
 Changing either pin requires a matching package source.
 
 ## Build and publish
@@ -77,7 +77,7 @@ To verify a downloaded SDK ZIP on the current Windows x64 or Linux x64
 machine, run the consumer check from the repository root:
 
 ```powershell
-./tools/Test-Sdk.ps1 -SdkZip C:\path\to\Gubb-SDK-0.8.1.zip
+./tools/Test-Sdk.ps1 -SdkZip C:\path\to\Gubb-SDK-0.8.2.zip
 ```
 
 The script reads the package version and source commit from the ZIP. CI may

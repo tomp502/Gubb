@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class ControlInspection — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+  <summary>Guides</summary>
+  <details class="guide-group">
+    <summary>Get started</summary>
+    <a href="../first-application.html">First app</a>
+    <a href="../form-authoring.html">Form authoring</a>
+    <a href="../layout.html">Layout</a>
+    <a href="../settings-form.html">Settings form</a>
+    <a href="../calculator.html">Calculator</a>
+    <a href="../build-and-distribute.html">Build and distribute</a>
+  </details>
+  <details class="guide-group">
+    <summary>Basics</summary>
+    <a href="../button.html">Button</a>
+    <a href="../rating.html">Rating</a>
+    <a href="../label.html">Label</a>
+    <a href="../link-label.html">LinkLabel</a>
+    <a href="../check-box.html">CheckBox</a>
+    <a href="../radio-button.html">RadioButton</a>
+    <a href="../toggle-button.html">ToggleButton</a>
+    <a href="../segmented-choice.html">SegmentedChoice</a>
+  </details>
+  <details class="guide-group">
+    <summary>Advanced guides</summary>
+    <a href="../advanced.html">Overview</a>
+    <a href="../settings-advanced.html">Restore defaults</a>
+    <a href="../calculator-operation.html">Calculator operation</a>
+    <a href="../jobs-desk-column.html">Jobs Desk column</a>
+    <a href="../reuse-search-field.html">Reuse SearchField</a>
+  </details>
+  <details class="guide-group">
+    <summary>Text &amp; input</summary>
+    <a href="../text-box.html">TextBox</a>
+    <a href="../text-editor.html">TextEditor</a>
+    <a href="../numeric-up-down.html">NumericUpDown</a>
+    <a href="../domain-up-down.html">DomainUpDown</a>
+    <a href="../combo-box.html">ComboBox</a>
+    <a href="../drop-down-list.html">DropDownList</a>
+    <a href="../date-picker.html">DatePicker</a>
+    <a href="../calendar.html">Calendar</a>
+    <a href="../time-picker.html">TimePicker</a>
+    <a href="../colour-field.html">ColourField</a>
+    <a href="../colour-picker.html">ColourPicker</a>
+    <a href="../slider.html">Slider</a>
+    <a href="../range-slider.html">RangeSlider</a>
+  </details>
+  <details class="guide-group">
+    <summary>Lists &amp; data</summary>
+    <a href="../list-box.html">ListBox</a>
+    <a href="../list-view.html">ListView</a>
+    <a href="../tree-view.html">TreeView</a>
+    <a href="../data-grid.html">DataGrid</a>
+    <a href="../property-grid.html">PropertyGrid</a>
+  </details>
+  <details class="guide-group">
+    <summary>Display &amp; commands</summary>
+    <a href="../progress-bar.html">ProgressBar</a>
+    <a href="../image.html">Image</a>
+    <a href="../rectangle.html">Rectangle</a>
+    <a href="../rich-text-view.html">RichTextView</a>
+    <a href="../tool-bar.html">ToolBar</a>
+    <a href="../status-bar.html">StatusBar</a>
+    <a href="../bar-chart.html">BarChart</a>
+    <a href="../split-button.html">SplitButton</a>
+  </details>
+  <details class="guide-group">
+    <summary>Containers &amp; custom views</summary>
+    <a href="../tab-view.html">TabView</a>
+    <a href="../group-box.html">GroupBox</a>
+    <a href="../expander.html">Expander</a>
+    <a href="../split-container.html">SplitContainer</a>
+    <a href="../scroll-panel.html">ScrollPanel</a>
+    <a href="../scroll-bar.html">ScrollBar</a>
+    <a href="../scroll-viewport.html">ScrollViewport</a>
+    <a href="../custom-control.html">Custom Control</a>
+    <a href="../ui-file-browser.html">UiFileBrowser</a>
+    <a href="../ui-preview.html">UiPreview</a>
+    <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+    <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+  </details>
+  <details class="guide-group">
+    <summary>Application guides</summary>
+    <a href="../binding.html">Binding</a>
+    <a href="../compiled-format.html">Compiled Format</a>
+    <a href="../components.html">Components</a>
+    <a href="../contacts.html">Contacts</a>
+    <a href="../dashboard-benchmark.html">Dashboard benchmark</a>
+    <a href="../designer.html">Designer</a>
+    <a href="../events.html">Events</a>
+    <a href="../jobs-desk.html">Jobs Desk</a>
+    <a href="../recipes.html">Recipes</a>
+    <a href="../reference.html">Reference</a>
+    <a href="../styling.html">Styling</a>
+    <a href="../testing.html">Testing</a>
+    <a href="../themes-and-frames.html">Themes And Frames</a>
+    <a href="../windows.html">Windows</a>
+  </details>
+</details>
+
+
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls.ControlInspection">
+
+
+
+  <h1 id="Gubb_Controls_ControlInspection" data-uid="Gubb.Controls.ControlInspection" class="text-break">Class ControlInspection</h1>
+  <div class="markdown level0 summary"><p>Adds explicitly selected values and local rectangular regions to one control inspection.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">ControlInspection</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Controls.html">Controls</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Controls_ControlInspection_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class ControlInspection</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_ControlInspection_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>Use this object only during <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_DescribeInspection_Gubb_Controls_ControlInspection_">DescribeInspection(ControlInspection)</a>. One request accepts up to 256 values and 256 regions. Names are case-sensitive and limited to 128 UTF-16 code units. A value and a region can share a name.</p>
+</div>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Controls_ControlInspection_ContentBounds_" data-uid="Gubb.Controls.ControlInspection.ContentBounds*"></a>
+  <h4 id="Gubb_Controls_ControlInspection_ContentBounds" data-uid="Gubb.Controls.ControlInspection.ContentBounds">ContentBounds</h4>
+  <div class="markdown level1 summary"><p>Gets the current content rectangle in control-local logical coordinates.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LogicalBounds? ContentBounds { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_ControlInspection_ContentBounds_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The bounds start at (0, 0) and use the full content width and height before clipping. The value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when no committed content placement is available.</p>
+</div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Controls_ControlInspection_Add_" data-uid="Gubb.Controls.ControlInspection.Add*"></a>
+  <h4 id="Gubb_Controls_ControlInspection_Add_System_String_System_Boolean_" data-uid="Gubb.Controls.ControlInspection.Add(System.String,System.Boolean)">Add(string, bool)</h4>
+  <div class="markdown level1 summary"><p>Adds a Boolean value under a stable, case-sensitive inspection name.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Add(string name, bool value)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">name</span></td>
+        <td><p>The non-empty name, up to 128 UTF-16 code units, shown to inspection clients.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">value</span></td>
+        <td><p>The current Boolean value.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">name</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The name is empty, too long or contains a null character.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The request has ended, the value name is already in use or the value limit has been reached.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ControlInspection_Add_" data-uid="Gubb.Controls.ControlInspection.Add*"></a>
+  <h4 id="Gubb_Controls_ControlInspection_Add_System_String_System_Int32_" data-uid="Gubb.Controls.ControlInspection.Add(System.String,System.Int32)">Add(string, int)</h4>
+  <div class="markdown level1 summary"><p>Adds an integer value under a stable, case-sensitive inspection name.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Add(string name, int value)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">name</span></td>
+        <td><p>The non-empty name, up to 128 UTF-16 code units, shown to inspection clients.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">value</span></td>
+        <td><p>The current integer value.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">name</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The name is empty, too long or contains a null character.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The request has ended, the value name is already in use or the value limit has been reached.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ControlInspection_Add_" data-uid="Gubb.Controls.ControlInspection.Add*"></a>
+  <h4 id="Gubb_Controls_ControlInspection_Add__1_Gubb_Controls_UiBindingProperty___0_System_Boolean__System_String_" data-uid="Gubb.Controls.ControlInspection.Add``1(Gubb.Controls.UiBindingProperty{``0,System.Boolean},System.String)">Add&lt;TTarget&gt;(UiBindingProperty&lt;TTarget, bool&gt;, string?)</h4>
+  <div class="markdown level1 summary"><p>Reads a Boolean through its existing binding descriptor for this selected control.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Add&lt;TTarget&gt;(UiBindingProperty&lt;TTarget, bool&gt; property, string? name = null) where TTarget : UiElement</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty</a>&lt;TTarget, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">property</span></td>
+        <td><p>The descriptor to read once. A control of another type reports the value as unavailable.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">name</span></td>
+        <td><p>The inspection name. If omitted, the descriptor supplies its <a class="xref" href="Gubb.Controls.UiBindingProperty-2.html#Gubb_Controls_UiBindingProperty_2_TargetPropertyName">TargetPropertyName</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td><p>The element type accepted by the descriptor.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">property</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The effective name is empty, too long or contains a null character.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The request has ended, the value name is already in use or the value limit has been reached.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ControlInspection_Add_" data-uid="Gubb.Controls.ControlInspection.Add*"></a>
+  <h4 id="Gubb_Controls_ControlInspection_Add__1_Gubb_Controls_UiBindingProperty___0_System_Int32__System_String_" data-uid="Gubb.Controls.ControlInspection.Add``1(Gubb.Controls.UiBindingProperty{``0,System.Int32},System.String)">Add&lt;TTarget&gt;(UiBindingProperty&lt;TTarget, int&gt;, string?)</h4>
+  <div class="markdown level1 summary"><p>Reads an integer through its existing binding descriptor for this selected control.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Add&lt;TTarget&gt;(UiBindingProperty&lt;TTarget, int&gt; property, string? name = null) where TTarget : UiElement</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty</a>&lt;TTarget, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a>&gt;</td>
+        <td><span class="parametername">property</span></td>
+        <td><p>The descriptor to read once. A control of another type reports the value as unavailable.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">name</span></td>
+        <td><p>The inspection name. If omitted, the descriptor supplies its <a class="xref" href="Gubb.Controls.UiBindingProperty-2.html#Gubb_Controls_UiBindingProperty_2_TargetPropertyName">TargetPropertyName</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td><p>The element type accepted by the descriptor.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">property</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The effective name is empty, too long or contains a null character.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The request has ended, the value name is already in use or the value limit has been reached.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ControlInspection_AddRegion_" data-uid="Gubb.Controls.ControlInspection.AddRegion*"></a>
+  <h4 id="Gubb_Controls_ControlInspection_AddRegion_System_String_Gubb_Controls_LogicalBounds_" data-uid="Gubb.Controls.ControlInspection.AddRegion(System.String,Gubb.Controls.LogicalBounds)">AddRegion(string, LogicalBounds)</h4>
+  <div class="markdown level1 summary"><p>Declares a named area that UiPilot can target with <code>ClickRegionAsync</code>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void AddRegion(string name, LogicalBounds bounds)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">name</span></td>
+        <td><p>The non-empty, case-sensitive key, up to 128 UTF-16 code units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.LogicalBounds.html">LogicalBounds</a></td>
+        <td><span class="parametername">bounds</span></td>
+        <td><p>The full rectangle relative to <a class="xref" href="Gubb.Controls.ControlInspection.html#Gubb_Controls_ControlInspection_ContentBounds">ContentBounds</a>, even when only part of the control is visible.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_ControlInspection_AddRegion_System_String_Gubb_Controls_LogicalBounds__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>UiPilot reports the full local rectangle in logical pixels and its visible intersection with the content, ancestor clips and viewport. Input still requires a hit on this control at the chosen point.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">name</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The key is empty, too long or contains a null character.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The rectangle contains non-finite coordinates or negative extents.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The request has ended, the key is already in use or the region limit has been reached.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

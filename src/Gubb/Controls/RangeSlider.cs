@@ -85,13 +85,15 @@ public class RangeSlider : Control
     public int Minimum { get { VerifyOwnerThread(); return _minimum; } }
     /// <summary>Gets the inclusive upper bound.</summary>
     public int Maximum { get { VerifyOwnerThread(); return _maximum; } }
-    /// <summary>Gets the current lower end of the selection.</summary>
+    /// <summary>Gets or sets the current lower end of the selection.</summary>
+    /// <remarks>The assigned value is clamped between <see cref="Minimum"/> and <see cref="UpperValue"/>. It cannot move past the upper end.</remarks>
     public int LowerValue
     {
         get { VerifyOwnerThread(); return _lowerValue; }
         set { VerifyOwnerThread(); SetSelection(Math.Clamp(value, _minimum, _upperValue), _upperValue); }
     }
-    /// <summary>Gets the current upper end of the selection.</summary>
+    /// <summary>Gets or sets the current upper end of the selection.</summary>
+    /// <remarks>The assigned value is clamped between <see cref="LowerValue"/> and <see cref="Maximum"/>. It cannot move below the lower end.</remarks>
     public int UpperValue
     {
         get { VerifyOwnerThread(); return _upperValue; }
@@ -99,6 +101,7 @@ public class RangeSlider : Control
     }
 
     /// <summary>Gets or sets the positive step used by arrow-key adjustments.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The assigned step is zero or negative.</exception>
     public int SmallChange
     {
         get { VerifyOwnerThread(); return _smallChange; }
@@ -111,6 +114,7 @@ public class RangeSlider : Control
         }
     }
     /// <summary>Gets or sets the positive step used by page-key adjustments.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The assigned step is zero or negative.</exception>
     public int LargeChange
     {
         get { VerifyOwnerThread(); return _largeChange; }
@@ -123,7 +127,11 @@ public class RangeSlider : Control
         }
     }
 
-    /// <summary>Sets inclusive bounds and clamps both selection ends before publishing one change event.</summary>
+    /// <summary>Sets inclusive bounds and clamps both selection ends.</summary>
+    /// <param name="minimum">The new inclusive lower bound.</param>
+    /// <param name="maximum">The new inclusive upper bound.</param>
+    /// <remarks>Raises <see cref="SelectionChanged"/> once only when clamping changes either selected end.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="minimum"/> exceeds <paramref name="maximum"/>.</exception>
     public void SetRange(int minimum, int maximum)
     {
         VerifyOwnerThread();
@@ -141,6 +149,9 @@ public class RangeSlider : Control
     }
 
     /// <summary>Sets both ends together. The pair must be ordered and is clamped to the current bounds.</summary>
+    /// <param name="lower">The requested lower end.</param>
+    /// <param name="upper">The requested upper end.</param>
+    /// <remarks>Raises <see cref="SelectionChanged"/> once when the resulting pair differs from the current pair.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The lower value exceeds the upper value.</exception>
     public void SetSelection(int lower, int upper)
     {
@@ -151,7 +162,7 @@ public class RangeSlider : Control
         ApplySelectionChange(lower, upper);
     }
 
-    /// <summary>Occurs once after a changed pair has been published.</summary>
+    /// <summary>Occurs synchronously once after either selected end changes.</summary>
     public event EventHandler<RangeSliderSelectionChangedEventArgs>? SelectionChanged
     {
         add { VerifyOwnerThread(); _selectionChanged += value; }
@@ -337,7 +348,10 @@ public class RangeSlider : Control
         return true;
     }
 
-    /// <inheritdoc />
+    /// <summary>Handles keyboard input for the active range end.</summary>
+    /// <param name="input">The key and modifier state routed to the focused slider.</param>
+    /// <returns><see langword="true"/> for a recognised unmodified key, including at a limit. Otherwise <see langword="false"/>.</returns>
+    /// <remarks>Up selects the upper end for subsequent value keys. Down selects the lower end. Left and Right adjust the active end by <see cref="SmallChange"/>, Page Down and Page Up by <see cref="LargeChange"/>, and Home and End move it to its current legal limit. The lower end cannot pass the upper end.</remarks>
     protected override bool OnNavigationKey(ControlNavigationKeyInput input)
     {
         VerifyOwnerThread();

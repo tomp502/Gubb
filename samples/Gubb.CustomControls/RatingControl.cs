@@ -23,13 +23,14 @@ public sealed partial class RatingControl : CustomControl
         internal double Step => StarSize + Gap;
     }
 
-    /// <summary>Gets the typed CSS property for the filled star colour.</summary>
+    /// <summary>Sets the filled star colour from <c>--rating-filled</c>. The default is <c>#b7791f</c>.</summary>
     public static readonly StyleProperty<RgbColor> FilledColour = new(
         "--rating-filled", new RgbColor(183, 121, 31), inherited: false, StyleEffect.Paint);
-    /// <summary>Gets the typed CSS property for the empty star colour.</summary>
+    /// <summary>Sets the empty star colour from <c>--rating-empty</c>. The default is <c>#98a2b3</c>.</summary>
     public static readonly StyleProperty<RgbColor> EmptyColour = new(
         "--rating-empty", new RgbColor(152, 162, 179), inherited: false, StyleEffect.Paint);
-    /// <summary>Gets the typed CSS property for the preferred star size.</summary>
+    /// <summary>Sets the preferred star size from <c>--rating-star-size</c>. The default is 24 logical pixels.</summary>
+    /// <remarks>Use a positive length. The control scales the stars and their <c>column-gap</c> together if the row needs to fit a smaller area.</remarks>
     public static readonly StyleProperty<double> StarSize = new(
         "--rating-star-size", DefaultStarSize, inherited: false, StyleEffect.Layout,
         static value => double.IsFinite(value) && value > 0);

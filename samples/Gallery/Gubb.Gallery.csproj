@@ -7,7 +7,7 @@
     <GubbGalleryPlatform Condition="'$(GubbGalleryPlatform)' == '' and '$(Configuration)' != 'WaylandDebug' and '$(OS)' == 'Unix'">Wayland</GubbGalleryPlatform>
     <TargetFramework Condition="'$(GubbGalleryPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(GubbGalleryPlatform)' == 'Wayland'">net10.0</TargetFramework>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.1</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.2</GubbPackageVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>

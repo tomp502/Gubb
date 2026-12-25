@@ -5,157 +5,148 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Build the Calculator four ways — Gubb 0.8.1</title>
+  <title>Build and edit the Calculator</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group" open>
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html" aria-current="page">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group" open>
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html" aria-current="page">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
-    <main id="content" tabindex="-1"><article>
-<h1>Build the Calculator four ways</h1>
-<p class="lede">Run the same calculator from HTML, XAML, a Qt Designer form or a C# control tree. Each route uses the same C# state and handlers. Press 7, +, 5 and Enter; the display reads 12.</p>
+      </nav>
 
-<h2>Run from the source checkout</h2>
-<p>Use the <a href="first-application.html">source build prerequisites</a>. Run one command at a time from the repository root and close each window before starting the next.</p>
+    <main id="content" tabindex="-1"><article>
+<h1>Edit the Calculator</h1>
+<p class="lede">After the <a href="settings-form.html">Settings form</a>, make a visible change to Calculator’s compiled form and follow the same state and input handling through HTML, C#, Gubb XAML and Qt Designer.</p>
+<h2 id="display">Change the display label</h2>
+<p>From the repository root, run <code>dotnet run --project samples/Calculator</code> and press <kbd>8</kbd>, <kbd>+</kbd>, <kbd>2</kbd>, then <kbd>Enter</kbd>. The display reads 10. Edit the button text in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">calculator.html</a> from <code>7</code> to <code>Seven</code>, keeping <code>id="digit7"</code>. Run it again and the caption changes while the same click handler still enters digit 7.</p>
+<figure><a class="screenshot-link" href="assets/screenshots/04-calculator-readme-84.png"><img src="assets/screenshots/04-calculator-readme-84.png" alt="The Calculator shows 84 after entering 12 &#215; 7, with the standard key layout visible."></a><figcaption>The Calculator shows 84 after entering 12 × 7, with the standard key layout visible.</figcaption></figure>
+<p>The project compiles the form during the build. The running app loads the compiled form resource, not the source HTML. Editing the source and rebuilding replaces that resource. For a non-repository app, follow the package setup in the <a href="build-and-distribute.html">build and distribute guide</a> and pin one matching <code>GubbPackageVersion</code>. The source checkout instead references the projects and source form targets directly.</p>
+<h2>Four form routes, one calculator</h2>
+<p>The sample shares <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorState.cs">CalculatorState</a> and the handlers in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">Program.cs</a>. Compare the forms from the repository root:</p>
 <pre><code class="language-shell">dotnet run --project samples/Calculator
+dotnet run --project samples/Calculator -- --ui csharp
 dotnet run --project samples/Calculator.Xaml
-dotnet run --project samples/Calculator.Qt
-dotnet run --project samples/Calculator -- --ui csharp</code></pre>
-<p>The default renderer is Vulkan. On Windows, append <code>-- --renderer gdi</code> to the first command to use GDI. The Linux build uses Wayland and Vulkan. The explicit renderer switch is Windows-only. See <a href="themes-and-frames.html">themes and frames</a> for appearance options.</p>
-<h2>Compare one key and the display</h2>
-<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">HTML form</a> links the shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.css">calculator.css</a>. Here is the display and one key from its grid. The caption is what you see; the handler name connects the key to an operation.</p>
-<pre><code class="language-html">&lt;link rel="stylesheet" href="calculator.css"&gt;
-&lt;div class="calculator"&gt;
-  &lt;label id="display" class="display"&gt;0&lt;/label&gt;
-  &lt;button id="digit7" onclick="digit7"&gt;7&lt;/button&gt;
-&lt;/div&gt;</code></pre>
-<p>Changing the button caption to <code>Seven</code> keeps <code>id="digit7"</code>, so the existing handler and lookup still find it. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.xaml">XAML form</a> gives the same controls the same IDs through <code>x:Name</code>.</p>
-<pre><code class="language-xml">&lt;View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      Css="calculator.css" Class="calculator"&gt;
-  &lt;Label x:Name="display" Class="display" Text="0" /&gt;
-  &lt;Button x:Name="digit7" Text="7" Click="digit7" /&gt;
-&lt;/View&gt;</code></pre>
-<p class="note-box"><strong>N.B.</strong> Gubb XAML uses Gubb elements such as <code>View</code>, <code>Panel</code>, <code>Label</code> and <code>Button</code>. The Calculator fits that set; a WPF grid or TextBox needs another authoring route.</p>
-<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj">XAML project</a> builds the linked file into <code>Gubb.Calculator.Xaml.calculator.gubb</code>. Its <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Xaml/Program.cs">entry point</a> passes its assembly and resource name to the shared <code>Run</code> method. To run it from the repository root, use <code>dotnet run --project samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj</code>.</p>
-<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Qt/Gubb.Calculator.Qt.csproj">Qt project</a> runs the same logic with the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.ui">calculator.ui</a> form. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Qt/QtProgram.cs">QtProgram</a> passes its resource name to the shared <code>Run</code> method. Qt Designer edits the form, while Gubb's compiler turns the .ui file into the runtime form.</p>
-<h2>Build the same pair in C#</h2>
-<p>This is the equivalent of one iteration of <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs#L171">CreateCSharpUi</a>. The full version loops over the keypad and returns the instance.</p>
-<pre><code class="language-csharp">var calculator = new UiInstance { Tag = "div" };
-calculator.AddClass("calculator");
-var display = new Label { Id = "display", Text = "0" };
-display.AddClass("display");
-calculator.AddChild(display);
-var seven = new Button("7") { Id = "digit7" };
-seven.Click += handlers["digit7"];
-calculator.AddChild(seven);</code></pre>
-<p><code>--ui csharp</code> changes who builds the tree. The sample still reads the embedded compiled HTML form for its stylesheet, and loads the instrument style and icon. The direct C# route therefore shares the authored CSS rather than defining a second appearance.</p>
-<h2>Follow the click</h2>
-<p>All four routes look up <code>calculatorInstance.Find&lt;Label&gt;("display")</code>. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs#L255"><code>CreateHandlers</code></a>, the digit loop captures a separate value for each key. For 7 the resulting registration is equivalent to this line.</p>
-<pre><code class="language-csharp">handlers.Add("digit7", (_, _) =&gt; perform(() =&gt; state.EnterDigit(7)));</code></pre>
-<p><code>Perform</code> runs the action against <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorState.cs">CalculatorState</a>, then <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs#L156"><code>RefreshDisplay</code></a> copies <code>state.Display</code> into the Label. The font is 44 logical pixels for the short initial value, then steps down as the result grows.</p>
-<p>Every route uses the same <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator-appearance.css">calculator-appearance.css</a> for the display. The HTML and XAML grid rules are in <code>calculator.css</code>; Qt gets its grid from <code>calculator.ui</code> and appends the shared appearance sheet. The optional <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator-instrument.css">instrument CSS</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator-instrument.html">instrument form</a> supply the F6 theme-cycle stop. The shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator-icon.png">window icon</a> is embedded by the app projects.</p>
-<p>Resize the window. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.css">calculator.css</a> uses four equal grid columns. The display spans all four and the equals key spans two. The host requests minimum content dimensions of 320 by 432 logical pixels so the keypad remains usable.</p>
-<figure><img src="assets/05-calculator-dark-gubb.png" alt="Calculator showing 12 after pressing 7, +, 5 and ="><figcaption>Calculator showing 12 after pressing 7, +, 5 and =</figcaption></figure>
-<h2>Use the project with a matching Gubb package</h2>
-<p>For an application outside the repository, copy the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Gubb.Calculator.csproj">Gubb.Calculator.csproj</a>, <code>Program.cs</code>, <code>CalculatorState.cs</code>, <code>app.manifest</code>, the icon, both HTML/CSS resource pairs, and <code>calculator-appearance.css</code> into one directory. The shared stylesheet is imported by <code>calculator.css</code>. Set <code>GubbPackageVersion</code> to a matching version available from your configured feed. The project then selects <code>Gubb.Windows</code> for the Windows target or <code>Gubb.Wayland</code> for the Linux target and packages both forms with the same resource names used by <code>Program.Run</code>.</p>
-<pre><code class="language-shell">dotnet publish -c Release -r win-x64 --self-contained false -p:GubbPackageVersion=&lt;matched-version&gt;
-dotnet publish -c Release -r linux-x64 --self-contained false -p:GubbPackageVersion=&lt;matched-version&gt;</code></pre>
-<p>The ordinary checkout build keeps its project references and <code>Gubb.SourceForms.targets</code> path. The package route does not add the Qt compiler or promise that any particular released version contains these sample changes.</p>
-<h2>Related reading</h2>
-<p>Follow the <a href="compiled-format.html">Counter compilation walkthrough</a> or change the <a href="styling.html">shared CSS</a>. See the <a href="api/Gubb.Ui.UiInstance.html">UiInstance API</a> for member details.</p>
+dotnet run --project samples/Calculator.Qt</code></pre>
+<p>The HTML route compiles <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">calculator.html</a> and its CSS. The C# route constructs the control tree directly, then uses the selected project’s compiled stylesheet for layout. The XAML project links the same stylesheet and state code. The Qt project compiles its Designer <code>.ui</code> form at build time. Qt Widgets Designer is an authoring tool only. The running app uses Gubb controls and does not need a Qt runtime.</p>
+<p>Each form keeps stable IDs such as <code>display</code> and <code>digit7</code>. In C#, a control can be assembled with ordinary properties and children:</p>
+<pre><code class="language-csharp">foreach ((string id, string caption) in buttons)
+{
+    var button = new Button(caption) { Id = id };
+    button.Click += handlers[id];
+    calculator.AddChild(button);
+}</code></pre>
+<p>The C# method receives the handler map. It changes who creates the keypad tree, not the shared calculator state or input actions. It still loads the selected project’s compiled stylesheet for its appearance.</p>
+<p>The <code>digit7</code> handler calls <code>CalculatorState.EnterDigit(7)</code>, then refreshes the Label from <code>state.Display</code>. Buttons and keyboard shortcuts share these actions. Enter evaluates, Escape clears, Backspace deletes the last digit, F9 changes sign and F6 cycles appearance without recreating the controls or resetting the calculation.</p>
+<h2>Layout and appearance</h2>
+<p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.css">calculator.css</a> gives HTML and XAML four equal grid columns. The display spans all four. Equals spans two. Qt gets its grid from its form. All routes use <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator-appearance.css">calculator-appearance.css</a> for display styling. On Windows, GDI can be selected with <code>--renderer gdi</code>. Linux uses Wayland and Vulkan. Themes and frame choices are described in <a href="themes-and-frames.html">Themes and frames</a>.</p>
+<p>For the matching build commands and every keyboard operation, use the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/README.md">Calculator README</a>. Next, see how <a href="binding.html">bindings update a quote</a> or how <a href="events.html">ordinary events connect controls to C#</a>.</p>
+      <p>For a focused extension, see <a href="calculator-operation.html">Add a remainder operation</a> and compare the shared state change with the button in each form route.</p>
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

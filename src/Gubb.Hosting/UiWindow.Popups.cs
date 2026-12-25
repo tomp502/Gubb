@@ -42,9 +42,13 @@ public sealed partial class UiWindow
     /// <param name="width">The popup's logical width.</param>
     /// <param name="height">The popup's logical height.</param>
     /// <param name="createContent">Creates a detached content subtree and receives the handle used to dismiss or commit it.</param>
-    /// <returns><see langword="true"/> when Gubb admits the request; a pointer request can still be cancelled before it opens.</returns>
+    /// <returns><see langword="true"/> if Gubb accepts the request. This does not guarantee that the popup opens.</returns>
+    /// <remarks>Gubb focuses the anchor for a keyboard request and waits for a pointer click to finish for a mouse request.
+    /// If there is no room to place the popup, Gubb can skip the content factory even after accepting the request.
+    /// The popup is modal to its window. Dismissing it returns focus to the anchor if the anchor is still eligible.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="anchor"/> or <paramref name="createContent"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A size is not positive and finite.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread or the window is not open.</exception>
     public bool TryOpenPopup(Control anchor, double width, double height, Func<AnchoredPopup, UiElement> createContent)
     {
         ArgumentNullException.ThrowIfNull(anchor);

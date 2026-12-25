@@ -43,7 +43,11 @@ public static partial class GubbTest
     /// <param name="options">Child arguments, working directory and readiness, action and close deadlines.</param>
     /// <param name="cancellationToken">Cancels readiness or the active script; cleanup still retires the owned child.</param>
     /// <returns>A receipt describing the child, observed window, completed actions and cleanup outcome.</returns>
-    /// <remarks>Windows uses the Win32 testing host; Linux uses the local Wayland driver. Each route verifies the exact child window and input target before sending supported input. A failed action does not undo earlier input. If the script fails, its exception carries the run receipt retrievable through <see cref="GetReceipt(Exception)"/>.</remarks>
+    /// <remarks>Windows uses the Win32 testing host. Linux uses the source-only local Wayland driver and requires a logged-in Wayland session
+    /// and permission to create its uinput virtual input device. There is no Linux UiPilot NuGet package. Linux replaces the main window's
+    /// native title with a private run marker and requires that title to remain unchanged until the run ends. Each route verifies the exact
+    /// child window and input target before sending supported input. A failed action does not undo earlier input. If the script fails, its
+    /// exception carries the run receipt retrievable through <see cref="GetReceipt(Exception)"/>.</remarks>
     /// <exception cref="ArgumentException">The executable path is empty.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="script"/> is <see langword="null"/>.</exception>
     /// <exception cref="FileNotFoundException">The executable does not exist.</exception>
@@ -432,7 +436,12 @@ public sealed class GubbTestWindow
     /// <param name="rootId">Optional exact runtime ID for a smaller subtree.</param>
     /// <param name="cancellationToken">Cancels the bounded read.</param>
     /// <returns>Current element observations in tree order. The read does not send input.</returns>
-    /// <remarks>Element identities describe the current process and attachment only. They are not stable across launches.</remarks>
+    /// <remarks>This operation is available for the ordinary window, not an owned-dialog view. A subtree ID must identify
+    /// one current element. Element identities describe the current process and attachment only. They are not stable across
+    /// launches. Use <see cref="Target(GubbTestInspectionElement)"/> to create a target that rechecks an observation before acting.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="rootId"/> is empty.</exception>
+    /// <exception cref="InvalidOperationException">The window is closed, the requested root is missing, ambiguous or stale, or the tree exceeds the host's bound.</exception>
+    /// <exception cref="NotSupportedException">The view is for an owned dialog or the host does not support live inspection.</exception>
     public Task<IReadOnlyList<GubbTestInspectionElement>> InspectAsync(string? rootId = null,
         CancellationToken cancellationToken = default)
     {
@@ -445,6 +454,8 @@ public sealed class GubbTestWindow
     /// <summary>Creates a safe action target from one element in an inspection made by this window.</summary>
     /// <param name="element">The exact element returned by this window's inspection.</param>
     /// <returns>A target whose actions recheck the inspected object before using input.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The observation came from another window or UiPilot session.</exception>
     public GubbTestTarget Target(GubbTestInspectionElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -458,6 +469,10 @@ public sealed class GubbTestWindow
     /// <param name="marker">The caller-selected element that identifies or labels the target.</param>
     /// <param name="relation">The concrete relationship the host must recheck.</param>
     /// <returns>A target whose actions recheck both inspected objects and their relationship.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> or <paramref name="marker"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="relation"/> is not a supported relation.</exception>
+    /// <exception cref="InvalidOperationException">The observations are not from this window and session, the marker is not an
+    /// exact-caption Label, or the observed Label.Target relationship does not identify the target.</exception>
     public GubbTestTarget Target(GubbTestInspectionElement element, GubbTestInspectionElement marker,
         GubbTestTargetRelation relation)
     {
@@ -695,8 +710,16 @@ public sealed class GubbTestWindow
         return _session.ActivateCaptionCloseAsync(cancellationToken);
     }
 
-    /// <summary>Performs one bounded native horizontal resize from the ordinary window's right edge.</summary>
-    /// <remarks>The target is projected client width in logical units. The Win32 host must confirm the exact right-edge hit and native sizing loop.</remarks>
+    /// <summary>Drags the right edge of the Gubb-drawn main window on Windows or Wayland.</summary>
+    /// <param name="targetContentWidth">Requested content width in logical pixels. It must differ from the current width by more than one physical pixel.</param>
+    /// <param name="cancellationToken">Cancels the bounded native resize.</param>
+    /// <returns>The committed client geometry after the right-edge sizing operation.</returns>
+    /// <remarks>Both drivers verify the window and its right edge before dragging in steps of up to 160 logical pixels.
+    /// Use a restored window. On Wayland the main surface must have keyboard focus, the pointer must enter the surface
+    /// and the compositor must handle and release the resize gesture.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The width is non-finite, non-positive or within one physical pixel of the current width.</exception>
+    /// <exception cref="InvalidOperationException">The driver cannot verify the main window, the right-edge hit or the resulting resize.</exception>
+    /// <exception cref="NotSupportedException">The target is an owned dialogue or the driver does not support right-edge resizing.</exception>
     public Task<GubbTestWindowGeometry> ResizeRightEdgeAsync(double targetContentWidth,
         CancellationToken cancellationToken = default)
     {
@@ -711,8 +734,15 @@ public sealed class GubbTestWindow
         return _session.ResizeRightEdgeAsync(targetContentWidth, outcome, cancellationToken);
     }
 
-    /// <summary>Requests normal closure of this exact Gubb-drawn Win32 main window.</summary>
-    /// <remarks>The application receives its ordinary close request. The run still waits for the child to exit within <see cref="GubbTestOptions.CloseTimeout"/>.</remarks>
+    /// <summary>Requests normal closure of this exact main window.</summary>
+    /// <param name="cancellationToken">Cancels the bounded close request.</param>
+    /// <returns>A task that completes after the driver sends the close request.</returns>
+    /// <remarks>Win32 posts a close request to the verified Gubb-drawn window. On Wayland the authenticated window must
+    /// currently own keyboard focus and the Linux driver sends Alt+F4. The compositor must handle that shortcut as a close request. The application
+    /// receives its ordinary close request. The run still waits for the child to exit within
+    /// <see cref="GubbTestOptions.CloseTimeout"/>.</remarks>
+    /// <exception cref="InvalidOperationException">The current window is not freshly authenticated and eligible for a normal close request.</exception>
+    /// <exception cref="NotSupportedException">The active test driver does not support normal main-window closure.</exception>
     public Task CloseAsync(CancellationToken cancellationToken = default)
     {
         if (_dialogToken is not null) throw new NotSupportedException("Main-window closure is available from the ordinary window only.");
@@ -738,9 +768,10 @@ public sealed class GubbTestWindow
 
     /// <summary>Waits for an owned dialog with the requested role and exact title.</summary>
     /// <param name="role">The supported dialog role to match.</param>
-    /// <param name="exactTitle">The exact visible title.</param>
+    /// <param name="exactTitle">The exact, non-blank title, up to 512 UTF-16 code units without a null character.</param>
     /// <param name="cancellationToken">Cancels the bounded wait.</param>
     /// <returns>A view scoped to the matching dialog window.</returns>
+    /// <remarks>The application opens the dialogue. This method waits for a matching title, role and owner.</remarks>
     public Task<GubbTestDialog> WaitForDialogAsync(GubbTestDialogRole role, string exactTitle,
         CancellationToken cancellationToken = default)
     {
@@ -970,10 +1001,14 @@ public sealed partial class GubbTestElement
             throw new NotSupportedException("This operation supports ordinary runtime-ID elements only.");
     }
 
-    /// <summary>Types up to 2,048 printable ASCII or Latin-1 characters into this focused text control without using the clipboard.</summary>
-    /// <param name="text">Text containing printable ASCII or Latin-1 characters only.</param>
-    /// <param name="cancellationToken">Cancels the bounded action.</param>
-    /// <remarks>The driver checks target identity and focus before each native batch. A later refusal or cancellation can leave a prefix inserted; inspect the receipt's attempted and inserted counts.</remarks>
+    /// <summary>Types up to 2,048 printable characters into this focused text control without using the clipboard.</summary>
+    /// <param name="text">Printable ASCII on either platform. Windows also accepts Latin-1 characters from U+00A0 to U+00FF.</param>
+    /// <param name="cancellationToken">Cancels the input still to be sent.</param>
+    /// <remarks>On Linux the active Wayland keymap must provide each character. Turn off Caps Lock, Num Lock and Scroll Lock.
+    /// On Wayland, use <see cref="GubbTestDialog.ByFileName"/> or <see cref="GubbTestDialog.ByLocation"/> to type in the Gubb file picker.
+    /// Wayland cannot type into an owned dialogue's ordinary TextBox selected by ID.
+    /// Check the receipt for any text entered before a refusal or cancellation.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The text exceeds 2,048 characters.</exception>
     /// <exception cref="ArgumentException">The text contains a control character or a character outside the supported range.</exception>
     public Task TypeTextAsync(string text, CancellationToken cancellationToken = default) =>
@@ -990,7 +1025,7 @@ public sealed partial class GubbTestElement
 
     /// <summary>Scrolls over the current hit for this element using the selected platform's wheel input.</summary>
     /// <param name="axis">The vertical or horizontal wheel axis.</param>
-    /// <param name="amount">A non-zero signed amount from -8 through 8. Windows uses wheel detents; Wayland records the delivered axis value.</param>
+    /// <param name="amount">A non-zero signed amount from -8 through 8. Windows uses wheel detents. Wayland records the delivered axis value.</param>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
     /// <remarks>The driver rechecks the authenticated window, current hit and native input admission before sending input.</remarks>
     internal Task<double> WheelAsync(GubbTestWheelAxis axis, int amount, CancellationToken cancellationToken = default) =>
@@ -1022,8 +1057,13 @@ public sealed partial class GubbTestElement
     public Task<GubbTestControlState> ReadStateAsync(CancellationToken cancellationToken = default) =>
         _session.ReadControlStateAsync(_id, _dialogToken, _anchoredPopupRootIdentity, cancellationToken);
 
-    /// <summary>Reads the scalar values that this control explicitly exposes to live inspection.</summary>
-    /// <remarks>This is a separate, on-demand read. It does not expose application models or invoke values that the control has not declared.</remarks>
+    /// <summary>Reads the scalar values and named regions that this control explicitly exposes to live inspection.</summary>
+    /// <param name="cancellationToken">Cancels the bounded read.</param>
+    /// <returns>The declared values and each region's full local bounds and current visible intersection.</returns>
+    /// <remarks>This is a separate, on-demand read. It does not expose application models or invoke values that the control
+    /// has not declared. The ordinary element must have an exact runtime ID.</remarks>
+    /// <exception cref="NotSupportedException">The element is scoped to an owned dialog or anchored popup, or the host does not support declared control inspection.</exception>
+    /// <exception cref="InvalidOperationException">The ID is missing or ambiguous, or an inspected target is stale.</exception>
     public Task<GubbTestControlDetails> ReadDetailsAsync(CancellationToken cancellationToken = default)
     {
         EnsureOrdinaryElement();
@@ -1285,7 +1325,7 @@ public sealed class GubbTestDataGrid
 }
 
 /// <summary>Reads ListBox occurrence identity and admits physical clicks on a labelled row field.</summary>
-/// <remarks>Count, selection, row and scoped Label observations use the authenticated platform host. Creating a physical row locator and clicking it currently use the guarded Win32 input route; the Wayland host can report row state but this class does not claim Wayland row-click support.</remarks>
+/// <remarks>Both hosts report count, selection, row and scoped label state. Resolving a row for physical input and clicking it require the Win32 driver.</remarks>
 public sealed class GubbTestListBox
 {
     private readonly GubbTestSession _session;
@@ -1293,10 +1333,20 @@ public sealed class GubbTestListBox
     internal GubbTestListBox(GubbTestSession session, string id) => (_session, _id) = (session, id);
 
     /// <summary>Reads the current count and all selected occurrence indexes, including when the list is empty.</summary>
+    /// <param name="cancellationToken">Cancels the bounded read.</param>
+    /// <returns>The current ListBox identity, attachment, count and selected zero-based occurrences.</returns>
     public Task<GubbTestListBoxState> ReadStateAsync(CancellationToken cancellationToken = default) =>
         _session.ReadListBoxStateAsync(_id, cancellationToken);
 
     /// <summary>Resolves one zero-based occurrence and the visible hit area of one named card Label for guarded Win32 input.</summary>
+    /// <param name="index">The zero-based occurrence in the current list.</param>
+    /// <param name="labelId">The exact runtime ID of the Label inside that row's card.</param>
+    /// <param name="cancellationToken">Cancels the bounded read.</param>
+    /// <returns>A locator tied to the current list, row occurrence, window and visible Label hit point.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="labelId"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="labelId"/> is empty.</exception>
+    /// <exception cref="NotSupportedException">The active host can report ListBox state but does not support guarded Win32 row input.</exception>
     public Task<GubbTestListBoxRowLocator> RowAsync(int index, string labelId,
         CancellationToken cancellationToken = default)
     {
@@ -1307,8 +1357,10 @@ public sealed class GubbTestListBox
 
     /// <summary>Reads one occurrence's semantic text and visible geometry. Without a label ID, the text is the ListItem text and the bounds are the clipped row rectangle.</summary>
     /// <param name="index">The zero-based occurrence to read.</param>
-    /// <param name="labelId">An optional card Label ID. When supplied, only that Label's text and visible bounds are returned.</param>
+    /// <param name="labelId">An optional non-empty card Label ID. When supplied, only that Label's text and visible bounds are returned.</param>
     /// <param name="cancellationToken">Cancels the read before it completes.</param>
+    /// <returns>The current occurrence and either its clipped row bounds or the named Label's visible bounds. The observation does not authorise a click.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative.</exception>
     public Task<GubbTestListBoxRow> ReadRowAsync(int index, string? labelId = null,
         CancellationToken cancellationToken = default)
     {
@@ -1317,6 +1369,12 @@ public sealed class GubbTestListBox
     }
 
     /// <summary>Clicks the exact current row occurrence at its observed Label hit point.</summary>
+    /// <param name="row">A current locator returned by <see cref="RowAsync(int, string, CancellationToken)"/>.</param>
+    /// <param name="cancellationToken">Cancels the bounded action. A native press may already have been sent when cancellation is observed.</param>
+    /// <returns>A task that completes after the guarded click and post-action observation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="row"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The row, ListBox, window or visible Label hit changed after the locator was read.</exception>
+    /// <exception cref="NotSupportedException">The active host does not support guarded Win32 row input.</exception>
     public Task ClickAsync(GubbTestListBoxRowLocator row, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -1453,10 +1511,10 @@ public sealed class GubbTestDialog
     }
 }
 
-/// <summary>Dialog classes that the Win32 test driver identifies by title and ownership.</summary>
+/// <summary>Owned dialog roles that a supported test host identifies by exact title and ownership.</summary>
 public enum GubbTestDialogRole
 {
-    /// <summary>A native file-open or file-save picker.</summary>
+    /// <summary>A Gubb-drawn owner-modal file picker opened with <c>UiFilePickerProvider.Gubb</c>.</summary>
     FilePicker,
     /// <summary>A supported message dialog owned by the application window.</summary>
     MessageDialog,
@@ -1472,7 +1530,8 @@ public sealed record GubbTestDialogPartState(bool Visible, bool Enabled, bool Fo
 internal sealed record GubbTestOwnedDialogInputFacts(nint ChildHandle, nint OwnerHandle, bool ChildEnabled,
     bool OwnerEnabled, bool OwnerInputBlocked, uint ChildThreadId, uint OwnerThreadId);
 
-/// <summary>Individual keys supported by the current guarded input routes.</summary>
+/// <summary>Individual keys supported by the guarded input routes.</summary>
+/// <remarks>On Wayland, the active keymap must expose the requested key or the action is refused before input is sent.</remarks>
 public enum GubbTestKey
 {
     /// <summary>The 7 key on the main keyboard.</summary>
@@ -1795,13 +1854,19 @@ public sealed class GubbTestTarget
     private GubbTestSession Session => ExactTarget.Session;
 
     /// <summary>Clicks the current target after rechecking its inspected identity and relationship.</summary>
+    /// <param name="cancellationToken">Cancels the bounded action. A native press may already have been sent when cancellation is observed.</param>
+    /// <returns>A task that completes after release and the driver's post-action observation.</returns>
     public Task ClickAsync(CancellationToken cancellationToken = default) =>
         Session.ClickTargetAsync(this, cancellationToken);
 
     /// <summary>Clicks a named visible rectangle exposed by this exact control.</summary>
     /// <param name="key">The case-sensitive region key returned in its control details.</param>
     /// <param name="cancellationToken">Cancels the bounded action.</param>
+    /// <returns>A task that completes after the admitted click and its post-action observation.</returns>
     /// <remarks>The host resolves the current rectangle and admits a point inside its visible clipped area. It does not fall back to the centre of the control.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is empty or invalid.</exception>
+    /// <exception cref="InvalidOperationException">The inspected target or region is missing, ambiguous or stale.</exception>
     public Task ClickRegionAsync(string key, CancellationToken cancellationToken = default) =>
         Session.ClickTargetRegionAsync(this, key, cancellationToken);
 
@@ -1813,19 +1878,27 @@ public sealed class GubbTestTarget
     public Task<GubbTestTextState> ReadTextStateAsync(CancellationToken cancellationToken = default) =>
         Session.ReadTargetTextStateAsync(this, cancellationToken);
 
-    /// <summary>Reads scalar values exposed by the exact inspected control.</summary>
-    /// <remarks>The host rechecks the same control identity and attachment. A replacement at the same ID is not read.</remarks>
+    /// <summary>Reads scalar values and named regions exposed by the exact inspected control.</summary>
+    /// <param name="cancellationToken">Cancels the bounded read.</param>
+    /// <returns>The values and named regions declared by that control.</returns>
+    /// <remarks>The host rechecks the same control identity and attachment. A replacement at the same ID is not read.
+    /// Region bounds are in the control's full local logical coordinates. Use <see cref="ClickRegionAsync(string, CancellationToken)"/>
+    /// to request input within a region's currently visible intersection.</remarks>
     public Task<GubbTestControlDetails> ReadDetailsAsync(CancellationToken cancellationToken = default) =>
         Session.ReadTargetControlDetailsAsync(this, cancellationToken);
 
     /// <summary>Types printable text into the exact focused target.</summary>
+    /// <remarks>Windows accepts printable ASCII and Latin-1. On Wayland, use printable ASCII available on the active
+    /// keymap with Caps Lock, Num Lock and Scroll Lock off.</remarks>
     public Task TypeTextAsync(string text, CancellationToken cancellationToken = default) =>
         Session.TypeTargetTextAsync(this, text, cancellationToken);
 }
 
-/// <summary>Current scalar values explicitly exposed by one control.</summary>
+/// <summary>Scalar values and named regions explicitly exposed by one control.</summary>
 /// <param name="Target">The exact control reference returned with the values.</param>
 /// <param name="Values">The declared scalar values in the order supplied by the control.</param>
+/// <remarks><see cref="Regions"/> reports each control-local logical rectangle and its visible clipped intersection.
+/// <see cref="GubbTestTarget.ClickRegionAsync(string, CancellationToken)"/> admits input only within that intersection.</remarks>
 public sealed record GubbTestControlDetails(GubbTestTarget Target,
     IReadOnlyList<GubbTestControlDetailValue> Values)
 {
@@ -1833,10 +1906,20 @@ public sealed record GubbTestControlDetails(GubbTestTarget Target,
     public IReadOnlyList<GubbTestControlDetailRegion> Regions { get; init; } = Array.Empty<GubbTestControlDetailRegion>();
 
     /// <summary>Looks up an integer by its declared name without confusing a missing value with zero.</summary>
+    /// <param name="name">The exact, case-sensitive name declared by the control.</param>
+    /// <returns>The lookup status and value when the declared integer is available.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is empty.</exception>
+    /// <exception cref="System.IO.InvalidDataException">The host reports an available value without its integer value.</exception>
     public GubbTestInspectionLookup<int> GetInteger(string name) => Lookup<int>(name, "integer",
         static value => value.IntegerValue);
 
     /// <summary>Looks up a Boolean by its declared name without confusing a missing value with false.</summary>
+    /// <param name="name">The exact, case-sensitive name declared by the control.</param>
+    /// <returns>The lookup status and value when the declared Boolean is available.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is empty.</exception>
+    /// <exception cref="System.IO.InvalidDataException">The host reports an available value without its Boolean value.</exception>
     public GubbTestInspectionLookup<bool> GetBoolean(string name) => Lookup<bool>(name, "boolean",
         static value => value.BooleanValue);
 

@@ -12,15 +12,16 @@ namespace Gubb.Xaml;
 
 /// <summary>Compiles the supported Gubb XAML subset into the retained UI description used by the runtime.</summary>
 /// <remarks>
-/// The subset uses a <c>urn:gubb</c> <c>View</c> root, visual <c>Panel</c>, <c>Label</c> and <c>Button</c> elements,
-/// a small set of style properties and implicit styles. It does not implement general WPF XAML, markup extensions or WPF bindings.
+/// <para>Use a <c>View</c> root in the <c>urn:gubb</c> namespace. Gubb uses its own control attributes and implicit styles. WPF markup extensions are unsupported.</para>
+/// <para>In a form with a model, <c>BindVisible="ShowShipping"</c> reads a Boolean property one way. A false value hides the element without replacing its CSS display value. A true value leaves visibility to the current styles.</para>
 /// </remarks>
 public static class XamlUiCompiler
 {
     private static readonly XNamespace GubbNamespace = "urn:gubb";
     private static readonly XNamespace XamlNamespace = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-    /// <summary>Compiles a Gubb XAML document without loading controls or creating a window.</summary>
+    /// <summary>Compiles a self-contained XAML string into a UI description.</summary>
+    /// <remarks>This method reads no relative files and returns no generated C# bindings. Use the form build for linked CSS, includes and generated model bindings.</remarks>
     /// <param name="source">The complete XAML source text to compile.</param>
     /// <param name="file">The source label used in diagnostics and source locations; defaults to <c>&lt;input&gt;</c>.</param>
     /// <param name="includeSourceMap">Whether to retain source locations in the result.</param>

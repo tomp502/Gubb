@@ -293,6 +293,34 @@ public sealed class FixedLeafFlexRowCoverageTests
         AssertBounds(layout, trailing, new LogicalBounds(80, 0, 50, 40));
     }
 
+    [Test]
+    public void Auto_width_toolbar_includes_aspect_ratio_child_before_following_sibling()
+    {
+        var root = new UiRoot();
+        UiElement outer = FlexRow(width: 200);
+        UiElement toolbar = FlexRow();
+        UiElement ratioChild = Block(height: 30);
+        ratioChild.LocalStyle.Set(LayoutProperties.AspectRatio, 2d);
+        ratioChild.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Auto);
+        ratioChild.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+        ratioChild.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        var caption = new Label { Text = "Text" };
+        caption.LocalStyle.Set(StyleProperties.FontSize, 20d);
+        UiElement following = Block(width: 40);
+        toolbar.AddChild(ratioChild);
+        toolbar.AddChild(caption);
+        outer.AddChild(toolbar);
+        outer.AddChild(following);
+        root.AddChild(outer);
+
+        BlockLayoutResult layout = Calculate(root, 200);
+
+        AssertBounds(layout, ratioChild, new LogicalBounds(0, 0, 60, 30));
+        Assert.That(Bounds(layout, toolbar).Width, Is.EqualTo(100));
+        Assert.That(Bounds(layout, caption).X, Is.EqualTo(60));
+        Assert.That(Bounds(layout, following).X, Is.EqualTo(100));
+    }
+
     private static UiElement FlexRow(double width, double gap = 0)
     {
         UiElement row = Block(width: width, height: 40);

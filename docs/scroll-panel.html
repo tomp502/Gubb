@@ -5,106 +5,123 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Scroll a long form inside a fixed area — Gubb 0.8.1</title>
+  <title>Scroll a long form inside a fixed area</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html" aria-current="page">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html" aria-current="page">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Scroll a long form inside a fixed area</h1>
 <p class="lede">A <code>ScrollPanel</code> gives its content a clipped view and a vertical scroll bar. Put actions that should stay visible outside the panel. In a column with a definite height, <code>new ScrollPanel()</code> or an HTML marker without <code>data-gubb-viewport-height</code> takes the height assigned by layout.</p>
+<p>These snippets assume the form item sets <code>ControlsClass="MyApp.FormControls"</code>; generated properties follow IDs in the form root. See <a href="events.html#generated-controls">generated controls</a> for setup and nested partials.</p>
 
 <h2>Make the content taller than the view</h2>
 <p>Add the following to a form with room for an 80-pixel viewport. The three field rows need 120 logical pixels altogether.</p>
@@ -122,8 +139,9 @@
 <p>Scroll down over the content or drag the thumb to reach User. At the end of the range the panel stops. The clipped fields keep their values.</p>
 <h2>Return to the first field</h2>
 <p>In <code>OnLoad</code>, connect the button to the panel’s viewport. This moves the view without changing keyboard focus to a field.</p>
-<pre><code class="language-csharp">var panel = GetControl&lt;ScrollPanel&gt;("options");
-GetControl&lt;Button&gt;("top").Click += (_, _) =&gt; panel.Viewport.ScrollTo(0);</code></pre>
+<p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp">var controls = new MyApp.FormControls(Instance);
+var panel = controls.Options;
+controls.Top.Click += (_, _) =&gt; panel.Viewport.ScrollTo(0);</code></pre>
 <p>For a C# form, put the children in <code>Content</code>. Use the two-argument constructor with <code>horizontalScrollBar: true</code> if your content also needs a horizontal bar.</p>
 <pre><code class="language-csharp">var panel = new ScrollPanel(80);
 for (int n = 1; n &lt;= 8; n++)
@@ -134,12 +152,33 @@ for (int n = 1; n &lt;= 8; n++)
 }
 root.AddChild(panel);</code></pre>
 <p>Use <code>new ScrollPanel()</code> instead when a definite-height column assigns the panel's slot. Its <code>ViewportHeight</code> is zero before the first completed layout and reports the committed viewport height afterwards. Assigning a positive value switches it to a fixed pixel viewport.</p>
-<figure><img src="assets/18-gallery-scroll-panel.png" alt="the Control Gallery’s ScrollPanel scrolled to Ready to continue"><figcaption>the Control Gallery’s ScrollPanel scrolled to Ready to continue</figcaption></figure>
-<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ScrollPanel</code> element. Use the HTML form or the C# construction above.</p>
+<figure><a class="screenshot-link" href="assets/screenshots/18-gallery-scroll-panel.png"><img src="assets/screenshots/18-gallery-scroll-panel.png" alt="Control Gallery ScrollPanel scrolled to the lower content row."></a><figcaption>Control Gallery ScrollPanel scrolled to the lower content row.</figcaption></figure>
+
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Control Gallery markup</a>. For separate bars, use a <a href="scroll-viewport.html">ScrollViewport</a>. See the <a href="api/Gubb.Controls.ScrollPanel.html">ScrollPanel API</a> for member details.</p>
-    </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ScrollPanel scrolls a fixed area of content.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="scroll-panel.html">&lt;div class=&quot;combined-gallery-natural-row&quot;&gt;
+  &lt;button id=&quot;scrollbar-button&quot; onclick=&quot;disable-scroll&quot;&gt;Disable scrolling&lt;/button&gt;
+&lt;/div&gt;
+&lt;div id=&quot;gallery-scroll&quot; data-gubb-scrollpanel=&quot;true&quot; data-gubb-viewport-height=&quot;150&quot; class=&quot;combined-demo-scroll&quot;&gt;
+  &lt;div class=&quot;combined-demo-scroll-content&quot;&gt;
+    &lt;label id=&quot;gallery-static-label-062&quot; class=&quot;combined-demo-scroll-line&quot;&gt;Build output: 4 tasks&lt;/label&gt;
+    &lt;label id=&quot;gallery-static-label-063&quot; class=&quot;combined-demo-scroll-line&quot;&gt;2 tasks completed&lt;/label&gt;
+    &lt;label id=&quot;gallery-static-label-064&quot; class=&quot;combined-demo-scroll-line&quot;&gt;Waiting for package&lt;/label&gt;
+    &lt;label id=&quot;gallery-static-label-065&quot; class=&quot;combined-demo-scroll-line&quot;&gt;Verification pending&lt;/label&gt;
+    &lt;label id=&quot;gallery-static-label-066&quot; class=&quot;combined-demo-scroll-line&quot;&gt;Ready to continue&lt;/label&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="scroll-panel.usage">handlers[&quot;disable-scroll&quot;] = (_, _) =&gt;
+{
+    bool enabled = !_controls.GalleryScroll.Viewport.IsEnabled;
+    _controls.GalleryScroll.Viewport.IsEnabled = enabled;
+    _controls.GalleryScroll.VerticalScrollBar.IsEnabled = enabled;
+    _controls.ScrollbarButton.Caption = enabled ? &quot;Disable scrolling&quot; : &quot;Enable scrolling&quot;;
+    SetStatus(enabled
+        ? &quot;ScrollPanel scrolling enabled.&quot;
+        : &quot;ScrollPanel scrolling disabled by the application.&quot;);
+};</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ScrollPanel.xaml">ScrollPanel.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ScrollPanel.ui">ScrollPanel.ui Qt Designer subset form</a>.</p></section>
+</article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

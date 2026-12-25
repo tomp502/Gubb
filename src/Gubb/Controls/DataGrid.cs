@@ -725,7 +725,7 @@ public partial class DataGrid : UiElement
     }
 
     /// <summary>Raised synchronously after <see cref="SetCellText(int, int, string)"/> changes a value or a draft commits a different value.</summary>
-    /// <remarks>Assigning the existing value does not raise this event. A keyed snapshot refresh can update values without raising it.</remarks>
+    /// <remarks>For a bound edit the event reports the formatted text read back from the model. Assigning the existing display text does not raise this event. A keyed snapshot can refresh values without raising it.</remarks>
     public event EventHandler<DataGridCellChangedEventArgs>? CellChanged
     {
         add { VerifyOwnerThread(); _cellChanged += value; }
@@ -854,13 +854,14 @@ public partial class DataGrid : UiElement
         if ((uint)row >= (uint)_rows.Count) throw new ArgumentOutOfRangeException(nameof(row));
         return _rows[row].Identity;
     }
-    /// <summary>Sets a committed cell value directly.</summary>
+    /// <summary>Sets an unbound cell's committed value directly.</summary>
     /// <remarks>If the assigned value differs from the committed value, any draft for that cell is cancelled first and <see cref="CellChanged"/> is raised. Assigning the committed value leaves a draft intact and raises no event.</remarks>
     /// <param name="row">The zero-based row index.</param><param name="column">The zero-based column index.</param>
     /// <param name="text">A valid single-line cell value.</param>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
     /// <exception cref="ArgumentException"><paramref name="text"/> is not valid single-line text.</exception>
+    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows.</exception>
     public void SetCellText(int row, int column, string text)
     {
         VerifyOwnerThread();
@@ -877,12 +878,13 @@ public partial class DataGrid : UiElement
         if ((uint)column < (uint)state.Displays.Length) state.Displays[column].Text = text;
         OnCellChanged(new DataGridCellChangedEventArgs(row, column, old, text));
     }
-    /// <summary>Replaces the grid's rows with copied, unkeyed values.</summary>
+    /// <summary>Replaces the unbound grid's rows with copied, unkeyed values.</summary>
     /// <remarks>This clears selection, cancels any draft and exits keyed mode. The replacement is validated before it is applied.</remarks>
     /// <param name="rows">Rows containing exactly one valid single-line value per column.</param>
     /// <exception cref="ArgumentNullException"><paramref name="rows"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">A row is null, has the wrong number of cells, or contains invalid single-line text.</exception>
+    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows.</exception>
     public void SetRows(IEnumerable<IReadOnlyList<string>> rows)
     {
         VerifyOwnerThread();
@@ -914,12 +916,12 @@ public partial class DataGrid : UiElement
         UpdateRealisedRows();
         if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previousSelection);
     }
-    /// <summary>Appends a copied row to an unkeyed grid.</summary>
+    /// <summary>Appends a copied row to an unbound, unkeyed grid.</summary>
     /// <param name="values">Exactly one valid single-line value per column.</param>
     /// <exception cref="ArgumentNullException"><paramref name="values"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The row has the wrong number of cells or contains invalid text.</exception>
-    /// <exception cref="InvalidOperationException">The grid is in keyed mode.</exception>
+    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows, or the grid is in keyed mode.</exception>
     public void AddRow(IReadOnlyList<string> values)
     {
         VerifyOwnerThread();
@@ -937,13 +939,13 @@ public partial class DataGrid : UiElement
             ApplyCellState(state, column, _selected is null && _rows.Count == 1 && column == 0);
     }
 
-    /// <summary>Adds a row to a keyed grid, or enters keyed mode when the grid is empty.</summary>
+    /// <summary>Adds a row to an unbound keyed grid, or enters keyed mode when the grid is empty.</summary>
     /// <param name="key">A non-empty key unique within the grid under ordinal comparison.</param>
     /// <param name="values">Exactly one valid single-line value per column.</param>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="values"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The key is empty or already exists, or the row values are invalid.</exception>
-    /// <exception cref="InvalidOperationException">The grid is non-empty and unkeyed; apply a keyed snapshot before adding keyed rows.</exception>
+    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows, or the grid is non-empty and unkeyed. Apply a keyed snapshot before adding keyed rows.</exception>
     public void AddRow(string key, IReadOnlyList<string> values)
     {
         VerifyOwnerThread();
@@ -977,12 +979,13 @@ public partial class DataGrid : UiElement
             ApplyCellState(state, column, _selected is null && _rows.Count == 1 && column == 0);
     }
 
-    /// <summary>Refreshes rows by ordinal key, retaining surviving row and editor identities.</summary>
+    /// <summary>Refreshes an unbound grid's rows by ordinal key, retaining surviving row and editor identities.</summary>
     /// <param name="snapshot">The incoming keyed rows. The grid copies and validates this sequence before applying it.</param>
     /// <returns><see langword="false"/> when the snapshot conflicts with a pending edit or the source becomes stale during enumeration; otherwise <see langword="true"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The snapshot contains null rows, duplicate keys, the wrong cell count, or invalid cell text.</exception>
+    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows.</exception>
     public bool TrySetKeyedRows(IEnumerable<DataGridKeyedRow> snapshot)
     {
         VerifyOwnerThread();
@@ -1108,6 +1111,7 @@ public partial class DataGrid : UiElement
     /// <remarks>Removing the row cancels its draft. If the row was selected, keyed mode clears selection; unkeyed mode selects the row now at that index, or the preceding final row.</remarks>
     /// <param name="row">The row index to remove.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="row"/> is outside the current row range.</exception>
+    /// <exception cref="InvalidOperationException">A row items binding owns the grid's rows.</exception>
     public void RemoveRow(int row)
     {
         VerifyOwnerThread();
@@ -1140,7 +1144,7 @@ public partial class DataGrid : UiElement
         if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previousSelection);
     }
     /// <summary>Sets whether a cell can be edited.</summary>
-    /// <remarks>Making the active draft cell read-only cancels its draft.</remarks>
+    /// <remarks>Making the active draft cell read-only cancels its draft. A read-only column in the active items binding also prevents editing.</remarks>
     /// <param name="row">The zero-based row index.</param><param name="column">The zero-based column index.</param>
     /// <param name="value"><see langword="true"/> to prevent editing; otherwise <see langword="false"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
@@ -1156,7 +1160,7 @@ public partial class DataGrid : UiElement
         ApplyCellState(state, column, IsEffectiveTabCell(state, column));
         if (value && _draftCell is { } draft && ReferenceEquals(draft.Row, state) && draft.Column == column) CancelEditCore();
     }
-    /// <summary>Gets whether a cell is read-only.</summary>
+    /// <summary>Gets whether a cell is read-only either locally or through its active items binding.</summary>
     /// <param name="row">The zero-based row index.</param><param name="column">The zero-based column index.</param>
     /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
     public bool IsCellReadOnly(int row, int column)
@@ -1168,8 +1172,12 @@ public partial class DataGrid : UiElement
     private bool IsCellReadOnly(RowState row, int column) => row.ReadOnly[column] ||
         _itemsOwner is not null && !IsBoundColumnWritable(_itemsOwner, column);
     /// <summary>Validates and commits the current edit draft.</summary>
-    /// <returns><see langword="true"/> when there is no draft or the commit remains current through notification; <see langword="false"/> when validation rejects or invalidates the commit, including after a changed value has been written.</returns>
-    /// <remarks>A validation rejection leaves the current draft available for correction unless the validation callback cancels it or makes its cell read-only. The callback can change the draft before this method returns. A changed draft is written before <see cref="CellChanged"/> is raised; a handler that removes the row or starts another edit can make this method return <see langword="false"/> after that write, so <see langword="false"/> does not mean the value was rolled back.</remarks>
+    /// <returns><see langword="true"/> if there is no draft or the commit remains current through notification. A rejection or interruption returns <see langword="false"/>.</returns>
+    /// <remarks>
+    /// <para>Validation can reject the draft for correction. A handler can also change or cancel it, including by making the cell read-only.</para>
+    /// <para>For a bound column the grid parses the draft and checks that the original item is still present and its underlying value is unchanged before writing. It then displays the formatted value read back from the model.</para>
+    /// <para>A <see cref="CellChanged"/> handler can remove the row or start a new edit after the write. In that case the method returns <see langword="false"/> without rolling back the write.</para>
+    /// </remarks>
     public bool TryCommitEdit()
     {
         VerifyOwnerThread();
@@ -1247,14 +1255,14 @@ public partial class DataGrid : UiElement
         long committedGeneration = _editGeneration;
         if (valueChanged)
         {
-            OnCellChanged(new DataGridCellChangedEventArgs(row, column, old, committedText));
-            AfterBoundEditEnded();
+            row = IndexOf(draft.Row);
+            if (row >= 0) OnCellChanged(new DataGridCellChangedEventArgs(row, column, old, committedText));
+        }
+        AfterBoundEditEnded();
+        if (valueChanged)
+        {
             if (IndexOf(draft.Row) < 0 || _editGeneration != committedGeneration || _draftCell is not null ||
                 continuationCurrent?.Invoke() == false) return false;
-        }
-        else
-        {
-            AfterBoundEditEnded();
         }
         return true;
     }

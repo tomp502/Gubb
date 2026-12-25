@@ -22,7 +22,7 @@ public enum LayoutLengthKind
     Em,
     /// <summary>A multiple of the root font size.</summary>
     Rem,
-    /// <summary>A bounded expression containing more than one unresolved length unit.</summary>
+    /// <summary>A calculation evaluated when the required dimensions and font sizes are known.</summary>
     Calculated
 }
 
@@ -128,13 +128,13 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is negative or non-finite.</exception>
     public static LayoutLength Rem(double value) => Numeric(LayoutLengthKind.Rem, value);
 
-    /// <summary>Creates a length expression from logical pixels, percentage points, em and rem coefficients.</summary>
-    /// <param name="pixels">The logical-pixel term; it may be negative when other units are present.</param>
+    /// <summary>Combines logical pixels, percentages and font-relative terms for resolution during layout.</summary>
+    /// <param name="pixels">The logical-pixel term. For example, use -12 with a percentage of 100 to reserve 12 logical pixels.</param>
     /// <param name="percentage">The percentage term, where 100 represents the full containing size.</param>
     /// <param name="em">The multiple of the element's computed font size.</param>
     /// <param name="rem">The multiple of the root font size.</param>
     /// <returns>A simple typed length when one unit remains, or a calculated length when units are mixed.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">A coefficient is non-finite or the calculation exceeds its limits.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A coefficient is non-finite or the only non-zero term is negative.</exception>
     public static LayoutLength Calc(double pixels = 0, double percentage = 0, double em = 0, double rem = 0) =>
         Linear(pixels, percentage, em, rem);
 
@@ -323,9 +323,10 @@ public readonly struct LayoutInset : IEquatable<LayoutInset>
     public LayoutLengthKind Kind { get; }
     /// <summary>Gets whether this length uses <see cref="LayoutLengthKind.Auto"/>.</summary>
     public bool IsAuto => Kind == LayoutLengthKind.Auto;
-    /// <summary>Gets the numeric value; it is zero for keyword values and may be negative for a margin spacing declaration.</summary>
+    /// <summary>Gets the amount in the specified unit, or zero for a keyword or calculated expression.</summary>
+    /// <remarks>Check <see cref="Kind"/> before reading this property. A calculated expression needs layout information to resolve its size. A margin can have a negative amount.</remarks>
     public double Value { get; }
-    /// <summary>Compares both the kind and numeric value.</summary>
+    /// <summary>Compares units and values, including the expression for calculated lengths.</summary>
     public bool Equals(LayoutLength other) => Kind == other.Kind &&
         (Kind == LayoutLengthKind.Calculated ? Equals(_calculation, other._calculation) : Value.Equals(other.Value));
     /// <summary>Compares this length with another object.</summary>
@@ -524,7 +525,7 @@ public enum FlexWrap
     Wrap
 }
 
-/// <summary>Distribution of flex items along the main axis.</summary>
+/// <summary>Distribution of free space along a flex line or across grid columns.</summary>
 public enum FlexJustifyContent
 {
     /// <summary>Pack items at the main-axis start.</summary>
@@ -539,7 +540,7 @@ public enum FlexJustifyContent
     SpaceAround,
     /// <summary>Put equal space between items and at both ends.</summary>
     SpaceEvenly,
-    /// <summary>Use the layout mode's ordinary distribution.</summary>
+    /// <summary>Align flex items to the start or distribute remaining grid width among automatic columns.</summary>
     Normal
 }
 
@@ -681,7 +682,7 @@ public enum GridTrackKind
     ZeroMinFraction,
     /// <summary>Size the track to the largest contribution from its contents.</summary>
     MaxContent,
-    /// <summary>Size the track to the smallest contribution from its contents.</summary>
+    /// <summary>Size the track to accommodate the minimum content widths of its items.</summary>
     MinContent,
     /// <summary>Size the track from its contents, subject to available space.</summary>
     Auto,
@@ -698,7 +699,7 @@ public readonly struct GridTrack : IEquatable<GridTrack>
         (Kind, Value, MinimumPixels) = (kind, value, minimumPixels);
     /// <summary>Gets the grid track unit.</summary>
     public GridTrackKind Kind { get; }
-    /// <summary>Gets the pixel amount or fractional weight.</summary>
+    /// <summary>Gets the width in logical pixels for a fixed track, the weight for a fractional track or zero for a content-sized track.</summary>
     public double Value { get; }
     /// <summary>Gets the explicit pixel minimum for a <see cref="GridTrackKind.MinMaxFraction"/> track.</summary>
     public double MinimumPixels { get; }
@@ -710,9 +711,15 @@ public readonly struct GridTrack : IEquatable<GridTrack>
     /// <param name="value">A finite, non-negative weight. Zero receives no fractional share.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is negative or non-finite.</exception>
     public static GridTrack ZeroMinFraction(double value) => Create(GridTrackKind.ZeroMinFraction, value);
-    /// <summary>Creates a fractional track with its automatic content minimum.</summary>
+    /// <summary>Creates a fractional track with an automatic content minimum.</summary>
+    /// <param name="weight">The share of free space relative to the other fractional tracks. Zero receives no share.</param>
+    /// <returns>A track that can retain its content minimum when space runs out. Use <see cref="ZeroMinFraction"/> to allow shrinking to zero.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The weight is negative or non-finite.</exception>
     public static GridTrack Fraction(double weight) => Create(GridTrackKind.Fraction, weight);
-    /// <summary>Creates a fractional track with an explicit pixel minimum.</summary>
+    /// <summary>Creates a fractional track with a fixed minimum width.</summary>
+    /// <param name="minimumPixels">The minimum width in logical pixels. Zero selects <see cref="GridTrackKind.ZeroMinFraction"/>.</param>
+    /// <param name="weight">The track's relative share of free space above the minimum.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Either argument is negative or non-finite.</exception>
     public static GridTrack MinMaxFraction(double minimumPixels, double weight)
     {
         Validate(minimumPixels, nameof(minimumPixels));
@@ -723,7 +730,7 @@ public readonly struct GridTrack : IEquatable<GridTrack>
     }
     /// <summary>Creates a track sized to the largest contribution from its contents.</summary>
     public static GridTrack MaxContent { get; } = new(GridTrackKind.MaxContent, 0);
-    /// <summary>Creates a track sized to the smallest contribution from its contents.</summary>
+    /// <summary>Gets a track that accommodates the minimum content widths of its items.</summary>
     public static GridTrack MinContent { get; } = new(GridTrackKind.MinContent, 0);
     /// <summary>Creates a track sized from its contents, subject to available space.</summary>
     public static GridTrack Auto { get; } = new(GridTrackKind.Auto, 0);
@@ -737,11 +744,11 @@ public readonly struct GridTrack : IEquatable<GridTrack>
         if (!double.IsFinite(value) || value < 0)
             throw new ArgumentOutOfRangeException(parameterName, "A grid track value must be finite and non-negative.");
     }
-    /// <summary>Compares track kind and value.</summary>
+    /// <summary>Compares the track kind, value and explicit minimum.</summary>
     public bool Equals(GridTrack other) => Kind == other.Kind && Value.Equals(other.Value) && MinimumPixels.Equals(other.MinimumPixels);
     /// <summary>Compares this track with another object.</summary>
     public override bool Equals(object? obj) => obj is GridTrack other && Equals(other);
-    /// <summary>Returns a hash code based on the kind and value.</summary>
+    /// <summary>Returns a hash code for the track kind, value and explicit minimum.</summary>
     public override int GetHashCode() => HashCode.Combine(Kind, Value, MinimumPixels);
     /// <summary>Tests two tracks for equality.</summary>
     public static bool operator ==(GridTrack left, GridTrack right) => left.Equals(right);
@@ -783,9 +790,17 @@ public sealed class GridTrackList : IReadOnlyList<GridTrack>, IEquatable<GridTra
     }
     /// <summary>Gets the repeat mode for this list.</summary>
     public GridRepeatKind RepeatKind { get; }
-    /// <summary>Creates a dynamically repeated track with its positive pixel minimum.</summary>
+    /// <summary>Repeats a column to fit the available width and retains empty columns.</summary>
+    /// <param name="minimumPixels">The finite, positive minimum width of each column in logical pixels.</param>
+    /// <param name="weight">A finite, non-negative fractional weight for each column.</param>
+    /// <returns>One track definition. Layout determines the column count from the available width, minimum and gap.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The minimum is not positive, the weight is negative or either argument is non-finite.</exception>
     public static GridTrackList AutoFill(double minimumPixels, double weight) => CreateRepeat(GridRepeatKind.AutoFill, minimumPixels, weight);
-    /// <summary>Creates dynamically repeated tracks whose empty columns collapse.</summary>
+    /// <summary>Repeats a column to fit the available width and collapses unoccupied columns.</summary>
+    /// <param name="minimumPixels">The finite, positive minimum width of each column in logical pixels.</param>
+    /// <param name="weight">A finite, non-negative fractional weight for each column.</param>
+    /// <returns>One track definition. Layout determines the column count from the available width, minimum and gap.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The minimum is not positive, the weight is negative or either argument is non-finite.</exception>
     public static GridTrackList AutoFit(double minimumPixels, double weight) => CreateRepeat(GridRepeatKind.AutoFit, minimumPixels, weight);
     private static GridTrackList CreateRepeat(GridRepeatKind repeatKind, double minimumPixels, double weight)
     {
@@ -795,7 +810,7 @@ public sealed class GridTrackList : IReadOnlyList<GridTrack>, IEquatable<GridTra
     }
     /// <summary>Gets the number of authored track definitions.</summary>
     public int Count => _tracks.Length;
-    /// <summary>Gets the track at the zero-based column index.</summary>
+    /// <summary>Gets an authored track definition before layout expands repetitions.</summary>
     /// <param name="index">The zero-based track index.</param>
     public GridTrack this[int index] => _tracks[index];
     /// <summary>Enumerates tracks in column order.</summary>
@@ -885,7 +900,7 @@ public static class LayoutProperties
     public static StyleProperty<LayoutDisplay> Display { get; } = Choice("display", LayoutDisplay.Inline);
     /// <summary>Controls whether descendants may query this element's content width.</summary>
     public static StyleProperty<LayoutContainerType> ContainerType { get; } = Choice("container-type", LayoutContainerType.Normal);
-    /// <summary>Defines ordered grid column tracks using logical-pixel widths or zero-minimum fractional weights.</summary>
+    /// <summary>Defines fixed, fractional or content-sized grid columns, including repeated columns that adapt to the available width.</summary>
     public static StyleProperty<GridTrackList> GridTemplateColumns { get; } = new("grid-template-columns", GridTrackList.None, false, StyleEffect.Layout,
         value => value is not null);
     /// <summary>Sets the item's one-based starting grid line, or automatic placement.</summary>
@@ -923,66 +938,67 @@ public static class LayoutProperties
     public static StyleProperty<FlexAlignItems> AlignItems { get; } = Choice("align-items", FlexAlignItems.Stretch);
     /// <summary>Overrides cross-axis alignment for one flex item.</summary>
     public static StyleProperty<FlexAlignSelf> AlignSelf { get; } = Choice("align-self", FlexAlignSelf.Auto);
-    /// <summary>Distributes flex items along the main axis.</summary>
+    /// <summary>Distributes space along the flex main axis or across grid columns. The default is <see cref="FlexJustifyContent.Normal"/>.</summary>
     public static StyleProperty<FlexJustifyContent> JustifyContent { get; } = Choice("justify-content", FlexJustifyContent.Normal);
     /// <summary>Distributes flex lines along the cross axis when wrapping is enabled.</summary>
     public static StyleProperty<FlexAlignContent> AlignContent { get; } = Choice("align-content", FlexAlignContent.Stretch);
     /// <summary>The legacy scalar gap declaration, which contributes to both axes.</summary>
-    /// <remarks>Its numeric value is a non-negative logical-pixel length. CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths. Use <see cref="RowGap"/> or <see cref="ColumnGap"/> when the two axes need different spacing.</remarks>
+    /// <remarks>Its numeric value is a non-negative logical-pixel length. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and calculations without percentages. Use <see cref="RowGap"/> or <see cref="ColumnGap"/> when the two axes need different spacing.</remarks>
     public static StyleProperty<double> Gap { get; } = Number("gap");
     /// <summary>Sets the non-negative logical-pixel space between rows or flex lines.</summary>
     public static StyleProperty<double> RowGap { get; } = Number("row-gap");
     /// <summary>Sets the non-negative logical-pixel space between columns or flex items.</summary>
     public static StyleProperty<double> ColumnGap { get; } = Number("column-gap");
     /// <summary>Sets the non-negative flex growth factor; defaults to 0.</summary>
-    /// <remarks>Every in-flow child in a natural-height flex column must have a growth factor of 0.</remarks>
+    /// <remarks>In an auto-height column, growing items can share extra space supplied by <see cref="MinHeight"/>. A wrapping row or grid measured at its natural height in that column requires a growth factor of zero.</remarks>
     public static StyleProperty<double> FlexGrow { get; } = Number("flex-grow");
     /// <summary>Sets the non-negative flex shrink factor; defaults to 1.</summary>
     public static StyleProperty<double> FlexShrink { get; } = Number("flex-shrink", 1);
-    /// <summary>Sets the flex base size using auto or a finite pixel, percentage, em or rem length.</summary>
-    /// <remarks>Intrinsic-content keywords are not accepted. A shrinking child in a natural-height flex column must use auto basis.</remarks>
+    /// <summary>Sets the initial main-axis size of a flex item before growth or shrinkage.</summary>
+    /// <remarks>Use auto or a numeric length. In a column with no definite height, a percentage basis cannot supply the definite size required by an allocated scrolling pane.</remarks>
     public static StyleProperty<LayoutLength> FlexBasis { get; } = Length("flex-basis", LayoutLength.Auto, false, true, false);
     /// <summary>Sets the element width using auto, a logical length, a percentage or an intrinsic-content keyword.</summary>
     public static StyleProperty<LayoutLength> Width { get; } = Length("width", LayoutLength.Auto, true, true, false);
-    /// <summary>Sets the element height to auto or a finite pixel, percentage, em or rem length.</summary>
-    /// <remarks>A shrinking child in a natural-height flex column must use auto or a pixel, em or rem height; percentages are unsupported there.</remarks>
+    /// <summary>Sets the element height to auto or a numeric length, including a calculation.</summary>
+    /// <remarks>A percentage needs a definite containing height. In a flex column without that height, the percentage cannot determine the initial size of the item.</remarks>
     public static StyleProperty<LayoutLength> Height { get; } = Length("height", LayoutLength.Auto, false, true, false);
     /// <summary>Sets the minimum width using auto, a logical length, a percentage or an intrinsic-content keyword.</summary>
     public static StyleProperty<LayoutLength> MinWidth { get; } = Length("min-width", LayoutLength.Auto, true, true, false);
-    /// <summary>Sets the minimum height to auto or a finite pixel, percentage, em or rem length.</summary>
-    /// <remarks>A shrinking child in a natural-height flex column must use auto or a pixel, em or rem minimum; percentages are unsupported there.</remarks>
+    /// <summary>Sets the minimum height to auto or a numeric length, including a calculation.</summary>
+    /// <remarks>For natural-height column measurement, use auto or a length that can be resolved without a percentage basis.</remarks>
     public static StyleProperty<LayoutLength> MinHeight { get; } = Length("min-height", LayoutLength.Auto, false, true, false);
-    /// <summary>Sets the maximum width using a finite pixel, percentage, em or rem length, an intrinsic-content keyword, or <see cref="LayoutLength.None"/>.</summary>
+    /// <summary>Limits the width to a numeric length or an intrinsic size. Use <see cref="LayoutLength.None"/> for no upper limit.</summary>
     /// <remarks>Intrinsic-content keywords are accepted here, but not for flex basis or height.</remarks>
     public static StyleProperty<LayoutLength> MaxWidth { get; } = Length("max-width", LayoutLength.None, true, false, true);
     /// <summary>Sets the maximum height using a logical length, percentage or <see cref="LayoutLength.None"/>.</summary>
     public static StyleProperty<LayoutLength> MaxHeight { get; } = Length("max-height", LayoutLength.None, false, false, true);
-    /// <summary>Sets a preferred width-to-height ratio for an automatically sized dimension; null means auto.</summary>
+    /// <summary>Sets the preferred width divided by height when layout needs to derive an automatic dimension.</summary>
+    /// <value>A finite positive ratio, such as <c>16d / 9</c>, or <see langword="null"/> for automatic sizing without a specified ratio.</value>
     public static StyleProperty<double?> AspectRatio { get; } = new("aspect-ratio", null, false, StyleEffect.Layout,
         value => value is null || double.IsFinite(value.Value) && value.Value > 0);
     /// <summary>Sets left padding in non-negative logical pixels, increasing the space between content and border.</summary>
-    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept em, rem and calculations without percentages.</remarks>
     public static StyleProperty<double> PaddingLeft { get; } = Number("padding-left");
     /// <summary>Sets right padding in non-negative logical pixels, increasing the space between content and border.</summary>
-    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept em, rem and calculations without percentages.</remarks>
     public static StyleProperty<double> PaddingRight { get; } = Number("padding-right");
     /// <summary>Sets top padding in non-negative logical pixels, increasing the space between content and border.</summary>
-    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept em, rem and calculations without percentages.</remarks>
     public static StyleProperty<double> PaddingTop { get; } = Number("padding-top");
     /// <summary>Sets bottom padding in non-negative logical pixels, increasing the space between content and border.</summary>
-    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept non-negative em and rem lengths.</remarks>
+    /// <remarks>CSS and <see cref="SpacingDeclaration"/> also accept em, rem and calculations without percentages.</remarks>
     public static StyleProperty<double> PaddingBottom { get; } = Number("padding-bottom");
     /// <summary>Sets left margin in logical pixels, spacing the border box from adjacent flow content.</summary>
-    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    /// <remarks>Margins may be negative. CSS and <see cref="SpacingDeclaration"/> also accept em, rem, calculations without percentages and auto.</remarks>
     public static StyleProperty<double> MarginLeft { get; } = Number("margin-left", allowNegative: true);
     /// <summary>Sets right margin in logical pixels, spacing the border box from adjacent flow content.</summary>
-    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    /// <remarks>Margins may be negative. CSS and <see cref="SpacingDeclaration"/> also accept em, rem, calculations without percentages and auto.</remarks>
     public static StyleProperty<double> MarginRight { get; } = Number("margin-right", allowNegative: true);
     /// <summary>Sets top margin in logical pixels, spacing the border box from adjacent flow content.</summary>
-    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    /// <remarks>Margins may be negative. CSS and <see cref="SpacingDeclaration"/> also accept em, rem, calculations without percentages and auto.</remarks>
     public static StyleProperty<double> MarginTop { get; } = Number("margin-top", allowNegative: true);
     /// <summary>Sets bottom margin in logical pixels, spacing the border box from adjacent flow content.</summary>
-    /// <remarks>Negative values are supported. CSS and <see cref="SpacingDeclaration"/> also accept em, rem and auto.</remarks>
+    /// <remarks>Margins may be negative. CSS and <see cref="SpacingDeclaration"/> also accept em, rem, calculations without percentages and auto.</remarks>
     public static StyleProperty<double> MarginBottom { get; } = Number("margin-bottom", allowNegative: true);
     /// <summary>Sets the left border width in logical pixels, or automatic width where supported.</summary>
     public static StyleProperty<LayoutLength> BorderLeftWidth { get; } = BorderWidth("border-left-width");

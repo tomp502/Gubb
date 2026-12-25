@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Windows — Gubb 0.8.1</title>
+  <title>Windows and forms</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -13,114 +13,133 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html" aria-current="page">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html" aria-current="page">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Choose a window host and frame</h1>
-<p class="lede">A Gubb form is rendered inside a native desktop window. The project target selects the host; the application can select a renderer where that host supports more than one.</p>
+<p class="lede">A Gubb form is rendered inside a native desktop window. The project target selects the host. The application can select a renderer where that host supports more than one.</p>
+<p>The same window API serves an ordinary form and an owned modal form. On Windows, Gubb forms can use Gubb’s frame or ask Win32 for a native frame. The frame choice does not turn Gubb controls into platform widgets.</p>
 <h2>Run an ordinary form</h2>
 <p>From the source checkout, run <code>dotnet run --project samples/Gubb.Counter.Win32</code>. To see the same window with GDI, append <code>-- --gdi</code>. The ordinary call inside the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Win32/Program.cs">Counter entry point</a> can be as short as <code>GubbApplication.Run(new CounterForm())</code>.</p>
-<p><code>GubbApplication</code> selects the host compiled into the application. A Win32 build uses the Windows host; a Wayland build uses the Wayland host. The normal rendering choice is Vulkan. On Win32, an application can instead pass the GDI renderer:</p>
+<p><code>GubbApplication</code> selects the host compiled into the application. A Win32 build uses the Windows host. A Wayland build uses the Wayland host. The normal rendering choice is Vulkan. On Win32, an application can instead pass the GDI renderer:</p>
 <pre><code class="language-csharp">using Gubb.Hosting;
 using Gubb.Hosting.Win32;
 
 GubbApplication.Run(new Gubb.Counter.CounterForm(), Win32Hosting.CreateGdiRendering());</code></pre>
-<p>GDI is a Windows option. The Wayland host uses Vulkan; there is no GDI renderer on Linux. The form, controls, events and authored UI remain the same, while the renderer changes how Gubb draws them. Vulkan also needs a compatible graphics driver at runtime. See <a href="first-application.html">Your first Gubb app</a> and <a href="build-and-distribute.html">Build and distribute</a>.</p>
+<p>GDI is a Windows option. The Wayland host uses Vulkan. There is no GDI renderer on Linux. The form, controls, events and authored UI remain the same, while the renderer changes how Gubb draws them. Vulkan also needs a compatible graphics driver at runtime. See <a href="first-application.html">Your first Gubb app</a> and <a href="build-and-distribute.html">Build and distribute</a>.</p>
 <h2>Connect a menu to a form command</h2>
 <p>In a <code>UiForm</code> with File, Save and Cancel buttons, register them after the controls exist. This example lets the menu and button use the same action. The application supplies <code>SaveDraft</code> and <code>CancelEdits</code>.</p>
+<p>This form’s <code>GubbForm</code> item sets <code>ControlsClass="Example.MenuControls"</code>; the wrapper is generated from its <code>file</code>, <code>save</code> and <code>cancel</code> IDs.</p>
 <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
-    var file = GetControl&lt;Button&gt;("file");
-    var save = GetControl&lt;Button&gt;("save");
-    var cancel = GetControl&lt;Button&gt;("cancel");
+    var controls = new MenuControls(Instance);
+    var file = controls.File;
+    var save = controls.Save;
+    var cancel = controls.Cancel;
     save.Click += (_, _) =&gt; SaveDraft();
     cancel.Click += (_, _) =&gt; CancelEdits();
     Own(window.RegisterDefaultButton(save));
@@ -131,17 +150,23 @@ GubbApplication.Run(new Gubb.Counter.CounterForm(), Win32Hosting.CreateGdiRender
     }));
 }</code></pre>
 <p>The menu reads the current Save setting when it opens. Use arrow keys to select a command, Enter to invoke it and Escape to dismiss the menu. Outside the menu, plain Enter and Escape reach the default and Cancel buttons only when the focused control has not already handled them. <code>Own</code> removes each registration when the form retires.</p>
+<p>The window’s menu provider makes the menu items for that opening. For HTML-authored menus, <code>UiForm</code> calls the optional <code>MenuOpeningResolver</code> as the menu opens and snapshots its command state. A command marked absent is omitted. The projection then drops empty submenus and redundant edge separators. A missing or invalid command record is an error, not a silently hidden item. See <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb.Hosting/UiForm.cs">UiForm menu preparation</a> and <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb.Hosting/AuthoredMenuProjection.cs">AuthoredMenuProjection</a>.</p>
 <h2>Open a second form or wait for an answer</h2>
-<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter.TwoForm/CounterForm.cs">two-form starter</a> uses <code>window.OpenForm(new StatusForm())</code> for an independent modeless window and <code>window.OpenForm(new StatusForm(window))</code> for one owned by the caller. Both use the same context. Closing the owner closes its owned windows; a child can veto an owner-close attempt from its <code>CloseRequested</code> handler. Independent windows remain open.</p>
+<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter.TwoForm/CounterForm.cs">two-form starter</a> uses <code>window.OpenForm(new StatusForm())</code> for an independent modeless window and <code>window.OpenForm(new StatusForm(window))</code> for one owned by the caller. Both use the same context. Closing the owner closes its owned windows. A child can veto an owner-close attempt from its <code>CloseRequested</code> handler. Independent windows remain open.</p>
+<figure><a class="screenshot-link" href="assets/screenshots/75-two-form.png"><img src="assets/screenshots/75-two-form.png" alt="Counter parent window with buttons to open owned and independent Status windows; no child window is open in this capture."></a><figcaption>The capture shows only the Counter parent and its window commands. The owned and independent Status windows are not open.</figcaption></figure>
 <p><code>OpenForm</code> returns a <code>UiWindow</code>, but the form can close itself during <code>OnLoad</code>, so the returned window need not still be open. The form resource and <code>OnLoad</code> finish before the native window is shown. Do not synchronously open another form during that startup callback. Post the open to the current window and check whether it was queued.</p>
-<pre><code class="language-csharp">var message = GetControl&lt;Label&gt;("message");
+<p>For the owner form, set <code>ControlsClass="Example.OwnerControls"</code> on its <code>GubbForm</code> item.</p>
+<pre><code class="language-csharp">var controls = new OwnerControls(Instance);
+var message = controls.Message;
 if (!window.Posts.TryPost(() =&gt; window.OpenForm(new StatusForm())))
     message.Text = "Could not queue the Status window.";</code></pre>
 <p>Construct the form inside the callback. A false <code>TryPost</code> means the request was not queued. An accepted post can still be discarded if the owner closes before it runs. This route does not promise that both windows paint in the same frame.</p>
 <p>For a decision that must block the owner, call <code>window.OpenModalForm(new StatusForm(), outcome =&gt; message.Text = outcome.ToString())</code>. It returns a <code>UiFormDialog</code> immediately. Its callback runs after the child closes. If <code>OnLoad</code> calls <code>RequestAccept()</code> or <code>RequestCancel()</code>, the callback can run before <code>OpenModalForm</code> returns. A close veto leaves the dialog open and does not report an accepted result. A later ordinary close reports cancellation. Create a fresh form for each opening.</p>
 <h2>Protect an unsaved draft</h2>
 <p>In the editor’s <code>OnLoad</code>, veto closing while there are edits. Give the user a separate Discard button. Here <code>HasUnsavedChanges</code> and <code>DiscardDraft()</code> belong to the editor. Only a successful save or discard clears that flag.</p>
-<pre><code class="language-csharp">var status = GetControl&lt;Label&gt;("status");
+<p>The editor form sets <code>ControlsClass="Example.DraftEditorControls"</code> and declares <code>status</code> and <code>discard</code>.</p>
+<pre><code class="language-csharp">var controls = new DraftEditorControls(Instance);
+var status = controls.Status;
 window.CloseRequested += (_, e) =&gt;
 {
     if (!HasUnsavedChanges) return;
@@ -149,7 +174,7 @@ window.CloseRequested += (_, e) =&gt;
     status.Text = "Save or discard the draft before closing.";
 };
 
-GetControl&lt;Button&gt;("discard").Click += (_, _) =&gt;
+controls.Discard.Click += (_, _) =&gt;
 {
     var options = new UiPromptOptions("Discard changes?",
         [new("discard", "Discard"), new("cancel", "Cancel")], "cancel");
@@ -161,7 +186,7 @@ GetControl&lt;Button&gt;("discard").Click += (_, _) =&gt;
         status.Text = "Cannot confirm now. The draft is unchanged.";
 };</code></pre>
 <p>Dismissal selects the safe action, Cancel. Starting a prompt does not itself discard anything. The user can close again after discarding. For a prompt that resumes the original close, see <a href="https://github.com/tomp502/Gubb/blob/main/samples/ProjectWorkbench/Program.cs">Project Workbench</a>.</p>
-<figure><img src="assets/12-workbench-close-prompt.png" alt="Project Workbench with the Save, Discard and Cancel prompt over an edited document"><figcaption>Project Workbench with the Save, Discard and Cancel prompt over an edited document</figcaption></figure>
+<figure><a class="screenshot-link" href="assets/screenshots/12-workbench-close-prompt.png"><img src="assets/screenshots/12-workbench-close-prompt.png" alt="An edited document remains visible behind the Save, Discard and Cancel prompt."></a><figcaption>An edited document remains visible behind the Save, Discard and Cancel prompt.</figcaption></figure>
 <h2>Pick a file without blocking the UI thread</h2>
 <p>Start the picker from a window action. Keep the chosen path only for a successful selection. The caller can then open the file. Cancellation or refusal must leave the current document intact.</p>
 <pre><code class="language-csharp">static async Task&lt;string?&gt; ChooseFileAsync(UiWindow window, CancellationToken token)
@@ -175,17 +200,17 @@ GetControl&lt;Button&gt;("discard").Click += (_, _) =&gt;
 }</code></pre>
 <p>Handle token cancellation and errors in the caller. Before awaiting, take a copy of <code>window.Posts</code>. Use its <code>TryPost</code> to update controls from a worker, and leave them alone if the window has closed. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/TextEditorThemesFormSample.cs">editor sample</a> shows how to avoid overwriting newer edits.</p>
 <h2>Choose the frame</h2>
-<p><code>UiWindowOptions.Frame</code> accepts <code>UiFrameMode.Native</code>, <code>UiFrameMode.GubbDrawn</code> or <code>UiFrameMode.Frameless</code>. The default is <code>GubbDrawn</code>. Native asks the platform host to use the platform frame; Gubb-drawn puts Gubb’s caption and frame controls inside the client rendering; frameless requests a window without either frame. For example:</p>
+<p><code>UiWindowOptions.Frame</code> accepts <code>UiFrameMode.Native</code>, <code>UiFrameMode.GubbDrawn</code> or <code>UiFrameMode.Frameless</code>. The default is <code>GubbDrawn</code>. Native asks the platform host to use the platform frame. Gubb-drawn puts Gubb’s caption and frame controls inside the client rendering. Frameless requests a window without either frame. For example,</p>
 <pre><code class="language-csharp">using Gubb.Hosting;
 
 var options = new UiWindowOptions(
     "My application", 900, 600,
     Frame: UiFrameMode.Native);</code></pre>
 <p>A frame value is a request to the host. On Wayland, decoration is negotiated with the compositor, which may choose the effective decoration. Keep the requested mode separate from any observed compositor result. Windows native frames follow Win32 window rules. With Gubb-drawn framing, Gubb draws the caption and buttons inside the client area.</p>
-<p>Set <code>UiWindowOptions.Owner</code> to an open window from the same context, <code>ToolWindow = true</code> and <code>Frame = UiFrameMode.GubbDrawn</code> for a compact tool window. This requires a matched package that includes tool-window support; older packages may not. Win32 supports this frame on both GDI and Vulkan, and the compact caption uses the shared Close-only chrome. <code>OpenModalForm</code> blocks its owner until the modal form closes, while an ordinary owned <code>OpenWindow</code> palette remains modeless and leaves its owner usable. The Wayland Vulkan host sets the visible owner's <code>xdg_toplevel</code> parent, but the compositor decides grouping, decoration, stacking and focus. GDI tool-window support does not add GDI previews or direct Gubb-drawn rendering.</p>
+<p>Set <code>UiWindowOptions.Owner</code> to an open window from the same context, <code>ToolWindow = true</code> and <code>Frame = UiFrameMode.GubbDrawn</code> for a compact tool window. This requires a matched package that includes tool-window support. Older packages may not. Win32 supports this frame on both GDI and Vulkan, and the compact caption uses the shared Close-only chrome. <code>OpenModalForm</code> blocks its owner until the modal form closes, while an ordinary owned <code>OpenWindow</code> palette remains modeless and leaves its owner usable. The Wayland Vulkan host sets the visible owner's <code>xdg_toplevel</code> parent, but the compositor decides grouping, decoration, stacking and focus. GDI tool-window support does not add GDI previews or direct Gubb-drawn rendering.</p>
 <h2>Keep rendering ownership clear</h2>
-<p>Use an ordinary <code>UiForm</code> when Gubb should own the control tree, layout and input. A mixed window can combine Gubb controls with application-rendered Vulkan content. An application can also own its Vulkan window and render loop. These routes have different scheduling and lifetime responsibilities; an application-owned loop remains the application’s job.</p>
-<p>The Linux host targets Wayland. Selected GNOME Wayland runtime checks have used the source-built runner with software Vulkan. They cover specific startup and input cases; they do not establish native GPU performance, KDE behaviour or broad compositor support.</p>
+<p>Use an ordinary <code>UiForm</code> when Gubb should own the control tree, layout and input. A mixed window can combine Gubb controls with application-rendered Vulkan content. An application can also own its Vulkan window and render loop. These routes have different scheduling and lifetime responsibilities. An application-owned loop remains the application’s job.</p>
+<p>The Linux host targets Wayland. Selected GNOME Wayland runtime checks have used the source-built runner with software Vulkan. They cover specific startup and input cases. They do not establish native GPU performance, KDE behaviour or broad compositor support.</p>
 
 <p>Use <a href="ui-preview.html">UiPreview</a> for a second Gubb document, <a href="hosted-vulkan-control.html">HostedVulkanControl</a> to draw during Gubb’s frame or <a href="vulkan-canvas-control.html">VulkanCanvasControl</a> for a worker-rendered image. For a separate application loop see the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Win32/Program.cs">Playground’s <code>--app-vulkan</code> route</a>. See <a href="themes-and-frames.html">themes and frame artwork</a> and the <a href="api/Gubb.Hosting.UiWindow.html">UiWindow API</a>.</p>
 <h2>Choose the renderer for this host</h2>
@@ -200,7 +225,7 @@ var options = new UiWindowOptions(
 <p>This is a feature comparison, not a speed or memory ranking. The same form and application behaviour can use either Windows renderer, while the Wayland host currently uses Vulkan.</p>
 
 <h2>Choose a TextEditor font available to the renderer</h2>
-<p>Query the current window rather than assuming every installed family can be prepared. The returned names are a snapshot for that renderer; they do not guarantee glyph coverage for every script or reserve future drawing resources:</p>
+<p>Query the current window rather than assuming every installed family can be prepared. The returned names are a snapshot for that renderer. They do not guarantee glyph coverage for every script or reserve future drawing resources:</p>
 <pre><code class="language-csharp">using System;
 using System.Collections.Generic;
 
@@ -208,22 +233,22 @@ using System.Collections.Generic;
 IReadOnlyList&lt;string&gt; families = window.GetSupportedTextEditorFontFamilies();
 if (!window.TrySetTextEditorFontFamily(editor, "Segoe UI", out string? error))
     ShowFontError(error ?? $"Not available. Current choices: {string.Join(", ", families)}");</code></pre>
-<p>The setter applies a local font request only after the editor is confirmed to belong to this open window and the renderer can prepare its required faces and metrics. An unsupported or refused family returns <code>false</code> and leaves the editor unchanged; a detached or wrong-window editor is an argument error. GDI and Vulkan report their own available families.</p>
+<p>The setter applies a local font request only after the editor is confirmed to belong to this open window and the renderer can prepare its required faces and metrics. An unsupported or refused family returns <code>false</code> and leaves the editor unchanged. A detached or wrong-window editor is an argument error. GDI and Vulkan report their own available families.</p>
 
 <h2>Run an owned native modal operation</h2>
-<p>On Win32, <code>Win32Hosting.RunOwnedModal</code> lends the open window's HWND to a synchronous native operation on its STA owner thread. Keep all native use inside the callback; Gubb blocks owner input while the modal operation runs and cancels it if the owner is approved to close:</p>
+<p>On Win32, <code>Win32Hosting.RunOwnedModal</code> lends the open window's HWND to a synchronous native operation on its STA owner thread. Keep all native use inside the callback. Gubb blocks owner input while the modal operation runs and cancels it if the owner is approved to close:</p>
 <pre><code class="language-csharp">using Gubb.Hosting.Win32;
 
 PageSetupResult result = Win32Hosting.RunOwnedModal(
     window,
     ownerHwnd =&gt; pageSetupDialog.Show(ownerHwnd),
     cancel: pageSetupDialog.Cancel);</code></pre>
-<p><code>pageSetupDialog</code> and its result type belong to the application's native-dialog wrapper; Gubb does not provide a print dialog or printing engine. The HWND is borrowed, not an application-owned lifetime; do not retain it after the callback returns. This is a Win32 operation, not a cross-platform printing API.</p>
+<p><code>pageSetupDialog</code> and its result type belong to the application's native-dialog wrapper. Gubb does not provide a print dialog or printing engine. The HWND is borrowed, not an application-owned lifetime. Do not retain it after the callback returns. This is a Win32 operation, not a cross-platform printing API.</p>
 
 
 
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

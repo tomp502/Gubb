@@ -476,11 +476,11 @@ function Test-GubbSdkCandidate {
 
         foreach ($id in @('Gubb.Windows', 'Gubb.Wayland', 'Gubb.UiPilot')) {
             $entries = @($packageById[$id].Entries)
-            $libraryAssemblies = @($entries | Where-Object { $_ -match '^lib/[^/]+/Gubb\.[^/]+\.dll$' })
+            $libraryAssemblies = @($entries | Where-Object { $_ -match '^lib/[^/]+/Gubb(?:\.[^/]+)?\.dll$' })
             if ($id -ne 'Gubb.UiPilot' -and $libraryAssemblies.Count -eq 0) { throw "$id archive has no direct framework assemblies under lib/<tfm>." }
             foreach ($assemblyEntry in $libraryAssemblies) {
                 $xmlEntry = [regex]::Replace($assemblyEntry, '\.dll$', '.xml')
-                if ($xmlEntry -notin $entries) { throw "$id archive is missing the direct XML documentation file for $assemblyEntry." }
+                if (@($entries | Where-Object { $_ -ceq $xmlEntry }).Count -ne 1) { throw "$id archive must contain exactly one direct XML documentation file for $assemblyEntry." }
             }
         }
         foreach ($id in @('Gubb.Windows', 'Gubb.Wayland')) {

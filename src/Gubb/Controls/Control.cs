@@ -50,9 +50,10 @@ public abstract class Control : UiElement
     internal virtual StyleDeclaration<double> FrameworkFontSizeDeclaration => FrameworkStyleDefaults.ControlFontSize;
     internal virtual bool SupportsFirstTextBaseline => false;
 
-    /// <summary>Declares values that an explicit inspection request may read from this control.</summary>
-    /// <remarks>This method runs only for an explicit selected-control read. Override it to add integer or Boolean values and rectangles in <see cref="ControlInspection.ContentBounds"/> coordinates; call the base implementation when overriding an inherited declaration.</remarks>
-    /// <param name="inspection">The short-lived collector for this selected control.</param>
+    /// <summary>Exposes selected integer and Boolean values and named hit regions to UiPilot on request.</summary>
+    /// <remarks><para>UiPilot requests these details with <c>ReadDetailsAsync</c> and asks for current geometry again when targeting a region with <c>ClickRegionAsync</c>. A binding alone exposes no value.</para>
+    /// <para>Read current state without changing it. Use the full <see cref="ControlInspection.ContentBounds"/> before clipping to position each region. Call the base implementation to keep inherited declarations.</para></remarks>
+    /// <param name="inspection">The collector for this request. Add values and regions only during this call.</param>
     protected virtual void DescribeInspection(ControlInspection inspection) { }
 
     internal ControlInspectionSnapshot CaptureInspection(LogicalBounds? contentBounds = null)

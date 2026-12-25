@@ -695,8 +695,11 @@ public static partial class GubbTestHost
         identity == target.ElementIdentity && attachment == target.ElementAttachment &&
         contentRevision == target.ContentRevision && layoutRevision == target.LayoutRevision;
 
-    /// <summary>Connects the given open window when the test runner supplied a pipe, session and secret.</summary>
-    /// <returns>A disposable connection, or null when the test environment is absent.</returns>
+    /// <summary>Connects an open window to the local UiPilot runner when its three private connection variables are present.</summary>
+    /// <param name="window">The open window to expose to the authenticated local test session.</param>
+    /// <returns>A connection that should be disposed with the window, or null when the test runner did not supply all required variables.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="window"/> is null when the test environment is present.</exception>
+    /// <exception cref="InvalidOperationException">The window cannot connect on its current state or owner thread.</exception>
     public static IDisposable? ConnectIfRequested(UiWindow window)
     {
         string? pipeName = Environment.GetEnvironmentVariable(TestingProtocol.PipeEnvironment);

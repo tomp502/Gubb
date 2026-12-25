@@ -154,6 +154,86 @@ public sealed class BlockLayoutCoverageTests
     }
 
     [Test]
+    public void Flex_auto_basis_uses_child_height_and_aspect_ratio()
+    {
+        static (UiElement Parent, UiElement Child, UiElement Caption) CreateRow(
+            LayoutLength? width, LayoutLength? basis)
+        {
+            UiElement parent = Flex(500);
+            parent.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+            UiElement child = Block(height: 60);
+            if (width.HasValue)
+                child.LocalStyle.Set(LayoutProperties.Width, width.Value);
+            child.LocalStyle.Set(LayoutProperties.AspectRatio, 2d);
+            child.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+            child.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+            if (basis.HasValue)
+                child.LocalStyle.Set(LayoutProperties.FlexBasis, basis.Value);
+            UiElement caption = Block(40, 20);
+            parent.AddChild(child);
+            parent.AddChild(caption);
+            return (parent, child, caption);
+        }
+
+        var root = new UiRoot();
+        var ratio = CreateRow(null, null);
+        var explicitWidth = CreateRow(LayoutLength.Pixels(120), null);
+        var explicitBasis = CreateRow(null, LayoutLength.Pixels(80));
+        root.AddChild(ratio.Parent);
+        root.AddChild(explicitWidth.Parent);
+        root.AddChild(explicitBasis.Parent);
+
+        BlockLayoutResult result = Layout(root, 500);
+
+        Assert.That(Box(result, ratio.Child).BorderBox.Width, Is.EqualTo(120));
+        Assert.That(Box(result, ratio.Child).BorderBox.Height, Is.EqualTo(60));
+        Assert.That(Box(result, ratio.Caption).BorderBox.X, Is.EqualTo(120));
+        Assert.That(Box(result, explicitWidth.Child).BorderBox.Width, Is.EqualTo(120));
+        Assert.That(Box(result, explicitWidth.Caption).BorderBox.X, Is.EqualTo(120));
+        Assert.That(Box(result, explicitBasis.Child).BorderBox.Width, Is.EqualTo(80));
+        Assert.That(Box(result, explicitBasis.Child).BorderBox.Height, Is.EqualTo(60));
+        Assert.That(Box(result, explicitBasis.Caption).BorderBox.X, Is.EqualTo(80));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void MaxContentParentsMeasureCalculatedBorderBoxWidthsLikeLiteralWidths(bool flexColumn)
+    {
+        static (UiElement Parent, UiElement Child) CreateParent(LayoutLength childWidth, bool flexColumn)
+        {
+            UiElement parent = flexColumn ? Flex(0) : Block();
+            parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.MaxContent);
+            parent.LocalStyle.Set(StyleProperties.FontSize, 16d);
+            if (flexColumn)
+            {
+                parent.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+                parent.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.FlexStart);
+            }
+            UiElement child = Block();
+            child.LocalStyle.Set(LayoutProperties.Width, childWidth);
+            child.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            child.LocalStyle.Set(LayoutProperties.PaddingLeft, 10d);
+            child.LocalStyle.Set(LayoutProperties.PaddingRight, 10d);
+            parent.AddChild(child);
+            return (parent, child);
+        }
+
+        var root = new UiRoot();
+        var literal = CreateParent(LayoutLength.Pixels(100), flexColumn);
+        var calculated = CreateParent(LayoutLength.Calc(pixels: 84, em: 1), flexColumn);
+        root.AddChild(literal.Parent);
+        root.AddChild(calculated.Parent);
+
+        BlockLayoutResult result = Layout(root, 500);
+        Assert.That(Box(result, literal.Parent).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(result, calculated.Parent).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(result, literal.Child).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(result, calculated.Child).BorderBox.Width, Is.EqualTo(100));
+        Assert.That(Box(result, literal.Child).ContentBox.Width, Is.EqualTo(80));
+        Assert.That(Box(result, calculated.Child).ContentBox.Width, Is.EqualTo(80));
+    }
+
+    [Test]
     public void Aspect_ratio_contributes_to_natural_height_before_flex_allocation()
     {
         var root = new UiRoot();

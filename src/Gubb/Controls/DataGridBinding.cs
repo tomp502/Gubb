@@ -5,6 +5,7 @@ using System.Runtime.ExceptionServices;
 namespace Gubb.Controls;
 
 /// <summary>Describes how one DataGrid column reads and optionally edits a typed model value.</summary>
+/// <typeparam name="TItem">The reference type of each model row.</typeparam>
 public sealed class DataGridColumnBinding<TItem> where TItem : class
 {
     private readonly Func<TItem, object?> _read;
@@ -28,6 +29,11 @@ public sealed class DataGridColumnBinding<TItem> where TItem : class
     }
 
     /// <summary>Creates a read-only column from one typed model property and a display formatter.</summary>
+    /// <typeparam name="TValue">The type of the model property.</typeparam>
+    /// <param name="property">The typed property read from each row.</param>
+    /// <param name="formatter">Converts the property value to the text shown in the cell.</param>
+    /// <returns>A column definition that cannot write to the model.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> or <paramref name="formatter"/> is null.</exception>
     public static DataGridColumnBinding<TItem> ReadOnly<TValue>(UiSourceProperty<TItem, TValue> property,
         Func<TValue, string> formatter)
     {
@@ -38,7 +44,12 @@ public sealed class DataGridColumnBinding<TItem> where TItem : class
     }
 
     /// <summary>Creates an editable column from one typed model property, formatter and text parser.</summary>
-    /// <remarks>Return a null error to accept the parsed value. Return a non-empty message to leave the grid draft available for correction.</remarks>
+    /// <typeparam name="TValue">The type of the model property.</typeparam>
+    /// <param name="property">The typed property read and updated for each row.</param>
+    /// <param name="formatter">Converts the property value to the text shown in the cell and editor.</param>
+    /// <param name="parser">Converts editor text to a value. Return a null or empty error to accept it, or a message to leave the draft available for correction.</param>
+    /// <returns>A column definition that can commit values parsed from the editor.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/>, <paramref name="formatter"/> or <paramref name="parser"/> is null.</exception>
     public static DataGridColumnBinding<TItem> Editable<TValue>(UiWritableSourceProperty<TItem, TValue> property,
         Func<TValue, string> formatter, Func<string, (TValue Value, string? Error)> parser)
     {
@@ -55,6 +66,10 @@ public sealed class DataGridColumnBinding<TItem> where TItem : class
     }
 
     /// <summary>Copies column definitions as read-only definitions, retaining their getters and formatters.</summary>
+    /// <param name="definitions">The ordered definitions to copy.</param>
+    /// <returns>An immutable list whose definitions cannot edit their model properties.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="definitions"/> is null.</exception>
+    /// <exception cref="ArgumentException">A definition in the list is null.</exception>
     public static IReadOnlyList<DataGridColumnBinding<TItem>> ReadOnly(
         IReadOnlyList<DataGridColumnBinding<TItem>> definitions)
     {
@@ -94,6 +109,7 @@ public sealed class DataGridColumnBinding<TItem> where TItem : class
 }
 
 /// <summary>Owns the live model rows and optional selection binding for one DataGrid.</summary>
+/// <typeparam name="TItem">The reference type of each model row.</typeparam>
 public sealed class DataGridBinding<TItem> : IDisposable where TItem : class
 {
     private readonly int _threadId = Environment.CurrentManagedThreadId;
@@ -165,6 +181,7 @@ public sealed class DataGridBinding<TItem> : IDisposable where TItem : class
     }
 
     /// <summary>Removes model and selection subscriptions while leaving the current rows visible.</summary>
+    /// <exception cref="InvalidOperationException">The binding is disposed from a thread other than the one that created it.</exception>
     public void Dispose()
     {
         VerifyThread();
@@ -199,8 +216,17 @@ internal readonly record struct DataGridBoundEditResult(bool Accepted, string? E
 
 public static partial class UiBinding
 {
-    /// <summary>Binds a DataGrid to typed rows and ordered typed column definitions.</summary>
-    /// <remarks>The source may be fixed or implement <see cref="INotifyCollectionChanged"/>. Notifying rows update their displayed and calculated cells in place. Pass a row-key selector to retain row identity when the collection supplies replacement objects with the same non-empty, unique key.</remarks>
+    /// <summary>Binds typed rows and ordered column definitions to a DataGrid.</summary>
+    /// <remarks>A row key lets the grid reuse a row when a new model object has the same key. Once bound, the grid defers a refresh that would remove or replace the item being edited until the edit ends. Notifying row objects can update their cells in place.</remarks>
+    /// <typeparam name="TItem">The reference type of each model row.</typeparam>
+    /// <param name="target">The DataGrid that displays the rows.</param>
+    /// <param name="source">The current ordered rows. Implement <see cref="INotifyCollectionChanged"/> to publish collection changes.</param>
+    /// <param name="columns">One definition per visual DataGrid column, in display order.</param>
+    /// <param name="rowKey">An optional selector for non-empty, unique keys used to retain row identity when row objects are replaced.</param>
+    /// <returns>The binding that owns row and row-property subscriptions. Dispose it to stop updates and keep the displayed rows.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/>, <paramref name="source"/> or <paramref name="columns"/> is null.</exception>
+    /// <exception cref="ArgumentException">The column definitions are empty, contain null entries, or do not match the DataGrid's visual columns.</exception>
+    /// <exception cref="InvalidOperationException">A source row is null, a row key is empty or duplicated, the grid already has an items binding, a pending edit prevents the first row replacement, or repeated updates fail to settle.</exception>
     public static DataGridBinding<TItem> BindItems<TItem>(DataGrid target, IReadOnlyList<TItem> source,
         IReadOnlyList<DataGridColumnBinding<TItem>> columns, Func<TItem, string>? rowKey = null)
         where TItem : class
@@ -214,7 +240,21 @@ public static partial class UiBinding
         return new DataGridBinding<TItem>(target, binding);
     }
 
-    /// <summary>Connects a generated DataGrid items binding to the current collection on its form model.</summary>
+    /// <summary>Connects generated DataGrid item access to the current collection on its form model.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each model row.</typeparam>
+    /// <param name="target">The DataGrid that displays the rows.</param>
+    /// <param name="source">The form model that owns the collection property.</param>
+    /// <param name="propertyName">The collection property name used for change notifications and binding faults.</param>
+    /// <param name="getItems">Reads the current collection from the model.</param>
+    /// <param name="columns">One definition per visual DataGrid column, in display order.</param>
+    /// <param name="rowKey">An optional selector for non-empty, unique keys used to retain row identity when row objects are replaced.</param>
+    /// <param name="ownerCurrent">Reports whether this generated binding still belongs to its form.</param>
+    /// <param name="onFault">Receives operational binding faults, or null to rethrow them.</param>
+    /// <returns>The live row binding. Dispose it to stop updates and keep the displayed rows.</returns>
+    /// <exception cref="ArgumentNullException">A required object or delegate is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty, or the column definitions do not match the visual columns.</exception>
+    /// <exception cref="InvalidOperationException">The collection getter returns null, row keys are invalid, the DataGrid already has an items binding, or source changes do not settle within bounded refresh work.</exception>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static DataGridBinding<TItem> BindItemsOwned<TSource, TItem>(DataGrid target, TSource source,
         string propertyName, Func<TSource, IReadOnlyList<TItem>> getItems,
@@ -237,6 +277,14 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds a model's nullable selected row object to one live DataGrid items binding.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The model row type.</typeparam>
+    /// <param name="items">The live row binding for the DataGrid.</param>
+    /// <param name="source">The model that owns the selected row property.</param>
+    /// <param name="property">The writable selected-row property. Its value must be null or an item in the bound rows.</param>
+    /// <returns>A subscription that synchronises the selected row until disposed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/>, <paramref name="source"/> or <paramref name="property"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The selected row is not present in the current rows, a row edit prevents selection, or the binding is no longer active.</exception>
     public static IDisposable BindSelectedItem<TSource, TItem>(DataGridBinding<TItem> items, TSource source,
         UiWritableSourceProperty<TSource, TItem?> property)
         where TSource : class, INotifyPropertyChanged where TItem : class
@@ -247,6 +295,14 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds a model's nullable selected row key to one live DataGrid items binding.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The model row type.</typeparam>
+    /// <param name="items">The live row binding with a row-key selector.</param>
+    /// <param name="source">The model that owns the selected key property.</param>
+    /// <param name="property">The writable nullable selected-row-key property.</param>
+    /// <returns>A subscription that synchronises selection by ordinal key comparison until disposed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/>, <paramref name="source"/> or <paramref name="property"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The row binding has no key selector, the selected key is not present in the current rows, or the binding is no longer active.</exception>
     public static IDisposable BindSelectedRowKey<TSource, TItem>(DataGridBinding<TItem> items, TSource source,
         UiWritableSourceProperty<TSource, string?> property)
         where TSource : class, INotifyPropertyChanged where TItem : class
@@ -257,6 +313,19 @@ public static partial class UiBinding
     }
 
     /// <summary>Connects generated selected-item binding code to a DataGrid's current model row references.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each model row.</typeparam>
+    /// <param name="items">The live row binding for the DataGrid.</param>
+    /// <param name="source">The model that owns the selected row property.</param>
+    /// <param name="propertyName">The selected-row property name used for change notifications and binding faults.</param>
+    /// <param name="getValue">Reads the selected row or null.</param>
+    /// <param name="setValue">Writes the selected row or null to the model.</param>
+    /// <param name="ownerCurrent">Reports whether this generated binding still belongs to its form.</param>
+    /// <param name="onFault">Receives operational binding faults, or null to rethrow them.</param>
+    /// <returns>A subscription that synchronises the selected row until disposed.</returns>
+    /// <exception cref="ArgumentNullException">A required object or delegate is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">The selected row is absent from the current source, an edit prevents selection, another selection binding is active, or this binding is no longer active.</exception>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindSelectedItemOwned<TSource, TItem>(DataGridBinding<TItem> items, TSource source,
         string propertyName, Func<TSource, TItem?> getValue, Action<TSource, TItem?> setValue,
@@ -275,6 +344,19 @@ public static partial class UiBinding
     }
 
     /// <summary>Connects generated selected-row-key binding code to a DataGrid's current keyed rows.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each model row.</typeparam>
+    /// <param name="items">The live row binding for the DataGrid, configured with a row-key selector.</param>
+    /// <param name="source">The model that owns the selected key property.</param>
+    /// <param name="propertyName">The selected-key property name used for change notifications and binding faults.</param>
+    /// <param name="getValue">Reads the selected key or null.</param>
+    /// <param name="setValue">Writes the selected key or null to the model.</param>
+    /// <param name="ownerCurrent">Reports whether this generated binding still belongs to its form.</param>
+    /// <param name="onFault">Receives operational binding faults, or null to rethrow them.</param>
+    /// <returns>A subscription that synchronises selection by ordinal key comparison until disposed.</returns>
+    /// <exception cref="ArgumentNullException">A required object or delegate is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">The row binding has no key selector, the selected key is absent from current rows, an edit prevents selection, or another selection binding is active.</exception>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindSelectedRowKeyOwned<TSource, TItem>(DataGridBinding<TItem> items, TSource source,
         string propertyName, Func<TSource, string?> getValue, Action<TSource, string?> setValue,
@@ -793,7 +875,9 @@ public static partial class UiBinding
             if (!definition.ValuesEqual(current, edit.OriginalValue))
                 return new(false, "The model value changed while this cell was being edited.", string.Empty, false);
 
-            if (!definition.ValuesEqual(current, parsed))
+            string oldText = _target.GetBoundCellText(this, row, column);
+            bool draftTextUnchanged = StringComparer.Ordinal.Equals(text, oldText);
+            if (!draftTextUnchanged && !definition.ValuesEqual(current, parsed))
             {
                 _writingItems.Add(edit.Item);
                 try { definition.WriteValue(edit.Item, parsed); }
@@ -821,7 +905,6 @@ public static partial class UiBinding
                     return new(false, "The bound row changed while this cell was being edited. Cancel the edit and select the current row.", string.Empty, false);
             }
 
-            string oldText = _target.GetBoundCellText(this, row, column);
             string[] values = ReadValues(edit.Item);
             if (!isCurrent() || !_active || _pendingRefresh) return new(false, null, string.Empty, false);
             if (!_target.RefreshBoundItemValues(this, edit.Item, values) || !isCurrent() ||

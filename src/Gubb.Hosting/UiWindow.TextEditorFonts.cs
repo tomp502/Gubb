@@ -6,7 +6,9 @@ namespace Gubb.Hosting;
 public sealed partial class UiWindow
 {
     /// <summary>Gets the canonical TextEditor font families supported by this window's current renderer.</summary>
+    /// <returns>A read-only snapshot of the renderer's canonical family names.</returns>
     /// <remarks>The returned snapshot does not reserve renderer resources or promise glyph coverage for every script.</remarks>
+    /// <exception cref="InvalidOperationException">The window is not open or has no active text renderer.</exception>
     public IReadOnlyList<string> GetSupportedTextEditorFontFamilies()
     {
         VerifyOpen();
@@ -15,8 +17,16 @@ public sealed partial class UiWindow
         return Array.AsReadOnly(session.GetSupportedTextEditorFontFamilies().ToArray());
     }
 
-    /// <summary>Changes the local font-family request for an editor attached to this window when its renderer can prepare it.</summary>
-    /// <remarks>Pass one canonical family name from <see cref="GetSupportedTextEditorFontFamilies"/>. A successful change does not imply focus or reserve future face capacity.</remarks>
+    /// <summary>Changes the local font-family request for an attached editor when the current renderer can prepare it.</summary>
+    /// <param name="editor">The TextEditor currently attached to this window.</param>
+    /// <param name="family">One canonical family name from <see cref="GetSupportedTextEditorFontFamilies"/>.</param>
+    /// <param name="error">Receives the preparation or current-style error when the method returns false, or null on success.</param>
+    /// <returns><see langword="true"/> when the renderer prepared and the editor accepted the family request.</returns>
+    /// <remarks>A successful change does not move keyboard focus or reserve renderer capacity for future font requests.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="editor"/> or <paramref name="family"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="editor"/> is disposed.</exception>
+    /// <exception cref="ArgumentException"><paramref name="editor"/> is not attached to this window.</exception>
+    /// <exception cref="InvalidOperationException">The window is not open or the call is not on its owner thread.</exception>
     public bool TrySetTextEditorFontFamily(TextEditor editor, string family, out string? error)
     {
         ArgumentNullException.ThrowIfNull(editor);

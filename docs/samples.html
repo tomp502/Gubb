@@ -5,150 +5,183 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Samples — Gubb 0.8.1</title>
+  <title>Samples</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
+  <style>
+    .sample-key{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin:1rem 0 1.5rem;font-size:.9rem}
+    .sample-group{margin:2.25rem 0}
+    .sample-group h2{margin-bottom:.35rem}
+    .sample-list{margin:1rem 0;padding:0;list-style:none}
+    .sample-row{display:grid;grid-template-columns:minmax(0,12rem) minmax(0,1fr) 115px;gap:1rem;align-items:center;min-height:82px;padding:.8rem 0;border-bottom:1px solid var(--rule)}
+    .sample-row:first-child{border-top:1px solid var(--rule)}
+    .sample-row p{margin:.25rem 0 0}.sample-thumb{display:grid;width:115px;height:66px;place-items:center;text-decoration:none}
+    .sample-title{font-weight:650}
+    .sample-thumb img{display:block;width:115px;height:66px;object-fit:contain}
+    .sample-kind{display:block;color:var(--muted);font-size:.75rem;font-weight:600}
+    .sample-projects{margin-top:.35rem;font-size:.9rem}
+    @media(max-width:600px){.sample-group{margin:1.75rem 0}.sample-row{grid-template-columns:minmax(0,1fr) 115px;gap:.15rem .75rem;min-height:82px}.sample-row>div:first-child,.sample-row>p{grid-column:1}.sample-row>.sample-thumb{grid-column:2;grid-row:1/3;align-self:center}}
+  </style>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html" aria-current="page">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group" open>
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html" aria-current="page">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
-    <main id="content" class="docs-content">
+      </nav>
+
+    <main id="content" tabindex="-1"><article>
       <h1>Samples</h1>
-      <p>Choose an example by the task you want to learn. Each sample README gives its current build and run command; links below point to the project and the files you are likely to change.</p>
-      <p>Checkout examples build against the source projects in this repository. Starter, TwoForm and BackgroundWork use the released 0.8.1 SDK; HelloWorld and Counter also have optional package routes. This does not claim a matching SDK for later source changes. On Windows, Gubb can use GDI or Vulkan; Wayland samples use Vulkan. Repository builds that compile Gubb shaders need the .NET 10 SDK and <code>glslc</code> from the Vulkan SDK. The form compiler does not require Vulkan to compile a form.</p>
+      <p class="lede">Start with <a href="first-application.html">your first Gubb app</a>, then choose an example by the task you want to learn. For step-by-step changes to existing apps, see the <a href="advanced.html">advanced guides</a>.</p>
+      <p><strong>Source</strong> projects build Gubb from this repository. <strong>SDK</strong> projects use Gubb NuGet packages.</p>
+      <nav class="sample-key" aria-label="Jump to a sample group"><a href="#basic">Basic examples</a><a href="#applications">Building applications</a><a href="#architecture">Application architecture and binding</a><a href="#larger">Larger examples</a><a href="#extending">Extending and testing Gubb</a><a href="#exploring">Exploring the framework</a></nav>
 
-      <h2>Start an application</h2>
-      <ul>
-        <li><strong>Empty window:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.HelloWorld/README.md">Hello World README</a> · <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj">project</a> · the checkout project builds from source by default; an optional package mode uses the released 0.8.1 SDK. Change the window title in the form.</li>
-        <li><strong>Copyable starter:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/README.md">Starter README</a> · <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Form.html">Form.html</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Form.css">Form.css</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/StarterForm.cs">StarterForm.cs</a> · packaged 0.8.1 SDK template; change the caption and click handler.</li>
-        <li><strong>Two windows:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter.TwoForm/README.md">Two-form README</a> · packaged 0.8.1 SDK project; change either form’s caption.</li>
-      </ul>
+      <section class="sample-group" id="basic"><h2>Basic examples</h2><ul class="sample-list">
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.HelloWorld/README.md">Hello World</a><span class="sample-kind">Source</span></div><p>Open a blank window and change its title.</p><a class="sample-thumb" data-shot="74" href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.HelloWorld/README.md" aria-label="Open Hello World example"><img src="assets/screenshots/74-hello-world.png" alt="Hello World blank window"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/README.md">Counter</a><span class="sample-kind">Source</span></div><p>Use the same click handler with HTML, XAML or a mix of both. For the SDK version, try the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/README.md">Counter starter</a>.</p><a class="sample-thumb" data-shot="25" href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/README.md" aria-label="Open Counter example"><img src="assets/screenshots/25-counter-count-8.png" alt="Counter showing 8"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter.TwoForm/README.md">Two Forms</a><span class="sample-kind">SDK</span></div><p>Close Counter and see which Status window stays open.</p><a class="sample-thumb" data-shot="75" href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter.TwoForm/README.md" aria-label="Open Two Forms example"><img src="assets/screenshots/75-two-form.png" alt="Counter window with options to open Status"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/README.md">Background Work</a><span class="sample-kind">SDK</span></div><p>Start a second calculation and watch it cancel the first.</p><a class="sample-thumb" data-shot="76" href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/README.md" aria-label="Open Background Work example"><img src="assets/screenshots/76-background-work.png" alt="Background Work calculation"></a></li>
+      </ul></section>
 
-      <h2>Compare form construction</h2>
-      <ul>
-        <li><strong>Calculator:</strong> <a href="calculator.html">Calculator guide</a> · <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/README.md">sample README</a> · HTML/CSS, direct C#, and supported XAML source forms share calculation logic. Windows supports GDI or Vulkan; Wayland uses Vulkan. Change the calculation handler or stylesheet.</li>
-        <li><strong>Qt Designer forms:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Qt/README.md">Calculator Qt README</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm.Qt/README.md">Quote Qt README</a> · the included <code>Gubb.Qt.Compiler</code> builds the Qt .ui files into Gubb forms; Qt Designer is optional when editing them. Change a .ui label or layout and rebuild.</li>
-        <li><strong>Quote forms:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm/README.md">shared overview</a> · Direct, MVC and MVVM projects share visible fields and CSS, with different C# organisation. Windows or Wayland source builds; change validation or the total calculation.</li>
-        <li><strong>Shipping and billing:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/README.md">binding README</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Qt/README.md">Qt README</a> · compiled C# binding or Qt .ui authoring. Checkout routes; change the address fields or validation.</li>
-        <li><strong>Counter:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/README.md">shared Counter README</a> · the Win32 and Wayland checkout projects compile the same C# form with HTML, XAML or mixed resources; an optional copied-project route uses the released 0.8.1 SDK. Change the initial count or increment; see <a href="first-application.html">the first application guide</a>.</li>
-      </ul>
+      <section class="sample-group" id="applications"><h2>Building applications</h2><ul class="sample-list">
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/README.md">Calculator</a><span class="sample-kind">Source</span></div><p><a href="form-authoring.html">Compare the four versions</a> of the keypad, including the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator.Qt/README.md">Qt Designer form</a>, or <a href="calculator-operation.html">add an operation</a>.</p><a class="sample-thumb" data-shot="4" href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/README.md" aria-label="Open Calculator example"><img src="assets/screenshots/04-calculator-readme-84.png" alt="Calculator showing 84"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/README.md">Contacts</a><span class="sample-kind">Source</span></div><p>Select the second Alex Morgan by email, then edit a draft contact. Follow the <a href="contacts.html">Contacts walkthrough</a>.</p><a class="sample-thumb" data-shot="64" href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/README.md" aria-label="Open Contacts example"><img src="assets/screenshots/64-contacts.png" alt="Contacts list and selected contact"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Preferences/README.md">Preferences</a><span class="sample-kind">SDK</span></div><p>Apply a page size of 3, then cancel a second edit in the same <a href="settings-form.html">settings dialogue</a>. <a href="settings-advanced.html">Restore the defaults</a> without saving until you choose Apply.</p></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/JobsDesk/README.md">Jobs Desk</a><span class="sample-kind">Source</span></div><p>Change a quantity, check the total and save the quote as JSON. Follow the <a href="jobs-desk.html">Jobs Desk walkthrough</a>, <a href="jobs-desk-column.html">add a calculated column</a>, or compare the <a href="https://github.com/tomp502/Gubb/blob/main/samples/XAMpLes/README.md">XAML version</a>.</p><a class="sample-thumb" data-shot="61" href="https://github.com/tomp502/Gubb/blob/main/samples/JobsDesk/README.md" aria-label="Open Jobs Desk example"><img src="assets/screenshots/61-jobs-desk.png" alt="Jobs Desk quote with selected values and total"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/PictureChooser.Qt/README.md">Picture Chooser</a><span class="sample-kind">Source · Qt Designer</span></div><p>Switch from Landscape to Portrait and check the image dimensions. Choose None to clear the preview.</p><a class="sample-thumb" data-shot="77" href="https://github.com/tomp502/Gubb/blob/main/samples/PictureChooser.Qt/README.md" aria-label="Open Picture Chooser example"><img src="assets/screenshots/77-picture-chooser-qt.png" alt="Picture chooser with the selected preview"></a></li>
+      </ul></section>
 
-      <h2>Build desktop workflows</h2>
-      <ul>
-        <li><strong>Contacts:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/README.md">README</a> · HTML and compiled templates in a Windows or Wayland source build. Change contact data or the card template.</li>
-        <li><strong>Jobs Desk:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/JobsDesk/README.md">README</a> · Win32 or Wayland source build; change job data and validation.</li>
-        <li><strong>Project Workbench:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/ProjectWorkbench/README.md">README</a> · Win32 or Wayland source build; change the sample workspace content or authored layout.</li>
-        <li><strong>Live Dashboard:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/LiveDashboard/README.md">README</a> · Win32 GDI/Vulkan or Wayland Vulkan; change the sample feed or displayed values.</li>
-        <li><strong>Paint:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Paint/README.md">README</a> · Win32 GDI/Vulkan or Wayland Vulkan; change the drawing tool or colour.</li>
-        <li><strong>Settings store:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj">Gubb.Settings.Sample.csproj</a> · a console example for loading, changing and saving typed user settings. From the repository root, run <code>dotnet run --project samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj -c Release</code>; try <code>greeting Hello</code>, <code>save</code>, then <code>load</code>.</li>
-      </ul>
+      <section class="sample-group" id="architecture"><h2>Application architecture and binding</h2><ul class="sample-list">
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm/README.md">Quote Form</a><span class="sample-kind">Source</span></div><p>Compare events, MVC and MVVM. The C# and <a href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm.Qt/README.md">Qt Designer</a> forms share the MVVM model. Try XAML with events or MVVM.</p><a class="sample-thumb" data-shot="63" href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm/README.md" aria-label="Open Quote Form example"><img src="assets/screenshots/63-quote-bound.png" alt="Quote form with gift wrap selected and a £33 total"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm.Qt/README.md">Quote Form in Qt Designer</a><span class="sample-kind">Source · Qt Designer</span></div><p>Change the quantity and gift wrap in the Qt form and check the £33 total.</p><a class="sample-thumb" data-shot="81" href="https://github.com/tomp502/Gubb/blob/main/samples/QuoteForm.Qt/README.md" aria-label="Open Qt Quote Form example"><img src="assets/screenshots/81-quote-qt.png" alt="Qt Quote form with gift wrap selected and a £33 total"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/README.md">Shipping and Billing</a><span class="sample-kind">Source</span></div><p>Replace one address or the whole order. Follow the <a href="binding.html">binding walkthrough</a> and compare how HTML, XAML and <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Qt/README.md">Qt Designer</a> reuse the address editor.</p><a class="sample-thumb" data-shot="13" href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/README.md" aria-label="Open Shipping and Billing example"><img src="assets/screenshots/13-shipping-billing.png" alt="Shipping and billing address forms"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Qt/README.md">Shipping and Billing in Qt Designer</a><span class="sample-kind">Source · Qt Designer</span></div><p>Replace one address model in the Qt Designer form while the other stays bound to its original address.</p><a class="sample-thumb" data-shot="82" href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Qt/README.md" aria-label="Open Qt Shipping and Billing example"><img src="assets/screenshots/82-shipping-billing-qt.png" alt="Qt Shipping and Billing form"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Settings.Sample/README.md">Settings</a><span class="sample-kind">Source</span></div><p>Save a setting in the console app and see how it overrides the default.</p></li>
+      </ul></section>
 
-      <h2>Make and reuse controls</h2>
-      <ul>
-        <li><strong>SearchField consumer:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj">consumer project</a> · <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.html">SearchFieldForm.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">SearchFieldForm.cs</a> show two independent component instances and IndicatorButton. From the repository root, run <code>dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64</code>; change a Submitted handler in <code>SearchFieldForm.OnLoad</code> and observe the other instance remain separate.</li>
-        <li><strong>SearchField library:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.cs">SearchField.cs</a> · reusable compiled component source; built by the consumer project.</li>
-        <li><strong>Custom controls:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/README.md">README</a> · derives controls, drawing and an anchored popup; Win32 or Wayland source build. Change the control style or drawing code.</li>
-      </ul>
+      <section class="sample-group" id="larger"><h2>Larger examples</h2><ul class="sample-list">
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/ProjectWorkbench/README.md">Project Workbench</a><span class="sample-kind">Source</span></div><p>Edit a project file and see the unsaved-change prompt. Writes are limited to the sample project.</p><a class="sample-thumb" data-shot="11" href="https://github.com/tomp502/Gubb/blob/main/samples/ProjectWorkbench/README.md" aria-label="Open Project Workbench example"><img src="assets/screenshots/11-workbench-overview.png" alt="Project Workbench with its file tree and editor"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/LiveDashboard/README.md">Live Dashboard</a><span class="sample-kind">Source</span></div><p>Compare individual price updates with batched updates. Try the same feed in <a href="https://github.com/tomp502/Gubb/blob/main/samples/XAMpLes/README.md">XAML</a>.</p><a class="sample-thumb" data-shot="72" href="https://github.com/tomp502/Gubb/blob/main/samples/LiveDashboard/README.md" aria-label="Open Live Dashboard example"><img src="assets/screenshots/72-live-dashboard.png" alt="Live Dashboard with its price table"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Paint/README.md">Paint</a><span class="sample-kind">Source</span></div><p>Draw on a CPU pixel canvas and inspect direct pixel updates.</p><a class="sample-thumb" data-shot="78" href="https://github.com/tomp502/Gubb/blob/main/samples/Paint/README.md" aria-label="Open Paint example"><img src="assets/screenshots/78-paint.png" alt="Paint brush controls and pixel canvas"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/LogExplorer/README.md">Log Explorer</a><span class="sample-kind">SDK</span></div><p>Filter a log file and inspect a selected entry.</p><a class="sample-thumb" data-shot="67" href="https://github.com/tomp502/Gubb/blob/main/samples/LogExplorer/README.md" aria-label="Open Log Explorer example"><img src="assets/screenshots/67-log-explorer.png" alt="Log Explorer with a selected record"></a></li>
+      </ul></section>
 
-      <h2>Explore host and platform features</h2>
-      <ul>
-        <li><strong>Playground:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj">Win32 project</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj">Wayland project</a> · focused framework exercises; Windows GDI/Vulkan or Wayland Vulkan. From the repository root, run <code>dotnet run --project samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj -c Release -r win-x64 -- --gallery controls</code> or <code>dotnet run --project samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj -c Release -r linux-x64 -- --gallery controls</code>, then select a sample. Change its linked source under <code>samples/Shared</code> to alter that example.</li>
-        <li><strong>Picture chooser:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/PictureChooser.Qt/README.md">Qt README</a> · a Gubb image preview with Landscape, Portrait and None choices, authored in the shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/PictureChooser/PictureChooser.ui">PictureChooser.ui</a>. Change a list caption there and rebuild with <code>dotnet build samples/PictureChooser.Qt/Gubb.PictureChooser.Qt.csproj</code>.</li>
-        <li><strong>Background work:</strong> <a href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/README.md">README</a> · cancellation and UI updates from a worker task; package-only Win32 or Wayland project from the 0.8.1 SDK.</li>
-      </ul>
+      <section class="sample-group" id="extending"><h2>Extending and testing Gubb</h2><ul class="sample-list">
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/README.md">SearchField</a><span class="sample-kind">Source</span></div><p>Use two independent searches in one application, then <a href="reuse-search-field.html">reuse the component in another form</a>.</p><a class="sample-thumb" data-shot="14" href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/README.md" aria-label="Open SearchField example"><img src="assets/screenshots/14-searchfield-lit.png" alt="SearchField in use"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/README.md">SearchField library</a><span class="sample-kind">Source</span></div><p>Package a reusable search component for another project. Follow the <a href="reuse-search-field.html">consumer app guide</a>.</p><a class="sample-thumb" data-shot="14" href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/README.md" aria-label="Open SearchField library example"><img src="assets/screenshots/14-searchfield-lit.png" alt="SearchField in use"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/README.md">Custom controls</a><span class="sample-kind">Source</span></div><p>Run the <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/README.md">SearchField app</a> with <code>--component-layout</code> or <code>--component-layout-csharp</code> to compare a drawn Rating with an editor built from ordinary controls.</p><a class="sample-thumb" data-shot="69" href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/README.md" aria-label="Open Custom controls example"><img src="assets/screenshots/69-independent-controls.png" alt="Independent Rating and component controls"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/UiPilot.Examples/README.md">UiPilot examples</a><span class="sample-kind">SDK · Windows x64</span></div><p>Drive real pointer input in published Contacts and SearchField.Consumer applications.</p><a class="sample-thumb" data-shot="69" href="https://github.com/tomp502/Gubb/blob/main/samples/UiPilot.Examples/README.md" aria-label="Open UiPilot examples example"><img src="assets/screenshots/69-independent-controls.png" alt="Independent Rating and component controls"></a></li>
+      </ul></section>
 
-      <p>For setup and the first edit, start with <a href="first-application.html">Your first Gubb app</a>. For control-specific recipes, use the guide links in the sidebar; the <a href="api/index.html">API reference</a> lists public members and inherited APIs.</p>
-    </main>
+      <section class="sample-group" id="exploring"><h2>Exploring the framework</h2><ul class="sample-list">
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Gallery/README.md">Control Gallery</a><span class="sample-kind">SDK</span></div><p>Select five stars in Rating, then switch between HTML, XAML, Qt and C# setup. The score stays at five.</p><a class="sample-thumb" data-shot="68" href="https://github.com/tomp502/Gubb/blob/main/samples/Gallery/README.md" aria-label="Open Control Gallery example"><img src="assets/screenshots/68-rating-gallery.png" alt="Gallery Rating showing three of five stars"></a></li>
+        <li class="sample-row"><div><a class="sample-title" href="https://github.com/tomp502/Gubb/blob/main/samples/Gallery/README.md#gallery-in-playground">Playground</a><span class="sample-kind">Source</span><p class="sample-projects"><a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj">Windows project</a> · <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj">Wayland project</a></p></div><p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Gallery/README.md#gallery-in-playground">Open the Gallery</a> with <code>--combined-themes</code>, or run without arguments to see two example windows.</p><a class="sample-thumb" data-shot="79" href="https://github.com/tomp502/Gubb/blob/main/samples/Gallery/README.md#gallery-in-playground" aria-label="Open Playground example"><img src="assets/screenshots/79-playground.png" alt="Playground Inspector showing the Alternate target button"></a></li>
+      </ul></section>
+      <p>For a guided start, return to <a href="first-application.html">your first Gubb app</a>.</p>
+    </article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

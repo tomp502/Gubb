@@ -105,6 +105,106 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void Rating_preview_uses_current_fitted_geometry_without_committing_layout_changes()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.Windows7]);
+        var panel = new DisabledChildrenPanel();
+        panel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(136));
+        panel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var rating = new Rating { Value = 1, IsTabStop = true };
+        rating.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(136));
+        rating.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        rating.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
+        rating.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
+        rating.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
+        rating.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
+        rating.LocalStyle.Set(StyleProperties.RatingStarSize, 24d);
+        rating.LocalStyle.Set(StyleProperties.RatingStarGap, 4d);
+
+        byte[] filledPixels = [220, 30, 40, 255];
+        byte[] emptyPixels = [20, 40, 220, 255];
+        rating.LocalStyle.Set(StyleProperties.RatingFilledImage,
+            new CssArtworkImage(RasterImage.FromDecoded(new DecodedRasterImage(1, 1, filledPixels)), false));
+        rating.LocalStyle.Set(StyleProperties.RatingEmptyImage,
+            new CssArtworkImage(RasterImage.FromDecoded(new DecodedRasterImage(1, 1, emptyPixels)), false));
+        panel.AddChild(rating);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 160, 60);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox initialBounds), Is.True);
+        Assert.That(initialBounds.ContentBox, Is.EqualTo(new LogicalBounds(0, 0, 136, 24)));
+        coordinator.PointerMoved(64, 12);
+
+        (int Filled, int Empty) CaptureStarCounts()
+        {
+            using ControlFrame frame = coordinator.Capture();
+            var context = new RecordingContext { SupportsRasterImages = true };
+            frame.Draw(context, viewport);
+            return (
+                context.Images.Count(image => image.Source.RgbaPixels.ToArray().SequenceEqual(filledPixels)),
+                context.Images.Count(image => image.Source.RgbaPixels.ToArray().SequenceEqual(emptyPixels)));
+        }
+
+        Assert.That(CaptureStarCounts(), Is.EqualTo((3, 2)));
+        Assert.That(rating.Value, Is.EqualTo(1));
+        int valueChanges = 0;
+        rating.ValueChanged += (_, _) => valueChanges++;
+
+        rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(68));
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox narrowBounds), Is.True);
+        Assert.That(narrowBounds.ContentBox, Is.EqualTo(new LogicalBounds(0, 0, 68, 24)));
+        Assert.That(CaptureStarCounts(), Is.EqualTo((5, 0)));
+        Assert.That(rating.Value, Is.EqualTo(1));
+        Assert.That(valueChanges, Is.Zero);
+
+        rating.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(136));
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox restyledBounds), Is.True);
+        Assert.That(restyledBounds.ContentBox, Is.EqualTo(new LogicalBounds(0, 0, 136, 24)));
+        Assert.That(CaptureStarCounts(), Is.EqualTo((3, 2)));
+
+        rating.LocalStyle.Set(StyleProperties.RatingStarSize, 12d);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(rating, out LayoutBox fixedBoxBounds), Is.True);
+        Assert.That(fixedBoxBounds.ContentBox, Is.EqualTo(restyledBounds.ContentBox));
+        Assert.That(CaptureStarCounts(), Is.EqualTo((5, 0)));
+        Assert.That(rating.Value, Is.EqualTo(1));
+        Assert.That(valueChanges, Is.Zero);
+
+        panel.IsEnabled = false;
+        coordinator.Update(viewport);
+        Assert.That(CaptureStarCounts(), Is.EqualTo((1, 4)));
+        Assert.That(rating.Value, Is.EqualTo(1));
+        Assert.That(valueChanges, Is.Zero);
+
+        panel.IsEnabled = true;
+        coordinator.Update(viewport);
+        Assert.That(rating.IsInputEligible, Is.True);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.PointerMoved(64, 12);
+        Assert.That(CaptureStarCounts(), Is.EqualTo((5, 0)));
+        Assert.That(coordinator.PointerPressed(64, 12), Is.True);
+        Assert.That(rating.Value, Is.EqualTo(1));
+        coordinator.PointerReleased(64, 12);
+        Assert.That(rating.Value, Is.EqualTo(5));
+        Assert.That(valueChanges, Is.EqualTo(1));
+        Assert.That(CaptureStarCounts(), Is.EqualTo((5, 0)));
+
+        Assert.That(coordinator.SetKeyboardTarget(rating), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Left, repeat: false, shift: false,
+            control: false, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(rating.Value, Is.EqualTo(4));
+        Assert.That(valueChanges, Is.EqualTo(2));
+        Assert.That(CaptureStarCounts(), Is.EqualTo((4, 1)));
+    }
+
+    [Test]
     public void ImageFitUsesFrameworkContainAuthorAndLocalValuesAndCapturedFramesKeepTheirFit()
     {
         var root = new UiRoot();
@@ -5235,5 +5335,10 @@ public sealed class ControlDrawingReplayTests
         control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
         control.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
         control.LocalStyle.Set(StyleProperties.BorderRadius, 4d);
+    }
+
+    private sealed class DisabledChildrenPanel : UiElement
+    {
+        internal DisabledChildrenPanel() => DisablesChildrenWhenDisabled = true;
     }
 }

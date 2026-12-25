@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Choose a numeric range</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
+  <div class="docs-layout">
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html" aria-current="page">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
+        </details>
+      </nav>
+
+    <main id="content" tabindex="-1"><article>
+<h1>Choose a numeric range</h1>
+<p class="lede">Give a RangeSlider lower and upper values, then update a readout when either end changes.</p>
+<section aria-labelledby="range-task">
+<h2 id="range-task">Set both ends of the interval</h2>
+<p>The Gallery starts the interval at 20–80 on a 0–100 range. The selection handler reads both values from one event and updates its Label.</p>
+<details><summary>View the Gallery HTML and C# code</summary>
+<pre><code class="language-html" data-example="range-slider.html">&lt;label id=&quot;gallery-range-slider-label&quot; class=&quot;combined-gallery-caption&quot;&gt;Price interval&lt;/label&gt;
+&lt;div id=&quot;gallery-range-slider&quot; data-gubb-rangeslider=&quot;true&quot; data-gubb-minimum=&quot;0&quot; data-gubb-maximum=&quot;100&quot;
+  data-gubb-lower-value=&quot;20&quot; data-gubb-upper-value=&quot;80&quot; data-gubb-on-selection-changed=&quot;range-slider-readout&quot;
+  class=&quot;combined-demo-slider&quot;&gt;&lt;/div&gt;
+&lt;label id=&quot;gallery-range-slider-readout&quot; class=&quot;combined-gallery-caption&quot;&gt;20–80&lt;/label&gt;</code></pre>
+<p><strong>C# construction</strong></p>
+<p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp" data-example="range-slider.cs">internal static RangeSlider CreateRangeSlider() =&gt; new();</code></pre>
+<p><strong>C# selection handler</strong></p>
+<pre><code class="language-csharp" data-example="range-slider.usage">handlers[&quot;range-slider-readout&quot;] = (_, args) =&gt;
+{
+    if (args is RangeSliderSelectionChangedEventArgs selection &amp;&amp;
+        _rangeSliderReadout is { IsDisposed: false } readout)
+        readout.Text = $&quot;{selection.LowerValue}–{selection.UpperValue}&quot;;
+};</code></pre>
+</details>
+<p>For the complete control comparison, see the <a href="slider.html">Slider guide</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/RangeSlider.xaml">RangeSlider.xaml</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/RangeSlider.ui">RangeSlider.ui</a> authoring examples.</p>
+</section>
+</article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,44 @@
+# Gubb Control Gallery
+
+Try a control, switch themes and compare its setup with the C# code
+that uses it. Select **Rating** and click the fifth star. Switch between
+HTML, XAML, Qt and C# under **Setup**. The live score stays at **5 of 5**.
+Each **Copy** button copies the source in its own pane.
+
+[![Gallery Rating showing three of five stars](../../docs/assets/screenshots/68-rating-gallery.png)](../../docs/assets/screenshots/68-rating-gallery.png)
+
+Use the .NET 10 SDK on Windows or in a Linux Wayland session with Vulkan.
+Run the following commands from the repository root.
+
+## Standalone Gallery
+
+Add the matching Gubb SDK's `packages` folder as a NuGet source alongside
+NuGet.org. The [project](Gubb.Gallery.csproj) selects the platform package
+and embeds the examples from `samples/Shared`. Keep those files alongside
+the project when building. The executable takes no arguments.
+
+```sh
+dotnet run --project samples/Gallery
+```
+
+## Gallery in Playground
+
+To build against the framework source, make `glslc` available through
+`VULKAN_SDK` or `PATH`. Choose the Playground for your desktop.
+
+[![Playground Inspector showing the Alternate target button](../../docs/assets/screenshots/79-playground.png)](../../docs/assets/screenshots/79-playground.png)
+
+```sh
+dotnet run --project samples/Gubb.Playground.Win32 -- --combined-themes
+dotnet run --project samples/Gubb.Playground.Wayland -- --combined-themes
+```
+
+Both hosts use [CustomCombined.html](../Shared/CombinedThemes/CustomCombined.html).
+For Rating, compare its [XAML](../Shared/CombinedThemes/Rating.xaml)
+and [Qt](../Shared/CombinedThemes/Rating.ui) setup. The usage pane shows
+how `AttachGallerySamples` in [CombinedThemesFormSample.cs](../Shared/CombinedThemesFormSample.cs)
+handles `ValueChanged` and updates the score label through `GalleryControls`.
+For Button and the other examples, look in [GalleryExamples.cs](../Shared/GalleryExamples.cs).
+
+For a control that draws its own stars, see the separate
+[custom RatingControl](../Gubb.CustomControls/README.md).

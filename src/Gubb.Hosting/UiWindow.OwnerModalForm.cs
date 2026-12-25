@@ -8,9 +8,12 @@ public sealed partial class UiWindow
     private OwnerModalFormSession? _ownerModalFormSession;
     internal bool IsFrameworkOwnerModalChild => IsOwnerModalChild && _ownerModalFormSession is null;
 
-    /// <summary>Opens a compiled form as a non-blocking owner-modal dialog.</summary>
+    /// <summary>Opens a single-use form as a non-blocking owner-modal dialog.</summary>
     /// <param name="form">The single-use form to open.</param>
-    /// <param name="completed">Called once after successful retirement and reservation release.</param>
+    /// <param name="completed">Called once on the owner thread after successful form retirement and release of the modal reservation.</param>
+    /// <returns>A handle that can request acceptance or cancellation and read the published outcome.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="form"/> or <paramref name="completed"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the owner thread, the window cannot open a child now, or another modal or native operation is active.</exception>
     public UiFormDialog OpenModalForm(UiForm form, Action<UiFormDialogOutcome> completed)
     {
         ArgumentNullException.ThrowIfNull(form);

@@ -1,14 +1,16 @@
-# Shipping and billing with Qt form files
+# Shipping and billing in Qt Designer
 
-The application uses `Form.ui` and its `Address.ui` component twice. The
-compiler expands each `gubbSource` placement into a separate Gubb instance,
-and `gubbBindModel` attaches the shipping and billing address objects. The
-order summary reads both addresses through the shared model. The app uses
-Gubb controls and Gubb CSS; it has no Qt runtime dependency.
+[Form.ui](../Shared/ShippingBilling/Form.ui) includes
+[Address.ui](../Shared/ShippingBilling/Address.ui) twice. Each instance
+uses `gubbBindModel` to pick a different address on the same order.
 
-For a source build, the project reads `Form.ui`, `Address.ui` and `Form.css`
-from `../Shared/ShippingBilling`. For a package-only copy, place those three
-files and `ShippingBillingModels.cs` beside the project file. Keep the
-`gubbSource` path in `Form.ui` relative to that file. The Qt compiler tracks
-`.ui` inputs in the authoring directory, so editing `Address.ui` rebuilds the
-compiled form even when the primary `Form.ui` file is unchanged.
+[![Qt Shipping and Billing form](../../docs/assets/screenshots/82-shipping-billing-qt.png)](../../docs/assets/screenshots/82-shipping-billing-qt.png)
+
+Follow the [shared launch instructions](../ShippingBilling.Binding/README.md)
+and choose **Replace shipping address**. Shipping changes to `BN1 1AA`
+and Billing stays at `EH1 1YZ`. Compare **Replace billing address**
+with **Replace order**.
+
+The source build uses `Gubb.Qt.Compiler` to generate `FormBindings`.
+[Program.cs](Program.cs) connects the form to the [shared models](../ShippingBilling.Binding/ShippingBillingModels.cs).
+See `AttachAddressReplacement` for the two individual replacements.

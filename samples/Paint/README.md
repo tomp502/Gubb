@@ -1,24 +1,22 @@
 # Gubb Paint
 
-A drawing prototype for Win32 and native Wayland using Gubb-drawn controls and a fixed 512 × 384 CPU pixel canvas. Vulkan is the default renderer and draws grouped clear rectangles. On Win32, pass `--renderer gdi` to present the same Paint canvas and controls through the GDI renderer. Both modes use the same Paint actions, pointer handlers, authored form and layout.
+Paint is a small drawing app with a fixed 512 × 384 CPU pixel canvas. The Win32 and Wayland hosts use Vulkan by default. Windows also supports GDI. Changing the renderer keeps the same canvas and input handlers.
 
-## Build and run
+[![Paint brush controls and pixel canvas](../../docs/assets/screenshots/78-paint.png)](../../docs/assets/screenshots/78-paint.png)
 
-From the repository root:
+From the repository root, use the .NET 10 SDK and make `glslc` available
+through `VULKAN_SDK` or `PATH`. Run on Windows or in a Linux Wayland session.
 
-```powershell
-dotnet build samples/Paint/Gubb.Paint.csproj -c Release -r win-x64 --self-contained false
-dotnet run --project samples/Paint/Gubb.Paint.csproj -c Release -r win-x64
-dotnet run --project samples/Paint/Gubb.Paint.csproj -c Release -r win-x64 -- --renderer gdi
-dotnet run --project samples/Paint/Gubb.Paint.csproj -c Release -r win-x64 -- --renderer vulkan
+```sh
+dotnet run --project samples/Paint
 ```
 
-The app uses the Gubb Light theme. Choose Pencil or Eraser, select one of the labelled palette buttons, set brush width with the slider, then draw on the white canvas. Clear resets the canvas. Save BMP writes a 24-bit bitmap to `%LOCALAPPDATA%\Gubb\Paint\painting.bmp`, replacing the previous file. The existing painting is replaced only after the full BMP write succeeds, so a failed save preserves it. The preset path avoids a file dialog and does not provide import or undo.
+For GDI on Windows, append `-- --renderer gdi`. The default frame is
+Gubb-drawn with Vulkan and native with GDI. Choose a frame explicitly
+with `--frame gubb`, `--frame native` or `--frame frameless` after `--`.
 
-The toolbar, brush row, palette slot, canvas frame and status layout are authored in `paint.html` and `paint.css`. A normal build compiles these sources into the intermediate directory and embeds `Gubb.Paint.paint.gubb`; Visual Studio Build/F5 and CLI build/publish use the same route. The tracked `paint.gubb` remains a snapshot for existing fixtures. To manually regenerate it for inspection or fixture updates, run from the repository root:
+## Try it
 
-```powershell
-dotnet run --project tools/Gubb.Build/Gubb.Build.csproj -c Release -- compile-html samples/Paint/paint.html samples/Paint/paint.gubb --no-source-map --document-id samples/Paint/paint.html --css samples/Paint/paint.css samples/Paint/paint.css
-```
+Choose Pencil, a labelled colour and a brush width, then draw on the white canvas. **Clear** resets it. **Save BMP** writes `Gubb/Paint/painting.bmp` under the platform's local application data directory. The existing file is replaced only after the new bitmap is written successfully. The sample has no import or undo.
 
-C# keeps the button actions, brush-width `ValueChanged` handling, six swatch controls and their colours, status updates, canvas pixels and pointer drawing. It attaches the swatches to the authored palette slot and the selected renderer's canvas control to the canvas frame. HTML supplies the four button callback keys; it does not create or configure the renderer canvas.
+The form and styles are [paint.html](paint.html) and [paint.css](paint.css). Input handling and the saved bitmap are in [Program.cs](Program.cs). The CPU canvas is presented by [PaintCanvasHost.cs](PaintCanvasHost.cs).

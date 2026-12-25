@@ -439,6 +439,12 @@ public sealed class CompiledStyleRule
         new(selector, declarations, diagnosticSelectorText, ranges);
 
     /// <summary>Creates a style rule gated by its nearest eligible container's content width.</summary>
+    /// <param name="selector">The parsed selector used to match elements.</param>
+    /// <param name="declarations">The style declarations applied while the condition matches.</param>
+    /// <param name="condition">The inclusive minimum and/or maximum content width in logical pixels.</param>
+    /// <param name="diagnosticSelectorText">The original selector text retained for diagnostics.</param>
+    /// <returns>A rule evaluated against the nearest eligible container.</returns>
+    /// <exception cref="ArgumentException"><paramref name="condition"/> has neither a minimum nor a maximum width.</exception>
     public static CompiledStyleRule ForContainerWidth(Selector selector, IReadOnlyList<CompiledStyleValue> declarations,
         ContainerWidthCondition condition, string? diagnosticSelectorText = null)
     {

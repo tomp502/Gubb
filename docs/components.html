@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Components — Gubb 0.8.1</title>
+  <title>Build reusable components</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -13,96 +13,112 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html" aria-current="page">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Application guides</summary>
-          <a href="components.html" aria-current="page">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Build reusable components</h1>
 
@@ -137,12 +153,14 @@ toggle.Click += (_, _) =&gt;
 <p>Make changes on the window’s UI thread. Removing a child detaches it for reuse. Disposing it makes reinsertion invalid. If the window closes with the label detached, dispose that label yourself. Disposing the tree only reaches the children still in it.</p>
 <p>For a reusable class, see <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">EditorPanel</a>. It exposes an editor and a Save button, so the application can handle clicks without knowing their child indices.</p>
 
+<details id="component-library-reference">
+<summary>Inspect component libraries and custom controls</summary>
 <h2>Compile a component asset</h2>
 <p>The SearchField sample keeps its component markup and stylesheet in a library project. Its build target invokes the Gubb HTML compiler, then embeds <code>SearchField.gubb</code> as <code>Gubb.SearchField.SearchField.gubb</code>. The public <code>SearchField</code> class loads that compiled tree, adds its private instance as a child, and exposes a small C# API such as <code>Query</code> and <code>Submitted</code>. <code>IndicatorButton</code> similarly loads <code>Gubb.CustomControls.IndicatorButton.gubb</code>. This keeps each reusable tree internal while callers use ordinary properties and events.</p>
 
-<p>A consuming form registers a key, a factory and optional default styles. The factory must create a fresh component for each authored occurrence.</p>
+<p><code>[GubbComponent("example.search-field")]</code> declares the component type and key to the compiler. A consuming form must also return <code>SearchField.ComponentRegistration</code> from <code>GetCompiledComponents</code> at runtime. That registration supplies the key, factory and default styles, and creates a fresh component for each authored occurrence.</p>
 
-<p>The following is a form-class excerpt; the component types and their stylesheet lists come from the referenced library projects.</p>
+<p>The following is a form-class excerpt. The component types and their stylesheet lists come from the referenced library projects.</p>
 <pre><code class="language-csharp">using System;
 using System.Collections.Generic;
 using Gubb.Compilation;
@@ -159,18 +177,30 @@ private static readonly IReadOnlyList&lt;CompiledComponentRegistration&gt; Compo
 
 protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompiledComponents() =&gt; Components;
 </code></pre>
-<p>The library advertises its HTML name and bindable property on the actual control. A component property needs a public static descriptor for two-way binding:</p>
+<p>The library marks its partial control property for the binding generator. The control raises <code>IsOnChanged</code> after changing the value, so the generated descriptor can subscribe and return an unsubscribe action. Paint invalidation also happens at the setter:</p>
 <pre><code class="language-csharp">[GubbComponent("example.indicator-button")]
 [GubbMarkupName("html", "example-indicator-button")]
-public sealed class IndicatorButton : CustomControl
+public sealed partial class IndicatorButton : CustomControl
 {
-    [GubbBindable(nameof(IsOnProperty))]
-    public bool IsOn { get; set; }
+    private bool _isOn;
+    private event Action? IsOnChanged;
 
-    public static UiBindingProperty&lt;IndicatorButton, bool&gt; IsOnProperty { get; } = ...;
-}
-</code></pre>
-<p>Both libraries expose their key, factory and default style sheets together as a reusable registration. If the form already overrides <code>ConfigureCompiledControls</code> for compiled control factories, it can register components there instead; <code>GetCompiledComponents</code> keeps this form's component registrations together.</p>
+    [GubbBindable(TwoWay = true)]
+    public bool IsOn
+    {
+        get { VerifyOwnerThreadAccess(); return _isOn; }
+        set
+        {
+            VerifyOwnerThreadAccess();
+            if (_isOn == value) return;
+            _isOn = value;
+            InvalidatePaint();
+            IsOnChanged?.Invoke();
+        }
+    }
+}</code></pre>
+<p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/Gubb.CustomControls.csproj">Gubb.CustomControls.csproj</a> sets <code>GubbGenerateBindings</code> to <code>true</code>. That enables generated descriptors for the library build. Do not hand-write a second <code>IsOnProperty</code> descriptor.</p>
+<p>Both libraries expose their key, factory and default style sheets together as a reusable registration. If the form already overrides <code>ConfigureCompiledControls</code> for compiled control factories, it can register components there instead. <code>GetCompiledComponents</code> keeps this form's component registrations together.</p>
 <p>The consumer attaches the generated helper to the same form instance and owns its lifetime:</p>
 <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
@@ -194,15 +224,16 @@ public sealed class IndicatorButton : CustomControl
        data-gubb-bind-is-on="IsOn" data-gubb-bind-is-on-mode="two-way"&gt;&lt;/div&gt;
 &lt;/div&gt;
 </code></pre>
-<p>The build warns if an exported HTML name does not start with a lowercase ASCII letter, is shorter than three characters, lacks a hyphen or contains other characters. An unused bad name does not fail the library build; a form using it still gets the compiler's source-located unknown-tag error. XAML and Qt names use their own rules.</p>
-<p>The library's <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.html">SearchField.html</a> supplies the TextBox and three Buttons; its <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.css">SearchField.css</a> lays them out. The consumer's <code>SearchFieldForm.css</code> gives the Shipping and Orders instances different scoped colours. The SearchField class exposes <code>Query</code> and raises three action events; it does not own search data or perform a search.</p>
+<p>The build warns if an exported HTML name does not start with a lowercase ASCII letter, is shorter than three characters, lacks a hyphen or contains other characters. An unused bad name does not fail the library build. A form using it still gets the compiler's source-located unknown-tag error. XAML and Qt names use their own rules.</p>
+<p>The library's <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.html">SearchField.html</a> supplies the TextBox and three Buttons. Its <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.css">SearchField.css</a> lays them out. The consumer's <code>SearchFieldForm.css</code> gives the Shipping and Orders instances different scoped colours. SearchField exposes its live <code>Query</code> property and three action events. It does not publish a model-binding descriptor, own search data or perform a search.</p>
 
 <p>Each SearchField owns its own TextBox and exposes the current text as <code>Query</code>. The consumer sets an initial value, then handles its actions. Editing or submitting one instance does not change the other instance:</p>
 <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
-    SearchField shipping = GetControl&lt;SearchField&gt;("shipping-search");
-    SearchField orders = GetControl&lt;SearchField&gt;("orders-search");
-    Label result = GetControl&lt;Label&gt;("result");
+    var controls = new SearchFieldFormControls(Instance);
+    SearchField shipping = controls.ShippingSearch;
+    SearchField orders = controls.OrdersSearch;
+    Label result = controls.Result;
 
     shipping.Query = "Contoso delivery";
     orders.Query = "Open orders";
@@ -213,17 +244,17 @@ public sealed class IndicatorButton : CustomControl
     orders.Previous += (_, _) =&gt; result.Text = "Previous order result";
     orders.Next += (_, _) =&gt; result.Text = "Next order result";
 }</code></pre>
-<p><code>Query</code> is the initial value and live text property, not a model binding. The component raises <code>Submitted</code>, <code>Previous</code> and <code>Next</code>; the application decides what those actions do. The indicator is separate: its <code>Activated</code> event changes its state and the form updates the readout.</p>
+<p>The consuming project opts in by setting <code>ControlsClass="Gubb.SearchField.Consumer.SearchFieldFormControls"</code> on this form’s <code>GubbForm</code> item. The generated properties follow the form IDs; see <a href="events.html#generated-controls">how generated controls differ from bindings</a>. <code>Query</code> is the initial value and live text property, not a model binding. The component raises <code>Submitted</code>, <code>Previous</code> and <code>Next</code>. The application decides what those actions do. The indicator is separate: its <code>Activated</code> event changes its state and the form updates the readout.</p>
 
-<p>The library builds and embeds the SearchField asset once. Its registration makes a fresh component for each markup occurrence; the library owns each instance's private controls and normal child cleanup. The consumer registers the two library components once in the form, then sets the public properties and handles the events. It does not load the component resource or manage its internal TextBox and Buttons.</p>
+<p>The library builds and embeds the SearchField asset once. Its registration makes a fresh component for each markup occurrence. The library owns each instance's private controls and normal child cleanup. The consumer registers the two library components once in the form, then sets the public properties and handles the events. It does not load the component resource or manage its internal TextBox and Buttons.</p>
 
-<p>Put the library and consumer in separate projects: the library owns the compiled asset and C# component type; the consuming form owns the registration and its authored usage. This boundary lets another application register the same public component without copying its internal tree. A factory that returns a shared instance cannot safely represent multiple occurrences.</p>
+<p>Put the library and consumer in separate projects: the library owns the compiled asset and C# component type. The consuming form owns the registration and its authored usage. This boundary lets another application register the same public component without copying its internal tree. A factory that returns a shared instance cannot safely represent multiple occurrences.</p>
 <p>A component factory may return captions and anonymous controls or groups. Put a named private child inside a <code>UiInstance</code>: ordinary <code>Find</code> lookup stays within its instance scope, while <code>FindAll</code> deliberately searches across those boundaries and can return repeated private names.</p>
 
 <h2>Draw one leaf control</h2>
 <p><code>CustomControl</code> is a leaf with an activation event, style snapshot, measurement callback and bounded drawing builder. The following excerpt shows the measured size and a rounded outline using the resolved foreground colour:</p>
 
-<p>These are excerpts from <code>IndicatorButton : CustomControl</code>. Its constructor sets the tag and class and toggles <code>IsOn</code> on activation; the property invalidates paint when changed and notifies the descriptor subscriber.</p>
+<p>These are excerpts from <code>IndicatorButton : CustomControl</code>. Its constructor sets the tag and class and toggles <code>IsOn</code> on activation. The generated descriptor uses the property’s change event and returns an unsubscribe action. No revision counter is needed because this binding does not poll for changes.</p>
 <pre><code class="language-csharp">public IndicatorButton()
 {
     Tag = "button";
@@ -231,36 +262,19 @@ public sealed class IndicatorButton : CustomControl
     Activated += (_, _) =&gt; IsOn = !IsOn;
 }
 </code></pre>
-<pre><code class="language-csharp">using System;
-using Gubb.Controls;
-
-private long _isOnRevision;
-private event Action? IsOnChanged;
-
+<pre><code class="language-csharp">[GubbBindable(TwoWay = true)]
 public bool IsOn
 {
-    get { VerifyOwnerThreadAccess(); return _isOn; }
+    get =&gt; _isOn;
     set
     {
-        VerifyOwnerThreadAccess();
         if (_isOn == value) return;
         _isOn = value;
-        _isOnRevision++;
         InvalidatePaint();
         IsOnChanged?.Invoke();
     }
-}
-
-public static UiBindingProperty&lt;IndicatorButton, bool&gt; IsOnProperty { get; } = new(
-    nameof(IsOn), control =&gt; control.IsOn, (control, value) =&gt; control.IsOn = value,
-    control =&gt; control._isOnRevision, (control, changed) =&gt; control.SubscribeIsOn(changed));
-
-private Action SubscribeIsOn(Action changed)
-{
-    IsOnChanged += changed;
-    return () =&gt; IsOnChanged -= changed;
-}
-</code></pre>
+}</code></pre>
+<p>Revision tracking remains an option when a descriptor must detect changes by polling a value with no notification event. It adds a counter and requires every value change to advance it, so do not add it when an event already tells the binding to reread.</p>
 
 <pre><code class="language-csharp">using System;
 using Gubb.Controls;
@@ -280,21 +294,22 @@ protected override void BuildContentDrawing(CustomControlPaintInput input,
 <p><code>CustomDrawingBuilder</code> supports filled rectangles, rounded boxes, prepared text and captured images. It does not provide a general pointer gesture/capture API or host children. Compose ordinary controls for behaviour or content that the leaf cannot draw itself.</p>
 
 <p>Compare the <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Library/SearchField.cs">SearchField class</a>, the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/IndicatorButton.cs">IndicatorButton asset loader</a> and their <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">consumer form</a>. Toggling the indicator changes only its paint. If the measured content size changes, call <code>InvalidateMeasure()</code> so layout can allocate space again.</p>
-<figure><img src="assets/14-searchfield-lit.png" alt="the SearchField component app showing two independent queries and the lit indicator"><figcaption>the SearchField component app showing two independent queries and the lit indicator</figcaption></figure>
+<figure><a class="screenshot-link" href="assets/screenshots/14-searchfield-lit.png"><img src="assets/screenshots/14-searchfield-lit.png" alt="Shipping and Orders keep their own queries while the IndicatorButton shows its lit state."></a><figcaption>Shipping and Orders keep their own queries while the IndicatorButton shows its lit state.</figcaption></figure>
 
 <h2>Place a populated library control</h2>
-<p><a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.html">ComponentLayoutForm.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.cs">its C# form</a> use the same <code>ComponentLayoutForm.css</code>. The form lays out a wrapping header above a two-column grid; the first track is 190px, the second fills the remaining width, and the columns stack at 650px. A Label and measured IndicatorButton sit directly in a plain block without an app display or size rule. The library-owned TagEditor keeps its entry controls and each tag's Remove button together, while its tag list wraps the naturally measured groups. The consumer addresses the component root and does not select its private children:</p>
+<p>The separate <code>RatingControl</code> in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/README.md">Gubb.CustomControls</a> draws its own stars and is not the stock Gallery <code>Rating</code>. Its generated <code>ScoreProperty</code> descriptor listens to <code>ScoreChanged</code> and returns its unsubscribe action. It does not need a revision counter for this event-driven binding. See <a href="custom-control.html">CustomControl</a> for per-instance style keys and drawing.</p>
+<p><a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.html">ComponentLayoutForm.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/ComponentLayoutForm.cs">its C# form</a> use the same <code>ComponentLayoutForm.css</code>. The form lays out a wrapping header above a two-column grid. The first track is 190px, the second fills the remaining width, and the columns stack at 650px. A Label and measured IndicatorButton sit directly in a plain block without an app display or size rule. The library-owned TagEditor keeps its entry controls and each tag's Remove button together, while its tag list wraps the naturally measured groups. The consumer addresses the component root and does not select its private children:</p>
 <pre><code class="language-html">&lt;example-indicator-button id="indicator" data-gubb-bind-is-on="IsOn"&gt;&lt;/example-indicator-button&gt;
 &lt;example-tag-editor id="tag-editor"&gt;&lt;/example-tag-editor&gt;</code></pre>
 <p>Run either source form from the repository root:</p>
 <pre><code class="language-powershell">dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64 -- --component-layout
 dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Release -r win-x64 -- --component-layout-csharp</code></pre>
-<p>The compiled HTML form uses the generated two-way binding helper. The C# form loads the same compiled stylesheet and calls <code>UiBinding.BindTwoWay</code> with the IndicatorButton's public descriptor. Both forms use Gubb's layout; the application does not calculate positions. These source-checkout commands are not a package-only consumer test.</p>
+<p>The compiled HTML form uses the generated two-way binding helper. The C# form loads the same compiled stylesheet and calls <code>UiBinding.BindTwoWay</code> with the IndicatorButton's public descriptor. Both forms use Gubb's layout. The application does not calculate positions. These source-checkout commands are not a package-only consumer test.</p>
 
 <p>See <a href="build-and-distribute.html">Build and distribute</a>, <a href="designer.html">Designer</a> and <a href="recipes.html">Recipes</a> for consumer project structure and packaging.</p>
 
 <h2>Build the sample against matched packages</h2>
-<p>The SearchField sample defaults to source project references. Its <code>PackageDebug</code> and <code>WaylandPackageDebug</code> configurations use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> from a development SDK feed. The SDK contains the platform, compiler, build and testing packages; it does not contain the sample's SearchField or CustomControls libraries. Use one exact matching SDK version because the public 0.8.1 packages predate APIs used by the current examples. The package configuration can use the runtime package with the two sample libraries still built from their source projects. To use packages for all three, set the matching runtime and both library package versions:</p>
+<p>The SearchField sample defaults to source project references. Its package configurations use <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> from a configured feed. The platform SDK packages do not contain the sample’s SearchField or CustomControls libraries. Keep the runtime and any separately packaged component libraries on versions built from the same source revision. You can use the SDK package with both sample libraries still built from source. To use packages for all three, set their versions explicitly:</p>
 <pre><code class="language-powershell">$env:GUBB_PACKAGE_FEED = '&lt;path-to-matched-feed&gt;'
 $matchedVersion = '&lt;matched-version&gt;'
 $customControlsVersion = $matchedVersion
@@ -302,7 +317,7 @@ dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Pa
   "-p:GubbPackageVersion=$matchedVersion" `
   "-p:GubbSearchFieldLibraryVersion=$matchedVersion" `
   "-p:GubbCustomControlsLibraryVersion=$matchedVersion"</code></pre>
-<p>The library project can also pack <code>Gubb.CustomControls</code> once with both target frameworks. Its <code>net10.0-windows</code> target references <code>Gubb.Windows</code>, while its <code>net10.0</code> target references <code>Gubb.Wayland</code>. This sample chooses plain <code>net10.0</code> for its Wayland build; that framework does not imply Wayland for every library.</p>
+<p>The library project can also pack <code>Gubb.CustomControls</code> once with both target frameworks. Its <code>net10.0-windows</code> target references <code>Gubb.Windows</code>, while its <code>net10.0</code> target references <code>Gubb.Wayland</code>. This sample chooses plain <code>net10.0</code> for its Wayland build. That framework does not imply Wayland for every library.</p>
 <pre><code class="language-powershell">dotnet pack samples/Gubb.CustomControls/Gubb.CustomControls.csproj -c PackageDebug `
   -p:GubbCustomControlsMultiTarget=true `
   -p:GubbPackageVersion=$matchedVersion `
@@ -312,8 +327,8 @@ dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Pa
 <p>The consumer declares both frameworks and chooses the matching host package for each. It uses one CustomControls package version for either framework:</p>
 <pre><code class="language-xml">&lt;PropertyGroup&gt;
   &lt;TargetFrameworks&gt;net10.0-windows;net10.0&lt;/TargetFrameworks&gt;
-  &lt;GubbPackageVersion&gt;0.1.0-dev.1170.16&lt;/GubbPackageVersion&gt;
-  &lt;GubbCustomControlsLibraryVersion&gt;0.1.0-dev.1170.16&lt;/GubbCustomControlsLibraryVersion&gt;
+  &lt;GubbPackageVersion&gt;&lt;matched-version&gt;&lt;/GubbPackageVersion&gt;
+  &lt;GubbCustomControlsLibraryVersion&gt;&lt;matched-version&gt;&lt;/GubbCustomControlsLibraryVersion&gt;
 &lt;/PropertyGroup&gt;
 &lt;ItemGroup&gt;
   &lt;PackageReference Include="Gubb.CustomControls" Version="[$(GubbCustomControlsLibraryVersion)]" /&gt;
@@ -323,8 +338,8 @@ dotnet build samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj -c Pa
                     Condition="'$(TargetFramework)' == 'net10.0'" /&gt;
 &lt;/ItemGroup&gt;
 </code></pre>
-<p>Replace the package versions with values actually available in the matched feed. Both application builds use the same <code>Gubb.CustomControls</code> version; only the host package changes with the target framework.</p>
-<p>Replace placeholders with the exact version and feed from one matched kit. Use <code>WaylandPackageDebug</code> for the Wayland package route. This package-only route is available only when the matching runtime and both library packages have been built and published to that feed. The ordinary sample build uses project references for SearchField and CustomControls instead. A project reference is still a checkout build, even when the runtime comes from packages. The public 0.8.1 runtime does not include the later APIs used by the current example. Keep all package versions on one source revision.</p>
+<p>Replace the package versions with values actually available in the matched feed. Both application builds use the same <code>Gubb.CustomControls</code> version. Only the host package changes with the target framework.</p>
+<p>Replace the placeholders with versions available in the configured feed. Use <code>WaylandPackageDebug</code> for the Wayland package route. This route requires the matching runtime and both component libraries to be packaged. A runtime package combined with project references for the component libraries is still a source build for those libraries.</p>
 
 <h2>Extend a supplied control</h2>
 <p>Derive from an existing control when its normal layout, drawing, focus and input behaviour are still useful. Override the protected hook for the one behaviour you need, and call <code>base</code> when the supplied behaviour should run too. This example keeps Button's Click publication, then adds a second notification:</p>
@@ -341,7 +356,7 @@ public sealed class NotifyingButton(string caption) : Button(caption)
         AfterClick?.Invoke(this, args);
     }
 }</code></pre>
-<p>Use an overridable <code>protected</code> hook such as <a href="api/Gubb.Controls.Button.html">Button.OnClick</a>. Hiding a method with <code>new</code> would only change calls made through that static type. The full <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">extension example</a> demonstrates both approaches to building a component. It also derives <code>ViewportLabelEditor</code> from <code>TextEditor</code>, calls the base drawing hook, and adds line labels in CSS-reserved left padding. The read-only <code>TextEditorViewport</code> reports the text bounds, current scroll offsets, logical line count and visible prepared rows. Each row has its zero-based logical line, UTF-16 start/end/break offsets, top, baseline and height in the current viewport. The base hook keeps the editor's text drawing and clipping; the snapshot does not make the application responsible for shaping, wrapping or scrolling text. Its example covers Latin text only.</p>
+<p>Use an overridable <code>protected</code> hook such as <a href="api/Gubb.Controls.Button.html">Button.OnClick</a>. Hiding a method with <code>new</code> would only change calls made through that static type. The full <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">extension example</a> demonstrates both approaches to building a component. It also derives <code>ViewportLabelEditor</code> from <code>TextEditor</code>, calls the base drawing hook, and adds line labels in CSS-reserved left padding. The read-only <code>TextEditorViewport</code> reports the text bounds, current scroll offsets, logical line count and visible prepared rows. Each row has its zero-based logical line, UTF-16 start/end/break offsets, top, baseline and height in the current viewport. The base hook keeps the editor's text drawing and clipping. The snapshot does not make the application responsible for shaping, wrapping or scrolling text. Its example covers Latin text only.</p>
 
 <h2>Replace a compiled control factory</h2>
 <p><code>CompiledUiRegistry.UseControlFactory&lt;T&gt;</code> lets a form create a derived type for an existing compiled kind. The returned instance still represents that base kind to compiled markup and the GUI driver:</p>
@@ -363,9 +378,10 @@ protected override void OnLoad(UiWindow window)
     NotifyingButton save = GetControl&lt;NotifyingButton&gt;("save");
     save.AfterClick += (_, _) =&gt; Console.WriteLine("Save requested.");
 }</code></pre>
-<p><code>ConfigureCompiledControls</code> runs before Gubb loads the form resource, and each factory runs during construction for every matching authored node. <code>UseControlFactory</code> immediately replaces the current factory for that kind for future loads through the same registry; if it is called twice for one kind, only the last factory is used. The authored kind remains <code>button</code> or <code>textarea</code>, and the GUI driver reports the control as a Button or TextEditor. <code>RegisterKind</code> adds a new kind and still rejects duplicate keys. If a new type is a composite made from ordinary controls, derive from <code>UiElement</code> and add children with <code>AddChild</code>; use <code>CustomControl</code> for a new drawn leaf instead of inheriting a composite's private child structure.</p>
+<p><code>ConfigureCompiledControls</code> runs before Gubb loads the form resource, and each factory runs during construction for every matching authored node. <code>UseControlFactory</code> immediately replaces the current factory for that kind for future loads through the same registry. If it is called twice for one kind, only the last factory is used. The authored kind remains <code>button</code> or <code>textarea</code>, and the GUI driver reports the control as a Button or TextEditor. <code>RegisterKind</code> adds a new kind and still rejects duplicate keys. If a new type is a composite made from ordinary controls, derive from <code>UiElement</code> and add children with <code>AddChild</code>. Use <code>CustomControl</code> for a new drawn leaf instead of inheriting a composite's private child structure.</p>
+<p>This example uses <code>GetControl&lt;NotifyingButton&gt;</code> because the compiled markup declares only a <code>button</code>; <code>UseControlFactory</code> supplies the more specific runtime type.</p>
 
-<p>Registered component sheets are ordinary form CSS, loaded once in registration order before the form sheet. They are not isolated to component instances. The SearchField library qualifies its rules with its own classes: <code>.search-field-host .search-field button</code> sets the button minimum width. A broad <code>button</code> rule cannot beat that more-specific selector. A later rule with the same selector can override it. The library sets both the component host and inner row to 52px high; an app changing one instance should override both boxes:</p>
+<p>Registered component sheets are ordinary form CSS, loaded once in registration order before the form sheet. They are not isolated to component instances. The SearchField library qualifies its rules with its own classes: <code>.search-field-host .search-field button</code> sets the button minimum width. A broad <code>button</code> rule cannot beat that more-specific selector. A later rule with the same selector can override it. The library sets both the component host and inner row to 52px high. An app changing one instance should override both boxes. For the complete package and consumer setup, see <a href="reuse-search-field.html">Reuse SearchField</a>.</p>
 <pre><code class="language-css">/* SearchField.css */
 .search-field-host .search-field button { min-width: 52px; }
 
@@ -384,12 +400,13 @@ button.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 40, 60));
 
 button.LocalStyle.Clear(StyleProperties.Color); // CSS can win again
 root.SetStyleSheets(originalSheets);</code></pre>
-<p>This does not isolate component styles from the form. A more-specific component selector can beat a broad later rule; write an equally specific later rule when the form must take precedence. See <a href="styling.html">Styling</a> for the per-property cascade.</p>
+<p>This does not isolate component styles from the form. A more-specific component selector can beat a broad later rule. Write an equally specific later rule when the form must take precedence. See <a href="styling.html">Styling</a> for the per-property cascade.</p>
 
 
 
+    </details>
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

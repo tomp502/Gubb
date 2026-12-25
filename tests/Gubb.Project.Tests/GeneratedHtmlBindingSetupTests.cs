@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.CustomControls;
+using Gubb.Hosting;
 using Gubb.Html;
 using Gubb.Ui;
 using Gubb.Xaml;
@@ -131,21 +132,30 @@ public sealed class GeneratedHtmlBindingSetupTests
             {
                 private static readonly UiWritableSourceProperty<Row, string> NameProperty = new("Name", row => row.Name, (row, value) => row.Name = value);
                 private string? _selectedId = "C1", _selectedRow;
-                private readonly IReadOnlyList<DataGridColumnBinding<Row>> _columns = new[]
+                private readonly DataGridColumnBinding<Row>[] _columns = new[]
                 {
                     DataGridColumnBinding<Row>.ReadOnly(NameProperty, value => value),
                     DataGridColumnBinding<Row>.ReadOnly(new UiSourceProperty<Row, string>("Code", row => row.Code), value => value)
                 };
-                private readonly IReadOnlyList<DataGridColumnBinding<Row>> _shortColumns = new[]
+                private readonly DataGridColumnBinding<Row>[] _shortColumns = new[]
                 {
                     DataGridColumnBinding<Row>.ReadOnly(NameProperty, value => value)
                 };
                 public int ProjectionReads { get; private set; }
+                public int ColumnReads { get; private set; }
                 public bool WrongColumnCount { get; set; }
+                public bool NullColumns { get; set; }
                 public event PropertyChangedEventHandler? PropertyChanged;
                 public ObservableCollection<Choice> Choices { get; } = new() { new("One", "C1"), new("Two", "C2") };
                 public ObservableCollection<Row> Rows { get; } = new() { new("R1", "first", "A") };
-                public IReadOnlyList<DataGridColumnBinding<Row>> Columns => WrongColumnCount ? _shortColumns : _columns;
+                public DataGridColumnBinding<Row>[]? Columns
+                {
+                    get
+                    {
+                        ColumnReads++;
+                        return NullColumns ? null : WrongColumnCount ? _shortColumns : _columns;
+                    }
+                }
                 public DataGridColumnBinding<Row> EditableName => DataGridColumnBinding<Row>.Editable(NameProperty, value => value,
                     text => (text, (string?)null));
                 public Func<Choice, DropDownOption> ChoiceOption { get { ProjectionReads++; return choice => new DropDownOption(choice.Name + " (ID)", choice.Id); } }
@@ -183,6 +193,9 @@ public sealed class GeneratedHtmlBindingSetupTests
             image.Position = 0;
             Assembly generatedAssembly = Assembly.Load(image.ToArray());
             object model = Activator.CreateInstance(generatedAssembly.GetType("Samples.Model", throwOnError: true)!)!;
+            object[] sourceColumns = ((System.Collections.IEnumerable)GetPropertyObject(model, "Columns"))
+                .Cast<object>().ToArray();
+            int columnReadsBeforeAttach = (int)GetPropertyObject(model, "ColumnReads");
             Type bindingType = generatedAssembly.GetType("Samples.Bindings", throwOnError: true)!;
             MethodInfo attachMethod = bindingType.GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
                 .Single(method => method.Name == "Attach" && method.GetParameters().Length == 2);
@@ -193,6 +206,8 @@ public sealed class GeneratedHtmlBindingSetupTests
             DataGrid grid = prepared.Instance.Find<DataGrid>("grid")!;
             using (IDisposable attachment = (IDisposable)Invoke(attachMethod, null, prepared.Instance, model)!)
             {
+                Assert.That(GetPropertyObject(model, "ColumnReads"), Is.EqualTo(columnReadsBeforeAttach + 1),
+                    "The model supplies its columns once before the private override copy is checked and updated.");
                 Assert.That(choice.Options.Select(option => (option.Text, option.Value)), Is.EqualTo(new[] { ("One", "C1"), ("Two", "C2") }));
                 Assert.That(choice.SelectedValue, Is.EqualTo("C1"));
                 choice.SelectedIndex = 1;
@@ -204,6 +219,8 @@ public sealed class GeneratedHtmlBindingSetupTests
                 Assert.That(GetPropertyObject(model, "ProjectionReads"), Is.EqualTo(1));
 
                 Assert.That(grid.RowCount, Is.EqualTo(1));
+                Assert.That(((System.Collections.IEnumerable)GetPropertyObject(model, "Columns")).Cast<object>(),
+                    Is.EqualTo(sourceColumns), "Applying an authored override leaves the model's array unchanged.");
                 Assert.That(grid.GetCellText(0, 0), Is.EqualTo("first"));
                 Assert.That(grid.GetCellText(0, 1), Is.EqualTo("A"));
                 Assert.That(grid.TrySelectCell("R1", 0), Is.True);
@@ -232,6 +249,13 @@ public sealed class GeneratedHtmlBindingSetupTests
             InvalidOperationException mismatch = Assert.Throws<InvalidOperationException>(() =>
                 Invoke(attachMethod, null, invalidPrepared.Instance, invalidModel))!;
             Assert.That(mismatch.Message, Does.Contain("column binding count"));
+
+            object nullColumnsModel = Activator.CreateInstance(generatedAssembly.GetType("Samples.Model", throwOnError: true)!)!;
+            nullColumnsModel.GetType().GetProperty("NullColumns")!.SetValue(nullColumnsModel, true);
+            using PreparedUi nullColumnsPrepared = CompiledUiLoader.Prepare(description);
+            InvalidOperationException missingColumns = Assert.Throws<InvalidOperationException>(() =>
+                Invoke(attachMethod, null, nullColumnsPrepared.Instance, nullColumnsModel))!;
+            Assert.That(missingColumns.Message, Does.Contain("column binding count"));
         }
     }
 
@@ -293,6 +317,91 @@ public sealed class GeneratedHtmlBindingSetupTests
         Assert.That(grid.GetCellText(2, 0), Is.EqualTo("another new row"));
     }
 
+    [Test]
+    public void Generated_replacement_checks_a_hosted_bound_grid_draft_before_retiring_its_model()
+    {
+        using PreparedUi prepared = PrepareGeneratedCatalog(xaml: false, out string generated);
+        GeneratedWitness witness = CompileGenerated(generated, CatalogModelSource);
+        object attachment = AttachReplaceable(witness, prepared.Instance);
+        object originalCatalog = GetPropertyObject(witness.Model, "Catalog");
+        UiInstance catalogScope = prepared.Instance.FindAll<UiInstance>("catalog").Single();
+        DataGrid grid = catalogScope.Find<DataGrid>("grid")!;
+
+        var form = new HostedGridBindingFixtureForm(() => prepared.Instance, (IDisposable)attachment);
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            window.HandleInput(input => input.SetKeyboardFocus(true));
+            Assert.That(grid.RowCount, Is.EqualTo(1));
+            Assert.That(grid.TrySelectCell("old-row", 0), Is.True);
+            Control initialCell = grid.GetFocusCellTarget(0, 0)!;
+            Assert.That(window.Coordinator!.SetKeyboardTarget(initialCell), Is.True);
+            bool editStarted = false;
+            window.HandleInput(coordinator => editStarted = coordinator.HandleFocusedKey(EditorKey.Enter,
+                repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false));
+            Assert.That(editStarted, Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            TextBox editor = grid.GetFocusCellEditor(0, 0)
+                ?? throw new AssertionException("The hosted grid must mount its actual cell editor.");
+            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(editor));
+            editor.Text = "bad";
+            Assert.That(grid.TryCommitEdit(), Is.False);
+            Assert.That(grid.HasPendingEdit, Is.True);
+
+            object otherCatalog = Activator.CreateInstance(originalCatalog.GetType(), "other")!;
+            MethodInfo replaceOther = attachment.GetType().GetMethod("TryReplacePartial_OtherCatalog",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            Assert.That(InvokeBool(replaceOther, attachment, otherCatalog), Is.True,
+                "An unrelated group remains replaceable while the grid editor is dirty.");
+            Assert.That(grid.HasPendingEdit, Is.True);
+            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(editor));
+
+            object replacementCatalog = Activator.CreateInstance(originalCatalog.GetType(), "new")!;
+            MethodInfo replaceCatalog = attachment.GetType().GetMethod("TryReplacePartial_Catalog",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            Assert.That(InvokeBool(replaceCatalog, attachment, replacementCatalog), Is.False,
+                "Replacing the grid's own group must refuse a dirty cell.");
+            Assert.That(grid.HasPendingEdit, Is.True);
+            Assert.That(grid.GetFocusCellEditor(0, 0), Is.SameAs(editor));
+            Assert.That(editor.Text, Is.EqualTo("bad"));
+            AddRow(originalCatalog, "old-row-2", "still connected");
+            Assert.That(grid.RowCount, Is.EqualTo(2), "The retained binding continues after replacement is refused.");
+
+            editor.Text = "accepted";
+            Assert.That(grid.TryCommitEdit(), Is.True);
+            object activeCatalog = Activator.CreateInstance(originalCatalog.GetType(), "committed")!;
+            Assert.That(InvokeBool(replaceCatalog, attachment, activeCatalog), Is.True,
+                "Committing the draft permits replacement of its group.");
+
+            Assert.That(grid.TrySelectCell("committed-row", 0), Is.True);
+            Control committedCell = grid.GetFocusCellTarget(0, 0)!;
+            Assert.That(window.Coordinator!.SetKeyboardTarget(committedCell), Is.True);
+            window.HandleInput(coordinator => editStarted = coordinator.HandleFocusedKey(EditorKey.Enter,
+                repeat: false, shift: false, control: false, alt: false, super: false, shortcut: false));
+            Assert.That(editStarted, Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            TextBox rootEditor = grid.GetFocusCellEditor(0, 0)
+                ?? throw new AssertionException("The hosted grid must mount its second actual cell editor.");
+            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(rootEditor));
+            rootEditor.Text = "bad";
+            Assert.That(grid.TryCommitEdit(), Is.False);
+            MethodInfo replaceRoot = attachment.GetType().GetMethod("TryReplaceModel",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            Assert.That(InvokeBool(replaceRoot, attachment, Activator.CreateInstance(witness.Model.GetType())!), Is.False,
+                "Root replacement must refuse a dirty bound grid cell.");
+            Assert.That(grid.HasPendingEdit, Is.True);
+            Assert.That(grid.GetFocusCellEditor(0, 0), Is.SameAs(rootEditor));
+            Assert.That(rootEditor.Text, Is.EqualTo("bad"));
+            Assert.That(window.Coordinator.FocusedControlForOwner, Is.SameAs(rootEditor));
+            AddRow(activeCatalog, "committed-row-2", "root still connected");
+            Assert.That(grid.RowCount, Is.EqualTo(2), "The root binding continues after replacement is refused.");
+
+            grid.CancelEdit();
+            Assert.That(InvokeBool(replaceRoot, attachment, Activator.CreateInstance(witness.Model.GetType())!), Is.True,
+                "Cancelling the draft permits root replacement.");
+        });
+    }
+
     private const string CatalogModelSource = """
         using System.Collections.ObjectModel;
         using System.Collections.Generic;
@@ -300,12 +409,14 @@ public sealed class GeneratedHtmlBindingSetupTests
         using Gubb.Controls;
         namespace Samples;
         public sealed class Choice(string name, string id) { public string Name { get; } = name; public string Id { get; } = id; }
-        public sealed class Row(string id, string name) { public string Id { get; } = id; public string Name { get; } = name; }
+        public sealed class Row(string id, string name) { public string Id { get; } = id; public string Name { get; set; } = name; }
         public sealed class Catalog : INotifyPropertyChanged
         {
-            private static readonly UiSourceProperty<Row, string> NameProperty = new("Name", row => row.Name);
+            private static readonly UiWritableSourceProperty<Row, string> NameProperty = new("Name", row => row.Name,
+                (row, value) => row.Name = value);
             private static readonly IReadOnlyList<DataGridColumnBinding<Row>> RowColumns =
-                new[] { DataGridColumnBinding<Row>.ReadOnly(NameProperty, value => value) };
+                new[] { DataGridColumnBinding<Row>.Editable(NameProperty, value => value,
+                    text => text == "bad" ? (text, "Invalid value.") : (text, (string?)null)) };
             private string? _selectedChoiceId;
             private string? _selectedRowKey;
 
@@ -335,6 +446,7 @@ public sealed class GeneratedHtmlBindingSetupTests
         public sealed class RootModel
         {
             public Catalog Catalog { get; } = new("old");
+            public Catalog OtherCatalog { get; } = new("other");
         }
         """;
 
@@ -1755,6 +1867,7 @@ public sealed class GeneratedHtmlBindingSetupTests
             File.WriteAllText(mainPath, """
                 <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="form" Model="Samples.RootModel">
                   <Include x:Name="catalog" Source="parts/catalog.xaml" BindModel="Catalog" />
+                  <Include x:Name="other" Source="parts/catalog.xaml" BindModel="OtherCatalog" />
                 </View>
                 """);
             File.WriteAllText(Path.Combine(partialDir, "catalog.xaml"), $"""
@@ -1771,7 +1884,7 @@ public sealed class GeneratedHtmlBindingSetupTests
             string mainPath = Path.Combine(directory.Path, "order.html");
             string escapedGridModel = gridModel.Replace("\"", "&quot;", StringComparison.Ordinal);
             string partial = "<div data-gubb-model=\"Samples.Catalog\"><select id=\"choice\" data-gubb-bind-items=\"Choices\" data-gubb-option-text=\"Name\" data-gubb-option-value=\"Id\" data-gubb-bind-selected-value=\"SelectedChoiceId\"></select><div id=\"grid\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + escapedGridModel + "\" data-gubb-bind-items=\"Rows\" data-gubb-bind-columns=\"Columns\" data-gubb-row-key=\"Id\" data-gubb-bind-selected-row-key=\"SelectedRowKey\"></div></div>";
-            string html = "<div id=\"form\" data-gubb-model=\"Samples.RootModel\"><div id=\"catalog\" data-gubb-include=\"parts/catalog.html\" data-gubb-bind-model=\"Catalog\"></div></div>";
+            string html = "<div id=\"form\" data-gubb-model=\"Samples.RootModel\"><div id=\"catalog\" data-gubb-include=\"parts/catalog.html\" data-gubb-bind-model=\"Catalog\"></div><div id=\"other\" data-gubb-include=\"parts/catalog.html\" data-gubb-bind-model=\"OtherCatalog\"></div></div>";
             File.WriteAllText(Path.Combine(partialDir, "catalog.html"), partial);
             File.WriteAllText(mainPath, html);
             description = HtmlUiCompiler.CompileWithRelativeCss(html, mainPath, includeSourceMap: true,
@@ -1938,6 +2051,12 @@ public sealed class GeneratedHtmlBindingSetupTests
     }
 
     private sealed record GeneratedWitness(Type Bindings, MethodInfo Attach, object Model);
+
+    private sealed class HostedGridBindingFixtureForm(Func<UiInstance> createContent, IDisposable binding) : UiForm(
+        new UiWindowOptions("Generated grid binding test", 520, 360), createContent)
+    {
+        protected override void OnLoad(UiWindow window) => Own(binding);
+    }
 
     private sealed class DraftWitness(IDisposable lifetime, object attachment) : IDisposable
     {

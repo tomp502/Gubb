@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Select and edit Contacts</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
+  <div class="docs-layout">
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html" aria-current="page">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
+        </details>
+      </nav>
+
+    <main id="content" tabindex="-1"><article>
+<h1>Select and edit Contacts</h1>
+<p class="lede">A ListBox can display duplicate names while retaining the selected object. A template renders each row, and commands receive the selected object rather than searching by caption.</p>
+<p>From the repository root, run <code>dotnet run --project samples/Contacts</code> with the .NET 10 SDK. The source build needs <code>glslc</code> on <code>PATH</code> or under <code>VULKAN_SDK</code>. Windows uses GDI. Linux uses Wayland and Vulkan.</p>
+<h2>Select the second Alex Morgan</h2>
+<p>Select the second <strong>Alex Morgan</strong>. Its detail card shows <code>alex.second@example.test</code>. Choose <strong>Edit</strong>, change the name and save. The same contact row and detail card update. The ListBox item text is only a caption. Selection is the <code>Contact</code> object, so duplicate names do not make the command ambiguous.</p>
+<figure><a class="screenshot-link" href="assets/screenshots/64-contacts.png"><img src="assets/screenshots/64-contacts.png" alt="The second Alex Morgan is selected and the details show its distinct email address."></a><figcaption>The second Alex Morgan is selected and the details show its distinct email address.</figcaption></figure>
+<p>The form binds a template, list values and selected object. The selected item also feeds the details component and Edit command parameter:</p>
+<pre><code class="language-html">&lt;ul id="contacts" data-gubb-listbox="true" data-gubb-check-boxes="true"
+    data-gubb-item-template="ContactCard.gubb" data-gubb-item-text="Name"
+    data-gubb-bind-items="Contacts"
+    data-gubb-bind-selected-item="SelectedContact"&gt;&lt;/ul&gt;
+&lt;contact-card id="selected-contact"
+              data-gubb-bind-item="SelectedContact"&gt;&lt;/contact-card&gt;
+&lt;button id="edit" data-gubb-bind-caption="EditCaption"
+        data-gubb-bind-enabled="CanEdit"
+        data-gubb-bind-command="EditCommand"
+        data-gubb-bind-command-parameter="SelectedContact"&gt;&lt;/button&gt;</code></pre>
+<p>The template in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactCard.html">ContactCard.html</a> lays out one contact row. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a> owns the collection, selected object, edit draft and command handlers. Edit receives <code>SelectedContact</code> as its command parameter. Remove and Move use the current selection in the model. Add, Remove and Move update the collection through their generated command bindings.</p>
+<h2>Keep command availability explicit</h2>
+<p><code>data-gubb-bind-enabled</code> sets the control’s <code>IsEnabled</code> property. The Edit command also declares <code>CanExecute</code>. These answer different questions: <code>IsEnabled</code> controls the button state shown by the form, while <code>CanExecute</code> controls whether that command may run. Binding one does not silently supply the other. The model derives both from the current selection so they agree in this sample.</p>
+<h2>Change the compact style</h2>
+<p>Press F6 or choose <strong>Toggle compact design</strong>. The window size and selected contact stay the same while the app toggles the <code>compact-contacts</code> class on the current stylesheet set. This is a presentation change, not a replacement of the selected model.</p>
+<figure><a class="screenshot-link" href="assets/screenshots/65-contacts-compact.png"><img src="assets/screenshots/65-contacts-compact.png" alt="The same selected contact and window size with the compact style applied."></a><figcaption>The same selected contact and window size with the compact style applied.</figcaption></figure>
+<p>See the source <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/README.md">Contacts README</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/Form.html">Form.html</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactCard.html">ContactCard.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Contacts/ContactsForm.cs">ContactsForm.cs</a>. Continue with <a href="binding.html#contacts-heading">binding list selection</a> or the <a href="jobs-desk.html">Jobs Desk editable grid</a>.</p>
+    </article></main>
+    <footer>APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

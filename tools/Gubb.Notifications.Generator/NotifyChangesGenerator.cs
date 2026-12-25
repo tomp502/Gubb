@@ -320,6 +320,7 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         source.Append("partial class ").Append(Escape(type.Name))
             .AppendLine(" : global::System.ComponentModel.INotifyPropertyChanged")
             .AppendLine("{")
+            .AppendLine("    /// <summary>Raised after a generated property value changes.</summary>")
             .AppendLine("    public event global::System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;");
         foreach (var property in notifiedProperties)
             AppendProperty(source, property, ReachableDependants(property, orderedComputed, graph), commands);
@@ -408,6 +409,7 @@ public sealed class NotifyChangesGenerator : IIncrementalGenerator
         string fieldName = "_" + method.Name + "Command";
         string propertyName = Escape(method.Name) + "Command";
         source.Append("    private global::Gubb.Notifications.__GubbNotifyCommand? ").Append(fieldName).AppendLine(";")
+            .Append("    /// <summary>Runs <c>").Append(method.Name).AppendLine("</c> when this command can execute.</summary>")
             .Append("    public global::System.Windows.Input.ICommand ").Append(propertyName).AppendLine()
             .AppendLine("    {")
             .Append("        get => ").Append(fieldName)

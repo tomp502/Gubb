@@ -348,6 +348,17 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds an element's visibility while leaving its CSS display value untouched.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <param name="target">The element whose binding visibility is updated.</param>
+    /// <param name="source">The model that owns the visibility property.</param>
+    /// <param name="propertyName">The property name used for change notifications and binding faults.</param>
+    /// <param name="getValue">Reads whether the element should be visible.</param>
+    /// <param name="ownerCurrent">Reports whether the generated binding still belongs to its form.</param>
+    /// <param name="onFault">Receives operational binding faults, or null to rethrow them.</param>
+    /// <returns>A subscription that updates visibility until disposed. Disposing also removes this binding's hide state.</returns>
+    /// <exception cref="ArgumentNullException">A required object or delegate is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the target's owner thread.</exception>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindVisibleOwned<TSource>(UiElement target, TSource source, string propertyName,
         Func<TSource, bool> getValue, Func<bool> ownerCurrent, Action<UiBindingFault>? onFault)

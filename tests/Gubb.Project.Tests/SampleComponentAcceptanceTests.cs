@@ -37,6 +37,39 @@ public sealed class SampleComponentAcceptanceTests
     }
 
     [Test]
+    public void TagEditor_rejects_oversized_pasted_tags_without_losing_the_draft()
+    {
+        using var root = new UiRoot();
+        var tagEditor = new TagEditor();
+        root.AddChild(tagEditor);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        TextBox entry = UiNode.EnumerateAllElements(tagEditor).OfType<TextBox>().Single();
+        Button add = UiNode.EnumerateAllElements(tagEditor).OfType<Button>()
+            .Single(button => button.Id == "add-tag");
+        string accepted = new string('a', 4094) + "\U0001F642";
+        string oversized = new string('b', 4095) + "\U0001F642";
+
+        Assert.That(entry.HandleKey(EditorKey.Paste, false, false, () => accepted), Is.True);
+        add.DispatchClick();
+        Assert.That(entry.Text, Is.Empty);
+        Assert.That(tagEditor.Tags, Is.EqualTo([accepted]));
+
+        Assert.That(entry.HandleKey(EditorKey.Paste, false, false, () => oversized), Is.True);
+        Assert.That(entry.Text, Is.EqualTo(oversized));
+        add.DispatchClick();
+        Assert.That(entry.Text, Is.EqualTo(oversized));
+        Assert.That(tagEditor.Tags, Is.EqualTo([accepted]));
+        Assert.That(tagEditor.AddTag(oversized), Is.False);
+        Assert.That(tagEditor.Tags, Is.EqualTo([accepted]));
+
+        string corrected = new string('c', 4095);
+        entry.Text = corrected;
+        add.DispatchClick();
+        Assert.That(entry.Text, Is.Empty);
+        Assert.That(tagEditor.Tags, Is.EqualTo([accepted, corrected]));
+    }
+
+    [Test]
     public void Rating_component_parameters_apply_the_maximum_before_score_and_reject_invalid_values()
     {
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault().RegisterComponent(RatingControl.ComponentRegistration);

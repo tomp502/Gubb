@@ -16,7 +16,15 @@ public sealed partial class UiWindow
     private double? _statusBarThickness;
     private long _statusBarGeneration;
 
-    /// <summary>Attaches an application-owned status bar outside the window content and returns the previous bar.</summary>
+    /// <summary>Attaches an application-owned status bar outside the window content, or removes the current bar.</summary>
+    /// <param name="statusBar">An unattached status bar, or null to remove the current bar.</param>
+    /// <param name="edge">The outside edge reserved for the bar. Defaults to the bottom edge.</param>
+    /// <param name="thickness">Optional band extent in logical units. If omitted, the status bar's layout metrics supply it. Side edges require an explicit width.</param>
+    /// <returns>The status bar previously attached to this window, or null when none was attached.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="edge"/> is not defined, or <paramref name="thickness"/> is not finite and positive.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="thickness"/> is null for a left or right edge.</exception>
+    /// <exception cref="ObjectDisposedException"><paramref name="statusBar"/> is disposed.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread, the bar is already attached elsewhere, or the window has no active renderer.</exception>
     public StatusBar? SetStatusBar(StatusBar? statusBar, UiStatusBarEdge edge = UiStatusBarEdge.Bottom, double? thickness = null)
     {
         VerifyOpen();

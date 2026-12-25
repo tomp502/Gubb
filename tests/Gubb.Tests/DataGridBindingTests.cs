@@ -355,6 +355,66 @@ public sealed class DataGridBindingTests
     }
 
     [Test]
+    public void Decimal_draft_committed_untouched_preserves_unrounded_model_value()
+    {
+        var price = new PriceRow(10.251m);
+        DataGrid grid = new([new DataGridColumn("Price", 120)], []);
+        using var root = new UiRoot();
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        using DataGridBinding<PriceRow> binding = UiBinding.BindItems(grid, [price], PriceColumns());
+        coordinator.Update(new LogicalBounds(0, 0, 420, 180));
+
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("10.25"));
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        var changes = new List<DataGridCellChangedEventArgs>();
+        grid.CellChanged += (_, args) => changes.Add(args);
+        int writesBeforeCommit = price.Writes;
+
+        Assert.That(grid.TryCommitEdit(), Is.True);
+
+        Assert.That(price.Price, Is.EqualTo(10.251m));
+        Assert.That(price.Writes, Is.EqualTo(writesBeforeCommit));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("10.25"));
+        Assert.That(changes, Is.Empty);
+        Assert.That(grid.HasPendingEdit, Is.False);
+    }
+
+    [Test]
+    public void Bound_edit_reports_the_pre_write_cell_after_its_row_moves_during_the_setter()
+    {
+        var first = new PriceRow(1m);
+        var second = new PriceRow(2m);
+        var rows = new ObservableCollection<PriceRow> { first, second };
+        DataGrid grid = new([new DataGridColumn("Price", 120)], []);
+        using var root = new UiRoot();
+        root.AddChild(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        using DataGridBinding<PriceRow> binding = UiBinding.BindItems(grid, rows, PriceColumns());
+        coordinator.Update(new LogicalBounds(0, 0, 420, 180));
+
+        Assert.That(grid.SelectCell(0, 0, beginEdit: true), Is.True);
+        TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+        editor.Text = "3.00";
+        first.AfterWrite = () => rows.Move(0, 1);
+        var changes = new List<DataGridCellChangedEventArgs>();
+        grid.CellChanged += (_, args) => changes.Add(args);
+
+        Assert.That(grid.TryCommitEdit(), Is.True);
+
+        Assert.That(rows[1], Is.SameAs(first));
+        Assert.That(first.Price, Is.EqualTo(3m));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo("2.00"));
+        Assert.That(grid.GetCellText(1, 0), Is.EqualTo("3.00"));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].Row, Is.EqualTo(1));
+        Assert.That(changes[0].OldText, Is.EqualTo("1.00"));
+        Assert.That(changes[0].NewText, Is.EqualTo("3.00"));
+    }
+
+    [Test]
     public void Canonical_typed_edit_hands_focus_to_the_cell_clicked_after_the_editor()
     {
         var first = new PriceRow(1.25m);
@@ -488,6 +548,7 @@ public sealed class DataGridBindingTests
     {
         private decimal _price = price;
         internal int Writes { get; private set; }
+        internal Action? AfterWrite { get; set; }
         public event PropertyChangedEventHandler? PropertyChanged;
         public decimal Price
         {
@@ -498,6 +559,7 @@ public sealed class DataGridBindingTests
                 Writes++;
                 _price = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Price)));
+                AfterWrite?.Invoke();
             }
         }
     }

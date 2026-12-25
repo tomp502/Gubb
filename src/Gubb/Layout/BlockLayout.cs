@@ -545,7 +545,7 @@ public static class BlockLayout
                     ResolveContentLength(root, child, property, basis, itemEdges, automatic,
                         intrinsic: null, floor: floor);
                 (double? specified, double? basis) = ResolveFlexItemBasis(child,
-                    LayoutProperties.Width, inner, edge.Horizontal, resolve);
+                    LayoutProperties.Width, inner, edge, resolve);
                 LayoutLength basisValue = Get(child, LayoutProperties.FlexBasis);
                 LayoutLength minimumValue = Get(child, LayoutProperties.MinWidth);
                 if ((!basis.HasValue && basisValue.IsAuto) || minimumValue.IsAuto)
@@ -961,15 +961,49 @@ public static class BlockLayout
     private delegate double? FlexContentLengthResolver(StyleProperty<LayoutLength> property,
         double? basis, double edges, double? automatic, bool floor);
     private static (double? Specified, double? Basis) ResolveFlexItemBasis(UiElement child,
-        StyleProperty<LayoutLength> mainProperty, double? mainBasis, double sizingEdge,
+        StyleProperty<LayoutLength> mainProperty, double? mainBasis, Edges edges,
         FlexContentLengthResolver resolveContentLength)
     {
-        double? specified = resolveContentLength(mainProperty, mainBasis, sizingEdge, null, false);
+        double? specified = resolveContentLength(mainProperty, mainBasis, edges.Horizontal, null, false);
         LayoutLength basisValue = Get(child, LayoutProperties.FlexBasis);
+        if (!specified.HasValue && basisValue.IsAuto)
+            specified = ResolveIndependentAspectWidth(child, edges, resolveContentLength);
         double? basis = basisValue.IsAuto
             ? specified
-            : resolveContentLength(LayoutProperties.FlexBasis, mainBasis, sizingEdge, null, false);
+            : resolveContentLength(LayoutProperties.FlexBasis, mainBasis, edges.Horizontal, null, false);
         return (specified, basis);
+    }
+
+    private static double? ResolveIndependentAspectWidth(UiElement child, Edges edges,
+        FlexContentLengthResolver resolveContentLength)
+    {
+        if (!Get(child, LayoutProperties.Width).IsAuto)
+            return null;
+
+        double? aspectRatio = Get(child, LayoutProperties.AspectRatio);
+        if (!aspectRatio.HasValue)
+            return null;
+
+        LayoutLength height = Get(child, LayoutProperties.Height);
+        if (height.IsAuto || height.HasPercentageTerm)
+            return null;
+
+        double? contentHeight = resolveContentLength(LayoutProperties.Height, null,
+            edges.Vertical, null, true);
+        if (!contentHeight.HasValue)
+            return null;
+
+        LayoutLength minimumHeight = Get(child, LayoutProperties.MinHeight);
+        LayoutLength maximumHeight = Get(child, LayoutProperties.MaxHeight);
+        if (minimumHeight.HasPercentageTerm || maximumHeight.HasPercentageTerm)
+            return null;
+
+        double minimum = resolveContentLength(LayoutProperties.MinHeight, null,
+            edges.Vertical, null, true) ?? 0;
+        double maximum = resolveContentLength(LayoutProperties.MaxHeight, null,
+            edges.Vertical, null, true) ?? double.PositiveInfinity;
+        double constrainedHeight = ClampContentSize(contentHeight.Value, minimum, maximum);
+        return WidthFromAspectRatio(constrainedHeight, aspectRatio.Value, child, edges);
     }
     private static void SetFlexItemSizing(FlexItem item, bool row, double? mainBasis,
         double sizingEdge, double? specified, double? basis,
@@ -1459,15 +1493,15 @@ public static class BlockLayout
                         }
                         UiElement item = part.Block!;
                         {
-                            var kind = Get(item, LayoutProperties.Width).Kind;
-                            var inner = IsIntrinsicWidthDefinite(kind) ? (Min: 0d, Max: 0d) : Intrinsic(item);
-                            var edges = Padding(item) + Border(item); var margins = Margin(item);
+                            LayoutLength itemWidth = Get(item, LayoutProperties.Width);
+                            var inner = IsIntrinsicWidthDefinite(itemWidth.Kind)
+                                ? (Min: 0d, Max: 0d)
+                                : Intrinsic(item);
+                            var edges = Padding(item) + Border(item);
+                            var margins = Margin(item);
                             double Contribution(double natural)
                             {
-                                var preferred = Resolve(item, LayoutProperties.Width, null, natural, inner);
-                                double content = preferred ?? natural;
-                                if (preferred.HasValue && kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem && Get(item, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox)
-                                    content = Math.Max(0, content - edges.Horizontal);
+                                double content = IntrinsicContentWidth(item, natural, inner, edges.Horizontal);
                                 return Finite(Clamp(item, true, content, null, edges.Horizontal) + edges.Horizontal + margins.Horizontal);
                             }
                             min = Math.Max(min, Contribution(inner.Min)); max = Math.Max(max, Contribution(inner.Max));
@@ -1485,14 +1519,15 @@ public static class BlockLayout
                     foreach (var child in BlockChildren(element))
                     {
                         ChargeIntrinsicWork();
-                        var childWidthKind = Get(child, LayoutProperties.Width).Kind;
-                        var inner = IsIntrinsicWidthDefinite(childWidthKind) ? (Min: 0d, Max: 0d) : Intrinsic(child); var edges = Padding(child) + Border(child); var margins = Margin(child);
+                        LayoutLength childWidth = Get(child, LayoutProperties.Width);
+                        var inner = IsIntrinsicWidthDefinite(childWidth.Kind)
+                            ? (Min: 0d, Max: 0d)
+                            : Intrinsic(child);
+                        var edges = Padding(child) + Border(child);
+                        var margins = Margin(child);
                         double Contribution(double natural)
                         {
-                            var preferred = Resolve(child, LayoutProperties.Width, null, natural, inner);
-                            double content = preferred ?? natural;
-                            if (preferred.HasValue && childWidthKind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem && Get(child, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox)
-                                content = Math.Max(0, content - edges.Horizontal);
+                            double content = IntrinsicContentWidth(child, natural, inner, edges.Horizontal);
                             return Finite(Clamp(child, true, content, null, edges.Horizontal) + edges.Horizontal + margins.Horizontal);
                         }
                         min = Math.Max(min, Contribution(inner.Min)); max = Math.Max(max, Contribution(inner.Max));
@@ -1547,16 +1582,11 @@ public static class BlockLayout
                     intrinsic = Intrinsic(child);
                 }
 
-                LayoutLengthKind widthKind = childWidth.Kind;
                 Edges edges = Padding(child) + Border(child);
                 Edges margins = Margin(child);
                 double Contribution(double natural)
                 {
-                    double? specified = Resolve(child, LayoutProperties.Width, null, natural, intrinsic);
-                    double content = specified ?? natural;
-                    if (specified.HasValue && widthKind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or
-                        LayoutLengthKind.Rem && Get(child, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox)
-                        content = Math.Max(0, content - edges.Horizontal);
+                    double content = IntrinsicContentWidth(child, natural, intrinsic, edges.Horizontal);
                     return Finite(Clamp(child, true, content, null, edges.Horizontal) + edges.Horizontal + margins.Horizontal);
                 }
 
@@ -1716,6 +1746,10 @@ public static class BlockLayout
             return BlockLayout.ResolveContentLength(_root!, element, property, basis, 0, automatic,
                 measure, floor: false, hasOwnedHeightAssignment: hasOwnedHeightAssignment);
         }
+        private double IntrinsicContentWidth(UiElement element, double natural,
+            (double Min, double Max) intrinsic, double horizontalEdges) =>
+            BlockLayout.ResolveContentLength(_root!, element, LayoutProperties.Width, null,
+                horizontalEdges, natural, _ => intrinsic) ?? natural;
         private double? ContentLength(UiElement element, StyleProperty<LayoutLength> property, double? basis, double edges,
             double? automatic = null, bool floor = true, bool hasOwnedHeightAssignment = false) =>
             ResolveContentLength(_root!, element, property, basis, edges, automatic, Intrinsic, floor,
@@ -4092,7 +4126,7 @@ public static class BlockLayout
                 {
                     FlexContentLengthResolver resolve = (property, percentageBasis, itemEdges, automatic, floor) =>
                         ContentLength(child, property, percentageBasis, itemEdges, automatic, floor);
-                    (specified, basis) = ResolveFlexItemBasis(child, mainProperty, mainBasis, sizingEdge, resolve);
+                    (specified, basis) = ResolveFlexItemBasis(child, mainProperty, mainBasis, edges, resolve);
                 }
                 else
                 {
@@ -4551,8 +4585,10 @@ public static class BlockLayout
                     double shrink = Get(child, LayoutProperties.FlexShrink);
                     Edges edges = Padding(child) + Border(child);
                     Edges margin = Margin(child);
-                    double? specified = ContentLength(child, LayoutProperties.Width, width, edges.Horizontal, floor: false);
-                    double? basis = basisValue.IsAuto ? specified : ContentLength(child, LayoutProperties.FlexBasis, width, edges.Horizontal, floor: false);
+                    FlexContentLengthResolver resolve = (property, percentageBasis, itemEdges, automatic, floor) =>
+                        ContentLength(child, property, percentageBasis, itemEdges, automatic, floor);
+                    (double? specified, double? basis) = ResolveFlexItemBasis(child,
+                        LayoutProperties.Width, width, edges, resolve);
                     double? maximum = ContentLength(child, LayoutProperties.MaxWidth, width, edges.Horizontal);
                     double? explicitMinimum = minimumValue.IsAuto
                         ? null

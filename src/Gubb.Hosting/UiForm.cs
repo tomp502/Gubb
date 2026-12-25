@@ -102,7 +102,11 @@ public abstract class UiForm
     protected virtual IReadOnlyDictionary<string, UiMenuCommand> GetMenuCommands() =>
         new Dictionary<string, UiMenuCommand>(StringComparer.Ordinal);
 
-    /// <summary>Gets the optional resolver called once for each authored root menu opening.</summary>
+    /// <summary>Gets an optional resolver called once when each authored root menu opens.</summary>
+    /// <value>A callback that receives the window and root menu ID and returns a complete resolution for that opening.
+    /// A <see langword="null"/> callback uses the handlers from <see cref="GetMenuCommands"/>.</value>
+    /// <remarks>Each returned command is captured for that menu opening. A returned map must include every command key
+    /// authored in that root menu. A command can be omitted from the display with <see cref="UiResolvedMenuCommand.IsPresent"/>.</remarks>
     protected Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? MenuOpeningResolver { get; init; }
 
     /// <summary>Supplies handlers for event attributes in the compiled resource.</summary>

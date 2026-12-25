@@ -721,8 +721,8 @@ public class UiElement : UiNode
     /// <summary>Gets whether the element currently owns input focus.</summary>
     public bool IsFocused { get { VerifyOwnerThread(); return _focused; } }
     internal virtual bool IsPressedForContentDrawing => IsActive;
-    /// <summary>Gets or sets whether this element accepts enabled-state input and styling.</summary>
-    /// <remarks>Changing this value notifies the owning tree. A composite can opt in to disabling its children with this state.</remarks>
+    /// <summary>Gets or sets this element's own enabled state.</summary>
+    /// <remarks>A disabled composite that sets <see cref="DisablesChildrenWhenDisabled"/> blocks input to its descendants even when their local <see cref="IsEnabled"/> is <see langword="true"/>. Enabling the composite preserves each child's own setting.</remarks>
     public bool IsEnabled
     {
         get { VerifyOwnerThread(); return _enabled; }
@@ -738,7 +738,7 @@ public class UiElement : UiNode
             NotifyChanged(UiChangeKind.State);
         }
     }
-    /// <summary>Sets whether this composite's children follow its enabled state.</summary>
+    /// <summary>Gets or initialises whether disabling this composite also disables input to its children.</summary>
     /// <remarks>Set this in the derived element's constructor. The setting affects child styling and input eligibility, not each child's local <see cref="IsEnabled"/> value.</remarks>
     protected bool DisablesChildrenWhenDisabled
     {
@@ -1807,7 +1807,7 @@ public class UiElement : UiNode
 
     /// <summary>Declares that this element consumes the CSS custom property with the same name as a typed colour property.</summary>
     /// <param name="property">The non-inherited style property that supplies the colour default and paint effect.</param>
-    /// <remarks>Call from the constructor before attachment. A missing variable uses the property’s initial value; application CSS can set it on this element or an ancestor.</remarks>
+    /// <remarks>Register the property in the constructor before attachment. The CSS variable can be set on this element or inherited from an ancestor. If it is absent, the typed property supplies its initial colour.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The property name is not a CSS custom-property name, the property inherits, or it does not use the paint effect.</exception>
     /// <exception cref="InvalidOperationException">The element is attached, disposed or already declares a different property with the same name.</exception>
@@ -1819,7 +1819,7 @@ public class UiElement : UiNode
 
     /// <summary>Declares that this element consumes the CSS custom property with the same name as a typed length property.</summary>
     /// <param name="property">The non-inherited style property that supplies the non-negative length default and layout effect.</param>
-    /// <remarks>Call from the constructor before attachment. Supported pixel, em and rem lengths are resolved for this element before the value is stored.</remarks>
+    /// <remarks>Register the property in the constructor before attachment. The CSS variable can come from this element or an ancestor. Gubb resolves px, em and rem to logical pixels for this element. A missing variable uses the property's initial length.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The property name is not a CSS custom-property name, the property inherits, or its default or effect is unsuitable.</exception>
     /// <exception cref="InvalidOperationException">The element is attached, disposed or already declares a different property with the same name.</exception>

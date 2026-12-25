@@ -252,7 +252,7 @@ internal sealed class PopupControlsSample
 
     private static void OpenHeldSliderPopup(UiWindow window, Slider slider)
     {
-        bool opened = window.TryOpenPopup(slider, 220, 56, _ =>
+        bool requestAdmitted = window.TryOpenPopup(slider, 220, 56, _ =>
         {
             var content = new UiElement { Id = "popup-controls-held-slider-popup-content", Tag = "div" };
             content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -263,7 +263,7 @@ internal sealed class PopupControlsSample
             content.AddChild(field);
             return content;
         });
-        if (!opened)
+        if (!requestAdmitted)
             throw new InvalidOperationException("The held-key proof Slider could not open its anchored popup.");
     }
 

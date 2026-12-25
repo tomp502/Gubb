@@ -6,10 +6,12 @@ public sealed class UiInstance : UiElement
     /// <summary>Creates a named lookup scope that keeps style resolution connected to its parent tree.</summary>
     public UiInstance() { }
 
-    /// <summary>Finds the first element of the requested type with this ID in the instance's own scope.</summary>
+    /// <summary>Finds the first element of the requested type by its case-sensitive ID in this instance's own scope.</summary>
+    /// <remarks>The search includes this instance and skips nested instances and their contents. Use <see cref="FindAll{T}(string)"/> to search across scopes.</remarks>
     /// <typeparam name="T">The element type to return.</typeparam>
     /// <param name="id">The ID to find.</param>
     /// <returns>The first matching element, or <see langword="null"/> when no match exists.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/>.</exception>
     public T? Find<T>(string id) where T : UiElement
     {
         VerifyOwnerThread();
@@ -46,6 +48,10 @@ public sealed class UiInstance : UiElement
         Find<T>(id) ?? throw new InvalidOperationException($"No control with id '{id}' has type {typeof(T).Name}.");
 
     /// <summary>Finds matching elements across nested instance scopes, including duplicate IDs.</summary>
+    /// <typeparam name="T">The element type to return.</typeparam>
+    /// <param name="id">The case-sensitive ID to find.</param>
+    /// <returns>A read-only snapshot in tree order, including this instance if it matches. The list is empty if there are no matches.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/>.</exception>
     public IReadOnlyList<T> FindAll<T>(string id) where T : UiElement
     {
         VerifyOwnerThread();

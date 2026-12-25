@@ -10,6 +10,8 @@ namespace Gubb.CustomControls;
 [GubbMarkupName("html", "example-tag-editor")]
 public sealed class TagEditor : UiElement
 {
+    private const int MaximumTagLength = 4096;
+
     private sealed record TagEntry(string Value, UiInstance Group);
 
     private static readonly IReadOnlyList<StyleSheet> StyleSheets = ComponentLibraryStyleSheets.Load(nameof(TagEditor));
@@ -48,14 +50,14 @@ public sealed class TagEditor : UiElement
         }
     }
 
-    /// <summary>Adds a non-empty tag to the end of the list.</summary>
+    /// <summary>Adds a non-empty tag of at most 4096 UTF-16 units after trimming.</summary>
     /// <returns>Whether the tag was added.</returns>
     public bool AddTag(string value)
     {
         VerifyOwnerThreadAccess();
         ArgumentNullException.ThrowIfNull(value);
         value = value.Trim();
-        if (value.Length == 0) return false;
+        if (value.Length == 0 || value.Length > MaximumTagLength) return false;
 
         string suffix = (++_nextTagId).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var group = new UiInstance { Tag = "div", Id = $"tag-{suffix}" };

@@ -16,13 +16,18 @@ public sealed class UiFormDialog
 
     internal UiFormDialog(OwnerModalFormSession session) => _session = session;
 
-    /// <summary>Gets the normal result, or null if no successful completion has been published.</summary>
+    /// <summary>Gets the normal result, or null until a successfully retired form publishes one.</summary>
+    /// <exception cref="InvalidOperationException">The call is not on the owning form's UI thread.</exception>
     public UiFormDialogOutcome? Outcome => _session.Outcome;
 
     /// <summary>Requests acceptance. A close veto leaves the form open and returns false.</summary>
+    /// <returns><see langword="true"/> when the close request was approved, otherwise <see langword="false"/>.</returns>
+    /// <exception cref="InvalidOperationException">The call is not on the owning form's UI thread.</exception>
     public bool Accept() => _session.RequestClose(UiFormDialogOutcome.Accepted);
 
     /// <summary>Requests cancellation. A close veto leaves the form open and returns false.</summary>
+    /// <returns><see langword="true"/> when the close request was approved, otherwise <see langword="false"/>.</returns>
+    /// <exception cref="InvalidOperationException">The call is not on the owning form's UI thread.</exception>
     public bool Cancel() => _session.RequestClose(UiFormDialogOutcome.Cancelled);
 }
 

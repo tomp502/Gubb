@@ -43,8 +43,10 @@ public sealed class UiAnchoredMenuRegistration : IDisposable
     internal UiAnchoredMenuRegistration(UiWindow window, UiWindow.ContentMenuRegistration registration) =>
         (_window, _registration) = (window, registration);
 
-    /// <summary>Requests the registered menu from its primary control's current keyboard focus.</summary>
-    /// <returns><see langword="true"/> when the standard Gubb menu opened.</returns>
+    /// <summary>Requests the registered menu while its primary control owns keyboard focus.</summary>
+    /// <returns><see langword="true"/> when the standard Gubb menu opened, otherwise <see langword="false"/> when the
+    /// registration is no longer current or the menu cannot open.</returns>
+    /// <exception cref="InvalidOperationException">The call is not on the owning window thread.</exception>
     public bool TryOpenFromKeyboard()
     {
         UiWindow? window = _window;
@@ -323,8 +325,11 @@ public sealed partial class UiWindow
 
     /// <summary>Registers the menu supplied by a split button.</summary>
     /// <param name="button">A live split button in this window's content tree.</param>
-    /// <param name="items">A provider called when the arrow or its keyboard shortcut opens the menu.</param>
+    /// <param name="items">A provider called for each arrow or keyboard menu opening.</param>
     /// <returns>A token that removes the menu and makes the arrow unavailable.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="button"/> or <paramref name="items"/> is null.</exception>
+    /// <exception cref="ArgumentException">The button is disposed or is not attached to this window.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread, or the split button already has a menu or another focus target registered.</exception>
     public IDisposable RegisterSplitButton(SplitButton button, Func<IReadOnlyList<UiMenuItem>> items)
     {
         ArgumentNullException.ThrowIfNull(button);
@@ -345,12 +350,15 @@ public sealed partial class UiWindow
         }
     }
 
-    /// <summary>Registers a standard Gubb menu opened from a trigger inside a composite control.</summary>
+    /// <summary>Registers a standard Gubb menu opened by a trigger inside a composite control.</summary>
     /// <param name="owner">The live composite that owns the menu registration.</param>
     /// <param name="primary">The button that receives focus and remains the keyboard source.</param>
     /// <param name="trigger">The distinct button used to open and anchor the menu.</param>
     /// <param name="items">A provider called for each opening.</param>
-    /// <returns>A registration that can request keyboard opening and removes its handlers when disposed.</returns>
+    /// <returns>A registration that can request keyboard opening and removes the trigger's handlers and focus relationship when disposed.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The owner and buttons are not distinct live elements in this window, or either button is not a descendant of the owner.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread, the trigger already has a click owner, or its focus target is already registered.</exception>
     public UiAnchoredMenuRegistration RegisterAnchoredMenu(UiElement owner, Button primary, Button trigger,
         Func<IReadOnlyList<UiMenuItem>> items)
     {

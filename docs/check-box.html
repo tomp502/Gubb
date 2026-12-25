@@ -5,106 +5,123 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Turn notifications on with a CheckBox — Gubb 0.8.1</title>
+  <title>Turn notifications on with a CheckBox</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html" aria-current="page">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group" open>
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html" aria-current="page">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Turn notifications on with a CheckBox</h1>
 <p class="lede">Give the user a single preference they can switch on or off. The caption beside the mark also toggles it.</p>
+<p>The Gubb.Starter project already sets <code>ControlsClass="Gubb.Starter.StarterControls"</code>. These snippets use that wrapper for IDs in the form root. See <a href="events.html#generated-controls">generated controls</a> for setup and nested partials.</p>
 
 <section aria-labelledby="place">
   <h2 id="place">Place the CheckBox</h2>
@@ -129,22 +146,46 @@
 <section aria-labelledby="use">
   <h2 id="use">Read the new preference</h2>
   <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/StarterForm.cs">StarterForm.cs</a>, remove <code>_count</code> and replace the body of <code>OnLoad</code> with this code.</p>
-  <pre><code class="language-csharp">var notify = GetControl&lt;CheckBox&gt;("notify");
-var status = GetControl&lt;Label&gt;("status");
+  <p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp">var controls = new StarterControls(Instance);
+var notify = controls.Notify;
+var status = controls.Status;
 notify.CheckedChanged += (_, e) =&gt;
     status.Text = e.IsChecked ? "Notifications on" : "Notifications off";</code></pre>
   <p>Click the caption to turn notifications off. <code>CheckedChanged</code> reports the new Boolean. If the form has an Apply button, read <code>notify.IsChecked</code> when the user presses it. The <a href="settings-form.html">settings form</a> keeps unapplied edits separate.</p>
-  <figure><img src="assets/34-starter-checkbox.png" alt="the starter app with Enable notifications unchecked and “Notifications off” below it"><figcaption>the starter app with Enable notifications unchecked and “Notifications off” below it</figcaption></figure>
+  <figure><a class="screenshot-link" href="assets/screenshots/34-starter-checkbox.png"><img src="assets/screenshots/34-starter-checkbox.png" alt="Enable notifications is unchecked, and the readout says Notifications off."></a><figcaption>Enable notifications is unchecked, and the readout says Notifications off.</figcaption></figure>
 </section>
 
 <section aria-labelledby="construct">
   <h2 id="construct">Build it in C#</h2>
   <p>Create <code>var notify = new CheckBox { IsChecked = true }</code> and <code>var caption = new Label { Text = "Enable notifications", Target = notify }</code>. Add both to the same row with <code>AddChild</code> and use the same event handler.</p>
-  <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>CheckBox</code> element. Use the HTML above or the <a href="form-authoring.html">C# form setup</a>.</p>
+
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ReadOnlyStates/read-only-states.html">the sample markup</a> and the <a href="api/Gubb.Controls.CheckBox.html">CheckBox API reference</a>.</p>
 </section>
-    </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The CheckBox toggles one option and its readout.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="check-box.html">&lt;div class=&quot;combined-choice-row&quot;&gt;
+  &lt;input id=&quot;gallery-check-unchecked&quot; type=&quot;checkbox&quot; class=&quot;combined-check-choice&quot;&gt;
+  &lt;label id=&quot;gallery-check-unchecked-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check-unchecked&quot;&gt;Unchecked&lt;/label&gt;
+&lt;/div&gt;
+&lt;div class=&quot;combined-choice-row&quot;&gt;
+  &lt;input id=&quot;gallery-check&quot; type=&quot;checkbox&quot; class=&quot;combined-check-choice&quot; checked&gt;
+  &lt;label id=&quot;gallery-check-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check&quot;&gt;Checked&lt;/label&gt;
+&lt;/div&gt;
+&lt;div class=&quot;combined-choice-row&quot;&gt;
+  &lt;input id=&quot;gallery-check-three-state&quot; type=&quot;checkbox&quot; data-gubb-three-state=&quot;true&quot; data-gubb-indeterminate=&quot;true&quot; class=&quot;combined-check-choice&quot;&gt;
+  &lt;label id=&quot;gallery-check-three-state-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check-three-state&quot;&gt;Mixed (three-state enabled)&lt;/label&gt;
+&lt;/div&gt;
+&lt;div class=&quot;combined-choice-row&quot;&gt;
+  &lt;input id=&quot;gallery-check-switch&quot; type=&quot;checkbox&quot; data-gubb-appearance=&quot;switch&quot; checked&gt;
+  &lt;label id=&quot;gallery-check-switch-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check-switch&quot;&gt;Switch (binary)&lt;/label&gt;
+&lt;/div&gt;
+&lt;div class=&quot;combined-choice-row&quot;&gt;
+  &lt;input id=&quot;gallery-check-switch-mixed&quot; type=&quot;checkbox&quot; data-gubb-appearance=&quot;switch&quot; data-gubb-three-state=&quot;true&quot; data-gubb-indeterminate=&quot;true&quot;&gt;
+  &lt;label id=&quot;gallery-check-switch-mixed-caption&quot; class=&quot;combined-choice-caption&quot; for=&quot;gallery-check-switch-mixed&quot;&gt;Switch (mixed)&lt;/label&gt;
+&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="check-box.usage">internal static void CheckBox(GalleryControls controls)
+{
+    controls.GalleryCheck.IsChecked = true;
+}</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CheckBox.xaml">CheckBox.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CheckBox.ui">CheckBox.ui Qt Designer subset form</a>.</p></section>
+</article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

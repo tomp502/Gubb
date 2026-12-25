@@ -10,17 +10,117 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb documentation</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <a href="dashboard-benchmark.html" aria-current="page">Live Dashboard benchmark</a>
-    </nav>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html" aria-current="page">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
+        </details>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
       <h1>Live Dashboard benchmark</h1>
-      <p class="lede">One 30-second Release run at each of three development stages, using the Live Dashboard benchmark panel.</p>
+      <p class="lede">A narrow comparison of three recorded 30-second Release runs using the Live Dashboard benchmark panel. Each column is one run of one development stage.</p>
+      <p>Run the sample from the repository root with <code>dotnet run --project samples/LiveDashboard</code> or its <a href="https://github.com/tomp502/Gubb/blob/main/samples/LiveDashboard/README.md">README instructions</a>. Choose a workload and update mode in Benchmark Control Panel, then start it. The main window remains available for input while updates run.</p>
+      <figure><a class="screenshot-link" href="assets/screenshots/72-live-dashboard.png"><img src="assets/screenshots/72-live-dashboard.png" alt="A populated table with readable headings. This single view illustrates the workload, not performance."></a><figcaption>A populated table with readable headings. This single view illustrates the workload, not performance.</figcaption></figure>
 
       <h2 id="results">Results</h2>
       <div class="table-scroll" role="region" aria-label="Benchmark results" tabindex="0">
@@ -58,8 +158,8 @@
       </ul>
 
       <h2 id="limits">How to read these results</h2>
-      <p>Each build has one run with the same workload, viewport and hardware. Allocation estimates come from Windows tracing of the whole Dashboard process, including the Benchmark panel, over the 30 seconds ending when the first completed benchmark result was saved. The runs had different quiet-feed warm-up lengths, and manual scroll timing was not recorded.</p>
-      <p>Draw gaps measure the time between successful draws submitted by Gubb. Display frame rate needs a separate measurement.</p>
+      <p>Each build has one run with the same workload, viewport and hardware. Allocation estimates come from Windows tracing of the whole Dashboard process, including the Benchmark panel, over the 30 seconds ending when the first completed benchmark result was saved. The runs had different quiet-feed warm-up lengths, and manual scroll timing was not recorded. These three runs do not establish a general allocation rate or performance trend for other workloads, machines or renderers.</p>
+      <p>Draw gaps measure the time between successful draws submitted by Gubb. They do not measure GPU completion or display presentation, so the reported successful draw rate is not a screen frame rate. Input responsiveness is not quantified by this table.</p>
     </article></main>
     <footer>Gubb documentation</footer>
   </div>

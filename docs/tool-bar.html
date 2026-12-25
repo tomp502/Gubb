@@ -5,106 +5,123 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Group actions in a ToolBar — Gubb 0.8.1</title>
+  <title>Group actions in a ToolBar</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html" aria-current="page">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html" aria-current="page">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Group actions in a ToolBar</h1>
 <p class="lede">Give related commands one stop in the Tab order. Use ordinary buttons so a menu item and a toolbar button can call the same method.</p>
+<p>The Gubb.Starter project already sets <code>ControlsClass="Gubb.Starter.StarterControls"</code>. These snippets use that wrapper for IDs in the form root. See <a href="events.html#generated-controls">generated controls</a> for setup and nested partials.</p>
 
 <h2>Place the ToolBar</h2>
 <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. Put the Buttons directly inside the ToolBar. The filter after the row gives Tab somewhere to go.</p>
@@ -126,21 +143,22 @@
 
 <h2>Share the command code</h2>
 <p>Replace <code>StarterForm.OnLoad</code> and remove the unused <code>_count</code> field.</p>
-<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+<p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
-    Label result = GetControl&lt;Label&gt;("result");
-    TextBox filter = GetControl&lt;TextBox&gt;("filter");
+    var controls = new StarterControls(Instance);
+    Label result = controls.Result;
+    TextBox filter = controls.Filter;
     void Refresh() =&gt; result.Text = $"Filter: {filter.Text}";
     void Clear()
     {
         filter.Text = "";
         result.Text = "Filter cleared";
     }
-    GetControl&lt;Button&gt;("refresh").Click += (_, _) =&gt; Refresh();
-    GetControl&lt;Button&gt;("clear").Click += (_, _) =&gt; Clear();
+    controls.Refresh.Click += (_, _) =&gt; Refresh();
+    controls.Clear.Click += (_, _) =&gt; Clear();
 }</code></pre>
 <p>Type a filter, then press Refresh to see it above the row. Tab into the group, use Left and Right to move between enabled buttons and press Space to activate one. Tab leaves the group. Disabled buttons are skipped.</p>
-<figure><img src="assets/59-starter-toolbar.png" alt="the Gubb starter with the filter set to Notes and Filter: Notes above the toolbar"><figcaption>the Gubb starter with the filter set to Notes and Filter: Notes above the toolbar</figcaption></figure>
+<figure><a class="screenshot-link" href="assets/screenshots/59-starter-toolbar.png"><img src="assets/screenshots/59-starter-toolbar.png" alt="The ToolBar has the Notes filter, with Refresh, Clear and a Notes result."></a><figcaption>The ToolBar has the Notes filter, with Refresh, Clear and a Notes result.</figcaption></figure>
 
 <h2>Build it in C#</h2>
 <p>In a C# layout, reuse <code>Refresh</code> and <code>Clear</code> from the example with the same filter and result controls.</p>
@@ -153,10 +171,17 @@ actions.AddChild(refresh);
 actions.AddChild(clear);
 parent.AddChild(actions);</code></pre>
 
-<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ToolBar</code> element. Use the HTML or C# route above.</p>
+
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">CustomCombined.html</a> example and the <a href="api/Gubb.Controls.ToolBar.html">ToolBar API</a>.</p>
-    </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The ToolBar groups actions above the form content.</p><details><summary>View Gallery HTML and C# example</summary><pre><code class="language-html" data-example="tool-bar.html">&lt;div id=&quot;gallery-toolbar&quot; data-gubb-toolbar=&quot;true&quot;&gt;
+  &lt;button id=&quot;gallery-toolbar-action&quot; onclick=&quot;gallery-toolbar-refresh&quot;&gt;Refresh&lt;/button&gt;
+  &lt;button id=&quot;gallery-toolbar-open&quot; onclick=&quot;gallery-toolbar-open&quot;&gt;Open&lt;/button&gt;
+  &lt;button id=&quot;gallery-toolbar-save&quot; onclick=&quot;gallery-toolbar-save&quot;&gt;Save&lt;/button&gt;
+&lt;/div&gt;</code></pre><pre><code class="language-csharp" data-example="tool-bar.usage">handlers[&quot;gallery-toolbar-refresh&quot;] = (_, _) =&gt; SetStatus(&quot;Preview toolbar: Refreshed.&quot;);
+handlers[&quot;gallery-toolbar-open&quot;] = (_, _) =&gt; SetStatus(&quot;Preview toolbar: Open selected.&quot;);
+handlers[&quot;gallery-toolbar-save&quot;] = (_, _) =&gt; SetStatus(&quot;Preview toolbar: Saved.&quot;);</code></pre></details><p>The same Gallery control has authoring examples in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ToolBar.xaml">ToolBar.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/ToolBar.ui">ToolBar.ui Qt Designer subset form</a>.</p></section>
+</article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

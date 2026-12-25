@@ -5,110 +5,127 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Render a Vulkan canvas beside a text field — Gubb 0.8.1</title>
+  <title>Render a Vulkan canvas beside a text field</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html" aria-current="page">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html" aria-current="page">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Render a Vulkan canvas beside a text field</h1>
 <p class="lede">Use <code>VulkanCanvasControl</code> for a scene drawn on a worker thread. Gubb composites the resulting image into the clipped control area, at the cost of a separate offscreen image.</p>
 
 <h2>Start with the Playground triangle</h2>
-<p>From the source checkout on Windows with Vulkan available, run the canvas sample. Press Shift to move the triangle and try typing in the neighbouring field.</p>
+<p>From the source checkout, run the canvas sample on Windows or directly in a Linux Wayland session. Both hosts use Vulkan. Press Shift to move the triangle and try typing in the neighbouring field.</p>
 <pre><code class="language-shell">dotnet run --project samples/Gubb.Playground.Win32 -- --vulkan-canvas</code></pre>
+<pre><code class="language-shell">dotnet run --project samples/Gubb.Playground.Wayland -- --vulkan-canvas</code></pre>
 <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/VulkanCanvasSample.cs">VulkanCanvasSample.cs</a>, keep the nested <code>CanvasTriangleScene</code> and its shader resources. This is a smaller layout for that class, using an existing Win32 Vulkan <code>UiContext</code>.</p>
 <pre><code class="language-csharp">var scene = new CanvasTriangleScene(Environment.CurrentManagedThreadId);
 var canvas = new VulkanCanvasControl(scene.Create, scene.Draw, scene.Release);
@@ -124,7 +141,7 @@ UiContent content = UiContent.Manual(root, bounds =&gt;
         Math.Max(0, bounds.Width - 256), Math.Max(0, bounds.Height - 24)))
 ]);
 context.OpenWindow(content, new UiWindowOptions("Scene", 800, 480));</code></pre>
-<p>Import <code>Gubb.Hosting</code> for <code>UiContent</code> and <code>UiWindowOptions</code>. Follow the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Win32/HostedPlayground.cs">Playground host</a> for context creation, the event loop and cleanup. Add the canvas before opening the window. A window can reserve one canvas or one hosted Vulkan control. Neither belongs in a preview or a GDI window.</p>
+<p>Import <code>Gubb.Hosting</code> for <code>UiContent</code> and <code>UiWindowOptions</code>. Follow the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Win32/HostedPlayground.cs">Win32 Playground host</a> for context creation, the event loop and cleanup. The Wayland host uses the same shared canvas sample. Add the canvas before opening the window. A window can reserve one canvas or one hosted Vulkan control. Neither belongs in a preview or a GDI window.</p>
 <h2>Keep resources on the drawing side</h2>
 <ul>
 <li><code>Create</code> builds the application pipeline for the supplied device, render pass and image size. Treat each resource generation as a new lifetime.</li>
@@ -132,12 +149,12 @@ context.OpenWindow(content, new UiWindowOptions("Scene", 800, 480));</code></pre
 <li><code>Release</code> frees the resources your scene owns, including anything created before a failed setup. Leave the device and render pass to Gubb.</li>
 </ul>
 <p>These callbacks run on the canvas worker. Keep UI controls on the UI thread. The sample passes a small scene change across threads with <code>Interlocked</code> and <code>Volatile</code>. Add <code>--start-clipped</code> and press Reveal to see what happens when a canvas moves into view.</p>
-<figure><img src="assets/22-playground-vulkan-canvas.png" alt="the Win32 Playground Vulkan canvas after pressing Shift, with text in the adjacent field"><figcaption>the Win32 Playground Vulkan canvas after pressing Shift, with text in the adjacent field</figcaption></figure>
-<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>VulkanCanvasControl</code> element. Create the control in C# so it has the three callbacks before the window opens.</p>
+<figure><a class="screenshot-link" href="assets/screenshots/22-playground-vulkan-canvas.png"><img src="assets/screenshots/22-playground-vulkan-canvas.png" alt="Win32 Playground after moving the canvas triangle while keeping text in the adjacent Gubb field."></a><figcaption>Win32 Playground after moving the canvas triangle while keeping text in the adjacent Gubb field.</figcaption></figure>
+<p class="note-box"><strong>Note.</strong> The built-in Gubb XAML vocabulary has no <code>VulkanCanvasControl</code> element. Create the control in C# so it has its three callbacks before the window opens.</p>
 <h2>Related reading</h2>
 <p>Compare <a href="hosted-vulkan-control.html">drawing in the window pass</a> and the <a href="api/Gubb.Hosting.Vulkan.VulkanCanvasDrawContext.html">canvas draw context</a>. See the <a href="api/Gubb.Hosting.Vulkan.VulkanCanvasControl.html">VulkanCanvasControl API</a> for member details.</p>
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

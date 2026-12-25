@@ -175,6 +175,8 @@ public sealed class BindingPropertyGenerator : IIncrementalGenerator
             source.Append("namespace ").Append(type.ContainingNamespace.ToDisplayString()).AppendLine(";");
         source.Append("partial class ").Append(Escape(type.Name)).AppendLine();
         source.AppendLine("{");
+        source.Append("    /// <summary>Binds <c>").Append(property.Name)
+            .Append("</c> in both directions using the <c>").Append(changeEvent.Name).AppendLine("</c> event.</summary>");
         source.Append("    public static global::Gubb.Controls.UiBindingProperty<").Append(targetType).Append(", ")
             .Append(valueType).Append("> ").Append(Escape(property.Name + "Property")).AppendLine(" { get; } = new(");
         string escapedProperty = Escape(property.Name);

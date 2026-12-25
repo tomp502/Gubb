@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Add a Calculator operation</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
+  <div class="docs-layout">
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html" aria-current="page">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
+        </details>
+      </nav>
+
+    <main id="content" tabindex="-1"><article>
+<h1>Add a remainder operation</h1>
+<p class="lede">Extend the shared Calculator state and route a new <code>rem</code> button through the same handler used by the other binary operations.</p>
+<p>Start with the <a href="calculator.html">Calculator guide</a> for the existing form routes and input flow. The source links below point to the implementation this extension follows.</p>
+<h2>Add the operation to the state</h2>
+<p>Add the operation to the enum and calculation switch. Also include it in <code>IsDefined</code>, which <code>ApplyOperator</code> checks before calculating.</p>
+<pre><code class="language-csharp">internal enum CalculatorOperator
+{
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder
+}</code></pre>
+<p>Add this arm to the <code>TryCalculate</code> switch.</p>
+<pre><code class="language-csharp">CalculatorOperator.Remainder =&gt; left % right,</code></pre>
+<pre><code class="language-csharp">private static bool IsDefined(CalculatorOperator operation) =&gt;
+    operation is CalculatorOperator.Add or CalculatorOperator.Subtract or
+        CalculatorOperator.Multiply or CalculatorOperator.Divide or
+        CalculatorOperator.Remainder;</code></pre>
+<p>The existing error path handles division and remainder by zero. Enter <code>17 rem 0</code> and press Equals to display <code>Error</code>. Entering a digit starts a fresh calculation. Negative values follow C# decimal remainder rules, so <code>-17 rem 5</code> gives <code>-2</code>.</p>
+<h2>Wire the form and inputs</h2>
+<p>Add a <code>rem</code> button after Equals in HTML and XAML. Give it the ID <code>rem</code>. In the shared CSS, reduce Equals to one column to make room for it. The instrument form only overrides appearance, so leave its layout alone.</p>
+<pre><code class="language-css">#equals { grid-column-start: 3; grid-column-end: span 1; }</code></pre>
+<pre><code class="language-html">&lt;button id="rem" onclick="rem"&gt;rem&lt;/button&gt;</code></pre>
+<p>In <code>CreateCSharpUi</code>, add the matching tuple after Equals in the button array.</p>
+<pre><code class="language-csharp">("rem", "rem"),</code></pre>
+<p>Then add the shared handler in <code>CreateHandlers</code>.</p>
+<pre><code class="language-csharp">handlers.Add("rem", (_, _) =&gt;
+    perform(() =&gt; state.ApplyOperator(CalculatorOperator.Remainder)));</code></pre>
+<p>Use <code>Click="rem"</code> in XAML.</p>
+<p>In Qt Designer, reduce Equals to one column. Copy the decimal button into row 5, column 3 to keep both size policies set to <code>Expanding</code>. Set its name and caption to <code>rem</code> and place it after Equals in the tab order. Change its <code>gubbClick</code> property too, or the new button will still enter a decimal point.</p>
+<pre><code class="language-xml">&lt;property name="gubbClick" stdset="0"&gt;&lt;string notr="true"&gt;rem&lt;/string&gt;&lt;/property&gt;</code></pre>
+<p>The other routes use the same click name. The button is labelled <code>rem</code> because <code>%</code> would suggest percentage.</p>
+<h2>Check the result</h2>
+<p>Build the HTML, C#, XAML and Qt Calculator routes. Enter <code>17</code>, click <strong>rem</strong>, enter <code>5</code> and press Equals. The display should show <code>2</code>. With <code>-17</code> and <code>5</code>, it should show <code>-2</code>, matching C# decimal remainder semantics. With a right operand of <code>0</code>, press Equals to show the existing error display, then enter a digit to begin a new entry.</p>
+<p>Relevant source files include <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorState.cs">CalculatorState.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">Program.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">HTML form</a> and the <a href="https://github.com/tomp502/Gubb/tree/main/samples/Calculator">Calculator form variants</a>. Continue with the <a href="calculator.html">Calculator guide</a> or return to <a href="advanced.html">Advanced guides</a>.</p>
+    </article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

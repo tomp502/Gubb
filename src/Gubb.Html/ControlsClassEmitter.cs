@@ -32,6 +32,7 @@ internal static class ControlsClassEmitter
             source.AppendLine();
         }
 
+        source.AppendLine("/// <summary>Provides typed references to named controls in one UI instance.</summary>");
         source.Append("internal sealed class ").Append(escapedClassName).AppendLine();
         source.AppendLine("{");
         source.AppendLine("    private readonly global::Gubb.Ui.UiInstance _instance;");
@@ -50,13 +51,18 @@ internal static class ControlsClassEmitter
         {
             (string id, string memberName, string typeName) = controls[index];
             string field = "__control" + index.ToString(CultureInfo.InvariantCulture);
+            string idLiteral = HtmlBindingPlan.Literal(id);
+            string escapedIdLiteral = System.Security.SecurityElement.Escape(idLiteral)!;
             source.AppendLine();
+            source.Append("    /// <summary>Gets the control with authored ID <c>").Append(escapedIdLiteral)
+                .AppendLine("</c> from this UI instance.</summary>");
+            source.AppendLine("    /// <remarks>The first successful lookup is cached by this helper instance. Create a new helper after replacing the control.</remarks>");
             source.Append("    public ");
             if (HidesObjectMember(memberName)) source.Append("new ");
             source.Append(typeName).Append(' ')
                 .Append(HtmlBindingPlan.EscapeIdentifier(memberName)).Append(" => ")
                 .Append(field).Append(" ??= _instance.GetControl<").Append(typeName).Append(">(")
-                .Append(HtmlBindingPlan.Literal(id)).AppendLine(");");
+                .Append(idLiteral).AppendLine(");");
         }
 
         source.AppendLine("}");

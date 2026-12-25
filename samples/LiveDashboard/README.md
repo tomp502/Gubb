@@ -1,33 +1,29 @@
 # Live Dashboard
 
-Live Dashboard displays a changing price table and a benchmark panel. The main window keeps the sample feed and controls; the panel selects a workload, starts or cancels a run and displays its result. The update modes show one UI post per update or a bounded batch. Results describe the sample run and host draw calls; they do not measure GPU execution or screen presentation.
+Compare posting each price update separately with sending updates in
+batches. The benchmark reports work done by the app and host. GPU time
+and screen presentation are outside that measurement.
 
-The source form is [dashboard.html](dashboard.html) with [dashboard.css](dashboard.css). The benchmark panel is [benchmark-panel.html](benchmark-panel.html) and [benchmark-panel.css](benchmark-panel.css). C# application behaviour and the two windows are in [Program.cs](Program.cs) and [DashboardView.cs](DashboardView.cs).
+[![Live Dashboard with its price table](../../docs/assets/screenshots/72-live-dashboard.png)](../../docs/assets/screenshots/72-live-dashboard.png)
 
-## Build and run
-
-Build from the repository root with the .NET 10 SDK and Vulkan SDK installed. The form compiler uses `glslc` from `VULKAN_SDK` or `PATH`.
-
-On Windows, run with the default Vulkan renderer:
-
-```powershell
-dotnet run --project samples/LiveDashboard/Gubb.LiveDashboard.csproj -c Release -r win-x64
-```
-
-To choose GDI on Windows:
-
-```powershell
-dotnet run --project samples/LiveDashboard/Gubb.LiveDashboard.csproj -c Release -r win-x64 -- --renderer gdi
-```
-
-On Linux, run the Wayland target in a local Wayland session:
+From the repository root, use the .NET 10 SDK and make `glslc` available
+through `VULKAN_SDK` or `PATH`. Choose HTML or XAML. Both use Vulkan by
+default on Windows and Linux Wayland.
 
 ```sh
-dotnet run --project samples/LiveDashboard/Gubb.LiveDashboard.csproj -c Release -r linux-x64
+dotnet run --project samples/LiveDashboard
+dotnet run --project samples/XAMpLes/LiveDashboard
 ```
 
-## Try the sample
+For GDI on Windows, append `-- --renderer gdi` to either command.
+For a matched package build, add `-p:GubbUsePackages=true -p:GubbPackageVersion=<version>` before any `--` application arguments. Replace `<version>` with the SDK package version.
 
-Open **Benchmark Control Panel**, select a workload and update mode, then press **Start**. Toggle motion and price flashes to change the visible sample while it runs. Type in the main window to check that ordinary input remains available during updates. A completed run is shown in the panel; cancelling or closing the main window ends the current run.
+## Try it
 
-Change the sample data in `DashboardView.cs` or the presentation in `dashboard.css`. For general layout and control details, use the public [DataGrid guide](https://tomp502.github.io/Gubb/data-grid.html) and [layout guide](https://tomp502.github.io/Gubb/layout.html).
+Open **Benchmark Control Panel**, choose a workload and update mode, then press **Start**. Type in the main window while updates run to confirm that input remains available.
+
+- The run lasts 30 seconds. **Start** stays disabled until it finishes.
+- Closing the panel does not stop the run. Wait for it to finish or close the main application.
+- Results are not saved automatically. After the run, open or reopen the panel and copy the text from **Latest receipt** if you need to keep it.
+
+The main layout is [dashboard.html](dashboard.html) with [dashboard.css](dashboard.css) and [dashboard.xaml](dashboard.xaml). Panel authoring is in [benchmark-panel.html](benchmark-panel.html) and [benchmark-panel.xaml](benchmark-panel.xaml). The timing tool is in [timing-monitor.html](timing-monitor.html) and [timing-monitor.xaml](timing-monitor.xaml). Host and renderer options are in [Program.cs](Program.cs). See [DashboardView.cs](DashboardView.cs) for the live updates and [PriceTable.cs](PriceTable.cs) for the table.

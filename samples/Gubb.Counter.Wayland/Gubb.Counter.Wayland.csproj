@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\Counter\CounterForm.cs')">0.8.1</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\Counter\CounterForm.cs')">0.8.2</GubbPackageVersion>
     <OutputType>Exe</OutputType>
     <GubbNativePlatform>Wayland</GubbNativePlatform>
     <TargetFramework>net10.0</TargetFramework>

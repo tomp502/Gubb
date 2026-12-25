@@ -6,7 +6,16 @@ public sealed partial class UiWindow
 {
     private FilePickerRequest? _filePickerRequest;
 
-    /// <summary>Opens a file picker owned by this window, including file and folder selection modes.</summary>
+    /// <summary>Opens a file picker owned by this window and returns one selected absolute path.</summary>
+    /// <param name="options">The picker mode, provider, initial location, optional name and filters.</param>
+    /// <param name="cancellationToken">Cancels the picker operation.</param>
+    /// <returns>The selected path, or a status such as Cancelled, Busy, Unsupported or Failed when no path was selected.</returns>
+    /// <remarks>The Gubb picker supports Open, SaveAs and OpenFolder. A native picker supports only OpenFolder.
+    /// Unsupported modes and folder options return <see cref="UiFilePickerStatus.Unsupported"/>.
+    /// For a valid native folder request, an already cancelled token returns Cancelled. On Win32 a live cancellable
+    /// token returns Unsupported because the chooser cannot be cancelled while open. Wayland supports cancellation.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread or the window is not in a state that can run the selected picker.</exception>
     public ValueTask<UiFilePickerResult> PickFileAsync(UiFilePickerOptions options,
         CancellationToken cancellationToken = default)
     {
@@ -42,10 +51,12 @@ public sealed partial class UiWindow
     /// <summary>Opens a Gubb-drawn picker that returns several files from its current directory.</summary>
     /// <param name="options">Open-mode picker options.</param>
     /// <param name="cancellationToken">Cancels this picker operation.</param>
+    /// <returns>The selected absolute paths in displayed order, or an empty list with the returned status.</returns>
     /// <remarks>The Gubb picker selects files from its current directory. It returns at most 512 distinct paths.
     /// Native providers return <see cref="UiFilePickerStatus.Unsupported"/> for multiple-file selection.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="options"/> does not request Open mode.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread.</exception>
     public ValueTask<UiFilePickerMultipleResult> PickFilesAsync(UiFilePickerOptions options,
         CancellationToken cancellationToken = default)
     {

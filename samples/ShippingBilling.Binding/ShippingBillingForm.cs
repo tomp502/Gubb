@@ -30,7 +30,7 @@ internal sealed class ShippingBillingForm : UiForm
         Own(UiBinding.BindText(controls.ManualPostcode, manualAddress,
             AddressModelBindings.Postcode));
         Own(UiBinding.BindOneWay(controls.ManualValue, manualAddress,
-            AddressModelBindings.Postcode, (label, value) => label.Text = value));
+            AddressModelBindings.Postcode, (label, value) => label.Text = AddressModel.FormatPostcode(value)));
 
         Button updateBilling = controls.UpdateBilling;
         EventHandler updateBillingHandler = (_, _) =>

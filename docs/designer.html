@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Designer — Gubb 0.8.1</title>
+  <title>Designer</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -13,129 +13,152 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html" aria-current="page">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html" aria-current="page">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Use the Gubb Designer</h1>
-<p class="lede">Gubb Designer is a Windows tool for opening authored HTML/CSS, inspecting a compiled form and trying the supported preview interactions.</p>
-<figure><img src="assets/designer-workspace.png" alt="Gubb Designer with Toolbox and Files tabs, Calculator preview and HTML source, and Document tree and Properties panes"><figcaption>The Calculator is open in the Designer's Gubb-drawn preview. Toolbox and Files share the left tabs; the source, preview, document tree and properties are visible together.</figcaption></figure>
+<p class="lede">The standalone Gubb Designer opens authored HTML and CSS, compiles the form and previews it with Gubb controls. It runs on Win32 and Wayland. A separate Visual Studio extension is available for Windows.</p>
+<div class="shot-pair" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem">
+<figure><a class="screenshot-link" href="assets/screenshots/01-designer-calculator-display.png"><img src="assets/screenshots/01-designer-calculator-display.png" alt="Standalone Gubb Designer showing the Calculator preview, HTML source, document tree and selected display properties."></a><figcaption>The standalone Designer shows the Calculator preview, HTML source, document tree and selected display properties.</figcaption></figure>
+<figure><a class="screenshot-link" href="assets/screenshots/73-visual-studio-designer.png"><img src="assets/screenshots/73-visual-studio-designer.png" alt="Visual Studio Gubb Designer extension in Split view, with the Calculator preview above its HTML source."></a><figcaption>The Visual Studio extension is in Split view, with the Calculator preview above its HTML source and the toolbox, document tree and properties panels open.</figcaption></figure>
+</div>
 <h2>Open a copy of Counter</h2>
-<p>Use a disposable source checkout on Windows with a Vulkan-capable driver. Build from the repository root with the <a href="first-application.html">source prerequisites</a>. The Designer is a source tool. You do not need to look for it in the starter ZIP.</p>
+<p>Use a source checkout with the .NET 10 SDK and a Vulkan-capable system. The source build also needs <code>glslc</code>, available through <code>VULKAN_SDK</code> or <code>PATH</code>, even when running with GDI. The standalone Designer runs on Windows and in a Linux Wayland session. Follow the <a href="build-and-distribute.html#source-heading">source build prerequisites</a>. The Designer is a source tool and is not part of the starter ZIP.</p>
 <pre><code class="language-shell">$root = (Resolve-Path samples/Shared).Path
 $form = Join-Path $root Counter/CounterForm.html
 dotnet run --project tools/Gubb.Designer -- $form --project-root $root</code></pre>
-<p>This uses the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html">same HTML</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css">linked CSS</a> as the source Counter project. Starting from a disposable checkout lets you save and build the changed application without overwriting your working copy.</p>
+<p>On Linux, use Bash at the repository root in a Wayland session.</p>
+<pre><code class="language-bash">dotnet run --project tools/Gubb.Designer -- samples/Shared/Counter/CounterForm.html --project-root samples/Shared</code></pre>
+<p>This uses the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html">same HTML</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css">linked CSS</a> as the source Counter project. Use a disposable copy if you want to save and build the changed application without editing your working copy.</p>
 <p>Open an HTML source file from the Designer or start it with a source path. When linked files or partials belong to a project, give the project root so the compiler can resolve them within that project:</p>
 <pre><code class="language-shell">Gubb.Designer path\to\Form.html --project-root path\to\project</code></pre>
-<p>The <code>Open</code> button loads a source file. At the normal size, <code>Toolbox</code> and <code>Files</code> are left tabs, <code>Preview</code> sits above the HTML source, and <code>Document tree</code> sits above <code>Properties</code> on the right. The Files tree selects the form HTML, partials and linked stylesheets. <code>Show CSS</code> toggles the selected element's inline CSS declarations; it does not select a linked stylesheet. Select an element in the document tree or preview to inspect its authored identity, value and supported properties.</p>
+<p>The <code>Open</code> button loads a source file. At the normal size, <code>Toolbox</code> and <code>Files</code> are left tabs. <code>Preview</code> sits above the HTML source, while <code>Document tree</code> sits above <code>Properties</code> on the right. The Files tree selects the form HTML, partials and linked stylesheets. <code>Show CSS</code> toggles the selected element's inline CSS declarations. It does not select a linked stylesheet. Select an element in the document tree or preview to inspect its authored identity, value and supported properties.</p>
 <h2>Widen the Increment button</h2>
 <ol>
-<li>Select <strong>Increment</strong> in the preview. Find <code>id="increment"</code> in the HTML. Its class is <code>counter-increment</code>.</li>
-<li>In <strong>Files</strong>, select <code>CounterForm.css</code>. In <code>.counter-increment</code> change <code>width: 140px</code> to <code>width: 200px</code>. Leave the separate mixed-form rule alone.</li>
-<li>Choose <strong>Apply</strong>. Look for <code>preview current</code>. The button is wider and stays centred. Try <code>width: wide</code> and Apply again. A width needs a supported value. Read the error, restore <code>200px</code> and apply the correction before saving.</li>
+<li>Open <code>CounterForm.html</code> and select <strong>Increment</strong> in the preview. Its class is <code>counter-increment</code>.</li>
+<li>In <strong>Files</strong>, select <code>CounterForm.css</code>. Change <code>.counter-increment</code> from <code>width: 140px</code> to <code>width: 200px</code>.</li>
+<li>Choose <strong>Apply</strong>. Look for <code>preview current</code>. The button widens and stays centred. Try an unsupported width value and Apply again. Read the error, restore <code>200px</code> and apply the correction before saving.</li>
 </ol>
-<figure><img src="assets/03-designer-counter-css.png" alt="Gubb Designer with CounterForm.css selected and the 200px Increment button centred in the preview"><figcaption>Gubb Designer with CounterForm.css selected and the 200px Increment button centred in the preview</figcaption></figure>
+<figure><a class="screenshot-link" href="assets/screenshots/03-designer-counter-css.png"><img src="assets/screenshots/03-designer-counter-css.png" alt="The Counter preview after the stylesheet changes the Increment button from 140px to 200px."></a><figcaption>The Counter preview after the stylesheet changes the Increment button from 140px to 200px.</figcaption></figure>
 <h2>Know which version you are looking at</h2>
 <p><code>unapplied</code> means the source has edits the preview does not yet show. A failed refresh can leave the last successful preview visible. If the Designer reports an external file change, keep a copy of your edits, compare the on-disk version and reopen before applying the merged change.</p>
-<p>Choose <code>Apply</code> (or <code>Apply HTML</code> for a form without linked CSS) to compile the current markup and refresh the preview. Select linked stylesheets in the Files tree. <code>Show CSS</code> opens the selected-element inline CSS editor, and <code>Apply inline CSS</code> applies that supported edit. <code>Save</code> writes the source; for linked CSS, the Designer saves the HTML and dirty linked stylesheets together. The source path and project root remain relevant to resolving partials and relative stylesheets. If a change cannot be applied, the status area reports the compiler or editing boundary; the previous preview is not a substitute for a successful compile.</p>
-<p>To edit a linked HTML partial, open its containing form and activate the partial in the <code>Files</code> tree, or select a partial placement in the Document tree and choose <code>Edit partial source</code>. The Designer opens the partial in a separate process with preserve-source editing. Save it there, return to the containing form and choose <code>Apply</code> to preview the composed result; a partial opened by itself has no containing form's include context.</p>
+<p>Choose <code>Apply</code> or <code>Apply HTML</code> for a form without linked CSS to compile the current markup and refresh the preview. Select linked stylesheets in the Files tree. <code>Show CSS</code> opens the selected-element inline CSS editor, and <code>Apply inline CSS</code> applies that supported edit. <code>Save</code> writes the source. For linked CSS, the Designer saves the HTML and dirty linked stylesheets together. The source path and project root remain relevant when resolving partials and relative stylesheets. If a change cannot be applied, the status area reports the compiler or editing boundary. The previous preview is not proof of a successful compile.</p>
+<p>To edit a linked HTML partial, open its containing form and activate the partial in the <code>Files</code> tree, or select a partial placement in the Document tree and choose <code>Edit partial source</code>. The Designer opens the partial in a separate process with preserve-source editing. Save it there, return to the containing form and choose <code>Apply</code> to preview the composed result. A partial opened by itself has no containing form's include context.</p>
 <h2>Try the layout, then build the app</h2>
 <p><code>Run</code> compiles the current supported document and opens a separate preview window. That preview supplies a small set of Designer-owned demonstration handlers, such as reading a field or changing a sample layout. It does not load your application’s C# form class, invoke its event-handler registrations or reproduce its service setup. Use the normal application project and its host to check those behaviours.</p>
-<p>For a bound HTML form, this generic Run preview shows the authored literal values and Designer demonstration handlers; it does not create your application's binding model. The Project Workbench Run route still publishes and starts the application as described in its own section.</p>
+<p>For a bound HTML form, this generic Run preview shows the authored literal values and Designer demonstration handlers. It does not create your application's binding model. The Project Workbench Run route still publishes and starts the application as described in its own section.</p>
 <p>Resize the separate window. Counter’s flex column centres its children, so the margins change while the button keeps its width when there is room. Close the preview, choose <strong>Save</strong>, then reopen the HTML and check the linked sheet still says <code>200px</code>. From the same checkout, run the actual application.</p>
 <pre><code class="language-shell">dotnet run --project samples/Gubb.Counter.Win32</code></pre>
 <p>Press Increment and check the count changes. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs">form’s C# handler</a> runs here. See <a href="ui-preview.html">UiPreview</a> to embed a document preview in your own tool.</p>
+<p>On Linux, open the Wayland Counter from Bash.</p>
+<pre><code class="language-bash">dotnet run --project samples/Gubb.Counter.Wayland -- --ui html</code></pre>
 
 <h2>Build the Visual Studio extension</h2>
-<p>The repository also contains a Visual Studio extension with Design, Split and Source views, Toolbox, Properties and Document Tree windows. It targets 64-bit Visual Studio Community 2026. Build it from a Windows source checkout with the Visual Studio extension development workload and the repository's .NET SDK installed. This script lists installed Community 2026 instances, asks you to choose one, then uses that same instance to build and install the extension:</p>
+<p>The separate Visual Studio extension adds Design, Split and Source views, Toolbox, Properties and Document Tree windows. It targets 64-bit Visual Studio Community 2026 and is Windows-only. Build it from a Windows source checkout with the Visual Studio extension development workload and the repository's .NET SDK installed. This script lists installed Community 2026 instances, asks you to choose one, then uses that same instance to build and install the extension:</p>
 <pre><code class="language-powershell">$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $instances = &amp; $vswhere -all -products Microsoft.VisualStudio.Product.Community `
   -version '[18.0,19.0)' -format json | ConvertFrom-Json
@@ -146,6 +169,7 @@ if (-not $instance) { throw 'Choose an instance ID from the list.' }
 $msbuild = Join-Path $instance.installationPath 'MSBuild/Current/Bin/MSBuild.exe'
 &amp; $msbuild tools/Gubb.VisualStudio/Gubb.VisualStudio.csproj /restore /t:BuildVSIX `
   /p:Configuration=Debug /p:DeployExtension=false
+if ($LASTEXITCODE -ne 0) { throw 'The VSIX build failed; the installer was not run.' }
 $installer = Join-Path $instance.installationPath 'Common7/IDE/VSIXInstaller.exe'
 &amp; $installer /quiet "/instanceIds:$($instance.instanceId)" `
   "$PWD\tools\Gubb.VisualStudio\bin\Debug\Gubb.VisualStudio.vsix"</code></pre>
@@ -154,7 +178,7 @@ $installer = Join-Path $instance.installationPath 'Common7/IDE/VSIXInstaller.exe
 
 
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

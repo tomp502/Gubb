@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Building a form
+
+- Set `ControlsClass` on a `GubbForm` item to generate typed properties for named controls. The Counter starter uses `controls.Increment` to connect the button to its click handler. You can still look up controls by ID when the form is chosen at runtime.
+- A bound `DropDownList` can display a name while storing the selected ID. A `DataGrid` can bind to rows, typed column definitions and the selected item. [Jobs Desk](https://tomp502.github.io/Gubb/jobs-desk.html) uses both to switch customers and edit quote lines.
+- A CSS `@container` rule can respond to a pane’s width as a splitter moves. Grid layouts can fit columns with `repeat(auto-fit, minmax(100px, 1fr))`. The window can stay the same size while the contents of a pane rearrange.
+- A custom control can describe values and named hit regions through `DescribeInspection`. A UiPilot test can read the score with `ReadDetailsAsync` and click a specific star with `ClickRegionAsync`. The control library needs no UiPilot dependency.
+- [Calculator](https://tomp502.github.io/Gubb/calculator.html) shares its C# logic across HTML, XAML, Qt Designer and C# forms. The [sample catalogue](https://tomp502.github.io/Gubb/samples.html) links to the guides and source.
+
+### Fixes
+
+- Opening and accepting a bound `DataGrid` price without editing it keeps the original decimal precision, even when the cell displays only two decimal places. If the rows move during an edit, the change event reports the row’s current position.
+- Generated bindings refuse to replace a model while its grid has a pending edit. Commit or cancel the edit before switching models.
+- Flex layouts now take the child’s aspect ratio into account when calculating its automatic size. A `max-content` container measures a calculated `border-box` width the same way as a literal width.
+- Resizing or restyling a `Rating` updates the preview under a stationary pointer without changing the selected score.
+- The sample tag editor keeps an oversized paste in the input so you can shorten it before adding the tag.
+
 ### Bindings
 
 - HTML, XAML and Qt forms cannot set both a general binding mode and the matching property mode, even when the values match. Remove the general mode or keep only the property-specific mode.
@@ -107,9 +123,9 @@
 - Project Workbench resets Undo when switching files, even when the text is identical.
 - Project Workbench can cancel a folder scan and open a folder again after cancelling the picker. A successful retry replaces the folder tree and clears the sample editor without changing the sample file; closing the window cancels the scan and prevents a late result from changing the view.
 - Project binding preflight identifies the `BindingClass` form item that needs attention, and unsupported CSS at-rule diagnostics name the actual rule.
-- The Shipping/Billing sample uses replaceable bindings, default and cancel keys and Replace order in package mode with Gubb 0.8.1.
+- Shipping/Billing shows how to replace the order behind a form and use the default and cancel keys. It builds from source by default. Set `GubbUsePackages=true` to use the matching SDK packages instead.
 - Designer can edit the new control examples in HTML. The current `Gubb.CustomControls` source sample demonstrates an application-owned popup through `UiWindow.TryOpenPopup` and `AnchoredPopup`. Build it from current source or with matching packages. The 0.8.1 SDK predates this API.
-- The sample catalogue covers the current controls and application examples, and the documentation site includes a generated reference for public and protected APIs. The optional SearchField editor can be opened for in-place edits; its consumer uses source projects by default and requires matching current packages when built in package mode.
+- The documentation site includes a generated reference for public and protected APIs. The optional SearchField editor can be opened for in-place edits.
 - The source includes a Gubb Designer VSIX project for 64-bit Visual Studio Community 2026. It provides Design, Split and Source views, dockable Toolbox, Properties and Document Tree windows, supported HTML and CSS edits and bounded C# control and event-handler generation through Visual Studio undo and save. Build the extension from source; code-behind actions require a resolved target framework.
 - The Visual Studio extension can be built and installed into an existing Visual Studio 2026 Community instance. The build and install steps are documented in the Designer guide; installation requires the instance ID reported by `vswhere` on the developer's machine.
 - Standalone Designer can insert a `Rating` control, edit its values in the source editor and save and reopen them. Its preserve-source mode offers a single Label drag source without palette paging. Visual Studio Designer keeps an unapplied Properties edit for the same selected control after resize, reports the full measured border box in Properties rather than its clipped visible size, tracks only CSS files resolved by the form compiler, applies both corner-resize dimensions, and remaps a copied scrollbar to its copied viewport. Generated C# updates refuse malformed region markers instead of replacing nearby handwritten members.

@@ -383,18 +383,35 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         b.AppendLine("        private readonly int thread = global::System.Environment.CurrentManagedThreadId;");
         b.AppendLine("        private global::System.Collections.Generic.Dictionary<string, global::System.Collections.Generic.List<global::System.IDisposable>>? groups = new();");
         b.AppendLine("        private readonly global::System.Collections.Generic.List<string> order = new();");
-        b.AppendLine("        private readonly global::System.Collections.Generic.List<(string Group, string Name, global::Gubb.Controls.UiTextDraftBinding Draft)> drafts = new();");
+        b.AppendLine("        private readonly global::System.Collections.Generic.List<(string Group, string? Name, global::Gubb.Controls.UiTextDraftBinding? TextDraft, global::Gubb.Controls.DataGrid? Grid)> pendingEdits = new();");
         b.AppendLine("        private readonly global::System.Collections.Generic.Dictionary<string, object> partialModels = new();");
-        b.AppendLine("        internal void Add(string group, global::System.IDisposable item, string? draftName = null)");
+        b.AppendLine("        internal void Add(string group, global::System.IDisposable item, string? draftName = null, global::Gubb.Controls.DataGrid? grid = null)");
         b.AppendLine("        {");
         b.AppendLine("            var current = groups;");
         b.AppendLine("            if (current is null) { var retired = new global::System.ObjectDisposedException(GetType().Name); try { item.Dispose(); } catch (global::System.Exception cleanup) { throw new global::System.AggregateException(retired, cleanup); } throw retired; }");
         b.AppendLine("            if (!current.TryGetValue(group, out var owned)) { owned = new(); current.Add(group, owned); order.Add(group); }");
         b.AppendLine("            owned.Add(item);");
-        b.AppendLine("            if (draftName is not null && item is global::Gubb.Controls.UiTextDraftBinding draft) drafts.Add((group, draftName, draft));");
+        b.AppendLine("            if (draftName is not null && item is global::Gubb.Controls.UiTextDraftBinding draft) pendingEdits.Add((group, draftName, draft, null));");
+        b.AppendLine("            else if (grid is not null) pendingEdits.Add((group, null, null, grid));");
         b.AppendLine("        }");
-        b.AppendLine("        internal bool HasDirtyDrafts(string? group = null) { foreach (var item in drafts) if ((group is null || item.Group == group) && item.Draft.IsDirty) return true; return false; }");
-        b.AppendLine("        internal global::Gubb.Controls.UiTextDraftBinding? GetDraft(string name) { for (int i = drafts.Count - 1; i >= 0; i--) if (drafts[i].Name == name) return drafts[i].Draft; return null; }");
+        b.AppendLine("        internal bool HasDirtyDrafts(string? group = null)");
+        b.AppendLine("        {");
+        b.AppendLine("            foreach (var item in pendingEdits)");
+        b.AppendLine("            {");
+        b.AppendLine("                if (group is not null && item.Group != group) continue;");
+        b.AppendLine("                if (item.TextDraft is { IsDirty: true }) return true;");
+        b.AppendLine("                if (item.Grid is { IsDisposed: false } grid && grid.HasPendingEdit) return true;");
+        b.AppendLine("            }");
+        b.AppendLine("            return false;");
+        b.AppendLine("        }");
+        b.AppendLine("        internal global::Gubb.Controls.UiTextDraftBinding? GetDraft(string name)");
+        b.AppendLine("        {");
+        b.AppendLine("            for (int i = pendingEdits.Count - 1; i >= 0; i--)");
+        b.AppendLine("            {");
+        b.AppendLine("                if (pendingEdits[i].Name == name) return pendingEdits[i].TextDraft;");
+        b.AppendLine("            }");
+        b.AppendLine("            return null;");
+        b.AppendLine("        }");
         b.AppendLine("        internal void SetPartial(string group, object model) => partialModels[group] = model;");
         b.AppendLine("        internal object? GetPartial(string group) => partialModels.TryGetValue(group, out var model) ? model : null;");
         b.AppendLine("        internal bool HasGroup(string group) => groups is { } current && current.ContainsKey(group);");
@@ -402,7 +419,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         b.AppendLine("        internal void RetireAll()");
         b.AppendLine("        {");
         b.AppendLine("            if (global::System.Environment.CurrentManagedThreadId != thread) throw new global::System.InvalidOperationException(\"Binding disposal must run on its creating thread.\");");
-        b.AppendLine("            var current = groups; if (current is null) return; drafts.Clear(); partialModels.Clear(); if (current.Count == 0) { order.Clear(); return; } groups = new(); var retiredOrder = new global::System.Collections.Generic.List<string>(order); order.Clear();");
+        b.AppendLine("            var current = groups; if (current is null) return; pendingEdits.Clear(); partialModels.Clear(); if (current.Count == 0) { order.Clear(); return; } groups = new(); var retiredOrder = new global::System.Collections.Generic.List<string>(order); order.Clear();");
         b.AppendLine("            global::System.Collections.Generic.List<global::System.Exception>? errors = null;");
         b.AppendLine("            for (int g = retiredOrder.Count - 1; g >= 0; g--) if (current.TryGetValue(retiredOrder[g], out var group)) for (int i = group.Count - 1; i >= 0; i--) try { group[i].Dispose(); } catch (global::System.Exception e) { (errors ??= new()).Add(e); }");
         b.AppendLine("            if (errors is { Count: 1 }) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();");
@@ -412,7 +429,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         b.AppendLine("        {");
         b.AppendLine("            if (global::System.Environment.CurrentManagedThreadId != thread) throw new global::System.InvalidOperationException(\"Binding disposal must run on its creating thread.\");");
         b.AppendLine("            var current = groups; if (current is null || !current.Remove(group, out var owned)) return;");
-        b.AppendLine("            order.Remove(group); drafts.RemoveAll(item => item.Group == group); partialModels.Remove(group);");
+        b.AppendLine("            order.Remove(group); pendingEdits.RemoveAll(item => item.Group == group); partialModels.Remove(group);");
         b.AppendLine("            global::System.Collections.Generic.List<global::System.Exception>? errors = null;");
         b.AppendLine("            for (int i = owned.Count - 1; i >= 0; i--) try { owned[i].Dispose(); } catch (global::System.Exception e) { (errors ??= new()).Add(e); }");
         b.AppendLine("            if (errors is { Count: 1 }) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();");
@@ -421,7 +438,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
         b.AppendLine("        public void Dispose()");
         b.AppendLine("        {");
         b.AppendLine("            if (global::System.Environment.CurrentManagedThreadId != thread) throw new global::System.InvalidOperationException(\"Binding disposal must run on its creating thread.\");");
-        b.AppendLine("            var owned = groups; if (owned is null) return; groups = null; drafts.Clear(); partialModels.Clear(); var form = owner; owner = null;");
+        b.AppendLine("            var owned = groups; if (owned is null) return; groups = null; pendingEdits.Clear(); partialModels.Clear(); var form = owner; owner = null;");
         b.AppendLine("            global::System.Collections.Generic.List<global::System.Exception>? errors = null;");
         b.AppendLine("            try { for (int g = order.Count - 1; g >= 0; g--) if (owned.TryGetValue(order[g], out var group)) for (int i = group.Count - 1; i >= 0; i--) try { group[i].Dispose(); } catch (global::System.Exception e) { (errors ??= new()).Add(e); } }");
         b.Append("            finally { if (form is not null) ").Append(tableName).AppendLine(".Remove(form); }");
@@ -656,9 +673,10 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
             string countError = Literal("DataGrid column binding count does not match the authored columns.");
             var lines = new StringBuilder();
             lines.Append("var ").Append(variable).Append("Source = ").Append(source).AppendLine(";");
-            lines.Append("if (").Append(variable).Append("Source is null || ").Append(variable).Append("Source.Count != ").Append(grid.ColumnBindings.Length)
-                .Append(") throw new global::System.InvalidOperationException(").Append(countError).AppendLine(");");
+            lines.Append("if (").Append(variable).Append("Source is null) throw new global::System.InvalidOperationException(").Append(countError).AppendLine(");");
             lines.Append("var ").Append(variable).Append(" = global::System.Linq.Enumerable.ToArray(").Append(variable).AppendLine("Source);");
+            lines.Append("if (").Append(variable).Append(".Length != ").Append(grid.ColumnBindings.Length)
+                .Append(") throw new global::System.InvalidOperationException(").Append(countError).AppendLine(");");
             for (int i = 0; i < grid.ColumnBindings.Length; i++)
                 if (grid.ColumnBindings[i] is { } replacement)
                     lines.Append(variable).Append('[').Append(i).Append("] = ").Append(model).Append('.')
@@ -768,7 +786,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                     : "null";
                 expression = $"global::Gubb.Controls.UiBinding.BindItemsOwned({target}, {model}, {Literal(declaration.PropertyName)}, m => m.{property}, {columnsName}, {rowKey}, {ownerCurrent}, {faultCallback})";
                 AppendPropertyStatement(declaration, $"            var {bindingName} = {expression};");
-                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {bindingName});");
+                AppendPropertyStatement(declaration, $"            state.Add({Literal(group)}, {bindingName}, grid: {target});");
                 return;
             }
             if (declaration.TargetKind is "datagrid-selection-item" or "datagrid-selection-row-key")

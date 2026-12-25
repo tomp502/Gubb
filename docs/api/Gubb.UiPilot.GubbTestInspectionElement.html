@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class GubbTestInspectionElement — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.2</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="../samples.html">Samples</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+  <summary>Guides</summary>
+  <details class="guide-group">
+    <summary>Get started</summary>
+    <a href="../first-application.html">First app</a>
+    <a href="../form-authoring.html">Form authoring</a>
+    <a href="../layout.html">Layout</a>
+    <a href="../settings-form.html">Settings form</a>
+    <a href="../calculator.html">Calculator</a>
+    <a href="../build-and-distribute.html">Build and distribute</a>
+  </details>
+  <details class="guide-group">
+    <summary>Basics</summary>
+    <a href="../button.html">Button</a>
+    <a href="../rating.html">Rating</a>
+    <a href="../label.html">Label</a>
+    <a href="../link-label.html">LinkLabel</a>
+    <a href="../check-box.html">CheckBox</a>
+    <a href="../radio-button.html">RadioButton</a>
+    <a href="../toggle-button.html">ToggleButton</a>
+    <a href="../segmented-choice.html">SegmentedChoice</a>
+  </details>
+  <details class="guide-group">
+    <summary>Advanced guides</summary>
+    <a href="../advanced.html">Overview</a>
+    <a href="../settings-advanced.html">Restore defaults</a>
+    <a href="../calculator-operation.html">Calculator operation</a>
+    <a href="../jobs-desk-column.html">Jobs Desk column</a>
+    <a href="../reuse-search-field.html">Reuse SearchField</a>
+  </details>
+  <details class="guide-group">
+    <summary>Text &amp; input</summary>
+    <a href="../text-box.html">TextBox</a>
+    <a href="../text-editor.html">TextEditor</a>
+    <a href="../numeric-up-down.html">NumericUpDown</a>
+    <a href="../domain-up-down.html">DomainUpDown</a>
+    <a href="../combo-box.html">ComboBox</a>
+    <a href="../drop-down-list.html">DropDownList</a>
+    <a href="../date-picker.html">DatePicker</a>
+    <a href="../calendar.html">Calendar</a>
+    <a href="../time-picker.html">TimePicker</a>
+    <a href="../colour-field.html">ColourField</a>
+    <a href="../colour-picker.html">ColourPicker</a>
+    <a href="../slider.html">Slider</a>
+    <a href="../range-slider.html">RangeSlider</a>
+  </details>
+  <details class="guide-group">
+    <summary>Lists &amp; data</summary>
+    <a href="../list-box.html">ListBox</a>
+    <a href="../list-view.html">ListView</a>
+    <a href="../tree-view.html">TreeView</a>
+    <a href="../data-grid.html">DataGrid</a>
+    <a href="../property-grid.html">PropertyGrid</a>
+  </details>
+  <details class="guide-group">
+    <summary>Display &amp; commands</summary>
+    <a href="../progress-bar.html">ProgressBar</a>
+    <a href="../image.html">Image</a>
+    <a href="../rectangle.html">Rectangle</a>
+    <a href="../rich-text-view.html">RichTextView</a>
+    <a href="../tool-bar.html">ToolBar</a>
+    <a href="../status-bar.html">StatusBar</a>
+    <a href="../bar-chart.html">BarChart</a>
+    <a href="../split-button.html">SplitButton</a>
+  </details>
+  <details class="guide-group">
+    <summary>Containers &amp; custom views</summary>
+    <a href="../tab-view.html">TabView</a>
+    <a href="../group-box.html">GroupBox</a>
+    <a href="../expander.html">Expander</a>
+    <a href="../split-container.html">SplitContainer</a>
+    <a href="../scroll-panel.html">ScrollPanel</a>
+    <a href="../scroll-bar.html">ScrollBar</a>
+    <a href="../scroll-viewport.html">ScrollViewport</a>
+    <a href="../custom-control.html">Custom Control</a>
+    <a href="../ui-file-browser.html">UiFileBrowser</a>
+    <a href="../ui-preview.html">UiPreview</a>
+    <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+    <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+  </details>
+  <details class="guide-group">
+    <summary>Application guides</summary>
+    <a href="../binding.html">Binding</a>
+    <a href="../compiled-format.html">Compiled Format</a>
+    <a href="../components.html">Components</a>
+    <a href="../contacts.html">Contacts</a>
+    <a href="../dashboard-benchmark.html">Dashboard benchmark</a>
+    <a href="../designer.html">Designer</a>
+    <a href="../events.html">Events</a>
+    <a href="../jobs-desk.html">Jobs Desk</a>
+    <a href="../recipes.html">Recipes</a>
+    <a href="../reference.html">Reference</a>
+    <a href="../styling.html">Styling</a>
+    <a href="../testing.html">Testing</a>
+    <a href="../themes-and-frames.html">Themes And Frames</a>
+    <a href="../windows.html">Windows</a>
+  </details>
+</details>
+
+
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.UiPilot.GubbTestInspectionElement">
+
+
+
+  <h1 id="Gubb_UiPilot_GubbTestInspectionElement" data-uid="Gubb.UiPilot.GubbTestInspectionElement" class="text-break">Class GubbTestInspectionElement</h1>
+  <div class="markdown level0 summary"><p>A read-only observation of one element in a live Gubb window.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">GubbTestInspectionElement</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.UiPilot.html">UiPilot</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.UiPilot.dll</h6>
+  <h5 id="Gubb_UiPilot_GubbTestInspectionElement_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class GubbTestInspectionElement</code></pre>
+  </div>
+  <h5 id="Gubb_UiPilot_GubbTestInspectionElement_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>Identities are current-process observations, not stable identifiers across launches. An observation does not authorise input.</p>
+</div>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_AssociatedTargetAttachment_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.AssociatedTargetAttachment*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_AssociatedTargetAttachment" data-uid="Gubb.UiPilot.GubbTestInspectionElement.AssociatedTargetAttachment">AssociatedTargetAttachment</h4>
+  <div class="markdown level1 summary"><p>Attachment revision for the control selected by Label.Target, when present.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long? AssociatedTargetAttachment { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_AssociatedTargetIdentity_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.AssociatedTargetIdentity*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_AssociatedTargetIdentity" data-uid="Gubb.UiPilot.GubbTestInspectionElement.AssociatedTargetIdentity">AssociatedTargetIdentity</h4>
+  <div class="markdown level1 summary"><p>Identity of the current control selected by a Label.Target association, when present.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long? AssociatedTargetIdentity { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Attachment_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Attachment*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Attachment" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Attachment">Attachment</h4>
+  <div class="markdown level1 summary"><p>Attachment revision for this identity.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long Attachment { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Bounds_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Bounds*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Bounds" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Bounds">Bounds</h4>
+  <div class="markdown level1 summary"><p>Committed logical bounds before clipping, when the element has placement.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestBounds? Bounds { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Caption_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Caption*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Caption" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Caption">Caption</h4>
+  <div class="markdown level1 summary"><p>The exact displayed caption when available; no diagnostic shortening is applied.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? Caption { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_CaptionStatus_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.CaptionStatus*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_CaptionStatus" data-uid="Gubb.UiPilot.GubbTestInspectionElement.CaptionStatus">CaptionStatus</h4>
+  <div class="markdown level1 summary"><p>Whether caption text is available, empty, omitted, suppressed or over the host limit.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestCaptionStatus CaptionStatus { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_ClippedBounds_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.ClippedBounds*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_ClippedBounds" data-uid="Gubb.UiPilot.GubbTestInspectionElement.ClippedBounds">ClippedBounds</h4>
+  <div class="markdown level1 summary"><p>Committed logical bounds intersected with ancestor clipping and the window viewport.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestBounds? ClippedBounds { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Enabled_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Enabled*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Enabled" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Enabled">Enabled</h4>
+  <div class="markdown level1 summary"><p>Whether the element accepts its ordinary enabled interaction.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool Enabled { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Focused_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Focused*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Focused" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Focused">Focused</h4>
+  <div class="markdown level1 summary"><p>Whether the element currently owns keyboard focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool Focused { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Id_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Id*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Id" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Id">Id</h4>
+  <div class="markdown level1 summary"><p>The exact runtime ID, or null for an unnamed element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? Id { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Identity_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Identity*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Identity" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Identity">Identity</h4>
+  <div class="markdown level1 summary"><p>Identity of this element object within the current process.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long Identity { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Kind_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Kind*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Kind" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Kind">Kind</h4>
+  <div class="markdown level1 summary"><p>The framework-reported element kind.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string Kind { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_NearestInstanceIdentity_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.NearestInstanceIdentity*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_NearestInstanceIdentity" data-uid="Gubb.UiPilot.GubbTestInspectionElement.NearestInstanceIdentity">NearestInstanceIdentity</h4>
+  <div class="markdown level1 summary"><p>Nearest containing UiInstance identity, when present.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long? NearestInstanceIdentity { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_ParentIdentity_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.ParentIdentity*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_ParentIdentity" data-uid="Gubb.UiPilot.GubbTestInspectionElement.ParentIdentity">ParentIdentity</h4>
+  <div class="markdown level1 summary"><p>Parent identity in the inspected tree, when present.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long? ParentIdentity { get; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestInspectionElement_Visible_" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Visible*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestInspectionElement_Visible" data-uid="Gubb.UiPilot.GubbTestInspectionElement.Visible">Visible</h4>
+  <div class="markdown level1 summary"><p>Whether the element is visible in the completed tree.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool Visible { get; }</code></pre>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

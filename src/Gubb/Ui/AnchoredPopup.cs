@@ -11,7 +11,7 @@ internal delegate bool PopupCoordinatorKeyRoute(ControlCoordinator coordinator, 
 internal delegate void PopupCoordinatorTextRoute(ControlCoordinator coordinator, string text, bool repeat,
     bool control, bool alt, bool super, Func<bool> stillCurrent);
 
-/// <summary>Controls dismissal and selection commitment for one application supplied popup.</summary>
+/// <summary>Lets the application dismiss one popup or commit a selection from its content.</summary>
 public sealed class AnchoredPopup
 {
     private readonly AnchoredPopupSession _session;
@@ -21,10 +21,14 @@ public sealed class AnchoredPopup
     public bool IsOpen => _session.IsOpen;
 
     /// <summary>Dismisses this popup and returns keyboard focus to its anchor when that anchor is still eligible.</summary>
+    /// <exception cref="InvalidOperationException">The caller is on a different thread from the popup owner.</exception>
     public void Dismiss() => _session.RequestDismiss();
 
-    /// <summary>Closes this popup, then applies the captured selection after the current content callback has returned.</summary>
-    /// <param name="applySelection">Applies the selection chosen by the popup.</param>
+    /// <summary>Requests that the popup close and apply a selection after the current content callback returns.</summary>
+    /// <param name="applySelection">Runs after the popup closes if focus was restored and the owner is still current.</param>
+    /// <remarks>A closed or cancelled popup ignores the request. While a selection is pending, further requests are ignored.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="applySelection"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The caller is on a different thread from the popup owner.</exception>
     public void Commit(Action applySelection)
     {
         ArgumentNullException.ThrowIfNull(applySelection);

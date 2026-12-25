@@ -131,7 +131,9 @@ public class UiFileBrowser : UiElement
         return false;
     }
 
-    /// <summary>Creates a browser starting at the given absolute directory, or the user profile when omitted.</summary>
+    /// <summary>Creates a browser starting at the supplied absolute directory, or the current user's profile when omitted.</summary>
+    /// <param name="initialDirectory">An optional absolute path. When omitted, navigation starts at the current user's profile directory.</param>
+    /// <exception cref="ArgumentException">The supplied path is blank or not absolute.</exception>
     public UiFileBrowser(string? initialDirectory = null) : this(NormaliseInitialDirectory(initialDirectory), automaticMount: true) { }
 
     internal static UiFileBrowser CreateOwnedBrowser(bool multipleSelection = false, bool directoriesOnly = false) =>
@@ -207,8 +209,10 @@ public class UiFileBrowser : UiElement
 
     internal TextBox Location => _location;
     /// <summary>Gets the last directory successfully opened by this browser.</summary>
+    /// <remarks>Read on the UI owner thread. It is null until a directory has opened successfully.</remarks>
     public string? CurrentDirectory { get { VerifyOwnerThread(); return _currentDirectory; } }
-    /// <summary>Gets the currently selected directory entry, if any.</summary>
+    /// <summary>Gets the currently selected file or directory entry, if any.</summary>
+    /// <remarks>Read on the UI owner thread. A new navigation can clear the selection.</remarks>
     public UiFileBrowserEntry? SelectedEntry { get { VerifyOwnerThread(); return _selectedEntry; } }
     internal bool NavigationPending => _navigationCancellation is not null || _criteriaRefreshCancellation is not null;
     internal IEnumerable<(ListItem Row, FilePickerDirectoryEntry Entry)> CurrentRows =>
@@ -227,7 +231,7 @@ public class UiFileBrowser : UiElement
     }
     internal bool HasFolderRows => _entryByRow.Values.Any(entry => entry.IsDirectory);
 
-    /// <summary>Raised when the selected entry changes.</summary>
+    /// <summary>Raised on the UI owner thread when the selected entry changes or is cleared.</summary>
     public event EventHandler<UiFileBrowserSelectionChangedEventArgs>? SelectionChanged
     {
         add { VerifyOwnerThread(); _selectionChanged += value; }
@@ -243,7 +247,7 @@ public class UiFileBrowser : UiElement
         if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
     }
 
-    /// <summary>Raised when a file entry is activated.</summary>
+    /// <summary>Raised on the UI owner thread after a file or directory activation gesture completes.</summary>
     public event EventHandler<UiFileBrowserEntryEventArgs>? FileActivated
     {
         add { VerifyOwnerThread(); _fileActivated += value; }
@@ -263,7 +267,11 @@ public class UiFileBrowser : UiElement
         return hasSubscriber;
     }
 
-    /// <summary>Starts an absolute directory navigation.</summary>
+    /// <summary>Starts navigation to an absolute directory path.</summary>
+    /// <param name="absolutePath">The absolute path to open. When no browsing child is available, it replaces the pending location.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="absolutePath"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="absolutePath"/> is blank or not absolute.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the UI owner thread.</exception>
     public void Navigate(string absolutePath)
     {
         VerifyOwnerThread();
@@ -280,7 +288,9 @@ public class UiFileBrowser : UiElement
         Navigate(path, initial: false);
     }
 
-    /// <summary>Refreshes the current directory listing.</summary>
+    /// <summary>Refreshes the current or pending directory listing.</summary>
+    /// <remarks>When no browsing child is available, the path selected for refresh is retained as the pending location.</remarks>
+    /// <exception cref="InvalidOperationException">The call is not on the UI owner thread.</exception>
     public void Refresh()
     {
         VerifyOwnerThread();
@@ -419,6 +429,7 @@ public class UiFileBrowser : UiElement
     /// <remarks>Literal suffix filtering applies only to files, compares case-insensitively and combines with the current name query. Wildcards are not interpreted.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="extensions"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">An entry is empty, does not start with a dot, or contains a path separator, control character or line separator.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the UI owner thread.</exception>
     public void SetFilterExtensions(IReadOnlyList<string> extensions)
     {
         VerifyOwnerThread();
@@ -434,6 +445,7 @@ public class UiFileBrowser : UiElement
     /// <param name="query">The name substring to find.</param>
     /// <remarks>The query is not trimmed or interpreted as a glob, and combines with the current suffix filter.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the UI owner thread.</exception>
     public void SetNameQuery(string query)
     {
         VerifyOwnerThread();

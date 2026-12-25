@@ -167,11 +167,12 @@ public sealed class StyleResolver
     }
     private readonly record struct CssTokenView(string Source, IReadOnlyList<CssAuthoredToken> Tokens, int Start, int End);
 
-    /// <summary>Resolves styles for a root without viewport dimensions.</summary>
+    /// <summary>Resolves styles when no rule depends on viewport dimensions or a container width.</summary>
     /// <param name="root">The root whose applied sheets and element tree are resolved.</param>
     /// <returns>True when a layout-affecting value is first resolved or changes; paint-only changes may return false.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="root"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">Called from a thread other than the root's owner thread.</exception>
+    /// <exception cref="InvalidOperationException">The caller is on another thread or a rule needs viewport dimensions.
+    /// For container queries, pass the actual viewport width to <see cref="Update(UiRoot, double)"/>.</exception>
     public bool Update(UiRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -180,13 +181,13 @@ public sealed class StyleResolver
         return UpdateCore(root, null, hasContainerWidthConditions: false);
     }
 
-    /// <summary>Resolves styles using a viewport width for width-conditioned rules.</summary>
+    /// <summary>Resolves viewport and container width rules using the actual width of the viewport.</summary>
     /// <param name="root">The root whose applied sheets and element tree are resolved.</param>
     /// <param name="viewportWidth">Viewport width in logical pixels.</param>
     /// <returns>True when a layout-affecting value is first resolved or changes; paint-only changes may return false.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="root"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="viewportWidth"/> is negative or non-finite.</exception>
-    /// <exception cref="InvalidOperationException">Called from a thread other than the root's owner thread.</exception>
+    /// <exception cref="InvalidOperationException">The caller is on another thread or a rule requires the viewport height.</exception>
     public bool Update(UiRoot root, double viewportWidth)
     {
         if (!double.IsFinite(viewportWidth) || viewportWidth < 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth), "Viewport width must be finite and non-negative.");

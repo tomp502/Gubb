@@ -5,15 +5,28 @@ using System.Text.Json;
 namespace Gubb.Compilation;
 
 /// <summary>Describes a compiler-specific authored name for a reusable component.</summary>
+/// <param name="Compiler">The compiler identifier such as <c>html</c> or <c>xaml</c>.</param>
+/// <param name="Name">The authored element name used by that compiler.</param>
 public sealed record ComponentMarkupName(string Compiler, string Name);
 
 /// <summary>Overrides or adds one compiler-specific name for a component key in an application.</summary>
+/// <param name="Key">The component's namespaced key.</param>
+/// <param name="Compiler">The compiler whose authored name is changed.</param>
+/// <param name="Name">The authored element name to use.</param>
 public sealed record ComponentMarkupAlias(string Key, string Compiler, string Name);
 
 /// <summary>Describes one public property declared for compiled binding.</summary>
+/// <param name="Name">The C# property name or its lowercase hyphenated authored spelling.</param>
+/// <param name="PropertyDescriptorName">The public target descriptor used for two-way binding, or null when the property is one-way only.</param>
 public sealed record GubbBindableProperty(string Name, string? PropertyDescriptorName);
 
 /// <summary>Contains metadata read from one component type without loading its assembly.</summary>
+/// <param name="Key">The namespaced component key used in compiled forms.</param>
+/// <param name="AssemblyName">The referenced assembly name used to check the declaration against the application.</param>
+/// <param name="TypeName">The fully qualified public component type name.</param>
+/// <param name="MarkupNames">Compiler-specific authored names for this component.</param>
+/// <param name="Properties">Public properties available to compiled binding.</param>
+/// <param name="ShortNameOverrides">Compiler identifiers for which the final key segment is not accepted as an implicit short name.</param>
 public sealed record GubbComponentDeclaration(string Key, string AssemblyName, string TypeName,
     IReadOnlyList<ComponentMarkupName> MarkupNames, IReadOnlyList<GubbBindableProperty> Properties,
     IReadOnlyList<string>? ShortNameOverrides = null);
@@ -25,6 +38,9 @@ public sealed class GubbComponentDeclarations
     private const int MaximumJsonBytes = 4 * 1024 * 1024;
 
     /// <summary>Creates a catalogue from component declarations read from referenced assemblies.</summary>
+    /// <param name="components">The declarations to copy. Component keys must be unique.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="components"/> is null.</exception>
+    /// <exception cref="ArgumentException">A declaration is null, invalid, duplicated, or exceeds the metadata limits.</exception>
     public GubbComponentDeclarations(IEnumerable<GubbComponentDeclaration> components)
     {
         ArgumentNullException.ThrowIfNull(components);
@@ -75,6 +91,8 @@ public sealed class GubbComponentDeclarations
     /// <param name="mode">The resolved binding mode.</param>
     /// <param name="error">A diagnostic when the name is unknown, ambiguous, or the direction is unsupported.</param>
     /// <returns>True when one property and a supported direction were resolved.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="component"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="bindingName"/> is null or empty.</exception>
     public static bool TryResolveBinding(GubbComponentDeclaration component, string bindingName, string? requestedMode,
         out GubbBindableProperty? property, out string mode, out string? error)
         => TryResolveBinding(component, bindingName, requestedMode, out property, out mode, out error, out _);
@@ -118,6 +136,11 @@ public sealed class GubbComponentDeclarations
     }
 
     /// <summary>Applies application aliases before the catalogue is passed to form compilers.</summary>
+    /// <remarks>An alias replaces the existing authored name for the same compiler. It also disables implicit short-key resolution for that compiler.</remarks>
+    /// <param name="aliases">The aliases to apply. Each component/compiler pair can appear once.</param>
+    /// <returns>A new catalogue with the aliases applied. This instance is unchanged.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="aliases"/> is null.</exception>
+    /// <exception cref="ArgumentException">An alias is null, duplicated, invalid, or names an unknown component key.</exception>
     public GubbComponentDeclarations ApplyAliases(IEnumerable<ComponentMarkupAlias> aliases)
     {
         ArgumentNullException.ThrowIfNull(aliases);
@@ -147,6 +170,10 @@ public sealed class GubbComponentDeclarations
     }
 
     /// <summary>Reads component declarations from resolved reference assemblies without loading their code.</summary>
+    /// <param name="assemblyPaths">The assembly paths to inspect. Missing files are skipped.</param>
+    /// <returns>A copied catalogue of the Gubb components declared by the assemblies.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="assemblyPaths"/> is null.</exception>
+    /// <exception cref="InvalidDataException">An existing assembly cannot be read or contains invalid component metadata.</exception>
     public static GubbComponentDeclarations ReadAssemblies(IEnumerable<string> assemblyPaths)
     {
         ArgumentNullException.ThrowIfNull(assemblyPaths);
@@ -166,6 +193,8 @@ public sealed class GubbComponentDeclarations
     }
 
     /// <summary>Writes the data-only declarations used by a compiler process.</summary>
+    /// <param name="destination">The writable destination stream.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="destination"/> is null.</exception>
     public void Write(Stream destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
@@ -173,6 +202,10 @@ public sealed class GubbComponentDeclarations
     }
 
     /// <summary>Reads a data-only declaration catalogue from a compiler input stream.</summary>
+    /// <param name="source">The JSON stream containing component declarations. The stream is read from its current position.</param>
+    /// <returns>A validated, copied catalogue.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The input exceeds 4 MiB, is not valid JSON, or contains invalid declarations.</exception>
     public static GubbComponentDeclarations Read(Stream source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -195,7 +228,14 @@ public sealed class GubbComponentDeclarations
         catch (ArgumentException error) { throw new InvalidDataException(error.Message, error); }
     }
 
-    /// <summary>Resolves an explicit key or a unique short key and reports the candidates for ambiguous names.</summary>
+    /// <summary>Resolves an explicit key or a unique compiler-specific authored name.</summary>
+    /// <remarks>When no authored name is declared for the compiler, the final key segment can be used as a short name unless that compiler is overridden.</remarks>
+    /// <param name="name">The namespaced component key or authored name.</param>
+    /// <param name="compiler">The compiler identifier used to resolve an authored name.</param>
+    /// <returns>The matching component declaration.</returns>
+    /// <exception cref="ArgumentException"><paramref name="name"/> or <paramref name="compiler"/> is null, empty or whitespace.</exception>
+    /// <exception cref="KeyNotFoundException">No component matches the name.</exception>
+    /// <exception cref="InvalidOperationException">The name matches more than one component.</exception>
     public GubbComponentDeclaration Resolve(string name, string compiler)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

@@ -94,6 +94,21 @@ public sealed class PlaygroundBindingAcceptanceTests
         otherText.Text = "From control";
         otherCheck.IsChecked = false;
         Assert.That(otherReadout.Text, Is.EqualTo("From control | Off"));
+        string longText = new string('x', 4089) + "😀" + "abcde";
+        Assert.That(longText.Length, Is.EqualTo(4096));
+
+        otherText.Text = longText;
+
+        Assert.That(otherText.Text, Is.EqualTo(longText));
+        Assert.That(otherReadout.Text.Length, Is.LessThanOrEqualTo(4096));
+        Assert.That(otherReadout.Text, Does.EndWith("… | Off"));
+
+        otherCheck.IsChecked = true;
+        Assert.That(otherText.Text, Is.EqualTo(longText));
+        Assert.That(otherReadout.Text, Does.EndWith("… | On"));
+
+        otherText.Text = "Short follow-up";
+        Assert.That(otherReadout.Text, Is.EqualTo("Short follow-up | On"));
     }
 
     private static Assembly GetAssembly(string backend) => backend == "Win32"

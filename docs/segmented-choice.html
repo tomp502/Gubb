@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Choose a day, week or month</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
+  <div class="docs-layout">
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html" aria-current="page">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
+        </details>
+      </nav>
+
+    <main id="content" tabindex="-1"><article>
+<h1>Choose a day, week or month</h1>
+<p class="lede">Build a segmented choice from three RadioButtons in one group and show the selected period.</p>
+<section aria-labelledby="segment-task">
+<h2 id="segment-task">Update the period readout</h2>
+<p>The Gallery starts with Week selected. Each RadioButton shares the same group; <code>SelectionChanged</code> maps the selected instance to the readout.</p>
+<details><summary>View the Gallery HTML and C# code</summary>
+<pre><code class="language-html" data-example="segmented-choice.html">&lt;div id=&quot;gallery-segmented-choice&quot; class=&quot;gallery-segmented-choice&quot;&gt;
+  &lt;input id=&quot;gallery-segment-day&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-period&quot;&gt;
+  &lt;label id=&quot;gallery-segment-day-label&quot; for=&quot;gallery-segment-day&quot;&gt;Day&lt;/label&gt;
+  &lt;input id=&quot;gallery-segment-week&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-period&quot; checked&gt;
+  &lt;label id=&quot;gallery-segment-week-label&quot; for=&quot;gallery-segment-week&quot;&gt;Week&lt;/label&gt;
+  &lt;input id=&quot;gallery-segment-month&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-period&quot;&gt;
+  &lt;label id=&quot;gallery-segment-month-label&quot; for=&quot;gallery-segment-month&quot;&gt;Month&lt;/label&gt;
+&lt;/div&gt;
+&lt;label id=&quot;gallery-segment-readout&quot; class=&quot;combined-gallery-caption&quot;&gt;Period: Week&lt;/label&gt;
+&lt;label id=&quot;gallery-segment-disabled-caption&quot; class=&quot;combined-gallery-caption&quot;&gt;Disabled option styling&lt;/label&gt;
+&lt;div class=&quot;gallery-segmented-choice gallery-segmented-disabled&quot;&gt;
+  &lt;input id=&quot;gallery-segment-unavailable&quot; type=&quot;radio&quot; data-gubb-group=&quot;gallery-segment-disabled&quot; disabled&gt;
+  &lt;label id=&quot;gallery-segment-unavailable-label&quot; for=&quot;gallery-segment-unavailable&quot;&gt;Unavailable&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+<p><strong>C# construction</strong></p>
+<p>The constructor takes the form UiRoot, so import <code>Gubb.Ui</code> too.</p>
+<p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp" data-example="segmented-choice.cs">internal static (RadioButton Day, RadioButton Week, RadioButton Month) CreateSegmentedChoice(UiRoot root)
+{
+    var group = new RadioButtonGroup(root);
+    return (new RadioButton(group), new RadioButton(group), new RadioButton(group));
+}</code></pre>
+<p><strong>C# selection handler</strong></p>
+<pre><code class="language-csharp" data-example="segmented-choice.usage">internal static void SegmentedChoice(GalleryControls controls)
+{
+    RadioButton day = controls.GallerySegmentDay;
+    RadioButton week = controls.GallerySegmentWeek;
+    RadioButton month = controls.GallerySegmentMonth;
+    Label readout = controls.GallerySegmentReadout;
+    RadioButtonGroup period = week.Group;
+    string PeriodText(RadioButton? selected) =&gt; selected == day ? &quot;Period: Day&quot;
+        : selected == week ? &quot;Period: Week&quot;
+        : selected == month ? &quot;Period: Month&quot; : &quot;Period: none&quot;;
+    readout.Text = PeriodText(period.SelectedButton);
+    period.SelectionChanged += (_, args) =&gt; readout.Text = PeriodText(args.NewButton);
+}</code></pre>
+</details>
+<p>CSS draws the connected faces; the controls stay ordinary RadioButtons. See the <a href="radio-button.html">RadioButton guide</a> for the single-choice authoring examples.</p>
+</section>
+</article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

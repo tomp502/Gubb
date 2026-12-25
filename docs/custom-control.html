@@ -5,103 +5,119 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Draw a small control that can be activated — Gubb 0.8.1</title>
+  <title>Draw a Gubb custom control</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html" aria-current="page">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html" aria-current="page">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
 <h1>Draw a small control that can be activated</h1>
 <p class="lede">For a badge that behaves as a single target, derive from <code>CustomControl</code>. If you need a field and a separate button, <a href="components.html">compose existing controls</a> instead.</p>
@@ -142,11 +158,11 @@ public sealed class BuildBadge : CustomControl
 root.AddChild(badge);</code></pre>
 <pre><code class="language-css">.build-badge { display: block; font-size: 14px; padding: 4px; }</code></pre>
 <p>Activate the badge to switch between Waiting and Ready. Gubb handles focus and the press. Do not add a child label to the badge. For an HTML form, register a factory that creates a new instance for each use, as in the <a href="components.html">compiled component example</a>.</p>
-<figure><img src="assets/14-searchfield-lit.png" alt="the SearchField component app after activation with the label “Indicator is on”"><figcaption>the SearchField component app after activation with the label “Indicator is on”</figcaption></figure>
+<figure><a class="screenshot-link" href="assets/screenshots/69-independent-controls.png"><img src="assets/screenshots/69-independent-controls.png" alt="The custom Rating target is resolved again after resize, then star five is clicked and the same target reports score 5."></a><figcaption>The custom Rating target is resolved again after resize, then star five is clicked and the same target reports score 5.</figcaption></figure>
 <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>CustomControl</code> element. A C# class name is not a new XAML element. Use C# or a registered HTML component.</p>
 
 <h2>Draw an image with separate colours</h2>
-<p>The existing three-argument <code>DrawImage</code> overload uses the control's captured CSS colour. Use the four-argument overload when one control draws the same artwork with different colours. The explicit colour is captured for that command; it does not change the control's style or another call.</p>
+<p>The existing three-argument <code>DrawImage</code> overload uses the control's captured CSS colour. Use the four-argument overload when one control draws the same artwork with different colours. The explicit colour is captured for that command. It does not change the control's style or another call.</p>
 <pre><code class="language-csharp">drawing.DrawImage(filledStar, filledBounds,
     tintWithCurrentColor: false, foreground: filledColour);
 drawing.DrawImage(emptyStar, emptyBounds,
@@ -182,44 +198,31 @@ public sealed class ViewportLabelEditor : TextEditor
         }
     }
 }</code></pre>
-<p>Reserve left padding in CSS for the labels. The inherited editor still shapes, wraps, clips and scrolls its text; continuation rows do not get another number. This sample covers Latin text only. See the source in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">ControlExtensionExamples.cs</a> and the existing consumer below.</p>
+<p>Reserve left padding in CSS for the labels. The inherited editor still shapes, wraps, clips and scrolls its text. Continuation rows do not get another number. This sample covers Latin text only. See the source in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/ControlExtensionExamples.cs">ControlExtensionExamples.cs</a> and the existing consumer below.</p>
 <p>The SearchField consumer keeps its usual two-search start. Add the editor with an optional argument from the repository root:</p>
 <pre><code class="language-powershell">dotnet run --project samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj `
   -c Release -r win-x64 -- --viewport-editor</code></pre>
-<p>This uses the checkout's source project references. The opt-in adds the supplied <code>EditorPanel</code>, with a multiline <code>ViewportLabelEditor</code> and a <code>NotifyingButton</code>. Its Save click raises <code>AfterClick</code>; the consumer handles that event by reporting the current line count. It does not write a file. See <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">SearchFieldForm.OnLoad</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.css">SearchFieldForm.css</a>.</p>
+<p>This uses the checkout's source project references. The opt-in adds the supplied <code>EditorPanel</code>, with a multiline <code>ViewportLabelEditor</code> and a <code>NotifyingButton</code>. Its Save click raises <code>AfterClick</code>. The consumer handles that event by reporting the current line count. It does not write a file. See <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.cs">SearchFieldForm.OnLoad</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/SearchField.Consumer/SearchFieldForm.css">SearchFieldForm.css</a>.</p>
 
-<h2>Let a control consume its own CSS variables</h2>
-<p>A drawn control can declare typed values that it reads from CSS custom properties. Use a non-inherited <code>StyleProperty&lt;T&gt;</code> named for the exact custom property. Declare colour properties with <code>StyleEffect.Paint</code> and numeric length properties with <code>StyleEffect.Layout</code> in the control constructor, before attachment:</p>
-<pre><code class="language-csharp">private static readonly StyleProperty&lt;RgbColor&gt; FilledInk =
-    new("--rating-filled", new RgbColor(230, 120, 40), inherited: false, StyleEffect.Paint);
-private static readonly StyleProperty&lt;RgbColor&gt; EmptyInk =
-    new("--rating-empty", new RgbColor(100, 110, 120), inherited: false, StyleEffect.Paint);
-private static readonly StyleProperty&lt;double&gt; StarSize =
-    new("--rating-star-size", 24, inherited: false, StyleEffect.Layout,
-        value =&gt; double.IsFinite(value) &amp;&amp; value &gt; 0);
+<h2>Style the independent Rating instance</h2>
+<p>The custom <code>RatingControl</code> in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/RatingControl.cs">Gubb.CustomControls</a> draws its own stars. It is separate from the stock Gallery <code>Rating</code>. Its library stylesheet supplies filled and empty colours, star size and the ordinary layout gap. Public typed style keys let an app change one instance without changing the other:</p>
+<pre><code class="language-csharp">rating.LocalStyle.Set(RatingControl.FilledColour, new RgbColor(180, 35, 24));
+rating.LocalStyle.Set(RatingControl.EmptyColour, new RgbColor(230, 190, 170));
+rating.LocalStyle.Set(RatingControl.StarSize, 28);
+rating.LocalStyle.Set(LayoutProperties.ColumnGap, 8);
 
-public RatingDrawingControl()
-{
-    UseCssVariable(FilledInk);
-    UseCssVariable(EmptyInk);
-    UseCssVariable(StarSize);
-}</code></pre>
-<p>Set values on a parent or a single instance. The same CSS is used by a C# form and a compiled component created by the control's ordinary factory:</p>
-<pre><code class="language-css">.ratings {
-    --rating-filled: #e67828;
-    --rating-empty: #647080;
-    --rating-star-size: 1.5em;
-}
-
-#compact-rating { --rating-star-size: 20px; }</code></pre>
-<p>Read the typed properties with <code>TryGetEffectiveStyle</code> while measuring or drawing. A colour change needs a repaint; a length change follows the property's layout effect. <code>LocalStyle.Set</code> remains an explicit C# override and takes precedence. Removing it reveals the current CSS value. Removing the variable uses the property's initial value.</p>
-<p>Numeric custom lengths accept non-negative <code>px</code>, <code>em</code>, <code>rem</code> and supported <code>calc()</code>, <code>min()</code>, <code>max()</code> or <code>clamp()</code> forms. They have no percentage reference box. Unsupported or wrong-type values use the initial value. A present value that fails its consuming property's validation produces the ordinary style diagnostic.</p>
-<p>Only the element that calls <code>UseCssVariable</code> consumes that key. A same-named typed property elsewhere does not make other elements resolve or store the library value. Variable inheritance, fallbacks, themes and compiled forms use the existing resolver; the app does not register the variable with Gubb.</p>
+rating.LocalStyle.Clear(RatingControl.FilledColour);
+rating.LocalStyle.Clear(RatingControl.EmptyColour);
+rating.LocalStyle.Clear(RatingControl.StarSize);
+rating.LocalStyle.Clear(LayoutProperties.ColumnGap);</code></pre>
+<p><code>Set</code> stores an imperative value on that control. <code>Clear</code> removes it and lets the stylesheet cascade apply again. The custom control uses the same typed keys while drawing and measuring, so changing size invalidates layout and both star colours affect the next paint. Its pointer calculation uses the laid-out star strip. Check the selected score separately from its hover preview.</p>
+<p>For two controls with different authored defaults, use separate classes in CSS instead. The library supplies default styles through its component registration, then application styles can override the matching selectors. The screenshot shows the independent control after resize and a fresh target lookup before clicking star five.</p>
+<p>The sample’s Town Label has an explicit <code>Target</code> association with its TextBox. That associates the caption with the field for focus and test targeting. It does not make a Town value required. <code>TextBox.ValidateSingleLineText</code> checks only single-line text validity. The Town-required rule remains application validation.</p>
 
 <h2>Related reading</h2>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.CustomControls/IndicatorButton.cs">IndicatorButton drawing and compiled style asset</a>. See the <a href="api/Gubb.Controls.CustomControl.html">CustomControl API</a> for member details.</p>
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

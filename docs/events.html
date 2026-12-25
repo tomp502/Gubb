@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Events — Gubb 0.8.1</title>
+  <title>Connect controls with events</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -13,123 +13,140 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group">
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html" aria-current="page">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group" open>
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html" aria-current="page">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
-    <main id="content" tabindex="-1"><article>
-<h1>Connect events to application code</h1>
+      </nav>
 
-<p class="lede">Connect a button to a C# method in <code>UiForm.OnLoad</code>. Gubb has already created the controls, so look them up by ID once and keep their references in the handler.</p>
-<p>Replace <code>Form.html</code> in the <a href="first-application.html">starter</a> with this markup and replace <code>StarterForm.OnLoad</code> below. Keep the integer field <code>_count</code> and the constructor.</p>
-<pre><code class="language-html">&lt;div&gt;
-  &lt;label id="count"&gt;Count: 0&lt;/label&gt;
-  &lt;button id="increment"&gt;Increment&lt;/button&gt;
-&lt;/div&gt;</code></pre>
+    <main id="content" tabindex="-1"><article>
+<h1>Connect controls with events</h1>
+<p class="lede">Use ordinary .NET events when an action belongs to the application. Access controls through the generated wrapper, attach a named handler and remove subscriptions with the form that owns them.</p>
+<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/README.md">Desktop starter</a> uses the generated <code>StarterControls</code> wrapper. In <code>OnLoad</code>, it creates the wrapper from <code>Instance</code>, sets the starting count to 7 and updates the Label before attaching the click handler. The markup supplies the control IDs:</p>
+<pre><code class="language-html">&lt;label id="count" class="starter-count"&gt;Count: 0&lt;/label&gt;
+&lt;button id="increment" class="starter-increment"&gt;Increment&lt;/button&gt;</code></pre>
 <pre id="button-click-example"><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
-    Label count = GetControl&lt;Label&gt;("count");
-    Button increment = GetControl&lt;Button&gt;("increment");
-    _count = 0;
-    count.Text = $"Count: {_count}";
-    EventHandler clicked = (_, _) =&gt; count.Text = $"Count: {++_count}";
-
-    increment.Click += clicked;
-    Own(() =&gt; increment.Click -= clicked);
-}
-</code></pre>
-
-<p>See <a href="api/Gubb.Controls.Button.html#Gubb_Controls_Button_Click"><code>Button.Click</code></a> for the event API.</p>
-
-<p><code>Own</code> accepts an <code>IDisposable</code> or cleanup action. The form runs owned cleanup in reverse registration order before retiring its prepared controls. That order is useful when later resources depend on earlier ones: register a model first, then its binding, then event unsubscriptions. It makes the lifetime explicit and ensures subscriptions are removed while their controls still exist. Handlers should update model or control state on the UI thread; marshal work back to the UI context before changing controls from background work.</p>
-
-<figure><img src="assets/29-starter-events.png" alt="the Gubb starter after one click on Increment with Count: 1 above the button"><figcaption>the Gubb starter after one click on Increment with Count: 1 above the button</figcaption></figure>
+    var controls = new StarterControls(Instance);
+    _count = 7;
+    controls.Count.Text = $"Count: {_count}";
+    controls.Increment.Click += (_, _) =&gt; controls.Count.Text = $"Count: {++_count}";
+    IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
+    if (testing is not null) Own(testing);
+}</code></pre>
+<p>The button and Label share the form’s lifetime. The last two lines keep the optional UiPilot connection with the form and dispose it on close. If a publisher can outlive the form, keep the delegate and unsubscribe when the form closes.</p>
+<section id="generated-controls" aria-labelledby="generated-controls-heading">
+<h2 id="generated-controls-heading">Generated controls and bindings are separate</h2>
+<p>The starter already sets <code>ControlsClass</code> on its <code>GubbForm</code> item. In another project, set it on the existing item using your own namespace and class name.</p>
+<pre><code class="language-xml">&lt;GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="GubbStarter.Form.gubb"
+          ControlsClass="Gubb.Starter.StarterControls" /&gt;</code></pre>
+<p>The project build generates a typed property from each form ID. Construct the wrapper with the form’s <code>UiInstance</code>, then use properties such as <code>controls.Increment</code>. Each root control is looked up on first access and cached. This does not create model bindings.</p>
+<p>Generated bindings are a separate opt-in: the form must declare its binding model and the project item must name a <code>BindingClass</code>. Use them to transfer values between controls and a model. Keep ordinary events for actions such as Save, Reset and search submission. The wrapper does not cross a nested <code>UiInstance</code> boundary; find the nested instance first and look up its controls there. See <a href="binding.html">Binding</a> and <a href="reference.html#scopes-heading">IDs and partial scopes</a>.</p>
+</section>
+<figure><a class="screenshot-link" href="assets/screenshots/24-starter-count-8.png"><img src="assets/screenshots/24-starter-count-8.png" alt="The starter shows Count: 8 after one click, starting from its OnLoad value of 7."></a><figcaption>The starter shows Count: 8 after one click, starting from its OnLoad value of 7.</figcaption></figure>
+<p>Background work should post its result back to the UI context before changing a control. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/README.md">Background work consumer</a> cancels an older request and applies only the latest result.</p>
+<details id="event-reference">
+<summary>More event and input patterns</summary>
 <h2>Name the action in HTML</h2>
 <p>For declarative event wiring, a supported authored click key can refer to an entry in <code>GetEventHandlers</code>. The application supplies <code>SaveRecord()</code> and maps its own name to that action.</p>
 
@@ -142,7 +159,7 @@
     };
 </code></pre>
 
-<p>The handler key in the compiled form must be present in the map. A missing or misspelt key is a form preparation error; adding a map entry alone does not attach an event to markup. Use <code>OnLoad</code> when an action needs typed controls or form state, and use authored wiring when the compiled event key is part of the form definition. See <a href="first-application.html">First application</a>, <a href="binding.html">Binding</a> and <a href="windows.html">Windows</a>.</p>
+<p>The handler key in the compiled form must be present in the map. A missing or misspelt key is a form preparation error. Adding a map entry alone does not attach an event to markup. Use <code>OnLoad</code> when an action needs typed controls or form state, and use authored wiring when the compiled event key is part of the form definition. See <a href="first-application.html">First application</a>, <a href="binding.html">Binding</a> and <a href="windows.html">Windows</a>.</p>
 
 <p>Partial forms create a lookup boundary. <code>GetControl&lt;T&gt;</code> searches from the form instance and does not return nested <code>UiInstance</code> boundaries. Find the partial boundary with <code>Instance.FindAll&lt;UiInstance&gt;("quote-fields")</code>, require exactly one match, then call <code>fields.Find&lt;TextBox&gt;("price")</code> for its local controls. This explicit step prevents accidentally binding a control from a different repeated partial.</p>
 
@@ -150,27 +167,31 @@
 <p>For a selected record, use <a href="list-view.html">ListView.SelectionChanged</a>. That covers both a keyboard selection and a pointer click. For an editor, <a href="text-box.html">TextChanged and Submitted</a> let you distinguish typing from a request to accept the value. Use <a href="binding.html#draft-heading">a draft binding</a> if a validation failure must leave the model alone.</p>
 <h2>Observe the active text selection</h2>
 <p><code>TextBox</code> and <code>TextEditor</code> expose <code>SelectionAnchor</code> and <code>CaretIndex</code> in UTF-16 code units. The anchor stays at the starting end of a selection while the caret is the active end, so the pair preserves selection direction. <code>SelectionChanged</code> also fires when navigation moves the caret without editing text:</p>
+<p>The form item sets <code>ControlsClass="Example.TextSelectionControls"</code> for its fixed <code>selection-status</code> and <code>notes</code> IDs.</p>
 <pre><code class="language-csharp">using System;
 using Gubb.Controls;
 
 // Inside the owning UiForm after its content has been prepared.
-Label selectionStatus = GetControl&lt;Label&gt;("selection-status");
-TextEditor editor = GetControl&lt;TextEditor&gt;("notes");
+var controls = new TextSelectionControls(Instance);
+Label selectionStatus = controls.SelectionStatus;
+TextEditor editor = controls.Notes;
 EventHandler&lt;TextSelectionChangedEventArgs&gt; changed = (_, args) =&gt;
 {
     selectionStatus.Text = $"Anchor {args.NewAnchor}; caret {args.NewCaret}";
 };
 editor.SelectionChanged += changed;
 Own(() =&gt; editor.SelectionChanged -= changed);</code></pre>
-<p>Use <code>SelectionStart</code> and <code>SelectionLength</code> when the application needs a direction-free range. Selection endpoints follow text-element boundaries; the indexes are not byte offsets or grapheme counts.</p>
+<p>Use <code>SelectionStart</code> and <code>SelectionLength</code> when the application needs a direction-free range. Selection endpoints follow text-element boundaries. The indexes are not byte offsets or grapheme counts.</p>
 
 <h2>Handle a wheel gesture on one element</h2>
-<p><code>UiElement.PointerWheel</code> offers the admitted wheel gesture once to the public element under the pointer; it does not bubble to parent elements. Positive vertical values mean down; horizontal values mean right. Set <code>Handled</code> only when the application has applied the gesture. Otherwise the existing TextBox/TextEditor and ancestor scrolling route continues:</p>
+<p><code>UiElement.PointerWheel</code> offers the admitted wheel gesture once to the public element under the pointer. It does not bubble to parent elements. Positive vertical values mean down. Horizontal values mean right. Set <code>Handled</code> only when the application has applied the gesture. Otherwise the existing TextBox/TextEditor and ancestor scrolling route continues:</p>
+<p>For this form, set <code>ControlsClass="Example.CanvasControls"</code> for the authored <code>canvas</code> ID.</p>
 <pre><code class="language-csharp">using System;
 using Gubb.Ui;
 
 // Inside the owning UiForm after its content has been prepared.
-UiElement canvas = GetControl&lt;UiElement&gt;("canvas");
+var controls = new CanvasControls(Instance);
+UiElement canvas = controls.Canvas;
 EventHandler&lt;UiPointerWheelEventArgs&gt; wheel = (_, args) =&gt;
 {
     if (!args.Control || args.VerticalDelta == 0) return;
@@ -179,10 +200,10 @@ EventHandler&lt;UiPointerWheelEventArgs&gt; wheel = (_, args) =&gt;
 };
 canvas.PointerWheel += wheel;
 Own(() =&gt; canvas.PointerWheel -= wheel);</code></pre>
-<p>Implement <code>ChangeZoom(int steps)</code> and <code>ResetZoom()</code> in the application. The event includes coordinates relative to the element, delta units and modifier flags. This example treats each non-zero Control-wheel event as one zoom step; use the supplied delta if your application needs proportional scrolling.</p>
+<p>Implement <code>ChangeZoom(int steps)</code> and <code>ResetZoom()</code> in the application. The event includes coordinates relative to the element, delta units and modifier flags. This example treats each non-zero Control-wheel event as one zoom step. Use the supplied delta if your application needs proportional scrolling.</p>
 
 <h2>Register Control zoom keys</h2>
-<p><code>Hotkeys.Register</code> registers a window-local command. The zoom keys are Control-plus, Control-minus and Control-zero; Shift, repeats and physical keyboard layout are resolved by the existing shortcut route:</p>
+<p><code>Hotkeys.Register</code> registers a window-local command. The zoom keys are Control-plus, Control-minus and Control-zero. Shift, repeats and physical keyboard layout are resolved by the existing shortcut route:</p>
 <pre><code class="language-csharp">using Gubb.Shortcuts;
 
 // Inside the owning UiForm after its window has opened.
@@ -190,17 +211,19 @@ Own(Hotkeys.Register(window, new KeyChord(Hotkey.Plus, KeyModifiers.Control), ()
 Own(Hotkeys.Register(window, new KeyChord(Hotkey.Minus, KeyModifiers.Control), () =&gt; ChangeZoom(-1)));
 Own(Hotkeys.Register(window, new KeyChord(Hotkey.Digit0, KeyModifiers.Control), ResetZoom));</code></pre>
 <p><code>Own</code> unregisters these shortcuts when the form closes. Applications still decide what zoom changes and how they persist it.</p>
+<p>The <code>Hotkeys</code> API is in the <code>Gubb.Hosting</code> assembly, under the <code>Gubb.Shortcuts</code> namespace. The namespace does not correspond to a separate shortcut package. See <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb.Hosting/Hotkeys.cs">Hotkeys.cs</a>.</p>
 
 
 
 
 
 <h2 id="worker-heading">Deliver results on the UI thread</h2>
-<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/BackgroundWorkForm.cs">BackgroundWorkForm</a>, Start reads the limit and failure option on the UI thread. The worker receives an immutable <code>WorkInput</code> and a <code>UiPostHandle</code> from <code>window.Posts</code>. It posts success and failure outcomes; cancellation returns from the worker because the UI already reported it when retiring the request.</p>
+<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/BackgroundWork.Consumer/BackgroundWorkForm.cs">BackgroundWorkForm</a>, Start reads the limit and failure option on the UI thread. The worker receives an immutable <code>WorkInput</code> and a <code>UiPostHandle</code> from <code>window.Posts</code>. It posts success and failure outcomes. Cancellation returns from the worker because the UI already reported it when retiring the request.</p>
 <pre><code class="language-csharp">_ = posts.TryPost(() =&gt; ApplyOutcome(request, outcome));</code></pre>
 <p>Suppose request A finishes and queues its result just before the user starts B. The callback for A checks the current request and returns without changing B’s status. Closing the form retires the current request before cancelling it. If posting is refused after close, the worker still releases its resources without touching a control. See <a href="recipes.html#background-heading">background work</a> for the surrounding steps.</p>
+    </details>
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

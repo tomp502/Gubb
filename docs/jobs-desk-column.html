@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Add a calculated Jobs Desk column</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
+  <div class="docs-layout">
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html" aria-current="page">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
+        </details>
+      </nav>
+
+    <main id="content" tabindex="-1"><article>
+<h1>Add a calculated Jobs Desk column</h1>
+<p class="lede">Add a read-only calculated column to the existing quote grid.</p>
+<p>Start with the <a href="jobs-desk.html">Jobs Desk guide</a> for the edit and save flow. This example displays 10% of each line amount as a potential saving. It does not change the quote price.</p>
+<h2>Format an existing line value</h2>
+<p><code>QuoteLine.Amount</code> already recalculates when quantity or unit price changes. Replace the last Amount binding in <code>JobsDeskModel.CreateColumns</code> with these two bindings.</p>
+<pre><code class="language-csharp">DataGridColumnBinding&lt;QuoteLine&gt;.ReadOnly(
+    new UiSourceProperty&lt;QuoteLine, decimal&gt;(
+        nameof(QuoteLine.Amount), line =&gt; line.Amount),
+    QuoteDraft.FormatAmount),
+DataGridColumnBinding&lt;QuoteLine&gt;.ReadOnly(
+    new UiSourceProperty&lt;QuoteLine, decimal&gt;(
+        nameof(QuoteLine.Amount), line =&gt; line.Amount),
+    static amount =&gt; QuoteDraft.FormatAmount(amount * 0.10m))</code></pre>
+<p>In the HTML form, replace the <code>data-gubb-datagrid-model</code> value with this multiline JSON. The single quotes still enclose the whole JSON value.</p>
+<pre><code class="language-html">&lt;div id="line-grid"
+     data-gubb-datagrid="true"
+     data-gubb-datagrid-model='{
+  "columns": [
+    { "header": "Description", "width": 244 },
+    { "header": "Qty", "width": 62 },
+    { "header": "Unit price", "width": 118 },
+    { "header": "Amount", "width": 144 },
+    { "header": "Potential saving", "width": 182 }
+  ],
+  "rows": []
+}'
+     data-gubb-bind-items="Lines"
+     data-gubb-bind-columns="Columns"
+     data-gubb-bind-selected-item="SelectedLine"
+     data-gubb-bind-visible="HasLines"
+     data-gubb-bind-enabled="CanChangeLines"&gt;&lt;/div&gt;</code></pre>
+<p>In the XAML form, put the same JSON inside the <code>Model</code> element.</p>
+<pre><code class="language-xml">&lt;Model&gt;
+{
+  "columns": [
+    { "header": "Description", "width": 244 },
+    { "header": "Qty", "width": 62 },
+    { "header": "Unit price", "width": 118 },
+    { "header": "Amount", "width": 144 },
+    { "header": "Potential saving", "width": 182 }
+  ],
+  "rows": []
+}
+&lt;/Model&gt;</code></pre>
+<p>Run the HTML project <code>samples/JobsDesk</code> and the XAML project <code>samples/XAMpLes/JobsDesk</code>.</p>
+<h2>Keep save and total behaviour intact</h2>
+<p>Do not add a field to <code>QuoteFileLine</code>. The JSON still contains its top-level customer ID and each line’s description, quantity and unit price. Save and Open already preserve everything needed to recalculate the display.</p>
+<h2>Check the change</h2>
+<p>The initial Call-out line is 2 × £12.50, so Potential saving shows £2.50. Change quantity to 7 and commit the cell. Amount becomes £87.50, Potential saving becomes £8.75 and the total becomes £127.45. The other eight lines are unchanged. Save and reopen the quote to confirm the display is recalculated.</p>
+<p>The 10% is only an example display rule. A real application should use its chosen discount policy before applying a saving to the price.</p>
+<p>Relevant source files include <a href="https://github.com/tomp502/Gubb/blob/main/samples/JobsDesk/QuoteDraft.cs">QuoteDraft.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/JobsDesk/JobsDeskView.cs">JobsDeskView.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/JobsDesk/jobs-desk.html">HTML form</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/JobsDesk/jobs-desk.xaml">XAML form</a>. Continue with the <a href="jobs-desk.html">Jobs Desk guide</a> or return to <a href="advanced.html">Advanced guides</a>.</p>
+    </article></main>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

@@ -1532,8 +1532,9 @@ public class TextBox : Control
         NotifyChanged(kind);
     }
 
-    /// <summary>Validates text accepted by a single-line <see cref="TextBox"/>.</summary>
-    /// <param name="value">The text to validate. Empty text is valid.</param>
+    /// <summary>Checks whether text is well-formed single-line UTF-16 accepted by a <see cref="TextBox"/>.</summary>
+    /// <remarks>This checks text shape only. It does not apply a particular control's <see cref="MaxLength"/> or fixed mask. Empty text is valid.</remarks>
+    /// <param name="value">The text to check.</param>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="value"/> contains malformed UTF-16, a control character or a Unicode line separator.</exception>
     public static void ValidateSingleLineText(string value)

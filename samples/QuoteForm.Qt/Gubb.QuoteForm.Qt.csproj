@@ -17,7 +17,7 @@
     <GubbQuoteFormDirectory Condition="'$(GubbQuoteFormDirectory)' == ''">$(MSBuildThisFileDirectory)Forms\</GubbQuoteFormDirectory>
     <GubbQuoteFormEntry Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Qt.ui')">QuoteForm.Qt.ui</GubbQuoteFormEntry>
     <GubbQuoteFormEntry Condition="'$(GubbQuoteFormEntry)' == ''">Forms/QuoteForm.Qt.ui</GubbQuoteFormEntry>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Qt.ui')">0.8.1</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Qt.ui')">0.8.2</GubbPackageVersion>
     <_GubbStarterFormAuthoringRoot Condition="'$(GubbPackageVersion)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '../Shared/QuoteForm'))/</_GubbStarterFormAuthoringRoot>
     <GubbQtCompilerPath Condition="'$(GubbPackageVersion)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../../tools/Gubb.Qt.Compiler/bin/$(Configuration)/net10.0/Gubb.Qt.Compiler.dll'))</GubbQtCompilerPath>
   </PropertyGroup>

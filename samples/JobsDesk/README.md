@@ -1,24 +1,31 @@
 # Jobs Desk
 
-A desktop quote editing example with Gubb-drawn controls, a Gubb-drawn window frame, Gubb Light and the Vulkan renderer. It starts with three fictional customers, each with a separate in-memory draft. Changing the customer switches to that customer's draft and preserves its committed edits; the total is the sum of quantity times unit price with no tax or discount.
+Edit a bound quote grid and switch between three customers. The app keeps
+each customer's edits in memory until you close it. **Save quote** writes
+the current quote to a JSON file you choose. **Open quote** reads it back.
+The app starts with sample data each time.
 
-## Build and run
+[![Jobs Desk quote with selected values and total](../../docs/assets/screenshots/61-jobs-desk.png)](../../docs/assets/screenshots/61-jobs-desk.png)
 
-From the repository root, build for either desktop host with the .NET 10 SDK and Vulkan prerequisites required by Gubb:
+From the repository root, use the .NET 10 SDK and make `glslc` available
+through `VULKAN_SDK` or `PATH`. Choose HTML or XAML on Windows or in a Linux
+Wayland session with Vulkan.
 
-```powershell
-dotnet build samples/JobsDesk/Gubb.JobsDesk.csproj -c Release -r win-x64 --self-contained false
-dotnet run --project samples/JobsDesk/Gubb.JobsDesk.csproj -c Release -r win-x64
-dotnet build samples/JobsDesk/Gubb.JobsDesk.csproj -c Release -r linux-x64
-dotnet run --project samples/JobsDesk/Gubb.JobsDesk.csproj -c Release -r linux-x64
+```sh
+dotnet run --project samples/JobsDesk
+dotnet run --project samples/XAMpLes/JobsDesk
 ```
 
-The first workflow is to select a customer, edit a description, quantity or unit price, then add lines or remove the selected line and review the updated total. Remove is enabled only when a line is selected. Quantity and price are checked when a cell edit is committed; rejected values leave the quote unchanged. The app keeps each draft in memory; it does not save or reload quotes.
+Select **Morrow & Co**, change the Survey quantity to 2 and commit the edit.
+The line amount and quote total should both read £64.00. Save the quote,
+change the quantity again, then open the saved file. **Cancel** keeps your
+edit. **Discard** replaces that customer's draft with the saved quote.
 
-The quote header, customer picker shell, fixed-width grid columns, empty state and footer are authored in `jobs-desk.html` and `jobs-desk.css`. A normal build compiles these sources into the intermediate directory and embeds `Gubb.JobsDesk.jobs-desk.gubb`; Visual Studio Build/F5 and CLI build/publish use the same route. The tracked `jobs-desk.gubb` remains a snapshot for existing fixtures. To manually regenerate it for inspection or fixture updates, run from the repository root:
+Compare the customer and grid bindings in [jobs-desk.html](jobs-desk.html)
+and [jobs-desk.xaml](jobs-desk.xaml). [QuoteDraft.cs](QuoteDraft.cs)
+defines the editable columns and totals. [JobsDeskView.cs](JobsDeskView.cs)
+attaches the generated bindings, validates the file and finds its customer by ID.
 
-```powershell
-dotnet run --project tools/Gubb.Build/Gubb.Build.csproj -c Release -- compile-html samples/JobsDesk/jobs-desk.html samples/JobsDesk/jobs-desk.gubb --no-source-map --document-id samples/JobsDesk/jobs-desk.html --css samples/JobsDesk/jobs-desk.css samples/JobsDesk/jobs-desk.css
-```
+## Extend the grid
 
-C# supplies the customer options and selection behaviour, grid row values, numeric validation, totals and selected-line removal. It updates the in-memory quote only after the grid accepts a cell commit. Changing customers replaces the grid rows, discarding any uncommitted editor text while keeping committed edits in each customer draft. The app is a `UiForm`; `GubbApplication` selects Win32 for `win-x64` and Wayland for `linux-x64`, with Vulkan as the renderer. The `line-grid` CSS fills the remaining `line-slot`; DataGrid uses that allocated height for its rows and scrolling.
+[Add a calculated column](https://tomp502.github.io/Gubb/jobs-desk-column.html) shows a read-only value derived from quote line fields while preserving totals and Save/Open behaviour.

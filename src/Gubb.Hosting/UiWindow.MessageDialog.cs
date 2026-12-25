@@ -8,7 +8,9 @@ namespace Gubb.Hosting;
 public sealed partial class UiWindow
 {
     /// <summary>Starts an owned, blocking message window with one OK action.</summary>
-    /// <returns>Whether the message window started, an owner operation was already active, or the window is unavailable.</returns>
+    /// <param name="title">The title shown by the message window.</param>
+    /// <param name="message">The message shown above its OK action.</param>
+    /// <returns>Started when the child opened, Busy when another owner operation is active, or Unavailable when the window cannot open it.</returns>
     /// <exception cref="ArgumentException">The title is blank or contains a null character.</exception>
     /// <exception cref="ArgumentNullException">The message is null.</exception>
     /// <exception cref="InvalidOperationException">The call is made off the owner thread.</exception>
@@ -19,7 +21,9 @@ public sealed partial class UiWindow
     }
 
     /// <summary>Starts an owned, blocking message box and reports its chosen action after normal retirement.</summary>
-    /// <returns>Whether the message box started, an owner operation was already active, or the window is unavailable.</returns>
+    /// <param name="options">The title, message, button set, icon and safe action.</param>
+    /// <param name="onCompleted">Receives the selected action ID after the child retires normally.</param>
+    /// <returns>Started when the child opened, Busy when another owner operation is active, or Unavailable when the window cannot open it.</returns>
     /// <exception cref="ArgumentNullException">The options or completion callback is null.</exception>
     /// <exception cref="InvalidOperationException">The call is made off the owner thread.</exception>
     public UiPromptStartResult TryShowMessageBox(UiMessageBoxOptions options, Action<string> onCompleted)

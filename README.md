@@ -2,89 +2,116 @@
 
 [![Core tests](https://github.com/tomp502/Gubb/actions/workflows/core-tests.yml/badge.svg?branch=main&event=push)](https://github.com/tomp502/Gubb/actions/workflows/core-tests.yml)
 [![Windows project tests](https://github.com/tomp502/Gubb/actions/workflows/windows-tests.yml/badge.svg?branch=main&event=push)](https://github.com/tomp502/Gubb/actions/workflows/windows-tests.yml)
+[![Linux project tests](https://github.com/tomp502/Gubb/actions/workflows/linux-project-tests.yml/badge.svg?branch=main&event=push)](https://github.com/tomp502/Gubb/actions/workflows/linux-project-tests.yml)
 
-**Build native desktop applications with HTML, CSS and C#.**
+**Build native desktop applications with HTML and CSS, XAML, Qt Designer or plain C#.**
 
-Gubb is a cross-platform .NET 10 GUI framework for Windows and Linux/Wayland. Write your forms in HTML and CSS and handle events in C#. At build time, Gubb compiles each form and its styles into a compact `.gubb` file.
+Gubb is a .NET 10 UI framework for Windows and Linux (Wayland), with support for more renderers and platforms to come.
 
-Gubb opens native windows and draws its own controls. Your app needs no browser, embedded web view or JavaScript runtime.
+Define your interface in markup, write your application logic in C# and use CSS for layout and styling.
 
-You can also write forms in Gubb XAML or build them directly in C#. Both markup formats compile to the same `.gubb` format. All three approaches share the same controls, layout engine and rendering backends.
+Gubb compiles your markup and stylesheets into compact `.gubb` resources at build time. At runtime, Gubb handles layout, rendering and input itself.
 
-![Gubb Designer with Calculator display selected, showing its source, Gubb Dark preview and inspector.](docs/assets/designer-workspace.png)
+**No browser, WebView, JavaScript or Qt runtime required.**
 
-Calculator open in the Designer with its display selected in the Gubb Dark preview.
+[Getting started](https://tomp502.github.io/Gubb/first-application.html) · [Documentation](https://tomp502.github.io/Gubb/) · [Samples](https://tomp502.github.io/Gubb/samples.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Download SDK](https://github.com/tomp502/Gubb/releases)
 
-**Linux status** — Selected GNOME Wayland runtime checks use the source-built runner and software Vulkan. They cover specific startup and input cases only; they do not establish native GPU performance, KDE behaviour or broad compositor support.
+## One application, four ways to build it
 
-## Main features
+The Calculator sample implements the same interface four different ways.
 
-- **Forms and layout** — use CSS grid for a keypad, flex layout for a toolbar and media queries to adapt a form to the window’s width or height. Gubb implements a subset of HTML and CSS for desktop forms. Gubb XAML currently covers `View`, `Panel`, `Label` and `Button`, with resource styles and shared CSS.
-- **Desktop controls** — combine text editors, trees, grids, tabs, splitters, menus and dialogues. The [Project Workbench](samples/ProjectWorkbench/) sample puts a file tree and editor on either side of a draggable splitter.
-- **Compiled data binding** — declare a two-way binding in HTML and the build generates typed C# getters, setters and change subscriptions. A missing model property or incompatible type becomes a compiler error. [Shipping and billing](samples/ShippingBilling.Binding/) shows how to validate edits.
-- **Reusable controls** — package HTML/CSS components in a .NET library, derive from a supplied control to customise its behaviour or measure and draw your own [`CustomControl`](https://tomp502.github.io/Gubb/custom-control.html).
-- **Visual Designer** — edit HTML and CSS in the standalone Windows Designer, add controls from the toolbox and inspect the selected control’s properties beside a live preview.
-- **UiPilot** — launch a test-enabled Windows app, find controls by ID, send keyboard or pointer input and check the resulting selection, text or focus.
-- **Themes and window frames** — apply a supplied theme, override it with application CSS and choose native, Gubb-drawn or frameless windows.
-- **Rendering** — choose GDI or Vulkan on Windows. Linux/Wayland uses Vulkan. An application can also [embed its own Vulkan content](https://tomp502.github.io/Gubb/hosted-vulkan-control.html) alongside Gubb controls.
+<a href="docs/assets/calculator-readme-themes.gif"><img align="right" width="290" alt="Calculator displaying 84 in Gubb Dark, Gubb Light, Windows 7 and Windows XP Blue" src="docs/assets/calculator-readme-themes.gif"></a>
 
-## One keypad, three ways to build it
+| | Source |
+|---|---|
+| HTML and CSS | [calculator.html](samples/Calculator/calculator.html) |
+| Gubb XAML | [calculator.xaml](samples/Calculator/calculator.xaml) |
+| Qt Designer | [calculator.ui](samples/Calculator/calculator.ui) |
+| C# | [Program.cs](samples/Calculator/Program.cs) |
 
-The [stylesheet](samples/Calculator/calculator.css) lays out four equal columns and spans the display across all four. Each form connects its equals button to the same C# handler and calculation logic in [Program.cs](samples/Calculator/Program.cs) and [CalculatorState.cs](samples/Calculator/CalculatorState.cs).
+All four share the same calculation logic, event handlers and appearance rules.
 
-The HTML button names the handler with `onclick`.
+Press **F6** to switch themes while the application is running. Calculator also includes its own custom theme, defined in CSS.
 
-```html
-<button id="equals" onclick="equals">=</button>
-```
+Gubb supports a subset of each markup language. Qt Designer support is currently experimental.
 
-XAML names the same C# handler with `Click`.
+[Build and run Calculator](samples/Calculator/README.md) · [Follow the walkthrough](https://tomp502.github.io/Gubb/calculator.html)
 
-```xml
-<Button x:Name="equals" Text="=" Click="equals" />
-```
+<br clear="both">
 
-Calculator registers the handler once in C#.
+## As simple or as involved as you need
 
-```csharp
-handlers.Add("equals", (_, _) => perform(state.Evaluate));
-```
+A small utility might need nothing more than a form and a few event handlers.
 
-The C# version builds each button directly and connects it with `button.Click += handlers[id];`.
+For larger applications, Gubb supports data binding, commands, reusable components, custom controls and typed references to controls defined in markup.
 
-| Form | Where to look | How to run it |
-| --- | --- | --- |
-| HTML/CSS | [calculator.html](samples/Calculator/calculator.html) | Run the [Windows command below](#try-calculator-on-windows) as written. |
-| C# | [`CreateCSharpUi`](samples/Calculator/Program.cs) | Append `--ui csharp` to the command below, after `--frame gubb`. |
-| XAML/CSS | [calculator.xaml](samples/Calculator/calculator.xaml) | Replace the project path with `samples/Calculator.Xaml/Gubb.Calculator.Xaml.csproj`. |
+You can mix these approaches within the same application.
 
-## Try Calculator on Windows
+The [Quote Form samples](samples/QuoteForm/README.md) demonstrate the same interface implemented using ordinary C# events, MVC and MVVM.
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (10.0.401 or a later 10.0.4xx patch) and the [Vulkan SDK](https://vulkan.lunarg.com/). The source build compiles shaders even when you run with GDI. It finds `glslc` under `VULKAN_SDK` or on `PATH`. Leave NuGet.org enabled for restore.
+## What can you build?
 
-From the repository root, run Calculator with GDI on Windows x64.
+| Sample | What it demonstrates |
+|---|---|
+| [Contacts](samples/Contacts/) | Data binding, reusable templates, selection and commands. |
+| [Jobs Desk](samples/JobsDesk/) | Editable data grids, validation, calculated totals and saving documents. |
+| [Project Workbench](samples/ProjectWorkbench/) | File trees, resizable panes, text editing and keyboard shortcuts. |
+| [Live Dashboard](samples/LiveDashboard/) | Background processing and frequent updates to a live interface. |
+| [Paint](samples/Paint/) | Custom drawing and direct pixel manipulation. |
+| [Log Explorer](samples/LogExplorer/) | Background file reading, filtering and cancellation. |
+| [Custom controls](samples/Gubb.CustomControls/) | Drawing your own controls, composing existing ones and distributing them as a library. |
 
-```powershell
-dotnet run --project samples/Calculator/Gubb.Calculator.csproj -c Release -r win-x64 -- --renderer gdi --frame gubb
-```
+[Explore all samples](https://tomp502.github.io/Gubb/samples.html)
 
-For Visual Studio, install the **.NET desktop development** workload with .NET 10 support. Open `Gubb.slnx`, set **Gubb.Calculator** as the startup project, select the **Project** launch profile and press **F5**. This starts Vulkan with a Gubb-drawn frame and requires a Vulkan graphics driver.
+## What's included?
 
-Type `12*7` and press **Enter**. Press **F6** to cycle through Gubb Light, Gubb Dark, Dark Instrument, Windows XP Blue and Windows 7. The display keeps the result. Dark Instrument adds Calculator’s own stylesheet over Gubb Dark.
+- **Controls** — Buttons, menus, toolbars, tree views, tabs, virtualised data grids, syntax-highlighting text editors and more.
+- **Layout** — CSS Grid, flexbox, media queries and container queries. Rearrange a window as it resizes, or an individual pane as its splitter moves.
+- **Styling** — Themes, CSS variables, transitions, animations, SVG and raster images.
+- **Data binding** — Strongly typed bindings generated at build time, with ordinary C# properties and events.
+- **Windowing** — Multiple windows, dialogues, native or Gubb-drawn window decorations and frameless windows.
+- **Rendering** — Vulkan on Windows and Linux, GDI on Windows, and support for embedding your own Vulkan rendering alongside Gubb controls.
 
-![Calculator showing 84 in Gubb Dark, Gubb Light, Windows 7 and Windows XP Blue, with the same Gubb-drawn frame.](docs/assets/calculator-readme-themes.gif)
+## Development tools
 
-Calculator keeps 84 while cycling through four themes. [View the Gubb Dark still](docs/assets/04-calculator-readme-84.png).
+### Designer
 
-## Documentation
+Edit HTML and CSS alongside a live preview. Select controls, inspect their properties and see which CSS declarations determine their appearance.
 
-Start with the [first application guide](https://tomp502.github.io/Gubb/first-application.html), [browse the samples](https://tomp502.github.io/Gubb/samples.html), or [browse the documentation](https://tomp502.github.io/Gubb/). Download the [Gubb 0.8.1 SDK ZIP](https://github.com/tomp502/Gubb/releases/download/v0.8.1/Gubb-SDK-0.8.1.zip) for the starter template and local NuGet packages. The Calculator commands above build from source.
+Available as a standalone application for Windows and Linux, with a Visual Studio extension for Windows.
 
-[Form authoring](https://tomp502.github.io/Gubb/form-authoring.html) · [Binding](https://tomp502.github.io/Gubb/binding.html) · [Components](https://tomp502.github.io/Gubb/components.html) · [Designer](https://tomp502.github.io/Gubb/designer.html) · [Themes and frames](https://tomp502.github.io/Gubb/themes-and-frames.html) · [UiPilot](https://tomp502.github.io/Gubb/testing.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Build and distribute](https://tomp502.github.io/Gubb/build-and-distribute.html) · [Changes](CHANGELOG.md)
+| Standalone | Visual Studio extension |
+|---|---|
+| [![Standalone Designer showing the Calculator display](docs/assets/screenshots/01-designer-calculator-display.png)](docs/assets/screenshots/01-designer-calculator-display.png) | [![Visual Studio Designer showing the Calculator form](docs/assets/screenshots/73-visual-studio-designer.png)](docs/assets/screenshots/73-visual-studio-designer.png) |
 
-## Testing
+[Designer documentation](https://tomp502.github.io/Gubb/designer.html)
 
-GitHub Actions runs the core test projects on Windows and Linux, and the Windows project tests on Windows with the Vulkan SDK installed. Both workflows run on pushes and pull requests targeting `main`. You can also start them from the Actions tab and download the `.trx` results. These workflows exclude interactive GUI tests and explicitly marked acceptance checks.
+### UiPilot
+
+Write automated tests against a running Gubb application using C#.
+
+Inspect controls, interact with them through keyboard and mouse input, and check the resulting application state. Custom controls can expose their own properties and interactive regions to UiPilot.
+
+The [UiPilot examples](samples/UiPilot.Examples/) include selecting the correct contact when two people have the same name.
+
+[Testing with UiPilot](https://tomp502.github.io/Gubb/testing.html)
+
+## Getting started
+
+Download the SDK to create a project without cloning the Gubb repository. It includes a project template and local NuGet packages.
+
+<!-- DOCS-PENDING: Link directly to the verified Gubb 0.8.2 SDK ZIP at release. -->
+**[Download the latest Gubb SDK](https://github.com/tomp502/Gubb/releases)** · [Build your first application](https://tomp502.github.io/Gubb/first-application.html)
+
+The repository also contains the framework source, samples, development tools and tests.
+
+## Project status
+
+Gubb is in active development. APIs and compiled form formats may change between prereleases.
+
+Gubb began as a private project on [17 October 2026](docs/assets/first-commits.png) and is developed with extensive AI assistance.
+
+[Changelog](CHANGELOG.md) · [Build and distribution](https://tomp502.github.io/Gubb/build-and-distribute.html)
 
 ## Licence
 
@@ -93,15 +120,3 @@ Gubb’s original work is distributed under [GNU GPL version 3 only](LICENSE). G
 **Commercial licensing** — for proprietary distribution under non-GPL terms, a separate commercial licence can be agreed in writing with Gubb’s copyright holders.
 
 Bundled third-party materials retain their own licences. See [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
-
-## Origins
-
-Gubb began in a private repository. Its [first recorded commit](docs/assets/first-commits.png) is dated **17 October 2026**.
-
-## Roadmap
-
-Planned work includes bringing the standalone Designer into Visual Studio, extending HTML/CSS layout and styling, testing Wayland on native Linux desktops and creating controls on demand for large collections.
-
-## Under construction
-
-**Gubb 0.8.1 is an early development release built with AI assistance.** Expect bugs, incomplete features and breaking changes. APIs and compiled form formats may change. Rebuild forms with the compiler that matches your runtime.

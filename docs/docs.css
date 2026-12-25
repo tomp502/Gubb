@@ -164,3 +164,12 @@ footer { grid-column: 2; width: auto; margin: 0; padding: 0 0 2rem; color: var(-
 .frame-strip { max-width: 1120px; }
 .frame-links { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: .8rem 0; }
 .designer { max-width: 1000px; }
+
+.screenshot-link { display: block; width: fit-content; max-width: 100%; }
+.home-intro { max-width: 68ch; }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .8rem; margin: 1.2rem 0; }
+.home-card { display: block; padding: 1rem; border: 1px solid var(--rule); border-radius: .35rem; background: var(--surface-raised); color: var(--ink); text-decoration: none; }
+.home-card:hover { border-color: var(--blue); }
+.home-card strong { display: block; margin-bottom: .25rem; color: var(--blue); }
+.home-card span { color: var(--muted); font-size: .9rem; }
+.home-route-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .45rem .9rem; padding-left: 1.2rem; }

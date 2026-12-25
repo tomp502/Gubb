@@ -4,7 +4,21 @@ namespace ShippingBilling.Binding;
 
 internal sealed class AddressModel(string postcode) : INotifyPropertyChanged
 {
+    internal const int MaximumLabelTextLength = 4096;
+
     private string _postcode = postcode;
+
+    internal static string FormatPostcode(string postcode, int maximumLabelTextLength = MaximumLabelTextLength)
+    {
+        if (postcode.Length <= maximumLabelTextLength)
+            return postcode;
+
+        int prefixLength = maximumLabelTextLength - 1;
+        if (prefixLength > 0 && char.IsHighSurrogate(postcode[prefixLength - 1]))
+            prefixLength--;
+
+        return postcode[..prefixLength] + "…";
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -20,6 +34,9 @@ internal sealed class AddressModel(string postcode) : INotifyPropertyChanged
 
 internal sealed class OrderModel : INotifyPropertyChanged, IDisposable
 {
+    private const string ShippingPrefix = "Shipping: ";
+    private const string BillingPrefix = "    Billing: ";
+
     internal OrderModel(AddressModel shippingAddress, AddressModel billingAddress)
     {
         ShippingAddress = shippingAddress;
@@ -33,7 +50,20 @@ internal sealed class OrderModel : INotifyPropertyChanged, IDisposable
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string Summary => $"Shipping: {ShippingAddress.Postcode}    Billing: {BillingAddress.Postcode}";
+    public string Summary => FormatAddressSummary(ShippingAddress.Postcode, BillingAddress.Postcode);
+
+    private static string FormatAddressSummary(string shippingPostcode, string billingPostcode)
+    {
+        int availableLength = AddressModel.MaximumLabelTextLength - ShippingPrefix.Length - BillingPrefix.Length;
+
+        int shippingBudget = Math.Max(availableLength / 2, availableLength - billingPostcode.Length);
+        int shippingLength = Math.Min(shippingPostcode.Length, shippingBudget);
+        int billingLength = availableLength - shippingLength;
+
+        string shippingDisplay = AddressModel.FormatPostcode(shippingPostcode, shippingLength);
+        string billingDisplay = AddressModel.FormatPostcode(billingPostcode, billingLength);
+        return $"{ShippingPrefix}{shippingDisplay}{BillingPrefix}{billingDisplay}";
+    }
 
     internal void ReplaceShippingAddress(AddressModel replacement) => ReplaceAddress(replacement, shipping: true);
 

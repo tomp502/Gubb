@@ -5,275 +5,142 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <script src="theme.js"></script>
-  <title>Apply or discard changes in a settings form — Gubb 0.8.1</title>
+  <title>Apply or cancel changes in a settings form</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group" open>
-          <summary>Get started</summary>
-          <a href="first-application.html">Your first Gubb app</a>
-          <a href="form-authoring.html">Choose how to build a form</a>
-          <a href="layout.html">Let the form resize</a>
-          <a href="settings-form.html" aria-current="page">Settings form</a>
-          <a href="calculator.html">Calculator</a>
-          <a href="build-and-distribute.html">Build and distribute</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group" open>
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html" aria-current="page">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group">
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-        <details class="guide-group">
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="label.html">Label</a>
-          <a href="link-label.html">LinkLabel</a>
-          <a href="check-box.html">CheckBox</a>
-          <a href="radio-button.html">RadioButton</a>
-          <a href="toggle-button.html">ToggleButton</a>
-        </details>
-        <details class="guide-group">
-          <summary>Text &amp; input</summary>
-          <a href="text-box.html">TextBox</a>
-          <a href="text-editor.html">TextEditor</a>
-          <a href="numeric-up-down.html">NumericUpDown</a>
-          <a href="domain-up-down.html">DomainUpDown</a>
-          <a href="combo-box.html">ComboBox</a>
-          <a href="drop-down-list.html">DropDownList</a>
-          <a href="date-picker.html">DatePicker</a>
-          <a href="calendar.html">Calendar</a>
-          <a href="time-picker.html">TimePicker</a>
-          <a href="colour-field.html">ColourField</a>
-          <a href="colour-picker.html">ColourPicker</a>
-          <a href="slider.html">Slider</a>
-        </details>
-        <details class="guide-group">
-          <summary>Lists &amp; data</summary>
-          <a href="list-box.html">ListBox</a>
-          <a href="list-view.html">ListView</a>
-          <a href="tree-view.html">TreeView</a>
-          <a href="data-grid.html">DataGrid</a>
-          <a href="property-grid.html">PropertyGrid</a>
-        </details>
-        <details class="guide-group">
-          <summary>Display &amp; commands</summary>
-          <a href="progress-bar.html">ProgressBar</a>
-          <a href="image.html">Image</a>
-          <a href="rectangle.html">Rectangle</a>
-          <a href="rich-text-view.html">RichTextView</a>
-          <a href="tool-bar.html">ToolBar</a>
-          <a href="status-bar.html">StatusBar</a>
-          <a href="bar-chart.html">BarChart</a>
-        </details>
-        <details class="guide-group">
-          <summary>Containers &amp; custom views</summary>
-          <a href="tab-view.html">TabView</a>
-          <a href="group-box.html">GroupBox</a>
-          <a href="expander.html">Expander</a>
-          <a href="split-container.html">SplitContainer</a>
-          <a href="scroll-panel.html">ScrollPanel</a>
-          <a href="scroll-bar.html">ScrollBar</a>
-          <a href="scroll-viewport.html">ScrollViewport</a>
-          <a href="custom-control.html">CustomControl</a>
-          <a href="ui-file-browser.html">UiFileBrowser</a>
-          <a href="ui-preview.html">UiPreview</a>
-          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
-          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
-        </details>
-        <details class="guide-group">
-          <summary>Application guides</summary>
-          <a href="components.html">Components</a>
-          <a href="events.html">Events</a>
-          <a href="binding.html">Binding</a>
-          <a href="styling.html">Styling</a>
-          <a href="themes-and-frames.html">Themes and frames</a>
-          <a href="windows.html">Windows</a>
-          <a href="designer.html">Designer</a>
-          <a href="testing.html">Testing with UiPilot</a>
-          <a href="recipes.html">Application recipes</a>
-          <a href="compiled-format.html">Compiled form format</a>
-          <a href="reference.html">Quick reference</a>
-        </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" tabindex="-1"><article>
-<h1>Apply or discard changes in a settings form</h1>
-<p class="lede">Start with the saved display name and notification preference. Let the user edit both, then copy them back together only when Apply succeeds.</p>
+      <h1>Apply or cancel changes in a settings form</h1>
+      <p class="lede">Apply saves your changes and leaves the dialogue open. Cancel closes it and discards only the edits you’ve made since the last successful Apply.</p>
+      <p>Start with the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Preferences/README.md">Preferences sample</a> for setup and the run command. Choose <strong>Change preferences</strong>, enter <code>Hello</code> for Greeting, set Page size to <code>0</code> and choose <strong>Apply</strong>. The dialogue shows “Enter a whole page size from 1 to 500.” and focuses Page size. Nothing is saved and the main list does not change.</p>
+      <p>Change Page size to <code>3</code>, turn off <strong>Show hints</strong> and choose <strong>Apply</strong>. The main list now shows three of its eight items, hints are hidden and the dialogue stays open. Set Page size to <code>5</code>, then choose <strong>Cancel</strong>. Reopen Preferences or restart the sample. You still see three items and hidden hints because Cancel discarded only the edit made after Apply.</p>
+      <p>The defaults are Greeting <code>Hello</code>, Show hints checked and Page size <code>20</code>. To restore one, enter its default value and Apply. The sample removes that key from its overrides, so you do not need to delete the settings file. Settings are per-user. A missing file uses defaults. An unreadable file disables editing to protect it.</p>
 
-<section aria-labelledby="model">
-  <h2 id="model">Keep accepted values separate from edits</h2>
-  <p>Use the <a href="first-application.html">starter project</a>. Add <code>Preferences.cs</code> beside <code>StarterForm.cs</code>. Both versions of the form below use this file. The controls hold the edits, so Cancel needs no rollback code.</p>
-  <pre><code class="language-csharp">using Gubb.Controls;
-using Gubb.Hosting;
-
-namespace Gubb.Starter;
-
-internal sealed class Preferences
-{
-    public string DisplayName { get; private set; } = "Alex";
-    public bool Notifications { get; private set; } = true;
-
-    public void Connect(UiWindow window, TextBox name, CheckBox notify,
-        Label feedback, Button apply, Button cancel)
-    {
-        name.Text = DisplayName;
-        notify.IsChecked = Notifications;
-        apply.Click += (_, _) =&gt;
-        {
-            string value = name.Text.Trim();
-            if (value.Length == 0)
-            {
-                feedback.Text = "Enter a display name.";
-                return;
-            }
-
-            DisplayName = value;
-            Notifications = notify.IsChecked;
-            feedback.Text = "Settings applied.";
-        };
-        cancel.Click += (_, _) =&gt; window.RequestClose();
-    }
-}</code></pre>
-  <p>Connect the controls once per window. A blank name leaves both accepted values untouched, even if the user has changed the check box. Apply keeps the window open. Cancel and the window’s close button discard only edits made since the last successful Apply.</p>
-</section>
-
-<section aria-labelledby="markup">
-  <h2 id="markup">Lay out the compiled form</h2>
-  <p>Replace <code>Form.html</code> and <code>Form.css</code>. The two <code>for</code> attributes make the captions target their respective controls. Both actions use ordinary buttons.</p>
-  <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
-&lt;div class="settings"&gt;
-  &lt;label id="name-label" for="name"&gt;Display name&lt;/label&gt;
-  &lt;input id="name" type="text"&gt;
-  &lt;div class="row"&gt;
-    &lt;input id="notify" type="checkbox"&gt;
-    &lt;label id="notify-label" for="notify"&gt;Enable notifications&lt;/label&gt;
-  &lt;/div&gt;
-  &lt;label id="feedback"&gt;Edit your preferences.&lt;/label&gt;
-  &lt;div class="row"&gt;
-    &lt;button id="apply"&gt;Apply&lt;/button&gt;
-    &lt;button id="cancel"&gt;Cancel&lt;/button&gt;
-  &lt;/div&gt;
-&lt;/div&gt;</code></pre>
-  <pre><code class="language-css">.settings {
-  display: flex; flex-direction: column; gap: 8px;
-  box-sizing: border-box; width: 100%; height: 100%; padding: 16px;
-}
-.row { display: flex; align-items: center; gap: 8px; height: 36px; }
-#name-label, #feedback { height: 24px; }
-#name { width: 280px; height: 36px; }
-#notify { width: 20px; height: 20px; flex-shrink: 0; }
-button { width: 100px; height: 32px; }</code></pre>
-  <p>Keep the existing item in the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Gubb.Starter.csproj">starter project file</a>. The compiler follows the link to <code>Form.css</code> and embeds the resulting form under the name used by the constructor.</p>
-  <pre><code class="language-xml">&lt;GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="GubbStarter.Form.gubb" /&gt;</code></pre>
-</section>
-
-<section aria-labelledby="connect">
-  <h2 id="connect">Connect the controls by ID</h2>
-  <p>Replace <code>StarterForm.cs</code> with the form below. <code>OnLoad</code> runs after the controls exist. A <a href="api/Gubb.Hosting.UiForm.html">UiForm</a> can therefore pass them straight to <code>Connect</code>.</p>
-  <pre><code class="language-csharp">using Gubb.Controls;
-using Gubb.Hosting;
-
-namespace Gubb.Starter;
-
-internal sealed class StarterForm : UiForm
-{
-    private readonly Preferences _preferences;
-
-    internal StarterForm(Preferences preferences)
-        : base("GubbStarter.Form.gubb", new UiWindowOptions("Settings", 420, 300))
-    {
-        _preferences = preferences;
-    }
-
-    protected override void OnLoad(UiWindow window) =&gt;
-        _preferences.Connect(window, GetControl&lt;TextBox&gt;("name"),
-            GetControl&lt;CheckBox&gt;("notify"), GetControl&lt;Label&gt;("feedback"),
-            GetControl&lt;Button&gt;("apply"), GetControl&lt;Button&gt;("cancel"));
-}</code></pre>
-  <p>Replace <code>Program.cs</code> with these lines. The caller keeps the same preferences object after the form closes.</p>
-  <pre><code class="language-csharp">using Gubb.Hosting;
-using Gubb.Starter;
-
-var preferences = new Preferences();
-GubbApplication.Run(new StarterForm(preferences));</code></pre>
-  <p>Clear the name, turn notifications off and press Apply. The form asks for a name. Enter “Robin” and apply again. Change the name once more and press Cancel. The accepted name remains Robin and notifications remain off.</p>
-  <figure><img src="assets/32-settings-validation.png" alt="the Settings starter form with the name empty, notifications off and “Enter a display name.” visible"><figcaption>the Settings starter form with the name empty, notifications off and “Enter a display name.” visible</figcaption></figure>
-</section>
-
-<section aria-labelledby="direct">
-  <h2 id="direct">Build the same form in C# on Windows</h2>
-  <p>For a C# layout, keep <code>Preferences.cs</code> and replace only <code>Program.cs</code> from the version above. Select the Windows starter target. This version uses GDI. It opens its own control tree, so the compiled form is unused and you can remove its <code>GubbForm</code> item.</p>
-  <pre><code class="language-csharp">using Gubb.Controls;
-using Gubb.Hosting;
-using Gubb.Hosting.Win32;
-using Gubb.Layout;
-using Gubb.Starter;
-using Gubb.Ui;
-
-internal static class Program
-{
-    [STAThread]
-    private static void Main()
-    {
-        var preferences = new Preferences();
-        using var root = new UiRoot();
-        var form = new UiElement();
-        form.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-        form.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
-        form.LocalStyle.Set(LayoutProperties.Gap, 8d);
-        form.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
-        root.AddChild(form);
-
-        var name = new TextBox { Id = "name" };
-        var notify = new CheckBox { Id = "notify" };
-        var feedback = new Label { Id = "feedback", Text = "Edit your preferences." };
-        var apply = new Button("Apply") { Id = "apply" };
-        var cancel = new Button("Cancel") { Id = "cancel" };
-
-        form.AddChild(new Label { Id = "name-label", Text = "Display name", Target = name });
-        form.AddChild(name);
-        var choice = Row();
-        choice.AddChild(notify);
-        choice.AddChild(new Label
-        {
-            Id = "notify-label", Text = "Enable notifications", Target = notify
-        });
-        form.AddChild(choice);
-        form.AddChild(feedback);
-        var actions = Row();
-        actions.AddChild(apply);
-        actions.AddChild(cancel);
-        form.AddChild(actions);
-
-        using var context = Win32Hosting.CreateContext(
-            Win32Hosting.CreateGdiRendering(), new UiContextOptions());
-        var window = context.OpenWindow(UiContent.Automatic(root),
-            new UiWindowOptions("Settings", 420, 300));
-        preferences.Connect(window, name, notify, feedback, apply, cancel);
-        context.Run();
-    }
-
-    private static UiElement Row()
-    {
-        var row = new UiElement();
-        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-        row.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Center);
-        row.LocalStyle.Set(LayoutProperties.Gap, 8d);
-        return row;
-    }
-}</code></pre>
-  <p>The C# layout uses the theme’s natural control sizes. Here <code>Label.Target</code> makes the same connection as <code>for</code> in HTML. Each row belongs to the root, which the caller disposes after the window context.</p>
-  <p class="note-box"><strong>N.B.</strong> The current Gubb XAML subset lacks TextBox and CheckBox. See the <a href="form-authoring.html">Counter comparison</a> for a form that supports all three routes.</p>
-  <p>These preferences live in memory. To keep them across app launches, see the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Settings.Sample/Program.cs">SettingsStore console sample</a> for the separate file operations.</p>
-</section>
+      <h2>Build the dialogue</h2>
+      <p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Preferences/Forms/Preferences/Form.html">dialogue markup</a> associates each caption with its input using the same ID the C# form retrieves.</p>
+      <pre><code class="language-html">&lt;label for="page-size"&gt;Page size (1–500)&lt;/label&gt;
+&lt;input id="page-size" type="text" value="20"&gt;</code></pre>
+      <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Preferences/PreferencesDialog.cs">PreferencesDialog.cs</a> reads those controls in <code>OnLoad</code> and connects the two actions. The modal form edits its own controls until Apply succeeds.</p>
+      <p>This typed access uses the generated <code>PreferencesControls</code> wrapper. The <a href="settings-advanced.html">advanced walkthrough</a> shows the <code>ControlsClass</code> project metadata that generates it and adds a Restore defaults action.</p>
+      <pre><code class="language-csharp">var controls = new PreferencesControls(Instance);
+TextBox pageSize = controls.PageSize;
+controls.Apply.Click += (_, _) =&gt; Apply(window,
+    controls.Greeting, controls.HintsEnabled, pageSize, controls.Status);
+controls.Cancel.Click += (_, _) =&gt; RequestCancel();</code></pre>
+      <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Preferences/MainForm.cs">MainForm.cs</a> opens it with <code>UiWindow.OpenModalForm</code>. The Apply handler trims a nonblank, single-line greeting and checks its length limit, then requires a whole number from 1 to 500. These are app rules, separate from TextBox’s built-in single-line validation. On failure it writes status text, focuses the invalid field with <code>TryFocus</code> and returns without saving.</p>
+      <p>For valid input, the handler copies the saved overrides and removes entries equal to their defaults. It calls <code>SettingsStore.Save</code> before the callback updates MainForm and refreshes the list. A failed save leaves the dialogue edits visible and the main form unchanged. Each successful Apply becomes the new saved baseline for a later Cancel.</p>
+      <p>For persistence without a window, try the console <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Settings.Sample/README.md">Gubb.Settings.Sample</a>. To add a Restore defaults action while keeping the current unsaved edits separate from saved settings, follow the <a href="settings-advanced.html">advanced Preferences walkthrough</a>. Next, read the <a href="calculator.html">Calculator guide</a>.</p>
     </article></main>
-    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+    <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

@@ -525,7 +525,8 @@ public abstract class CustomControl : Control
     /// <remarks>The default calls <see cref="OnActivated"/>. Keyboard activation remains parameterless. Override this method when the release position determines the committed value.</remarks>
     protected virtual void OnPointerActivated(CustomControlPointerPosition position) => OnActivated();
 
-    /// <summary>Receives pointer movement over the control, in content-local logical pixels.</summary>
+    /// <summary>Receives the pointer position relative to the control's content, in logical pixels.</summary>
+    /// <remarks>The position can change when layout moves the content under a stationary pointer. Use it to update a preview without treating it as a click.</remarks>
     /// <param name="position">The current pointer position and content size.</param>
     protected internal override void ObserveResolvedPointerPosition(CustomControlPointerPosition position) { }
 

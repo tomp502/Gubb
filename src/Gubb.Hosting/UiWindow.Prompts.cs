@@ -292,7 +292,12 @@ public sealed partial class UiWindow
 
     internal PromptRequest? CurrentPromptForTesting => _prompt;
 
-    /// <summary>Shows a prompt in this window and reports the selected action ID once its UI has retired.</summary>
+    /// <summary>Shows a prompt in this window and reports the selected action ID after its UI retires.</summary>
+    /// <param name="options">The message, ordered actions, safe action and owner-input policy.</param>
+    /// <param name="onCompleted">Receives the selected action ID or safe action ID once after normal retirement.</param>
+    /// <returns>Started when the prompt opened, Busy when a window interaction occupies its slot, or Unavailable when the window cannot start it.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="onCompleted"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread.</exception>
     public UiPromptStartResult TryShowPrompt(UiPromptOptions options, Action<string> onCompleted)
         => TryShowPromptCore(options, onCompleted, testingKind: null);
 

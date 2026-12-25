@@ -4,10 +4,12 @@ public sealed partial class UiWindow
 {
     private FileDropRegistration? _fileDropRegistration;
 
-    /// <summary>Registers one owner-thread callback for files dropped inside this window's content.</summary>
-    /// <remarks>
-    /// The callback receives the ordered, read-only path snapshot for one inbound drop. This does not start operating-system file drags.
-    /// </remarks>
+    /// <summary>Registers one callback for files dropped inside this window's content.</summary>
+    /// <param name="onDropped">Receives the ordered path snapshot for an admitted inbound drop.</param>
+    /// <returns>A registration token. Disposing it stops delivery for this window.</returns>
+    /// <remarks>This accepts files dropped into the Gubb window. It does not start an operating-system file drag.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="onDropped"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The call is not on the window owner thread, the window is closed, or a file-drop callback is already registered.</exception>
     /// <exception cref="NotSupportedException">The current native host does not support file drops.</exception>
     public IDisposable RegisterFileDrop(Action<IReadOnlyList<string>> onDropped)
     {

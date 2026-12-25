@@ -338,11 +338,13 @@ internal static class GalleryExamples
     // gallery-source:domain-up-down.cs:end
 
     // gallery-source:combo-box.cs:start
-    internal static ComboBox CreateComboBox() => new(["Win32", "Wayland"], text: "Win32");
+    internal static ComboBox CreateComboBox() =>
+        new(["Win32", "Wayland", "Vulkan"], text: "Win32", suggestionsEnabled: true);
     // gallery-source:combo-box.cs:end
 
     // gallery-source:drop-down-list.cs:start
-    internal static DropDownList CreateDropDownList() => new([new("Local", "local"), new("Remote", "remote")], selectedIndex: 0);
+    internal static DropDownList CreateDropDownList() => new(
+        [new("Local", "Local"), new("Remote", "Remote"), new("Build", "Build")], selectedIndex: 0);
     // gallery-source:drop-down-list.cs:end
 
     // gallery-source:label.cs:start
@@ -472,6 +474,8 @@ internal static class GalleryExamples
 
 internal sealed class GalleryBindingModel : INotifyPropertyChanged
 {
+    private const int MaximumLabelTextLength = 4096;
+
     private string _text = "Original";
     private bool _checked;
 
@@ -501,7 +505,21 @@ internal sealed class GalleryBindingModel : INotifyPropertyChanged
         }
     }
 
-    internal string Readout => $"{Text} | {(Checked ? "On" : "Off")}";
+    internal string Readout
+    {
+        get
+        {
+            string suffix = Checked ? " | On" : " | Off";
+            int maximumValueLength = MaximumLabelTextLength - suffix.Length;
+            if (Text.Length <= maximumValueLength)
+                return Text + suffix;
+
+            int prefixLength = maximumValueLength - 1;
+            if (char.IsHighSurrogate(Text[prefixLength - 1]))
+                prefixLength--;
+            return Text[..prefixLength] + "…" + suffix;
+        }
+    }
 }
 
 internal sealed partial class CombinedThemesFormSample

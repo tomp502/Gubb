@@ -8,6 +8,13 @@ namespace Gubb.Controls;
 public static partial class UiBinding
 {
     /// <summary>Projects a model collection into the options of a DropDownList.</summary>
+    /// <typeparam name="TItem">The reference type of each source item.</typeparam>
+    /// <param name="target">The DropDownList that displays the options.</param>
+    /// <param name="source">The current ordered items. Implement <see cref="INotifyCollectionChanged"/> to publish collection changes.</param>
+    /// <param name="projection">Converts each source item to its displayed text and option value.</param>
+    /// <returns>The binding that maps current option indexes to source items. Dispose it to stop updates and leave the options displayed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/>, <paramref name="source"/> or <paramref name="projection"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The DropDownList already has an items binding or source updates do not settle within the bounded refresh work.</exception>
     public static DropDownListBinding<TItem> BindItems<TItem>(DropDownList target,
         IReadOnlyList<TItem> source, Func<TItem, DropDownOption> projection) where TItem : class
     {
@@ -22,7 +29,20 @@ public static partial class UiBinding
         return result;
     }
 
-    /// <summary>Connects a generated DropDownList collection binding to its current owning form.</summary>
+    /// <summary>Connects generated DropDownList item access to the current collection on its form model.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each source item.</typeparam>
+    /// <param name="target">The DropDownList that displays the options.</param>
+    /// <param name="source">The form model that owns the collection property.</param>
+    /// <param name="propertyName">The collection property name used for change notifications and binding faults.</param>
+    /// <param name="getItems">Reads the current collection from the model.</param>
+    /// <param name="projection">Converts each source item to its displayed text and option value.</param>
+    /// <param name="ownerCurrent">Reports whether this generated binding still belongs to its form.</param>
+    /// <param name="onFault">Receives operational binding faults, or null to rethrow them.</param>
+    /// <returns>The live option binding. Dispose it to stop updates and leave the options displayed.</returns>
+    /// <exception cref="ArgumentNullException">A required object or delegate is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">The collection getter returns null, the DropDownList already has an items binding, or source changes do not settle within bounded refresh work.</exception>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static DropDownListBinding<TItem> BindItemsOwned<TSource, TItem>(DropDownList target,
         TSource source, string propertyName, Func<TSource, IReadOnlyList<TItem>> getItems,
@@ -57,6 +77,14 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds the selected item by reference identity.</summary>
+    /// <typeparam name="TSource">The notifying model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each bound option.</typeparam>
+    /// <param name="items">The live option binding for the DropDownList.</param>
+    /// <param name="source">The model that owns the selected item property.</param>
+    /// <param name="property">The writable property containing the selected item or null for no selection.</param>
+    /// <returns>A subscription that synchronises the selected item until disposed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/>, <paramref name="source"/> or <paramref name="property"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">A selected item is not present in the current collection, or another selection binding is active.</exception>
     public static IDisposable BindSelectedItem<TSource, TItem>(DropDownListBinding<TItem> items,
         TSource source, UiWritableSourceProperty<TSource, TItem?> property)
         where TSource : class, INotifyPropertyChanged where TItem : class
@@ -66,6 +94,17 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds a DropDownList selection to a nullable model item.</summary>
+    /// <typeparam name="TSource">The notifying model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each bound option.</typeparam>
+    /// <param name="items">The live option binding for the DropDownList.</param>
+    /// <param name="source">The model that owns the selected item property.</param>
+    /// <param name="propertyName">The model property name used for change notifications and binding faults.</param>
+    /// <param name="getValue">Reads the selected item or null for no selection.</param>
+    /// <param name="setValue">Writes a user-selected item or null back to the model.</param>
+    /// <returns>A subscription that synchronises the selected item until disposed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/>, <paramref name="source"/>, <paramref name="getValue"/> or <paramref name="setValue"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">A selected item is not present in the current collection, or another selection binding is active.</exception>
     public static IDisposable BindSelectedItem<TSource, TItem>(DropDownListBinding<TItem> items,
         TSource source, string propertyName, Func<TSource, TItem?> getValue, Action<TSource, TItem?> setValue)
         where TSource : class, INotifyPropertyChanged where TItem : class
@@ -109,6 +148,14 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds the selected option value using ordinal string comparison.</summary>
+    /// <typeparam name="TSource">The notifying model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each bound option.</typeparam>
+    /// <param name="items">The live option binding for the DropDownList. Every option value must be unique.</param>
+    /// <param name="source">The model that owns the selected value property.</param>
+    /// <param name="property">The writable nullable string property containing the selected option value.</param>
+    /// <returns>A subscription that synchronises the selected option value until disposed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/>, <paramref name="source"/> or <paramref name="property"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Option values are duplicated, a selected value is absent from the current options, or another selection binding is active.</exception>
     public static IDisposable BindSelectedValue<TSource, TItem>(DropDownListBinding<TItem> items,
         TSource source, UiWritableSourceProperty<TSource, string?> property)
         where TSource : class, INotifyPropertyChanged where TItem : class
@@ -118,6 +165,17 @@ public static partial class UiBinding
     }
 
     /// <summary>Binds a nullable string model property to the selected option value.</summary>
+    /// <typeparam name="TSource">The notifying model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each bound option.</typeparam>
+    /// <param name="items">The live option binding for the DropDownList. Every option value must be unique.</param>
+    /// <param name="source">The model that owns the selected value property.</param>
+    /// <param name="propertyName">The model property name used for change notifications and binding faults.</param>
+    /// <param name="getValue">Reads the selected option value or null for no selection.</param>
+    /// <param name="setValue">Writes a user-selected option value or null back to the model.</param>
+    /// <returns>A subscription that synchronises the selected option value using ordinal string comparison until disposed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/>, <paramref name="source"/>, <paramref name="getValue"/> or <paramref name="setValue"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">Option values are duplicated, a selected value is absent from the current options, or another selection binding is active.</exception>
     public static IDisposable BindSelectedValue<TSource, TItem>(DropDownListBinding<TItem> items,
         TSource source, string propertyName, Func<TSource, string?> getValue, Action<TSource, string?> setValue)
         where TSource : class, INotifyPropertyChanged where TItem : class
@@ -160,7 +218,20 @@ public static partial class UiBinding
         }
     }
 
-    /// <summary>Connects a generated selected-item binding to its current form owner.</summary>
+    /// <summary>Connects generated selected-item binding code to its current form model.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each bound option.</typeparam>
+    /// <param name="items">The live option binding for the DropDownList.</param>
+    /// <param name="source">The model that owns the selected item property.</param>
+    /// <param name="propertyName">The selected-item property name used for change notifications and binding faults.</param>
+    /// <param name="getValue">Reads the selected item or null for no selection.</param>
+    /// <param name="setValue">Writes a user-selected item or null to the model.</param>
+    /// <param name="ownerCurrent">Reports whether this generated binding still belongs to its form.</param>
+    /// <param name="onFault">Receives operational binding faults, or null to rethrow them.</param>
+    /// <returns>A subscription that synchronises the selected item until disposed.</returns>
+    /// <exception cref="ArgumentNullException">A required object or delegate is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">The selected item is absent from current options, the target already has a selection binding, or this binding is no longer active.</exception>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindSelectedItemOwned<TSource, TItem>(DropDownListBinding<TItem> items,
         TSource source, string propertyName, Func<TSource, TItem?> getValue, Action<TSource, TItem?> setValue,
@@ -171,7 +242,20 @@ public static partial class UiBinding
         return BindSelectedItem(items, source, propertyName, getValue, setValue, ownerCurrent, onFault);
     }
 
-    /// <summary>Connects a generated selected-value binding to its current form owner.</summary>
+    /// <summary>Connects generated selected-value binding code to its current form model.</summary>
+    /// <typeparam name="TSource">The notifying form model type.</typeparam>
+    /// <typeparam name="TItem">The reference type of each bound option.</typeparam>
+    /// <param name="items">The live option binding for the DropDownList. Every option value must be unique.</param>
+    /// <param name="source">The model that owns the selected value property.</param>
+    /// <param name="propertyName">The selected-value property name used for change notifications and binding faults.</param>
+    /// <param name="getValue">Reads the selected option value or null for no selection.</param>
+    /// <param name="setValue">Writes a user-selected option value or null to the model.</param>
+    /// <param name="ownerCurrent">Reports whether this generated binding still belongs to its form.</param>
+    /// <param name="onFault">Receives operational binding faults, or null to rethrow them.</param>
+    /// <returns>A subscription that synchronises the selected option value using ordinal string comparison until disposed.</returns>
+    /// <exception cref="ArgumentNullException">A required object or delegate is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="propertyName"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">Option values are duplicated, a selected value is absent from current options, the target already has a selection binding, or this binding is no longer active.</exception>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public static IDisposable BindSelectedValueOwned<TSource, TItem>(DropDownListBinding<TItem> items,
         TSource source, string propertyName, Func<TSource, string?> getValue, Action<TSource, string?> setValue,
@@ -203,6 +287,7 @@ public static partial class UiBinding
 }
 
 /// <summary>Owns one DropDownList option binding and maps its current options to source items.</summary>
+/// <typeparam name="TItem">The reference type of each source item.</typeparam>
 public sealed class DropDownListBinding<TItem> : IDisposable where TItem : class
 {
     private readonly int _threadId = Environment.CurrentManagedThreadId;
@@ -226,9 +311,12 @@ public sealed class DropDownListBinding<TItem> : IDisposable where TItem : class
     }
 
     /// <summary>Gets the source item for a currently published option index.</summary>
+    /// <remarks>This lookup uses the current collection snapshot and leaves the selection unchanged.</remarks>
     /// <param name="optionIndex">The zero-based option index.</param>
     /// <param name="item">The mapped item if the index belongs to the current option snapshot.</param>
     /// <returns><see langword="true"/> when the option index is present in the current snapshot.</returns>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the one that created the binding.</exception>
+    /// <exception cref="ObjectDisposedException">The binding or its target DropDownList is no longer active.</exception>
     public bool TryGetItem(int optionIndex, out TItem? item)
     {
         VerifyUsable();
@@ -274,6 +362,7 @@ public sealed class DropDownListBinding<TItem> : IDisposable where TItem : class
     }
 
     /// <summary>Removes source subscriptions and leaves the current options displayed.</summary>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the one that created the binding.</exception>
     public void Dispose()
     {
         VerifyThread();

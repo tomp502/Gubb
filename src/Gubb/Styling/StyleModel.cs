@@ -698,7 +698,7 @@ public sealed class SpacingDeclaration : IStyleDeclaration
 {
     /// <summary>Gets the existing spacing property whose winning value this declaration supplies.</summary>
     public StyleProperty<double> Property { get; }
-    /// <summary>Gets the pixel, em, rem or margin-only auto value.</summary>
+    /// <summary>Gets the spacing in logical pixels, em or rem, a calculation without percentages, or an automatic margin.</summary>
     public LayoutLength Value { get; }
     /// <summary>Gets whether this declaration has important cascade priority.</summary>
     public bool Important { get; }
@@ -827,7 +827,8 @@ public sealed class StyleRule
     }
 }
 
-/// <summary>An inclusive nearest-container width range in logical pixels.</summary>
+/// <summary>Tests the content width of the nearest ancestor with <see cref="LayoutContainerType.InlineSize"/>.</summary>
+/// <remarks>A width outside the inclusive range fails the condition, even if a more distant ancestor would match.</remarks>
 public readonly record struct ContainerWidthCondition
 {
     /// <summary>Gets the inclusive minimum width, or null when unbounded below.</summary>
@@ -836,6 +837,10 @@ public readonly record struct ContainerWidthCondition
     public double? MaxWidth { get; }
 
     /// <summary>Creates a bounded or one-sided container width condition.</summary>
+    /// <param name="minWidth">The inclusive lower bound in logical pixels, or <see langword="null"/> for no lower bound.</param>
+    /// <param name="maxWidth">The inclusive upper bound in logical pixels, or <see langword="null"/> for no upper bound.</param>
+    /// <exception cref="ArgumentException">Both bounds are absent or the minimum exceeds the maximum.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A bound is negative or non-finite.</exception>
     public ContainerWidthCondition(double? minWidth = null, double? maxWidth = null)
     {
         if (minWidth is null && maxWidth is null) throw new ArgumentException("A container width condition needs a bound.");
@@ -856,7 +861,7 @@ public enum LayoutContainerType : byte
 {
     /// <summary>The element is not a query container.</summary>
     Normal,
-    /// <summary>The element's content width is available to descendant queries.</summary>
+    /// <summary>Descendant queries use the element's content width. Layout must be able to determine that width independently of the queried descendants.</summary>
     InlineSize
 }
 

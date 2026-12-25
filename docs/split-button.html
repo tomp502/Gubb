@@ -12,25 +12,117 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.2</a></header>
   <div class="docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="index.html">Docs home</a>
-      <a href="samples.html">Samples</a>
-      <a href="api/index.html">API reference</a>
-      <details class="guide-menu" open>
-        <summary>Guides</summary>
-        <details class="guide-group" open>
-          <summary>Basics</summary>
-          <a href="button.html">Button</a>
-          <a href="split-button.html" aria-current="page">SplitButton</a>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Docs home</a>
+        <a href="samples.html">Samples</a>
+        <a href="api/index.html">API reference</a>
+        <details class="guide-menu" open>
+          <summary>Guides</summary>
+          <details class="guide-group">
+            <summary>Get started</summary>
+            <a href="first-application.html">First app</a>
+            <a href="form-authoring.html">Form authoring</a>
+            <a href="layout.html">Layout</a>
+            <a href="settings-form.html">Settings form</a>
+            <a href="calculator.html">Calculator</a>
+            <a href="build-and-distribute.html">Build and distribute</a>
+          </details>
+          <details class="guide-group">
+            <summary>Basics</summary>
+            <a href="button.html">Button</a>
+            <a href="rating.html">Rating</a>
+            <a href="label.html">Label</a>
+            <a href="link-label.html">LinkLabel</a>
+            <a href="check-box.html">CheckBox</a>
+            <a href="radio-button.html">RadioButton</a>
+            <a href="toggle-button.html">ToggleButton</a>
+            <a href="segmented-choice.html">SegmentedChoice</a>
+          </details>
+          <details class="guide-group">
+            <summary>Advanced guides</summary>
+            <a href="advanced.html">Overview</a>
+            <a href="settings-advanced.html">Restore defaults</a>
+            <a href="calculator-operation.html">Calculator operation</a>
+            <a href="jobs-desk-column.html">Jobs Desk column</a>
+            <a href="reuse-search-field.html">Reuse SearchField</a>
+          </details>
+          <details class="guide-group">
+            <summary>Text &amp; input</summary>
+            <a href="text-box.html">TextBox</a>
+            <a href="text-editor.html">TextEditor</a>
+            <a href="numeric-up-down.html">NumericUpDown</a>
+            <a href="domain-up-down.html">DomainUpDown</a>
+            <a href="combo-box.html">ComboBox</a>
+            <a href="drop-down-list.html">DropDownList</a>
+            <a href="date-picker.html">DatePicker</a>
+            <a href="calendar.html">Calendar</a>
+            <a href="time-picker.html">TimePicker</a>
+            <a href="colour-field.html">ColourField</a>
+            <a href="colour-picker.html">ColourPicker</a>
+            <a href="slider.html">Slider</a>
+            <a href="range-slider.html">RangeSlider</a>
+          </details>
+          <details class="guide-group">
+            <summary>Lists &amp; data</summary>
+            <a href="list-box.html">ListBox</a>
+            <a href="list-view.html">ListView</a>
+            <a href="tree-view.html">TreeView</a>
+            <a href="data-grid.html">DataGrid</a>
+            <a href="property-grid.html">PropertyGrid</a>
+          </details>
+          <details class="guide-group" open>
+            <summary>Display &amp; commands</summary>
+            <a href="progress-bar.html">ProgressBar</a>
+            <a href="image.html">Image</a>
+            <a href="rectangle.html">Rectangle</a>
+            <a href="rich-text-view.html">RichTextView</a>
+            <a href="tool-bar.html">ToolBar</a>
+            <a href="status-bar.html">StatusBar</a>
+            <a href="bar-chart.html">BarChart</a>
+            <a href="split-button.html" aria-current="page">SplitButton</a>
+          </details>
+          <details class="guide-group">
+            <summary>Containers &amp; custom views</summary>
+            <a href="tab-view.html">TabView</a>
+            <a href="group-box.html">GroupBox</a>
+            <a href="expander.html">Expander</a>
+            <a href="split-container.html">SplitContainer</a>
+            <a href="scroll-panel.html">ScrollPanel</a>
+            <a href="scroll-bar.html">ScrollBar</a>
+            <a href="scroll-viewport.html">ScrollViewport</a>
+            <a href="custom-control.html">Custom Control</a>
+            <a href="ui-file-browser.html">UiFileBrowser</a>
+            <a href="ui-preview.html">UiPreview</a>
+            <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+            <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+          </details>
+          <details class="guide-group">
+            <summary>Application guides</summary>
+            <a href="binding.html">Binding</a>
+            <a href="compiled-format.html">Compiled Format</a>
+            <a href="components.html">Components</a>
+            <a href="contacts.html">Contacts</a>
+            <a href="dashboard-benchmark.html">Dashboard benchmark</a>
+            <a href="designer.html">Designer</a>
+            <a href="events.html">Events</a>
+            <a href="jobs-desk.html">Jobs Desk</a>
+            <a href="recipes.html">Recipes</a>
+            <a href="reference.html">Reference</a>
+            <a href="styling.html">Styling</a>
+            <a href="testing.html">Testing</a>
+            <a href="themes-and-frames.html">Themes And Frames</a>
+            <a href="windows.html">Windows</a>
+          </details>
         </details>
-      </details>
-    </nav>
+      </nav>
+
     <main id="content" class="docs-content">
       <p class="eyebrow">Controls</p>
       <h1>SplitButton</h1>
       <p class="lede">Use the main face for one action and the arrow for related commands. The application supplies menu items; Gubb handles opening, focus and dismissal.</p>
+      <p>These snippets assume the form item sets <code>ControlsClass="MyApp.FormControls"</code>; generated properties follow IDs in the form root. See <a href="events.html#generated-controls">generated controls</a> for setup and nested partials.</p>
 
       <section aria-labelledby="markup-heading">
         <h2 id="markup-heading">Add the control to the form</h2>
@@ -42,8 +134,9 @@
       <section aria-labelledby="commands-heading">
         <h2 id="commands-heading">Supply the menu actions</h2>
         <p>In the form's <code>OnLoad</code>, connect the primary action and register a provider for the arrow. The provider runs each time the menu opens, so it can return current labels and enabled states.</p>
-        <pre><code class="language-csharp">SplitButton save = GetControl&lt;SplitButton&gt;("save");
-Label result = GetControl&lt;Label&gt;("save-result");
+        <p>Add <code>using Gubb.Controls;</code> in the file containing this code. Keep <code>using Gubb.Hosting;</code> if that file declares or loads a Gubb form.</p><pre><code class="language-csharp">var controls = new MyApp.FormControls(Instance);
+SplitButton save = controls.Save;
+Label result = controls.SaveResult;
 
 save.Click += (_, _) =&gt; result.Text = "Save";
 IDisposable menu = window.RegisterSplitButton(save, () =&gt;
@@ -60,7 +153,11 @@ IDisposable menu = window.RegisterSplitButton(save, () =&gt;
         <p>Clicking the main face raises <code>Click</code> once. Clicking the arrow opens its menu without invoking the main action. With the main face focused, <kbd>Down</kbd> or <kbd>Alt</kbd>+<kbd>Down</kbd> opens the same menu. The existing menu supports keyboard selection, <kbd>Escape</kbd> and outside-click dismissal, then returns focus to the button unless an action deliberately moved it.</p>
         <p>The Gallery example is in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html"><code>CustomCombined.html</code></a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemesFormSample.cs"><code>CombinedThemesFormSample.cs</code></a>. See the <a href="button.html">Button guide</a> and <a href="api/Gubb.Hosting.UiWindow.html">UiWindow API</a> for related details.</p>
       </section>
-    </main>
+    <section aria-labelledby="gallery-source-heading"><h2 id="gallery-source-heading">In the Gallery</h2><p>The main face runs one command and the arrow opens related commands.</p><details><summary>View Gallery HTML, construction and menu handler</summary><pre><code class="language-html" data-example="split-button.html">&lt;button id=&quot;gallery-split-save&quot; data-gubb-splitbutton=&quot;true&quot; data-gubb-on-click=&quot;gallery-split-save&quot;&gt;Save&lt;/button&gt;
+&lt;div class=&quot;gallery-live-row gallery-split-readouts&quot;&gt;
+  &lt;label id=&quot;gallery-split-status&quot; class=&quot;combined-gallery-caption&quot;&gt;No command run&lt;/label&gt;
+  &lt;label id=&quot;gallery-split-command-count&quot; class=&quot;combined-gallery-caption&quot;&gt;Commands: 0&lt;/label&gt;
+&lt;/div&gt;</code></pre><p><strong>C# construction</strong></p><pre><code class="language-csharp" data-example="split-button.cs">internal static SplitButton CreateSplitButton() =&gt; new();</code></pre><p><strong>C# menu handler</strong></p><pre><code class="language-csharp" data-example="split-button.usage">handlers[&quot;gallery-split-save&quot;] = (_, _) =&gt; SetSplitButtonStatus(&quot;Save&quot;);</code></pre></details><p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/SplitButton.xaml">SplitButton.xaml</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/SplitButton.ui">Qt Designer subset form</a>.</p></section></main>
   </div>
 </body>
 </html>
