@@ -82,9 +82,10 @@ jobs:
           sdk_version='1.4.350.0'
           archive="$RUNNER_TEMP/vulkansdk-linux-x86_64-$sdk_version.tar.xz"
           sdk_root="$RUNNER_TEMP/vulkansdk-$sdk_version"
+          trap 'rm -f -- "$archive"' EXIT
           curl --fail --location --retry 3 "https://sdk.lunarg.com/sdk/download/$sdk_version/linux/vulkansdk-linux-x86_64-$sdk_version.tar.xz" --output "$archive"
           mkdir -p "$sdk_root"
-          tar -xJf "$archive" -C "$sdk_root"
+          tar -xJf "$archive" -C "$sdk_root" "$sdk_version/x86_64/bin/glslc"
           vulkan_home="$sdk_root/$sdk_version/x86_64"
           test -x "$vulkan_home/bin/glslc"
           echo "VULKAN_SDK=$vulkan_home" >> "$GITHUB_ENV"
@@ -127,6 +128,7 @@ jobs:
             ManifestPath = Join-Path $assets 'manifest.json'
             ChecksumsPath = Join-Path $assets 'SHA256SUMS.txt'
             OutputRoot = Join-Path $env:RUNNER_TEMP 'gubb-public-sample-check'
+            CleanupProjectOutput = ($env:GUBB_SAMPLE_HOST -ceq 'linux')
           }
           if ($env:CANDIDATE_MODE -ceq 'true') {
             $arguments.ExpectedSourceCommit = $env:CANDIDATE_COMMIT

@@ -6,7 +6,8 @@ param(
     [Parameter()][string] $ManifestPath,
     [Parameter()][string] $ChecksumsPath,
     [Parameter()][string] $ExpectedSourceCommit,
-    [Parameter()][string] $ExpectedPackSha256
+    [Parameter()][string] $ExpectedPackSha256,
+    [Parameter()][switch] $CleanupProjectOutput
 )
 
 $ErrorActionPreference = 'Stop'
@@ -75,6 +76,22 @@ function Write-SdkPackageConfig([string] $feedPath, [string] $configPath) {
         }
     }
     $xml.Save($configPath)
+}
+
+function Remove-OwnedDirectory([string] $path, [string] $parentPath, [string] $leafName) {
+    if ([IO.Path]::GetFileName($leafName) -cne $leafName -or $leafName -cin @('.', '..')) {
+        throw "Refusing to remove an invalid project directory name: $leafName"
+    }
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) { return }
+
+    $resolvedParent = (Resolve-Path -LiteralPath $parentPath).Path
+    $resolvedPath = (Resolve-Path -LiteralPath $path).Path
+    $relativePath = [IO.Path]::GetRelativePath($resolvedParent, $resolvedPath)
+    if ($relativePath -cne $leafName) {
+        throw "Refusing to remove a directory outside its intended project path: $resolvedPath"
+    }
+
+    Remove-Item -LiteralPath $path -Recurse -Force
 }
 
 function Confirm-PublishedApplication([object] $project, [string] $outputPath) {
@@ -181,7 +198,9 @@ foreach ($project in $inventory.projects) {
         continue
     }
 
-    $outputPath = Join-Path $OutputRoot "publish/$runtimeId/$name"
+    $publishParent = Join-Path $OutputRoot "publish/$runtimeId"
+    New-Item -ItemType Directory -Force -Path $publishParent | Out-Null
+    $outputPath = Join-Path $publishParent $name
     New-Item -ItemType Directory -Path $outputPath | Out-Null
     $arguments = @('publish', (Join-Path $repoRoot ([string]$project.path)), '--configuration', 'Release', '--runtime', $runtimeId, '--self-contained', 'false', '--output', $outputPath)
     if ($project.kind -ceq 'source') { $arguments += '-p:GubbPackageVersion=' }
@@ -205,20 +224,51 @@ foreach ($project in $inventory.projects) {
         New-Item -ItemType Directory -Force -Path $env:DOTNET_CLI_HOME, $env:NUGET_PACKAGES, $env:NUGET_HTTP_CACHE_PATH | Out-Null
         $arguments += "-p:RestoreConfigFile=$packageConfigPath"
     }
+    $projectFailure = $null
+    $cleanupFailure = $null
     try {
         Invoke-LoggedCommand $name 'dotnet' $arguments $logDirectory
         Confirm-PublishedApplication $project $outputPath
-        $result = [pscustomobject]@{ Project = $project.path; Status = 'Passed'; Host = $HostPlatform; RuntimeIdentifier = $runtimeId; Output = $outputPath }
     }
     catch {
-        $result = [pscustomobject]@{ Project = $project.path; Status = 'Failed'; Host = $HostPlatform; RuntimeIdentifier = $runtimeId; Detail = $_.Exception.Message }
-        Write-Warning $result.Detail
+        $projectFailure = $_.Exception.Message
+        Write-Warning $projectFailure
     }
     finally {
-        foreach ($name in $savedPackageEnvironment.Keys) {
-            $value = $savedPackageEnvironment[$name]
-            if ($null -eq $value) { Remove-Item "Env:$name" -ErrorAction SilentlyContinue } else { Set-Item "Env:$name" $value }
+        foreach ($environmentName in $savedPackageEnvironment.Keys) {
+            $value = $savedPackageEnvironment[$environmentName]
+            if ($null -eq $value) {
+                Remove-Item "Env:$environmentName" -ErrorAction SilentlyContinue
+            }
+            else {
+                Set-Item "Env:$environmentName" $value
+            }
         }
+        if ($CleanupProjectOutput) {
+            try {
+                Remove-OwnedDirectory $outputPath $publishParent $name
+                if ($project.kind -ceq 'package') {
+                    Remove-OwnedDirectory $packageCachePath $packageCacheRoot $name
+                }
+            }
+            catch {
+                $cleanupFailure = $_.Exception.Message
+                Write-Warning $cleanupFailure
+            }
+        }
+    }
+
+    if ($projectFailure -or $cleanupFailure) {
+        $details = [Collections.Generic.List[string]]::new()
+        if ($projectFailure) { $details.Add($projectFailure) }
+        if ($cleanupFailure) { $details.Add("Cleanup failed: $cleanupFailure") }
+        $result = [pscustomobject]@{ Project = $project.path; Status = 'Failed'; Host = $HostPlatform; RuntimeIdentifier = $runtimeId; Detail = ($details -join ' ') }
+    }
+    elseif ($CleanupProjectOutput) {
+        $result = [pscustomobject]@{ Project = $project.path; Status = 'Passed'; Host = $HostPlatform; RuntimeIdentifier = $runtimeId }
+    }
+    else {
+        $result = [pscustomobject]@{ Project = $project.path; Status = 'Passed'; Host = $HostPlatform; RuntimeIdentifier = $runtimeId; Output = $outputPath }
     }
     $results.Add($result)
     $resultsByPath[[string]$project.path] = $result
