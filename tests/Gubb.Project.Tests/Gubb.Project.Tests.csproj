@@ -57,6 +57,7 @@
     <Compile Include="QtUiCompilerTests.cs" />
     <Compile Include="SpacingValueResolutionTests.cs" />
     <Compile Include="GeneratedHtmlBindingSetupTests.cs" />
+    <Compile Include="ShippingBillingBindingAcceptanceTests.FormHost.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" PrivateAssets="all" />
