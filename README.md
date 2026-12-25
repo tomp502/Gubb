@@ -6,7 +6,7 @@
 
 **Build native desktop applications with HTML and CSS, XAML, Qt Designer or plain C#.**
 
-Gubb is a .NET 10 UI framework for Windows and Linux (Wayland), with support for more renderers and platforms to come.
+Gubb is a .NET 10 UI framework for Windows and Linux (Wayland). It is under active development, with additional platforms and rendering backends planned.
 
 Define your interface in markup, write your application logic in C# and use CSS for layout and styling.
 
@@ -38,6 +38,15 @@ Gubb supports a subset of each markup language. Qt Designer support is currently
 [Build and run Calculator](samples/Calculator/README.md) · [Follow the walkthrough](https://tomp502.github.io/Gubb/calculator.html)
 
 <br clear="both">
+
+## Getting started
+
+Download the SDK to create a project without cloning the Gubb repository. It includes a project template and local NuGet packages.
+
+<!-- DOCS-PENDING: Link directly to the verified Gubb 0.8.2 SDK ZIP at release. -->
+**[Download the latest Gubb SDK](https://github.com/tomp502/Gubb/releases)** · [Build your first application](https://tomp502.github.io/Gubb/first-application.html)
+
+The repository also contains the framework source, samples, development tools and tests.
 
 ## As simple or as involved as you need
 
@@ -95,15 +104,6 @@ Inspect controls, interact with them through keyboard and mouse input, and check
 The [UiPilot examples](samples/UiPilot.Examples/) include selecting the correct contact when two people have the same name.
 
 [Testing with UiPilot](https://tomp502.github.io/Gubb/testing.html)
-
-## Getting started
-
-Download the SDK to create a project without cloning the Gubb repository. It includes a project template and local NuGet packages.
-
-<!-- DOCS-PENDING: Link directly to the verified Gubb 0.8.2 SDK ZIP at release. -->
-**[Download the latest Gubb SDK](https://github.com/tomp502/Gubb/releases)** · [Build your first application](https://tomp502.github.io/Gubb/first-application.html)
-
-The repository also contains the framework source, samples, development tools and tests.
 
 ## Project status
 
