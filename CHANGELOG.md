@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.2 — 2026-12-26
+
 ### Building applications
 
 - Generate typed properties for named controls by setting `ControlsClass` on a `GubbForm` item. The Counter starter uses `controls.Increment` to wire up its button.

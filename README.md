@@ -14,7 +14,7 @@ Gubb compiles your markup and stylesheets into compact `.gubb` resources at buil
 
 **No browser, WebView, JavaScript or Qt runtime required.**
 
-[Getting started](https://tomp502.github.io/Gubb/first-application.html) · [Documentation](https://tomp502.github.io/Gubb/) · [Samples](https://tomp502.github.io/Gubb/samples.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Download SDK](https://github.com/tomp502/Gubb/releases)
+[Getting started](https://tomp502.github.io/Gubb/first-application.html) · [Documentation](https://tomp502.github.io/Gubb/) · [Samples](https://tomp502.github.io/Gubb/samples.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Download Gubb 0.8.2 SDK (ZIP)](https://github.com/tomp502/Gubb/releases/download/v0.8.2/Gubb-SDK-0.8.2.zip)
 
 ## One application, four ways to build it
 
@@ -43,8 +43,7 @@ Gubb supports a subset of each markup language. Qt Designer support is currently
 
 Download the SDK to create a project without cloning the Gubb repository. It includes a project template and local NuGet packages.
 
-<!-- DOCS-PENDING: Link directly to the verified Gubb 0.8.2 SDK ZIP at release. -->
-**[Download the latest Gubb SDK](https://github.com/tomp502/Gubb/releases)** · [Build your first application](https://tomp502.github.io/Gubb/first-application.html)
+**[Download Gubb 0.8.2 SDK (ZIP)](https://github.com/tomp502/Gubb/releases/download/v0.8.2/Gubb-SDK-0.8.2.zip)** · [Build your first application](https://tomp502.github.io/Gubb/first-application.html)
 
 The repository also contains the framework source, samples, development tools and tests.
 
