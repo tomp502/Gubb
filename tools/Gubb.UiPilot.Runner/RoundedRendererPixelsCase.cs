@@ -28,7 +28,7 @@ internal static class RoundedRendererPixelsCase
             throw new InvalidOperationException($"Expected the exact {expectedHost} {expectedRendererName} frameless proof window; observed host={initial.Host}, handle={initial.Handle}, renderer={initial.Renderer}, frame={initial.Frame}, scale={initial.Scale:R}.");
 
         GubbTestScreenshot first = await CaptureAndCheckGeometryAsync(window, initial, token);
-        string roundedSamples = CheckRoundedPixels(first, initial.Scale);
+        string roundedSamples = CheckRoundedPixels(first, initial.Scale, expectedRendererName);
         int firstMotionX = FindMotionLeft(first, initial.Scale);
         int secondMotionX = firstMotionX;
         for (int observation = 0; observation < MaximumMotionObservations && secondMotionX == firstMotionX; observation++)
@@ -40,7 +40,7 @@ internal static class RoundedRendererPixelsCase
 
         if (secondMotionX == firstMotionX)
             throw new InvalidOperationException($"The RequestNextFrame marker did not move within {MaximumMotionObservations} bounded screenshot observations.");
-        Console.WriteLine($"Rounded renderer pixels: renderer={initial.Renderer}; scale={initial.Scale:R}; joins={roundedSamples}; motion marker x={firstMotionX}->{secondMotionX} physical pixels.");
+        Console.WriteLine($"Rounded renderer pixels: renderer={initial.Renderer}; scale={initial.Scale:R}; joins and nested text clip={roundedSamples}; motion marker x={firstMotionX}->{secondMotionX} physical pixels.");
     }
 
     private static async Task<GubbTestScreenshot> CaptureAndCheckGeometryAsync(GubbTestWindow window,
@@ -66,7 +66,7 @@ internal static class RoundedRendererPixelsCase
             throw new InvalidOperationException("The authenticated renderer proof window or its client geometry changed between observations.");
     }
 
-    private static string CheckRoundedPixels(GubbTestScreenshot screenshot, double scale)
+    private static string CheckRoundedPixels(GubbTestScreenshot screenshot, double scale, string renderer)
     {
         var surface = RoundedRendererProofSamplePixelConstants.Value;
         const int width = 220;
@@ -85,6 +85,7 @@ internal static class RoundedRendererPixelsCase
         Rgb unfilledBottomJoin = Read(294, 343, "radius 38 unfilled bottom join");
         Rgb tightSideJoin = Read(515, 105, "radius 16 contrasting side join");
         Rgb tightBottomJoin = Read(515, 107, "radius 16 contrasting bottom join");
+        string textClipSamples = CheckSelectedTextClip(renderer);
         string joinSamples = $"r32 contrast side/bottom={Format(contrastSideJoin)}/{Format(contrastBottomJoin)}, r32 filled side/bottom={Format(filledSideJoin)}/{Format(filledBottomJoin)}, r38 unfilled side/bottom={Format(unfilledSideJoin)}/{Format(unfilledBottomJoin)}, r16 contrast side/bottom={Format(tightSideJoin)}/{Format(tightBottomJoin)}";
 
         void CheckBox(int x, int y, int height, Rgb expectedOtherEdges, Rgb expectedBottom, Rgb expectedInterior, string label)
@@ -116,7 +117,40 @@ internal static class RoundedRendererPixelsCase
 
         static string Format(Rgb colour) => $"RGB({colour.R},{colour.G},{colour.B})";
 
-        return joinSamples;
+        string CheckSelectedTextClip(string rendererName)
+        {
+            const double roundedLeft = 24;
+            const double textTop = 168;
+            const double referenceLeft = 104;
+            Rgb selection = new(248, 194, 32);
+            Rgb canvas = surface.Canvas;
+            bool hardClipRenderer = rendererName is "Vulkan" or "OpenGL" or "Direct3D11" or "Direct3D12";
+            Rgb roundedCentre = Read(roundedLeft + 30, textTop + 6, "rounded selected TextBox centre");
+            Rgb referenceCentre = Read(referenceLeft + 30, textTop + 6, "following square selected TextBox centre");
+            if (roundedCentre != selection)
+                throw new InvalidOperationException($"The rounded selected TextBox did not render its known selection colour at its centre: {Format(roundedCentre)}; expected {Format(selection)}.");
+            if (referenceCentre != selection)
+                throw new InvalidOperationException($"The following square selected TextBox lost its selection after the rounded clip: {Format(referenceCentre)}; expected {Format(selection)}.");
+
+            if (scale != 1)
+                return $"rounded and following square centres {Format(roundedCentre)}/{Format(referenceCentre)}; top-left corner witness is 1x-only (scale={scale:R})";
+
+            Rgb corner = Read(roundedLeft, textTop, "rounded selected TextBox top-left pixel");
+            double adjacentOffset = rendererName == "Software" || rendererName == "GDI" ? 2 : 1;
+            Rgb adjacent = Read(roundedLeft + adjacentOffset, textTop, "rounded selected TextBox adjacent selection pixel");
+            if (corner == selection)
+                throw new InvalidOperationException($"The rounded selected TextBox drew the full selection colour through its top-left clip at 1x pixel ({roundedLeft:R},{textTop:R}): {Format(corner)}.");
+            if (hardClipRenderer && corner != canvas)
+                throw new InvalidOperationException($"The hard-clipped rounded selected TextBox corner was {Format(corner)} at 1x pixel ({roundedLeft:R},{textTop:R}); expected canvas {Format(canvas)}.");
+            if (rendererName == "Software" && corner.R > 114)
+                throw new InvalidOperationException($"The Software rounded selected TextBox corner exceeded the 40% antialias allowance at 1x pixel ({roundedLeft:R},{textTop:R}): {Format(corner)}; expected red <= 114.");
+            if (adjacent != selection)
+                throw new InvalidOperationException($"The rounded selected TextBox did not render its known selection colour at the 1x interior pixel ({roundedLeft + adjacentOffset:R},{textTop:R}): {Format(adjacent)}; expected {Format(selection)}.");
+
+            return $"rounded corner=({roundedLeft:R},{textTop:R}) {Format(corner)}, adjacent=({roundedLeft + adjacentOffset:R},{textTop:R}) {Format(adjacent)}, rounded and following square centres {Format(roundedCentre)}/{Format(referenceCentre)}";
+        }
+
+        return $"{joinSamples}; nested text clip={textClipSamples}";
     }
 
     private static int FindMotionLeft(GubbTestScreenshot screenshot, double scale)

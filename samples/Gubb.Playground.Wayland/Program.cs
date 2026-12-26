@@ -108,7 +108,7 @@ if (args.Contains("--rounded-renderer-proof", StringComparer.Ordinal))
     }
 
     var sample = new RoundedRendererProofSample();
-    return WaylandHostedProgram.RunManual("Gubb rounded renderer proof", sample.Root, sample.Layout,
+    return WaylandHostedProgram.RunAutomatic("Gubb rounded renderer proof", sample.Root,
         width: 760, height: 540, frame: UiFrameMode.Frameless,
         renderer: args[2] switch
         {

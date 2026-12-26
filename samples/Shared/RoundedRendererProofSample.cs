@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using Gubb.Controls;
 using Gubb.Layout;
-using Gubb.Ui;
 using Gubb.Styling;
+using Gubb.Ui;
 
 namespace Gubb.Playground.Shared;
 
@@ -10,11 +10,61 @@ internal sealed class RoundedRendererProofSample
 {
     internal ProofSurface Surface { get; } = new();
     internal UiRoot Root { get; } = new();
+    internal TextBox RoundedSelection { get; } = CreateSelectedTextBox("rounded-selection");
+    internal TextBox SquareSelection { get; } = CreateSelectedTextBox("square-selection");
 
-    internal RoundedRendererProofSample() => Root.AddChild(Surface);
+    internal RoundedRendererProofSample()
+    {
+        Root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#proof-surface",
+                new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display, StyleValue<LayoutDisplay>.From(LayoutDisplay.Block)),
+                new StyleDeclaration<PositionMode>(LayoutProperties.Position, StyleValue<PositionMode>.From(PositionMode.Absolute)),
+                new StyleDeclaration<LayoutInset>(LayoutProperties.Left, StyleValue<LayoutInset>.From(LayoutInset.Pixels(0))),
+                new StyleDeclaration<LayoutInset>(LayoutProperties.Top, StyleValue<LayoutInset>.From(LayoutInset.Pixels(0))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(560))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height, StyleValue<LayoutLength>.From(LayoutLength.Pixels(360)))),
+            TextBoxRule("#rounded-selection", 24, true),
+            TextBoxRule("#square-selection", 104, false)
+        ])]);
 
-    internal IReadOnlyList<ControlPlacement> Layout(LogicalBounds viewport) =>
-        [new ControlPlacement(Surface, new LogicalBounds(0, 0, Math.Min(560, viewport.Width), Math.Min(360, viewport.Height)))];
+        Surface.Id = "proof-surface";
+        Root.AddChild(Surface);
+        Root.AddChild(RoundedSelection);
+        Root.AddChild(SquareSelection);
+    }
+
+    private static TextBox CreateSelectedTextBox(string id)
+    {
+        const string selectedSpaces = "                    ";
+        var textBox = new TextBox { Id = id, Text = selectedSpaces };
+        textBox.Select(0, selectedSpaces.Length);
+        return textBox;
+    }
+
+    private static StyleRule TextBoxRule(string selector, double left, bool rounded) =>
+        new(selector,
+            new StyleDeclaration<PositionMode>(LayoutProperties.Position, StyleValue<PositionMode>.From(PositionMode.Absolute)),
+            new StyleDeclaration<LayoutInset>(LayoutProperties.Left, StyleValue<LayoutInset>.From(LayoutInset.Pixels(left))),
+            new StyleDeclaration<LayoutInset>(LayoutProperties.Top, StyleValue<LayoutInset>.From(LayoutInset.Pixels(168))),
+            new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(60))),
+            new StyleDeclaration<LayoutLength>(LayoutProperties.Height, StyleValue<LayoutLength>.From(LayoutLength.Pixels(12))),
+            new StyleDeclaration<LayoutBoxSizing>(LayoutProperties.BoxSizing, StyleValue<LayoutBoxSizing>.From(LayoutBoxSizing.BorderBox)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(rounded ? 0.4 : 0)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(rounded ? 0.4 : 0)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(rounded ? 0.4 : 0)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(rounded ? 0.4 : 0)),
+            new StyleDeclaration<LayoutLength>(LayoutProperties.BorderLeftWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+            new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+            new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+            new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+            new StyleDeclaration<double>(StyleProperties.BorderRadius, StyleValue<double>.From(rounded ? 2 : 0)),
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(new RgbaColor(24, 24, 24, 255))),
+            new StyleDeclaration<ControlAppearance>(StyleProperties.Appearance,
+                StyleValue<ControlAppearance>.From(ControlAppearance.None)),
+            new StyleDeclaration<RgbColor>(StyleProperties.TextEditorSelectionBackgroundColor,
+                StyleValue<RgbColor>.From(new RgbColor(248, 194, 32))),
+            new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(14)));
 
     internal sealed class ProofSurface : CustomControl
     {

@@ -279,7 +279,7 @@ if (args.Contains("--rounded-renderer-proof", StringComparer.Ordinal))
         _ => Renderer.Vulkan
     };
     var sample = new RoundedRendererProofSample();
-    return HostedPlayground.RunManual(sample.Root, sample.Layout,
+    return HostedPlayground.RunAutomatic(sample.Root,
         title: "Gubb rounded renderer proof", width: 760, height: 540, frame: UiFrameMode.Frameless,
         renderer: renderer);
 }
