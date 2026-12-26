@@ -131,7 +131,7 @@
 dotnet run --project samples/Calculator -- --ui csharp
 dotnet run --project samples/Calculator.Xaml
 dotnet run --project samples/Calculator.Qt</code></pre>
-<p>The HTML route compiles <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">calculator.html</a> and its CSS. The C# route constructs the control tree directly, then uses the selected project’s compiled stylesheet for layout. The XAML project links the same stylesheet and state code. The Qt project compiles its Designer <code>.ui</code> form at build time. Qt Widgets Designer is an authoring tool only. The running app uses Gubb controls and does not need a Qt runtime.</p>
+<p>The HTML route compiles <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">calculator.html</a> and its CSS. The C# route calls <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorForm.cs"><code>CalculatorForm.Create</code></a> to construct the control tree, then uses the selected project’s compiled stylesheet for layout. The XAML project links the same stylesheet and state code. The Qt project compiles its Designer <code>.ui</code> form at build time. Qt Widgets Designer is an authoring tool only. The running app uses Gubb controls and does not need a Qt runtime.</p>
 <p>Each form keeps stable IDs such as <code>display</code> and <code>digit7</code>. In C#, a control can be assembled with ordinary properties and children:</p>
 <pre><code class="language-csharp">foreach ((string id, string caption) in buttons)
 {
@@ -139,7 +139,7 @@ dotnet run --project samples/Calculator.Qt</code></pre>
     button.Click += handlers[id];
     calculator.AddChild(button);
 }</code></pre>
-<p>The C# method receives the handler map. It changes who creates the keypad tree, not the shared calculator state or input actions. It still loads the selected project’s compiled stylesheet for its appearance.</p>
+<p>Each button’s ID selects the same click handler that the markup forms use.</p>
 <p>The <code>digit7</code> handler calls <code>CalculatorState.EnterDigit(7)</code>, then refreshes the Label from <code>state.Display</code>. Buttons and keyboard shortcuts share these actions. Enter evaluates, Escape clears, Backspace deletes the last digit, F9 changes sign and F6 cycles appearance without recreating the controls or resetting the calculation.</p>
 <h2>Layout and appearance</h2>
 <p><a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.css">calculator.css</a> gives HTML and XAML four equal grid columns. The display spans all four. Equals spans two. Qt gets its grid from its form. All routes use <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator-appearance.css">calculator-appearance.css</a> for display styling. On Windows, GDI can be selected with <code>--renderer gdi</code>. Linux uses Wayland and Vulkan. Themes and frame choices are described in <a href="themes-and-frames.html">Themes and frames</a>.</p>

@@ -26,6 +26,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Calculator/Program.cs" Link="CalculatorProgram.cs" Condition="Exists('../Calculator/Program.cs')" />
+    <Compile Include="../Calculator/CalculatorForm.cs" Link="CalculatorForm.cs" Condition="Exists('../Calculator/CalculatorForm.cs')" />
     <Compile Include="../Calculator/CalculatorState.cs" Link="CalculatorState.cs" Condition="Exists('../Calculator/CalculatorState.cs')" />
     <EmbeddedResource Include="../Calculator/calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" Condition="Exists('../Calculator/calculator-icon.png')" />
     <EmbeddedResource Include="calculator-icon.png" LogicalName="Gubb.Calculator.calculator-icon.png" Condition="!Exists('../Calculator/calculator-icon.png') and Exists('calculator-icon.png')" />

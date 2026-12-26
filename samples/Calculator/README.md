@@ -21,7 +21,8 @@ dotnet run --project samples/Calculator.Qt
 ```
 
 Each project accepts its own form name (`--ui html`, `--ui xaml` or `--ui qt`)
-or `--ui csharp`. The C# option calls `CreateCSharpUi` in the shared code.
+or `--ui csharp`. The C# option calls `CalculatorForm.Create` in
+[CalculatorForm.cs](CalculatorForm.cs).
 
 `dotnet run` forwards everything after `--` to the app. On Windows, try a
 native frame with GDI.
@@ -42,7 +43,7 @@ dotnet run --project samples/Calculator -- --ui csharp --renderer gdi --frame na
 | Route | Form source | What changes |
 | --- | --- | --- |
 | HTML | [calculator.html](calculator.html) and [calculator.css](calculator.css) | The `GubbStarterForm` build compiles HTML and CSS with `Gubb.Build`. The CSS imports [calculator-appearance.css](calculator-appearance.css). |
-| C# | [Program.cs](Program.cs) | `--ui csharp` creates the controls and grid directly. It uses the selected project's compiled stylesheet and the same state and handlers. |
+| C# | [CalculatorForm.cs](CalculatorForm.cs) | `--ui csharp` creates the display and buttons in C#. It uses the selected project's compiled stylesheet and the same state and handlers. |
 | XAML | [calculator.xaml](calculator.xaml) | The separate XAML project links this file from the Calculator folder. `Gubb.Build` compiles it with the same CSS, state and handlers. |
 | Qt `.ui` | [calculator.ui](calculator.ui) | The Qt project runs `Gubb.Qt.Compiler` at build time. The form supplies the grid and tab order and uses `calculator-appearance.css` directly. |
 

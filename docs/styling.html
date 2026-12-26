@@ -236,7 +236,7 @@ input:not(.gubb-choice):focus {
 <p>Shared input typography still applies to both. If you set a disabled input text colour, keep that colour rule separate from disabled border and background rules so the choice control retains the disabled foreground without receiving text-field decoration.</p>
 
 <h2>Use CSS with a C# control tree or XAML</h2>
-<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">Calculator sample</a> has two UI routes selected with <code>--ui html</code> and <code>--ui csharp</code>. Both load the same compiled Calculator stylesheet. The C# route constructs controls, then adds them to a <code>UiRoot</code> before applying that sheet:</p>
+<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorForm.cs">Calculator C# form</a> is one of two UI routes selected with <code>--ui html</code> and <code>--ui csharp</code>. Both load the same compiled Calculator stylesheet. The C# route constructs controls, then adds them to a <code>UiRoot</code> before applying that sheet:</p>
 <pre><code class="language-csharp">using Gubb.Controls;
 using Gubb.Compilation;
 using Gubb.Styling;

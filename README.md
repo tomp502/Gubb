@@ -16,9 +16,9 @@ Gubb compiles your markup and stylesheets into compact `.gubb` resources at buil
 
 [Getting started](https://tomp502.github.io/Gubb/first-application.html) · [Documentation](https://tomp502.github.io/Gubb/) · [Samples](https://tomp502.github.io/Gubb/samples.html) · [API reference](https://tomp502.github.io/Gubb/api/) · [Download Gubb 0.8.2 SDK (ZIP)](https://github.com/tomp502/Gubb/releases/download/v0.8.2/Gubb-SDK-0.8.2.zip)
 
-## One application, four ways to build it
+## One form, four ways to build it
 
-The Calculator sample implements the same interface four different ways.
+The Calculator sample builds the same keypad from HTML, Gubb XAML, Qt Designer or C#.
 
 <a href="docs/assets/calculator-readme-themes.gif"><img align="right" width="290" alt="Calculator displaying 84 in Gubb Dark, Gubb Light, Windows 7 and Windows XP Blue" src="docs/assets/calculator-readme-themes.gif"></a>
 
@@ -27,7 +27,7 @@ The Calculator sample implements the same interface four different ways.
 | HTML and CSS | [calculator.html](samples/Calculator/calculator.html) |
 | Gubb XAML | [calculator.xaml](samples/Calculator/calculator.xaml) |
 | Qt Designer | [calculator.ui](samples/Calculator/calculator.ui) |
-| C# | [Program.cs](samples/Calculator/Program.cs) |
+| C# | [CalculatorForm.cs](samples/Calculator/CalculatorForm.cs) |
 
 All four share the same calculation logic, event handlers and appearance rules.
 

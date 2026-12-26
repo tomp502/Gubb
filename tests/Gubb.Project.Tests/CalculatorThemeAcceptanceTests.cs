@@ -526,7 +526,10 @@ public sealed class CalculatorThemeAcceptanceTests
             InstrumentStyleSheet = instrument;
             _root = new UiRoot();
             UiInstance instance;
-            if (ui == "csharp") instance = Invoke<UiInstance>("CreateCSharpUi", (IReadOnlyDictionary<string, EventHandler>)handlers);
+            if (ui == "csharp")
+            {
+                instance = CalculatorForm.Create(handlers);
+            }
             else
             {
                 _prepared = CompiledUiLoader.PrepareForRoot(_root, Description, handlers);

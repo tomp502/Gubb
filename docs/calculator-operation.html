@@ -143,7 +143,7 @@
 <p>Add a <code>rem</code> button after Equals in HTML and XAML. Give it the ID <code>rem</code>. In the shared CSS, reduce Equals to one column to make room for it. The instrument form only overrides appearance, so leave its layout alone.</p>
 <pre><code class="language-css">#equals { grid-column-start: 3; grid-column-end: span 1; }</code></pre>
 <pre><code class="language-html">&lt;button id="rem" onclick="rem"&gt;rem&lt;/button&gt;</code></pre>
-<p>In <code>CreateCSharpUi</code>, add the matching tuple after Equals in the button array.</p>
+<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorForm.cs"><code>CalculatorForm.Create</code></a>, add the matching tuple after Equals in the button array.</p>
 <pre><code class="language-csharp">("rem", "rem"),</code></pre>
 <p>Then add the shared handler in <code>CreateHandlers</code>.</p>
 <pre><code class="language-csharp">handlers.Add("rem", (_, _) =&gt;
@@ -154,7 +154,7 @@
 <p>The other routes use the same click name. The button is labelled <code>rem</code> because <code>%</code> would suggest percentage.</p>
 <h2>Check the result</h2>
 <p>Build the HTML, C#, XAML and Qt Calculator routes. Enter <code>17</code>, click <strong>rem</strong>, enter <code>5</code> and press Equals. The display should show <code>2</code>. With <code>-17</code> and <code>5</code>, it should show <code>-2</code>, matching C# decimal remainder semantics. With a right operand of <code>0</code>, press Equals to show the existing error display, then enter a digit to begin a new entry.</p>
-<p>Relevant source files include <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorState.cs">CalculatorState.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">Program.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">HTML form</a> and the <a href="https://github.com/tomp502/Gubb/tree/main/samples/Calculator">Calculator form variants</a>. Continue with the <a href="calculator.html">Calculator guide</a> or return to <a href="advanced.html">Advanced guides</a>.</p>
+<p>Relevant source files include <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorState.cs">CalculatorState.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">Program.cs</a> for handlers, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorForm.cs">CalculatorForm.cs</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/calculator.html">HTML form</a> and the <a href="https://github.com/tomp502/Gubb/tree/main/samples/Calculator">Calculator form variants</a>. Continue with the <a href="calculator.html">Calculator guide</a> or return to <a href="advanced.html">Advanced guides</a>.</p>
     </article></main>
     <footer>Gubb 0.8.2 · APIs and compiled form formats may change.</footer>
   </div>

@@ -151,7 +151,7 @@
 &lt;/property&gt;</code></pre>
         </section>
         <section class="form-card" id="direct"><h2>Direct C#</h2>
-          <p>Build controls in code when the list depends on data available at runtime. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">CreateCSharpUi</a> loops over pairs of IDs and captions, including <code>("equals", "=")</code>.</p>
+          <p>Build controls in code when the list depends on data available at runtime. <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/CalculatorForm.cs">CalculatorForm.Create</a> loops over pairs of IDs and captions, including <code>("equals", "=")</code>.</p>
           <pre><code class="language-csharp">var button = new Button(caption) { Id = id };
 button.Click += handlers[id];
 calculator.AddChild(button);</code></pre>
