@@ -75,10 +75,27 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         bool binaryPayloadPending = false;
         try
         {
-            TestingObservation observation = await ObservePipeAsync(new TestingRequest
+            var request = new TestingRequest
             {
                 SurfaceScreenshotProtocol = TestingProtocol.SurfaceScreenshotProtocolName
-            }, token).ConfigureAwait(false);
+            };
+            TestingObservation observation;
+            while (true)
+            {
+                observation = await ObservePipeAsync(request, token).ConfigureAwait(false);
+                if (!IsLayoutWait(observation))
+                    break;
+
+                if (observation.Window is { } waitingWindow &&
+                    (waitingWindow.Id != expectedGeometry.Id || waitingWindow.Host != "Wayland" ||
+                     waitingWindow.Handle != 0 || waitingWindow.Renderer != expectedGeometry.Renderer))
+                    throw new InvalidOperationException("The Wayland surface screenshot readiness wait changed the authenticated window.");
+                if (observation.Wayland is { } waitingWayland && waitingWayland.SurfaceId != _surfaceId)
+                    throw new InvalidOperationException("The Wayland surface screenshot readiness wait changed the authenticated surface.");
+
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+            }
+
             binaryPayloadPending = observation.Status == "ok";
             if (observation.Status != "ok" || observation.Window is not { Host: "Wayland", Handle: 0 } window ||
                 observation.Wayland is not { } wayland || observation.SurfaceScreenshot is not { } metadata)
@@ -258,15 +275,33 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
 
     protected override void OnDialogRetired(string token)
     {
-        if (_dialogTargets.Remove(token, out var retiredTarget) && _surfaceId == retiredTarget.SurfaceId &&
-            _ownerSurfaceId is { } ownerSurface && _ownerWindowId is { } ownerWindow)
-        {
-            _windowId = ownerWindow;
-            _surfaceId = _ownerSurfaceId = ownerSurface;
-            _map = null;
-            _mapSurfaceId = null;
-            _wayland = null;
-        }
+        if (!_dialogTargets.Remove(token, out var retiredTarget) || _surfaceId != retiredTarget.SurfaceId)
+            return;
+
+        RestoreOwnerAfterRetirement();
+    }
+
+    protected override void OnOwnedWindowRetired(TestingOwnedWindowScope scope)
+    {
+        if (scope.SurfaceId is not > 0 || scope.SurfaceId != _surfaceId || scope.WindowId != _windowId)
+            return;
+
+        if (scope.OwnerSurfaceId != _ownerSurfaceId || scope.WindowId == _ownerWindowId)
+            return;
+
+        RestoreOwnerAfterRetirement();
+    }
+
+    private void RestoreOwnerAfterRetirement()
+    {
+        if (_ownerSurfaceId is not { } ownerSurface || _ownerWindowId is not { } ownerWindow)
+            return;
+
+        _windowId = ownerWindow;
+        _surfaceId = ownerSurface;
+        _map = null;
+        _mapSurfaceId = null;
+        _wayland = null;
     }
 
     protected override void VerifyDialogSelection(string token, TestingObservation observation)
@@ -494,10 +529,18 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
                     Y = actualY
                 };
         }
-        TestingObservation exact = await ObserveTargetAsync(exactRequest with { AfterInputSequence = observed.InputSequence },
-            attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
-        if (ReadBatch(exact, observed.InputSequence).Length != 0)
-            throw new InvalidOperationException("The Wayland pointer moved during the exact local hit recheck.");
+        exactRequest = exactRequest with { AfterInputSequence = observed.InputSequence };
+        TestingObservation exact;
+        while (true)
+        {
+            exact = await ObserveTargetAsync(exactRequest, attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
+            if (ReadBatch(exact, observed.InputSequence).Length != 0)
+                throw new InvalidOperationException("The Wayland pointer moved during the exact local hit recheck.");
+            if (!IsLayoutWait(exact))
+                break;
+
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
         if (exact is not { Status: "ok", Window: { } exactWindow, Wayland: { PointerEntered: true } exactWayland,
                 Element: { Enabled: true, Visible: true, HitX: double exactX, HitY: double exactY } target } ||
             exactWindow.Id != window.Id || expectedPrompt is not null && !SamePromptActionWindow(window, exactWindow) ||
@@ -712,7 +755,10 @@ internal sealed partial class LinuxGubbTestSession(Stream pipe, uint processId, 
         {
             initial = resolvedPromptObservation ??
                 await ObserveAsync(new TestingRequest(), attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
-            if (initial.Status == "not-ready" && dialogToken is not null)
+            bool freshObservation = resolvedPromptObservation is null;
+            bool layoutStillPending = freshObservation && IsLayoutWait(initial);
+            bool dialogStillPending = freshObservation && initial.Status == "not-ready" && dialogToken is not null;
+            if (layoutStillPending || dialogStillPending)
             {
                 await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
                 continue;

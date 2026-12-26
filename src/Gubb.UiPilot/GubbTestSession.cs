@@ -162,7 +162,11 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             {
                 TestingObservation observation = await ObserveAsync(new TestingRequest(), attempt, deadline,
                     recordText: false, allowStale: true, allowBlocked: true, allowClosed: true).ConfigureAwait(false);
-                if (observation.Status == "stale") return;
+                if (observation.Status == "stale")
+                {
+                    OnOwnedWindowRetired(scope);
+                    return;
+                }
                 if (observation.Status is "blocked" or "closed")
                     throw new InvalidOperationException($"Owned-window retirement returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
                 if (observation.Status != "ok")
@@ -723,6 +727,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected virtual void OnDialogSuperseded(string token) { }
     protected virtual void OnDialogRetired(string token) { }
+    protected virtual void OnOwnedWindowRetired(TestingOwnedWindowScope scope) { }
 
     protected nint OwnerWindowHandle => WindowInfo is { Handle: not 0 } info ? checked((nint)info.Handle) :
         throw new InvalidOperationException("The owner window has not been observed.");
@@ -3686,11 +3691,12 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         while (true)
         {
             observation = await ExchangeAsync(request, token).ConfigureAwait(false);
-            if (attempt is null || attempt.OwnedWindowScope is null || dialogToken is not null ||
+            if (request.OwnedWindow is null || dialogToken is not null ||
                 request.PerformanceCaptureOperation is not null || !IsLayoutWait(observation))
                 break;
 
-            Update(attempt, step => step with { Phase = "wait for pinned owned-window layout" });
+            if (attempt is not null)
+                Update(attempt, step => step with { Phase = "wait for owned-window layout" });
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
         }
         if (attempt?.OwnedWindowScope is not null && observation.Status == "ok" && observation.OwnedWindow is null)

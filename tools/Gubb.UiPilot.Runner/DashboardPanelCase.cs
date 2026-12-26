@@ -10,6 +10,8 @@ internal sealed class DashboardPanelCase
     private const string BoundedInboxSummary = "mode bounded FIFO inbox";
     private const int OwnerResizeLogicalPixels = 120;
     private const int PanelOwnerGapPixels = 12;
+    private const string IsolationInitialText = "owner-original";
+    private const string IsolationChangedText = "owner-returned";
     private static readonly TimeSpan ControlStateWaitTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ControlStatePollInterval = TimeSpan.FromMilliseconds(40);
     private string? _completedPanelReceipt;
@@ -19,6 +21,13 @@ internal sealed class DashboardPanelCase
     {
         GubbTestWindow owner = app.MainWindow;
         _completedPanelReceipt = null;
+
+        if (caseName == "dashboard-window-isolation")
+        {
+            await RunWindowIsolationAsync(owner, token);
+            return;
+        }
+
         GubbTestWindow panel = await OpenPanelAsync(owner, token);
 
         switch (caseName)
@@ -45,6 +54,87 @@ internal sealed class DashboardPanelCase
                 throw new ArgumentOutOfRangeException(nameof(caseName), caseName, "Unknown dashboard panel case.");
         }
     }
+
+    private static async Task RunWindowIsolationAsync(GubbTestWindow owner, CancellationToken token)
+    {
+        GubbTestElement typing = owner.ById("typing");
+        await ReplaceTypingTextAsync(owner, typing, IsolationInitialText, token);
+
+        var (ownerGeometry, baselineScreenshot) = await RunnerScreenshotSupport.CaptureStableAsync(owner, token);
+        RequireGpuWindow(ownerGeometry);
+        GubbTestElementObservation typingObservation = await typing.ObserveForCaseAsync(token);
+        if (!typingObservation.Visible || typingObservation.Left is not { } left ||
+            typingObservation.Top is not { } top || typingObservation.Width is not > 24 ||
+            typingObservation.Height is not > 0)
+            throw new InvalidOperationException("The Live Dashboard typing field did not have visible bounds on the owner window.");
+        GubbTestBounds typingBounds = new(left, top, typingObservation.Width.Value, typingObservation.Height.Value);
+        GubbTestWindowInfo content = owner.WindowInfo
+            ?? throw new InvalidDataException("The Live Dashboard owner did not expose its authenticated content offset.");
+
+        RunnerScreenshotSupport.PixelPatch ReadInk(GubbTestWindowGeometry geometry, GubbTestScreenshot screenshot)
+        {
+            double inset = Math.Min(12, typingBounds.Width / 4);
+            double topInset = typingBounds.Height / 3;
+            return RunnerScreenshotSupport.CapturePatch(screenshot, geometry, content,
+                typingBounds.Left + inset, typingBounds.Top + topInset,
+                typingBounds.Width - inset * 2, typingBounds.Height - topInset * 2);
+        }
+
+        RunnerScreenshotSupport.PixelPatch initialInk = ReadInk(ownerGeometry, baselineScreenshot);
+
+        GubbTestWindow panel = await OpenPanelAsync(owner, token);
+        await RequireCheckedAsync(panel, "motion", true, token);
+        await SetCheckedAsync(panel, "motion", false, token);
+
+        await panel.CloseAsync(token);
+
+        GubbTestWindowGeometry returnedOwnerGeometry = await owner.ReadGeometryAsync(token);
+        if (!RunnerScreenshotSupport.SameClientGeometry(ownerGeometry, returnedOwnerGeometry))
+            throw new InvalidOperationException("Closing the Live Dashboard panel replaced or changed the authenticated owner window.");
+        SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(token), IsolationInitialText,
+            "after the panel closed");
+
+        await ReplaceTypingTextAsync(owner, typing, IsolationChangedText, token);
+        var (changedGeometry, changedScreenshot) = await RunnerScreenshotSupport.CaptureUntilAsync(owner,
+            ownerGeometry,
+            (geometry, screenshot) => ReadInk(geometry, screenshot).CountChangedPixels(initialInk) >= 8,
+            "Live Dashboard owner text change", token);
+        RunnerScreenshotSupport.PixelPatch changedInk = ReadInk(changedGeometry, changedScreenshot);
+        if (initialInk.CountChangedPixels(changedInk) < 8)
+            throw new InvalidOperationException("Editing the Live Dashboard owner after panel close did not change its typing field pixels.");
+
+        await ReplaceTypingTextAsync(owner, typing, IsolationInitialText, token);
+        var (restoredGeometry, restoredScreenshot) = await RunnerScreenshotSupport.CaptureUntilAsync(owner,
+            ownerGeometry,
+            (geometry, screenshot) => ReadInk(geometry, screenshot).CountChangedPixels(initialInk) == 0,
+            "Live Dashboard owner text restoration", token);
+        RunnerScreenshotSupport.PixelPatch restoredInk = ReadInk(restoredGeometry, restoredScreenshot);
+        if (initialInk.CountChangedPixels(restoredInk) != 0)
+            throw new InvalidOperationException("Restoring the Live Dashboard owner text did not restore its typing field pixels.");
+    }
+
+    private static async Task ReplaceTypingTextAsync(GubbTestWindow owner, GubbTestElement typing,
+        string text, CancellationToken token)
+    {
+        await typing.ClickAsync(token);
+        await owner.PressChordAsync(GubbTestChord.ControlA, token);
+        await typing.TypeTextAsync(text, token);
+        await typing.ExpectFocusedAsync(token);
+        SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(token), text,
+            "after replacement");
+        await owner.PressAsync(GubbTestKey.Tab, token);
+    }
+
+    private static void RequireGpuWindow(GubbTestWindowGeometry geometry)
+    {
+        string expectedHost = OperatingSystem.IsLinux() ? "Wayland" : "Win32";
+        bool supportedRenderer = OperatingSystem.IsLinux()
+            ? geometry.Renderer == "Vulkan"
+            : geometry.Renderer is "Vulkan" or "Direct3D11" or "Direct3D12" or "OpenGL";
+        if (geometry.Host != expectedHost || !supportedRenderer)
+            throw new InvalidOperationException($"The window isolation check requires a GPU-backed {expectedHost} window; observed {geometry.Host}/{geometry.Renderer}.");
+    }
+
 
     private async Task RunPostPerUpdateAsync(GubbTestWindow owner, GubbTestWindow panel, string caseName,
         PerformanceRunnerOptions? performanceOptions, CancellationToken token)
@@ -318,6 +408,9 @@ internal sealed class DashboardPanelCase
             RequireInterruptedCloseReceipt(output, _completedPanelReceipt);
             return;
         }
+
+        if (caseName == "dashboard-window-isolation")
+            return;
 
         if (_completedPanelReceipt is null)
             throw new InvalidDataException("The Live Dashboard case did not retain its Latest receipt text.");
