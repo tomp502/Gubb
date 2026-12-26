@@ -43,6 +43,34 @@ public sealed class TextAtlasManagedPackingTests
     }
 
     [Test]
+    public void RebuildReusesMatchingKeysAndRasterisesNewKeysOrChangedProvider()
+    {
+        var provider = new FixtureTextProvider();
+        GlyphKey firstKey = new(0, 10, 16);
+        GlyphKey secondKey = new(0, 11, 16);
+        var initial = new TextAtlas([firstKey, secondKey], null, 8, provider);
+        GlyphBitmap reusedBitmap = initial.Glyphs[firstKey].Bitmap;
+
+        GlyphKey newIndex = new(0, 12, 16);
+        GlyphKey newSize = new(0, 11, 24);
+        var extended = new TextAtlas([firstKey, secondKey, newIndex, newSize], initial, 8, provider);
+
+        Assert.That(provider.RasterizeCalls, Is.EqualTo(4),
+            "only the new glyph index and size are rasterised with the same provider");
+        Assert.That(extended.Glyphs[firstKey].Bitmap, Is.SameAs(reusedBitmap));
+        Assert.That(extended.Glyphs[newIndex].Bitmap, Is.Not.SameAs(initial.Glyphs[secondKey].Bitmap));
+        Assert.That(extended.Glyphs[newSize].Bitmap, Is.Not.SameAs(initial.Glyphs[secondKey].Bitmap));
+
+        var changedProvider = new FixtureTextProvider { Marker = 9 };
+        var changed = new TextAtlas([firstKey, secondKey, newIndex, newSize], extended, 8, changedProvider);
+
+        Assert.That(changedProvider.RasterizeCalls, Is.EqualTo(4),
+            "a changed provider cannot reuse bitmaps from the previous provider");
+        Assert.That(changed.Glyphs[firstKey].Bitmap, Is.Not.SameAs(reusedBitmap));
+        Assert.That(changed.Glyphs[secondKey].Bitmap.Coverage, Is.EqualTo(new byte[] { 9 }));
+    }
+
+    [Test]
     public void AtlasRejectsGlyphBitmapThatCannotFitTheDeviceLimit()
     {
         var provider = new FixtureTextProvider { Oversized = true };
@@ -53,6 +81,7 @@ public sealed class TextAtlasManagedPackingTests
     private sealed class FixtureTextProvider : ITextProvider
     {
         internal bool Oversized { get; init; }
+        internal byte Marker { get; init; } = 5;
         internal int RasterizeCalls { get; private set; }
         public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal) => Empty;
         public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => 0;
@@ -65,7 +94,7 @@ public sealed class TextAtlasManagedPackingTests
                 ? new GlyphBitmap(8, 1, 0, 0, new byte[8])
                 : glyph == 10
                     ? new GlyphBitmap(2, 2, 0, 0, [1, 2, 3, 4])
-                    : new GlyphBitmap(1, 1, 0, 0, [5]);
+                    : new GlyphBitmap(1, 1, 0, 0, [Marker]);
         }
         public void Dispose() { }
         private static ShapedText Empty => new(0, 0, 0, []);

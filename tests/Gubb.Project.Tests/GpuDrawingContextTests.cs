@@ -635,6 +635,106 @@ public sealed class GpuDrawingContextTests
     }
 
     [Test]
+    public void PreparedTextAlignmentKeepsEachUnequalLineAtItsOwnBaseline()
+    {
+        using var preparation = new PortableTextPreparation();
+        const double scale = 1.25;
+        var bounds = new LogicalBounds(10, 20, 160, 100);
+        PreparedTextLayout longLine = preparation.Prepare("AAAA", "JetBrains Mono", 16, bounds.Width);
+        double longLineAdvance = longLine.Lines.Single().Glyphs.Sum(glyph => glyph.XAdvance);
+        PreparedTextLayout layout = preparation.Prepare("A\nAAAA", "JetBrains Mono", 16, longLineAdvance + 1);
+        Assert.That(layout.Lines, Has.Count.EqualTo(2));
+
+        RecordedDraw[] DrawAligned(TextAlignment alignment)
+        {
+            var surface = new RecordingSurface();
+            var context = CreateContext(surface, preparation.TextProvider, scale,
+                new LogicalBounds(0, 0, 220, 150));
+            using (context.BeginControl(new LogicalBounds(0, 0, 220, 150)))
+                context.DrawPreparedText(layout, RgbColor.White, bounds, alignment);
+
+            RecordedDraw[] draws = surface.Draws.ToArray();
+            Assert.That(draws, Has.Length.EqualTo(5));
+            return draws;
+        }
+
+        RecordedDraw[] left = DrawAligned(TextAlignment.Left);
+        RecordedDraw[] centre = DrawAligned(TextAlignment.Center);
+        RecordedDraw[] right = DrawAligned(TextAlignment.Right);
+
+        foreach ((int lineIndex, int firstGlyphIndex) in new[] { (0, 0), (1, 1) })
+        {
+            double spareWidth = bounds.Width * scale -
+                layout.Lines[lineIndex].Glyphs.Sum(glyph => glyph.XAdvance) * scale;
+            double leftX = left[firstGlyphIndex].Parameters.Bounds.X;
+            double centreX = centre[firstGlyphIndex].Parameters.Bounds.X;
+            double rightX = right[firstGlyphIndex].Parameters.Bounds.X;
+            Assert.That(centreX - leftX, Is.EqualTo(spareWidth / 2).Within(1),
+                $"line {lineIndex} centres from its own advance");
+            Assert.That(rightX - leftX, Is.EqualTo(spareWidth).Within(1),
+                $"line {lineIndex} aligns from its own advance");
+        }
+
+        double leftBaselineDelta = left[1].Parameters.Bounds.Y - left[0].Parameters.Bounds.Y;
+        double expectedBaselineDelta = (layout.Lines[1].Baseline - layout.Lines[0].Baseline) * scale;
+        Assert.That(leftBaselineDelta, Is.EqualTo(expectedBaselineDelta).Within(1),
+            "the repeated A uses each prepared line baseline independently");
+        for (int glyphIndex = 0; glyphIndex < left.Length; glyphIndex++)
+        {
+            Assert.That(centre[glyphIndex].Parameters.Bounds.Y, Is.EqualTo(left[glyphIndex].Parameters.Bounds.Y));
+            Assert.That(right[glyphIndex].Parameters.Bounds.Y, Is.EqualTo(left[glyphIndex].Parameters.Bounds.Y));
+        }
+    }
+
+    [Test]
+    public void ResizeThroughZeroSkipsTheEmptyPassAndRestoresFreshGpuGeometry()
+    {
+        var surface = new RecordingSurface();
+        using var session = new GpuRenderSession("test GPU renderer", surface);
+        UiGeometrySnapshot firstGeometry = new(new WindowGeometry(new LogicalBounds(0, 0, 80, 30), 1), 80, 30);
+        UiGeometrySnapshot zeroGeometry = new(new WindowGeometry(new LogicalBounds(0, 0, 0, 0), 1.5), 0, 0);
+        UiGeometrySnapshot restoredGeometry = new(new WindowGeometry(new LogicalBounds(0, 0, 100, 36), 1.25), 125, 45);
+
+        session.Draw(new TextFrame(), null, firstGeometry, null);
+        session.Draw(new TextFrame(), null, zeroGeometry, null);
+        int drawsBeforeRestore = surface.Draws.Count;
+        session.Draw(new TextFrame(), null, restoredGeometry, null);
+
+        Assert.That(surface.Resizes, Is.EqualTo(new[] { (80, 30), (125, 45) }),
+            "zero-size geometry skips the surface resize and a later positive size is applied");
+        Assert.That(surface.BeginDrawCount, Is.EqualTo(2), "zero-size geometry does not begin a draw pass");
+        Assert.That(surface.PresentCount, Is.EqualTo(2));
+        Assert.That(surface.Draws.Count, Is.GreaterThan(drawsBeforeRestore));
+        Assert.That(surface.Draws[^1].Parameters.Viewport.X, Is.EqualTo(125));
+        Assert.That(surface.Draws[^1].Parameters.Viewport.Y, Is.EqualTo(45));
+        Assert.That(surface.Draws[^1].Parameters.Clip, Is.EqualTo(new Vector4(0, 0, 125, 45)),
+            "the restored draw uses the new viewport clip rather than geometry from before zero size");
+    }
+
+    [Test]
+    public void ReplayAndAbortFailuresAreBothRetainedWithoutPresentingAndRetireOnce()
+    {
+        var surfaceFailure = new InvalidOperationException("Abort failed.");
+        var surface = new RecordingSurface { AbortFailure = surfaceFailure };
+        using var session = new GpuRenderSession("test GPU renderer", surface);
+        var replayFailure = new InvalidOperationException("Replay failed.");
+        var viewport = new LogicalBounds(0, 0, 80, 30);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1), 80, 30);
+
+        AggregateException thrown = Assert.Throws<AggregateException>(() =>
+            session.Draw(new ThrowingFrame(replayFailure), null, geometry, null))!;
+
+        Assert.That(thrown.InnerExceptions, Is.EqualTo(new Exception[] { replayFailure, surfaceFailure }));
+        Assert.That(thrown.InnerExceptions[0], Is.SameAs(replayFailure));
+        Assert.That(thrown.InnerExceptions[1], Is.SameAs(surfaceFailure));
+        Assert.That(surface.PresentCount, Is.Zero);
+        Assert.That(surface.AbortDrawCount, Is.EqualTo(1));
+
+        _ = session.Retire();
+        Assert.That(surface.DisposeCount, Is.EqualTo(1));
+    }
+
+    [Test]
     public void OpenGlScreenshotFailureDoesNotSkipPresentationAndFatalErrorsPropagate()
     {
         Assert.That(OpenGLSurface.GetScreenshotByteLength(4096, 4096), Is.EqualTo(64 * 1024 * 1024));
@@ -697,20 +797,23 @@ public sealed class GpuDrawingContextTests
     private sealed class RecordingSurface : IGpuSurface
     {
         internal List<RecordedDraw> Draws { get; } = [];
+        internal List<(int Width, int Height)> Resizes { get; } = [];
         internal bool RequiresWindowRetention { get; init; }
         internal Exception? DisposeFailure { get; init; }
+        internal Exception? AbortFailure { get; init; }
         internal int BeginDrawCount { get; private set; }
         internal int PresentCount { get; private set; }
         internal int AbortDrawCount { get; private set; }
         internal int DisposeCount { get; private set; }
 
         bool IGpuSurface.RequiresWindowRetention => RequiresWindowRetention;
-        public void Resize(int width, int height) { }
+        public void Resize(int width, int height) => Resizes.Add((width, height));
         public void BeginDraw() => BeginDrawCount++;
         public void EndDrawAndPresent() => PresentCount++;
         public void AbortDraw(Exception replayFailure)
         {
             AbortDrawCount++;
+            if (AbortFailure is not null) throw AbortFailure;
         }
         public void Draw(in GpuDrawParameters draw, GlyphBitmap? glyph, DecodedRasterImage? image) =>
             Draws.Add(new RecordedDraw(draw, glyph, image));

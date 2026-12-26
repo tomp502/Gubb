@@ -335,6 +335,40 @@ public sealed class VulkanRasterTextureCacheTests
         Assert.That(currentOnlyUploads, Is.Empty);
     }
 
+    [Test]
+    public void DiscardedUploadIsRetainedUntilTheNextSubmittedCandidateUsesIt()
+    {
+        var cache = new VulkanRasterTextureCache<object, object>(spareByteLimit: 100, spareEntryLimit: 1);
+        object sourceA = new();
+        object sourceB = new();
+
+        Prepare(cache, 10L, sourceA);
+        object textureA = GetTexture(cache, sourceA);
+        Assert.That(cache.PendingUploads, Is.EqualTo(new[] { textureA }));
+        Submit(cache);
+
+        Prepare(cache, 10L, sourceB);
+        object textureB = GetTexture(cache, sourceB);
+        Assert.That(cache.PendingUploads, Is.EqualTo(new[] { textureB }));
+        cache.MarkRecorded(textureB);
+        Assert.That(Handoff(cache, cache.DiscardRecording()), Is.Empty);
+        Assert.That(cache.TryGet(sourceA, out object retainedA), Is.True);
+        Assert.That(retainedA, Is.SameAs(textureA), "discarding B does not retire A from the submitted frame");
+
+        Prepare(cache, 10L, sourceA, sourceB, sourceB);
+        Assert.That(cache.PendingUploads, Is.EqualTo(new[] { textureB }),
+            "the discarded B identity is uploaded once even when the next candidate touches it twice");
+        Submit(cache);
+        Assert.That(cache.GetTotals().LiveEntries, Is.EqualTo(2));
+
+        Prepare(cache, 10L, sourceA, sourceB);
+        Assert.That(cache.PendingUploads, Is.Empty, "a submitted A+B candidate leaves neither texture pending");
+        Submit(cache);
+        Assert.That(cache.TryGet(sourceA, out retainedA), Is.True);
+        Assert.That(retainedA, Is.SameAs(textureA));
+        Assert.That(cache.GetTotals().LiveEntries, Is.EqualTo(2));
+    }
+
     private static List<object> Prepare(VulkanRasterTextureCache<object, object> cache,
         params object[] operationSources) => Prepare(cache, 10, operationSources);
 

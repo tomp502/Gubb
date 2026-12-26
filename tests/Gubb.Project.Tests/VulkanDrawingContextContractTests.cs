@@ -731,6 +731,71 @@ public sealed class VulkanDrawingContextContractTests
     }
 
     [Test]
+    public void CapturedInlineOwnersRetainColourAndVisibilityAcrossDelayedReplay()
+    {
+        using var preparation = new PortableTextPreparation();
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var paragraph = new UiElement { Tag = "p" };
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        paragraph.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        paragraph.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 30, 40));
+        paragraph.AddChild(new UiText("A"));
+
+        var middle = new UiElement { Tag = "span" };
+        middle.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
+        var firstMiddleColour = new RgbColor(150, 20, 30);
+        var secondMiddleColour = new RgbColor(30, 150, 40);
+        middle.LocalStyle.Set(StyleProperties.Color, firstMiddleColour);
+        middle.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        middle.AddChild(new UiText("A"));
+        paragraph.AddChild(middle);
+
+        var last = new UiElement { Tag = "span" };
+        last.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
+        last.LocalStyle.Set(StyleProperties.Color, new RgbColor(40, 50, 160));
+        last.AddChild(new UiText("A"));
+        paragraph.AddChild(last);
+        root.AddChild(paragraph);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: preparation.PrepareInline, measureText: preparation.MeasureText);
+        var viewport = new LogicalBounds(0, 0, 120, 40);
+        coordinator.Update(viewport);
+        using ControlFrame hiddenFrame = coordinator.Capture();
+
+        middle.LocalStyle.Set(StyleProperties.Color, secondMiddleColour);
+        middle.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
+        coordinator.Update(viewport);
+        using ControlFrame visibleFrame = coordinator.Capture();
+
+        middle.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 80, 170));
+        middle.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        coordinator.Update(viewport);
+
+        VulkanPreparedInlineText Replay(ControlFrame frame)
+        {
+            using var context = new VulkanDrawingContext(1, 0, 0, viewport);
+            frame.Draw(context, viewport);
+            return context.Operations.OfType<VulkanPreparedInlineText>().Single();
+        }
+
+        VulkanPreparedInlineText oldReplay = Replay(hiddenFrame);
+        VulkanPreparedInlineText newReplay = Replay(visibleFrame);
+
+        Assert.That(oldReplay.VisibleOwners, Is.EqualTo(new[] { true, false, true }));
+        Assert.That(newReplay.VisibleOwners, Is.EqualTo(new[] { true, true, true }));
+        Assert.That(oldReplay.Palette[1], Is.EqualTo(firstMiddleColour));
+        Assert.That(newReplay.Palette[1], Is.EqualTo(secondMiddleColour));
+
+        PreparedGlyph hiddenGlyph = oldReplay.Layout.Lines.Single().Glyphs.Single(glyph => glyph.OwnerSlot == 1);
+        Assert.That(hiddenGlyph.XAdvance, Is.GreaterThan(0),
+            "a hidden inline owner keeps its advance in the earlier captured line");
+        Assert.That(oldReplay.Layout.Lines.Single().Glyphs.Select(glyph => glyph.OwnerSlot),
+            Is.EqualTo(new[] { 0, 1, 2 }));
+    }
+
+    [Test]
     public void AppendedOperationsKeepNestedClipsAfterSourceDisposal()
     {
         var context = new VulkanDrawingContext(1.5, 0.25, -0.25, new LogicalBounds(0, 0, 60, 60));

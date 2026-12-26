@@ -1,4 +1,6 @@
+using Gubb.Assets;
 using Gubb.Controls;
+using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
 using Gubb.Hosting.Win32;
 using Gubb.Layout;
@@ -157,6 +159,197 @@ public sealed class GdiControlTextRegressionTests
         Assert.That(visibilityError.Message, Does.Contain("invalid visibility owner slot"));
     }
 
+    [Test]
+    [Platform("Win")]
+    public void GdiTextEditorSplitsPreparedJoinedGlyphInkForForwardAndReversedSelection()
+    {
+        const string text = "W!";
+        const uint background = 0x00102030;
+        var ordinaryInk = new RgbColor(245, 245, 245);
+        var selectedInk = new RgbColor(30, 210, 70);
+        var caretInk = new RgbColor(240, 30, 180);
+        using var surface = new GdiTextProofSurface("Arial", 24, FontWeight.Normal, 96, 96, 56);
+        var families = new GdiFontFamilyResolver();
+        var provider = new GdiTextShapingProvider(surface.DeviceContext, families);
+        using var preparation = new TextPreparation(provider);
+        TextEditorGeometry prepared = preparation.PrepareEditor("W", 24, 80, wrap: false, fontFamily: "Arial");
+        PreparedGlyph glyph = prepared.Lines.Single().Glyphs.Single();
+        Assert.That(glyph.Index, Is.GreaterThan(0), "The GDI provider must prepare a real glyph index.");
+        Assert.That(glyph.SourceCluster, Is.Zero);
+
+        var line = new TextEditorLineGeometry(0, 2, 2, prepared.Lines[0].Baseline, glyph.XAdvance,
+            [0, 1, 2], [0, glyph.XAdvance / 2, glyph.XAdvance], [glyph]);
+        var geometry = new TextEditorGeometry(prepared.FontSize, prepared.LineHeight, prepared.CellWidth, [line]);
+        double splitLogicalX = 8 + line.Positions[1];
+
+        uint[] ordinary = RenderSelection(0, 0);
+        uint[] selected = RenderSelection(0, text.Length);
+        uint[] forward = RenderSelection(1, 2);
+        uint[] reversed = RenderSelection(2, 1);
+
+        Assert.That(reversed, Is.EqualTo(forward), "Reversing the same selection must keep the painted split unchanged.");
+        Assert.That(forward, Is.Not.EqualTo(ordinary), "The selected half must use selected ink.");
+        Assert.That(forward, Is.Not.EqualTo(selected), "The unselected half must keep ordinary ink.");
+        Assert.That(ordinary, Does.Contain(ToPixel(ordinaryInk)), "The ordinary reference must contain actual glyph ink.");
+        Assert.That(selected, Does.Contain(ToPixel(selectedInk)), "The selected reference must contain actual glyph ink.");
+
+        uint[] expected = ordinary.ToArray();
+        for (int y = 0; y < surface.Height; y++)
+        for (int x = (int)Math.Ceiling(splitLogicalX); x < surface.Width; x++)
+        {
+            int index = y * surface.Width + x;
+            expected[index] = selected[index];
+        }
+
+        Assert.That(forward, Is.EqualTo(expected), "Only the selected half of the prepared joined glyph changes ink.");
+        Assert.That(forward, Does.Not.Contain(ToPixel(caretInk)), "The unfocused editor must not paint a caret.");
+
+        uint[] RenderSelection(int anchor, int caret)
+        {
+            surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+            using var renderer = new GdiRenderSession(0);
+            using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+                new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height }, families, renderer, provider);
+            using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
+                context.DrawTextEditor(geometry, text, anchor, caret, 0, 0, ordinaryInk,
+                    new RgbColor(16, 32, 48), new LogicalBounds(8, 8, 72, 36), hasFocus: false,
+                    highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: selectedInk,
+                    caretColour: caretInk, caretWidth: 1);
+            return surface.ReadPixels();
+        }
+    }
+
+    [TestCase(96, 0.5, 1, 12, 32)]
+    [TestCase(120, 2, 3, 15, 40)]
+    [TestCase(120, 0, 0, 15, 40)]
+    [Platform("Win")]
+    public void GdiUnfilledRoundedBorderKeepsFractionalPhysicalStrokeWidth(
+        int dpi, double logicalBorderWidth, int expectedPhysicalWidth, int edgeStartPixels, int edgeEndPixels)
+    {
+        const uint background = 0x00112233;
+        var border = new RgbColor(230, 40, 20);
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, (uint)dpi, 48, 48);
+        surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+        using var renderer = new GdiRenderSession(0);
+        using var context = new GdiDrawingContext(surface.DeviceContext, (uint)dpi,
+            new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+            new GdiFontFamilyResolver(), renderer);
+        using (context.BeginControl(new LogicalBounds(0, 0, 48 * 96d / dpi, 48 * 96d / dpi)))
+            context.DrawRoundedBox(new LogicalBounds(12, 12, 20, 20), 5, null, logicalBorderWidth, border, null);
+
+        uint[] pixels = surface.ReadPixels();
+        int left = edgeStartPixels;
+        int top = left;
+        int right = edgeEndPixels;
+        int bottom = right;
+        int middle = (int)Math.Round((left + right) / 2d, MidpointRounding.AwayFromZero);
+        uint expectedBorder = ToPixel(border);
+
+        if (expectedPhysicalWidth == 0)
+        {
+            Assert.That(pixels, Is.All.EqualTo(background), "A zero-width border leaves the unfilled surface unchanged.");
+        }
+        else
+        {
+            AssertSideMidpoint(left, top, right, bottom, middle, expectedBorder, pixels);
+            Assert.That(pixels[middle * surface.Width + middle], Is.EqualTo(background),
+                "An unfilled rounded border leaves its centre hollow.");
+            AssertStrokeWidth(verticalStroke: false, top, middle, expectedPhysicalWidth, expectedBorder, pixels);
+            AssertStrokeWidth(verticalStroke: false, bottom, middle, expectedPhysicalWidth, expectedBorder, pixels);
+            AssertStrokeWidth(verticalStroke: true, left, middle, expectedPhysicalWidth, expectedBorder, pixels);
+            AssertStrokeWidth(verticalStroke: true, right, middle, expectedPhysicalWidth, expectedBorder, pixels);
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void GdiRoundedBorderStrokeCannotEscapeItsActualParentClip()
+    {
+        const uint background = 0x00112233;
+        var border = new RgbColor(230, 40, 20);
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 120, 48, 48);
+        surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+        using var renderer = new GdiRenderSession(0);
+        using var context = new GdiDrawingContext(surface.DeviceContext, 120,
+            new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+            new GdiFontFamilyResolver(), renderer);
+        LogicalBounds fullSurface = new(0, 0, 48 * 96d / 120, 48 * 96d / 120);
+        LogicalBounds parentClip = new(10, 10, 20, 20);
+        using (context.BeginControl(fullSurface, parentClip))
+            context.DrawRoundedBox(new LogicalBounds(8, 14, 24, 12), 3, null, 2, border, null);
+
+        uint[] pixels = surface.ReadPixels();
+        var expected = Enumerable.Repeat(background, pixels.Length).ToArray();
+        const int clipLeft = 13, clipTop = 13, clipRight = 38, clipBottom = 38;
+        for (int y = clipTop; y < clipBottom; y++)
+        for (int x = clipLeft; x < clipRight; x++)
+            expected[y * surface.Width + x] = pixels[y * surface.Width + x];
+
+        Assert.That(pixels, Is.EqualTo(expected),
+            "The native pen may extend beyond its shape rectangle, but no stroke pixel may escape the parent's physical clip.");
+        Assert.That(expected, Does.Contain(ToPixel(border)), "The parent clip retains the part of the outline inside it.");
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void GdiScaledRasterKeepsItsFullDestinationMappingWhenClippedAfterResize()
+    {
+        const uint background = 0x00112233;
+        var image = new DecodedRasterImage(4, 2,
+        [
+            250, 20, 30, 255, 20, 230, 40, 255, 30, 50, 240, 255, 240, 220, 30, 255,
+            30, 220, 230, 255, 230, 30, 220, 255, 220, 120, 30, 255, 40, 90, 230, 255
+        ]);
+        LogicalBounds resizedDestination = new(6, 5, 36, 24);
+        LogicalBounds clip = new(14, 10, 18, 13);
+
+        uint[] fullUncachedReference = Render(clipped: false, useCache: false);
+        int clipLeft = DrawingPixelEdge.Round(clip.X, 1.25);
+        int clipTop = DrawingPixelEdge.Round(clip.Y, 1.25);
+        int clipRight = DrawingPixelEdge.Round(clip.Right, 1.25);
+        int clipBottom = DrawingPixelEdge.Round(clip.Bottom, 1.25);
+        uint[] expected = fullUncachedReference.ToArray();
+        for (int y = 0; y < 60; y++)
+        for (int x = 0; x < 80; x++)
+        {
+            if (x < clipLeft || x >= clipRight || y < clipTop || y >= clipBottom)
+                expected[y * 80 + x] = background;
+        }
+
+        foreach (bool useCache in new[] { false, true })
+        {
+            uint[] partial = Render(clipped: true, useCache);
+            Assert.That(partial, Is.EqualTo(expected),
+                $"Cached={useCache}: clipping must preserve the resized destination mapping and stay within its clip.");
+            Assert.That(partial.Where(pixel => pixel != background).Distinct().Count(), Is.GreaterThan(1),
+                $"Cached={useCache}: the clipped multicolour source must remain visible.");
+        }
+
+        uint[] Render(bool clipped, bool useCache)
+        {
+            using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 120, 80, 60);
+            surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+            using var renderer = new GdiRenderSession(0);
+            using var cache = useCache ? new GdiDrawingContext.CaptionRasterCache() : null;
+            using var context = new GdiDrawingContext(surface.DeviceContext, 120,
+                new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+                new GdiFontFamilyResolver(), renderer, captionRasterCache: cache);
+            LogicalBounds fullSurface = new(0, 0, 64, 48);
+            using (context.BeginControl(fullSurface))
+            {
+                if (useCache)
+                    context.DrawImage(image, new LogicalBounds(2, 2, 12, 8));
+            }
+
+            if (useCache)
+                surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+
+            using (context.BeginControl(fullSurface, clipped ? clip : fullSurface))
+                context.DrawImage(image, resizedDestination);
+            return surface.ReadPixels();
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     [Platform("Win")]
@@ -233,5 +426,32 @@ public sealed class GdiControlTextRegressionTests
         }
 
         throw new AssertionException($"No ink was drawn in the expected rectangle ({left}, {top}, {right}, {bottom}).");
+    }
+
+    private static uint ToPixel(RgbColor colour) =>
+        (uint)(colour.R << 16 | colour.G << 8 | colour.B);
+
+    private static void AssertSideMidpoint(int left, int top, int right, int bottom, int middle,
+        uint border, uint[] pixels)
+    {
+        // RoundRect strokes are centred on native rectangle edges, so inspect both pixels
+        // adjacent to each edge instead of assuming every stroke lies inside the shape.
+        Assert.That(new[] { pixels[(top - 1) * 48 + middle], pixels[top * 48 + middle] }, Does.Contain(border), "top side");
+        Assert.That(new[] { pixels[(bottom - 1) * 48 + middle], pixels[bottom * 48 + middle] }, Does.Contain(border), "bottom side");
+        Assert.That(new[] { pixels[middle * 48 + left - 1], pixels[middle * 48 + left] }, Does.Contain(border), "left side");
+        Assert.That(new[] { pixels[middle * 48 + right - 1], pixels[middle * 48 + right] }, Does.Contain(border), "right side");
+    }
+
+    private static void AssertStrokeWidth(bool verticalStroke, int edge, int middle, int expectedWidth,
+        uint border, uint[] pixels)
+    {
+        int count = Enumerable.Range(-5, 11)
+            .Count(offset =>
+            {
+                int x = verticalStroke ? edge + offset : middle;
+                int y = verticalStroke ? middle : edge + offset;
+                return pixels[y * 48 + x] == border;
+            });
+        Assert.That(count, Is.EqualTo(expectedWidth), "The native unfilled border has the rounded physical stroke width.");
     }
 }

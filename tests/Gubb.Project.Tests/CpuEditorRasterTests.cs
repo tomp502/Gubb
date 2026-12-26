@@ -88,6 +88,116 @@ public sealed class CpuEditorRasterTests
     }
 
     [Test]
+    public void DrawsPartialSelectionInkAcrossAJoinedGlyphAndIgnoresSelectionDirection()
+    {
+        using var preparation = new PortableTextPreparation();
+        const string text = "fi";
+        TextEditorGeometry geometry = preparation.PrepareTextBox(text, "Noto Sans", 32, false);
+        TextEditorLineGeometry line = geometry.Lines.Single();
+        Assert.That(line.Glyphs, Has.Count.EqualTo(1), "the fixture shapes fi as one glyph");
+        Assert.That(line.Boundaries, Is.EqualTo(new[] { 0, 1, 2 }));
+        Assert.That(line.Positions[0], Is.LessThan(line.Positions[1]).And.LessThan(line.Positions[2]));
+
+        var bounds = new LogicalBounds(8, 4, 110, 36);
+        const double scale = 1.5;
+        const double scrollX = 2;
+        var ordinaryInk = new RgbColor(30, 50, 70);
+        var selectedInk = new RgbColor(245, 248, 252);
+        byte[] forwardPixels = DrawSelection(anchor: 0, caret: 1);
+        byte[] reversePixels = DrawSelection(anchor: 1, caret: 0);
+        int splitPixel = (int)Math.Round((bounds.X - scrollX + line.Positions[1]) * scale);
+        int clusterLeftPixel = (int)Math.Floor((bounds.X - scrollX + line.Positions[0]) * scale);
+        int clusterRightPixel = (int)Math.Ceiling((bounds.X - scrollX + line.Positions[2]) * scale);
+        int top = (int)Math.Floor(bounds.Y * scale);
+        int bottom = (int)Math.Ceiling(bounds.Bottom * scale);
+
+        int selectedInkOnLeft = CountPixelsInHorizontalRange(forwardPixels, 180, top, bottom,
+            clusterLeftPixel, splitPixel,
+            (b, g, r, a) => a == 255 && b == selectedInk.B && g == selectedInk.G && r == selectedInk.R);
+        int ordinaryInkOnLeft = CountPixelsInHorizontalRange(forwardPixels, 180, top, bottom,
+            clusterLeftPixel, splitPixel,
+            (b, g, r, a) => a == 255 && b == ordinaryInk.B && g == ordinaryInk.G && r == ordinaryInk.R);
+        int ordinaryInkOnRight = CountPixelsInHorizontalRange(forwardPixels, 180, top, bottom,
+            splitPixel, clusterRightPixel,
+            (b, g, r, a) => a == 255 && b == ordinaryInk.B && g == ordinaryInk.G && r == ordinaryInk.R);
+        int selectedInkOnRight = CountPixelsInHorizontalRange(forwardPixels, 180, top, bottom,
+            splitPixel, clusterRightPixel,
+            (b, g, r, a) => a == 255 && b == selectedInk.B && g == selectedInk.G && r == selectedInk.R);
+
+        Assert.That(selectedInkOnLeft, Is.GreaterThan(0), "the selected half has selected foreground ink");
+        Assert.That(ordinaryInkOnLeft, Is.Zero, "the selected half has no ordinary foreground ink");
+        Assert.That(ordinaryInkOnRight, Is.GreaterThan(0), "the unselected half keeps ordinary foreground ink");
+        Assert.That(selectedInkOnRight, Is.Zero, "the unselected half has no selected foreground ink");
+        Assert.That(reversePixels, Is.EqualTo(forwardPixels), "reversing anchor and caret preserves the same partial glyph ink");
+
+        byte[] DrawSelection(int anchor, int caret)
+        {
+            byte[] pixels = new byte[180 * 60 * 4];
+            var context = new CpuDrawingContext(pixels, 180, 60, 180 * 4,
+                (ITextProvider)preparation.TextProvider, scale);
+            using (context.BeginControl(new LogicalBounds(0, 0, 120, 40)))
+                context.DrawTextEditor(geometry, text, anchor, caret, scrollX, 0, ordinaryInk,
+                    new RgbColor(32, 72, 160), bounds, hasFocus: false, highlightingSnapshot: null,
+                    caretVisualLine: 0, selectedForeground: selectedInk, caretColour: ordinaryInk, caretWidth: 1);
+            return pixels;
+        }
+    }
+
+    [Test]
+    public void HiddenMiddleInlineOwnerLeavesItsAdvanceAndTheNextOwnerKeepsItsInkPosition()
+    {
+        using var preparation = new TextPreparation(new HarfBuzzFreeTypeTextProvider());
+        PreparedTextLayout source = preparation.Prepare("ABC", "Noto Sans", 20, 120);
+        PreparedGlyph[] glyphs = source.Lines[0].GlyphSpan.ToArray();
+        Assert.That(glyphs, Has.Length.EqualTo(3), "the fixture uses one prepared Latin glyph per character");
+
+        PreparedGlyph[] ownedGlyphs = glyphs.Select((glyph, index) => glyph with
+        {
+            OwnerSlot = index == 0 ? 0 : index == 1 ? 1 : 2
+        }).ToArray();
+        var inline = new PreparedTextLayout(source.FontSize, source.Width, source.Height,
+            [new PreparedTextLine(source.Lines[0].Baseline, ownedGlyphs)]);
+        var palette = new[] { new RgbColor(220, 30, 30), new RgbColor(30, 30, 220), new RgbColor(30, 210, 60) };
+        var bounds = new LogicalBounds(6, 4, 110, 32);
+        byte[] inlinePixels = new byte[128 * 40 * 4];
+        var inlineContext = new CpuDrawingContext(inlinePixels, 128, 40, 128 * 4,
+            (ITextProvider)preparation.TextProvider);
+        using (inlineContext.BeginControl(new LogicalBounds(0, 0, 128, 40)))
+            inlineContext.DrawInlinePreparedText(inline, palette, [true, false, true], bounds);
+
+        double hiddenStart = bounds.X + glyphs[0].XAdvance;
+        double hiddenEnd = hiddenStart + glyphs[1].XAdvance;
+        int hiddenLeft = (int)Math.Ceiling(hiddenStart + 1);
+        int hiddenRight = (int)Math.Floor(hiddenEnd - 1);
+        int hiddenPixels = CountPixelsInHorizontalRange(inlinePixels, 128, (int)Math.Floor(bounds.Y),
+            (int)Math.Ceiling(bounds.Bottom), hiddenLeft, hiddenRight,
+            static (b, g, r, a) => a != 0);
+
+        Assert.That(hiddenPixels, Is.Zero, "the hidden owner's glyph leaves its original advance blank");
+        Assert.That(CountPixels(inlinePixels, 128,
+            (b, g, r, a) => a == 255 && b == palette[2].B && g == palette[2].G && r == palette[2].R),
+            Is.GreaterThan(0), "the following visible owner still draws with its own colour");
+
+        byte[] expectedPixels = new byte[128 * 40 * 4];
+        var expectedContext = new CpuDrawingContext(expectedPixels, 128, 40, 128 * 4,
+            (ITextProvider)preparation.TextProvider);
+        var firstGlyph = new PreparedTextLayout(source.FontSize, source.Width, source.Height,
+            [new PreparedTextLine(source.Lines[0].Baseline, [glyphs[0]])]);
+        var followingGlyphs = new PreparedTextLayout(source.FontSize, source.Width, source.Height,
+            [new PreparedTextLine(source.Lines[0].Baseline, glyphs[2..])]);
+        using (expectedContext.BeginControl(new LogicalBounds(0, 0, 128, 40)))
+        {
+            expectedContext.DrawPreparedText(firstGlyph, palette[0], bounds);
+            expectedContext.DrawPreparedText(followingGlyphs, palette[2],
+                new LogicalBounds(bounds.X + glyphs[0].XAdvance + glyphs[1].XAdvance,
+                    bounds.Y, bounds.Width - glyphs[0].XAdvance - glyphs[1].XAdvance, bounds.Height));
+        }
+
+        Assert.That(inlinePixels, Is.EqualTo(expectedPixels),
+            "the next owner retains the position it would have after the hidden owner's reserved advance");
+    }
+
+    [Test]
     public void RejectsInvalidStrideAndShortPixelExtent()
     {
         using var provider = new HarfBuzzFreeTypeTextProvider();
@@ -230,6 +340,37 @@ public sealed class CpuEditorRasterTests
         Assert.That(session.Draw(new ColourFrame(new RgbColor(90, 80, 70)), null, geometry, null), Is.True);
         Assert.That(presenter.Pixels, Is.SameAs(presenterMemory), "the presenter reused its backing buffer");
         Assert.That(pixels.Bytes, Is.EqualTo(capturedBytes), "later drawing cannot change the completed screenshot");
+    }
+
+    [Test]
+    public void ClearsMovedContentInReusedPresenterMemoryAndDrawsAtTheResizedGeometry()
+    {
+        var presenter = new TestCpuPresenter { ReuseMemory = true };
+        using var session = new CpuRenderSession(presenter);
+        var firstViewport = new LogicalBounds(0, 0, 8, 4);
+        var firstGeometry = new UiGeometrySnapshot(new WindowGeometry(firstViewport, 1), 8, 4);
+
+        Assert.That(session.Draw(new PartialColourFrame(new LogicalBounds(1, 1, 3, 2), new RgbColor(210, 30, 20)),
+            null, firstGeometry, null), Is.True);
+        byte[] reusedPixels = presenter.Pixels;
+        Assert.That(Pixel(reusedPixels, 8, 2, 1), Is.EqualTo(new byte[] { 20, 30, 210, 255 }));
+
+        Assert.That(session.Draw(new PartialColourFrame(new LogicalBounds(5, 1, 2, 2), new RgbColor(20, 190, 60)),
+            null, firstGeometry, null), Is.True);
+        Assert.That(presenter.Pixels, Is.SameAs(reusedPixels), "the presenter reuses memory for the same pixel extent");
+        Assert.That(Pixel(presenter.Pixels, 8, 2, 1), Is.EqualTo(new byte[] { 0, 0, 0, 255 }),
+            "the old partial frame content is cleared before the next frame draws");
+        Assert.That(Pixel(presenter.Pixels, 8, 5, 1), Is.EqualTo(new byte[] { 60, 190, 20, 255 }));
+
+        var resizedViewport = new LogicalBounds(0, 0, 12, 5);
+        var resizedGeometry = new UiGeometrySnapshot(new WindowGeometry(resizedViewport, 1), 12, 5);
+        Assert.That(session.Draw(new PartialColourFrame(new LogicalBounds(9, 2, 2, 2), new RgbColor(40, 80, 220)),
+            null, resizedGeometry, null), Is.True);
+        Assert.That(presenter.Pixels, Is.Not.SameAs(reusedPixels), "a changed pixel extent uses resized presenter memory");
+        Assert.That(Pixel(presenter.Pixels, 12, 5, 1), Is.EqualTo(new byte[] { 0, 0, 0, 255 }),
+            "the resized frame has no stale pixels at the former content position");
+        Assert.That(Pixel(presenter.Pixels, 12, 9, 2), Is.EqualTo(new byte[] { 220, 80, 40, 255 }),
+            "the moved content is drawn at its resized geometry");
     }
 
     [Test]
@@ -455,6 +596,17 @@ public sealed class CpuEditorRasterTests
         public void Dispose() { }
     }
 
+    private sealed class PartialColourFrame(LogicalBounds bounds, RgbColor colour) : ICapturedDrawingFrame
+    {
+        public void Draw(IControlDrawingContext context, LogicalBounds viewport)
+        {
+            using (context.BeginControl(viewport, viewport))
+                context.FillRectangle(bounds, colour);
+        }
+
+        public void Dispose() { }
+    }
+
     private static byte[] Pixel(byte[] pixels, int width, int x, int y) => pixels.AsSpan((y * width + x) * 4, 4).ToArray();
 
     private sealed class TestCpuPresenter : ICpuPresenter
@@ -551,6 +703,26 @@ public sealed class CpuEditorRasterTests
         int count = 0;
         for (int index = 0; index < pixels.Length; index += 4)
             if (predicate(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3])) count++;
+        return count;
+    }
+
+    private static int CountPixelsInHorizontalRange(byte[] pixels, int width, int top, int bottom,
+        int left, int right, Func<byte, byte, byte, byte, bool> predicate)
+    {
+        int count = 0;
+        int clippedLeft = Math.Clamp(left, 0, width);
+        int clippedRight = Math.Clamp(right, clippedLeft, width);
+        int surfaceHeight = pixels.Length / (width * 4);
+        int clippedTop = Math.Clamp(top, 0, surfaceHeight);
+        int clippedBottom = Math.Clamp(bottom, clippedTop, surfaceHeight);
+        for (int y = clippedTop; y < clippedBottom; y++)
+        for (int x = clippedLeft; x < clippedRight; x++)
+        {
+            int index = (y * width + x) * 4;
+            if (predicate(pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]))
+                count++;
+        }
+
         return count;
     }
 }
