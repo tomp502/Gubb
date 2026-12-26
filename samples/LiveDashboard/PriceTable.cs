@@ -31,6 +31,7 @@ internal sealed class PriceTable
         _scroll.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         _scroll.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
         _scroll.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        _scroll.VerticalScrollBar.Id = "price-table-scrollbar";
         _scroll.VerticalScrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(ScrollBarGutter));
         _scroll.VerticalScrollBar.IsTabStop = false;
         _scroll.Content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);

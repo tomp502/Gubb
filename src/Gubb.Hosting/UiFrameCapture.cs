@@ -49,6 +49,7 @@ public sealed class UiFrameCapture : IDisposable
     private Action<UiFrameCapture>? _onStopped;
     private readonly UiFrameCaptureAccumulator _accumulator;
     private UiFrameCaptureSummary? _summary;
+    internal bool InterruptedByApplication { get; private set; }
 
     internal UiFrameCapture(int ownerThread, Action<UiFrameCapture> onStopped)
     {
@@ -70,6 +71,12 @@ public sealed class UiFrameCapture : IDisposable
         _onStopped = null;
         onStopped?.Invoke(this);
         return _summary;
+    }
+
+    internal void StopForApplicationTakeover()
+    {
+        InterruptedByApplication = true;
+        Stop();
     }
 
     /// <summary>Stops the capture and keeps its immutable summary available.</summary>

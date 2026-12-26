@@ -401,58 +401,50 @@ public sealed class StyleResolver
         }
     }
 
-    internal bool TryUpdateLocalBackgroundColorReplacement(UiRoot root, UiElement element,
+    internal bool TryUpdateLocalBackgroundColorAssignment(UiRoot root, UiElement element,
         LocalStyleMutation mutation, double? viewportWidth, double? viewportHeight)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(element);
         root.VerifyOwnerThread();
-        if (!mutation.HadOldValue || !mutation.HasNewValue ||
-            !ReferenceEquals(mutation.Property, StyleProperties.BackgroundColor) ||
-            mutation.AfterRevision != unchecked(mutation.BeforeRevision + 1) ||
+        if (!mutation.HasNewValue || !ReferenceEquals(mutation.Property, StyleProperties.BackgroundColor))
+            return false;
+        if (mutation.AfterRevision != unchecked(mutation.BeforeRevision + 1) ||
             element.LocalStyle.Revision != mutation.AfterRevision ||
             !element.LocalStyle.TryGetEntry(StyleProperties.BackgroundColor, out object? currentValue, out long currentOrder) ||
-            !Equals(currentValue, mutation.NewValue) || currentOrder != mutation.AfterRevision ||
-            !element.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor, out IEffectiveStyle currentEffective) ||
-            currentEffective.Source.Origin != StyleOrigin.Local || !Equals(currentEffective.ValueUntyped, mutation.OldValue))
+            !Equals(currentValue, mutation.NewValue) || currentOrder != mutation.AfterRevision)
             return false;
+        // A first local value may mask an invalid authored value and needs a style pass to clear its diagnostic.
+        if (!mutation.HadOldValue && root.HasOrdinaryStyleDiagnostics) return false;
 
         IStyleProperty backgroundProperty = StyleProperties.BackgroundColor;
-        IEffectiveStyle effective = backgroundProperty.MakeEffective(mutation.NewValue,
-            new StyleSource(StyleOrigin.Local));
+        Candidate candidate = MakeLocalCandidate(currentValue, currentOrder);
+        IEffectiveStyle effective = backgroundProperty.MakeEffective(candidate.Value, candidate.Source);
         StyleReuseSnapshot? snapshot = _previousSuccessfulSnapshot;
-        NodeStyleSnapshot? refreshedNode = null;
-        PropertyStyleSnapshot? refreshedProperty = null;
-        if (snapshot is not null && ReferenceEquals(snapshot.Root, root) &&
-            snapshot.RootOwnerThreadId == root.OwnerThreadId && snapshot.RootAttachment == root.AttachmentVersion &&
-            snapshot.Participating == root.HasParticipatingStyles &&
-            root.HasStyleSheetReferences(snapshot.AuthorSheets, snapshot.ThemeSheets) && !root.HasOrdinaryStyleDiagnostics &&
-            ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
-                snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight) &&
-            snapshot.Nodes.TryGetValue(element, out NodeStyleSnapshot? nodeSnapshot) && nodeSnapshot is not null &&
-            HasSameNodeStamp(element, nodeSnapshot) && nodeSnapshot.LocalStyleRevision == mutation.BeforeRevision &&
-            nodeSnapshot.Properties.TryGetValue(backgroundProperty, out PropertyStyleSnapshot? propertySnapshot) &&
-            propertySnapshot is { HasCandidate: true } && propertySnapshot.Candidate.Authored is null &&
-            propertySnapshot.Candidate.Rank == 7 && propertySnapshot.Candidate.Source.Origin == StyleOrigin.Local &&
-            Equals(propertySnapshot.Candidate.Value, mutation.OldValue) && propertySnapshot.ParentInput is null &&
-            propertySnapshot.ParentOutput is null && propertySnapshot.Output.Source.Origin == StyleOrigin.Local &&
-            Equals(propertySnapshot.Output.ValueUntyped, mutation.OldValue) &&
-            ReferenceEquals(propertySnapshot.Output, currentEffective))
-        {
-            Candidate candidate = propertySnapshot.Candidate with
-            { Value = currentValue, DeclarationOrder = currentOrder };
-            refreshedNode = nodeSnapshot;
-            refreshedProperty = propertySnapshot with
-            { Candidate = candidate, Output = effective, ParentInput = null, ParentOutput = null };
-        }
-
+        bool hasCurrentEffective = element.TryGetUnanimatedStyleBoxed(backgroundProperty,
+            out IEffectiveStyle currentEffective);
         element.SetEffectiveStyleUntyped(StyleProperties.BackgroundColor, effective);
-        if (refreshedNode is not null && refreshedProperty is not null && snapshot is not null)
-        {
-            refreshedNode.Properties[backgroundProperty] = refreshedProperty;
-            snapshot.Nodes[element] = refreshedNode with
-            { LocalStyleRevision = mutation.AfterRevision, Properties = refreshedNode.Properties };
-        }
+
+        if (snapshot is null || !ReferenceEquals(snapshot.Root, root) ||
+            snapshot.RootOwnerThreadId != root.OwnerThreadId || snapshot.RootAttachment != root.AttachmentVersion ||
+            snapshot.Participating != root.HasParticipatingStyles ||
+            !root.HasStyleSheetReferences(snapshot.AuthorSheets, snapshot.ThemeSheets) || root.HasOrdinaryStyleDiagnostics ||
+            !ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
+                snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight))
+            return true;
+
+        if (!snapshot.Nodes.TryGetValue(element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
+            !HasSameNodeStamp(element, nodeSnapshot) || nodeSnapshot.LocalStyleRevision != mutation.BeforeRevision)
+            return true;
+
+        if (!hasCurrentEffective ||
+            !nodeSnapshot.Properties.TryGetValue(backgroundProperty, out PropertyStyleSnapshot? propertySnapshot) ||
+            propertySnapshot is null || !ReferenceEquals(propertySnapshot.Output, currentEffective))
+            return true;
+
+        nodeSnapshot.Properties[backgroundProperty] = propertySnapshot with
+        { HasCandidate = true, Candidate = candidate, Output = effective, ParentInput = null, ParentOutput = null };
+        snapshot.Nodes[element] = nodeSnapshot with { LocalStyleRevision = mutation.AfterRevision };
         return true;
     }
 
@@ -1434,8 +1426,7 @@ public sealed class StyleResolver
                 important ? InlineImportantRank : 3, default, int.MaxValue, inlineDeclarationIndex, element.InlineStyle);
         }
         foreach (var local in element.LocalStyle.Entries)
-            AddPropertyCandidate(winners.Typed, local.Key, new Candidate(local.Value, StyleKeyword.Value,
-                new StyleSource(StyleOrigin.Local), 7, default, int.MaxValue, local.Order));
+            AddPropertyCandidate(winners.Typed, local.Key, MakeLocalCandidate(local.Value, local.Order));
         if (element.HasBindingVisibilityHide)
             AddPropertyCandidate(winners.Typed, LayoutProperties.Display, new Candidate(LayoutDisplay.None, StyleKeyword.Value,
                 new StyleSource(StyleOrigin.Local), 8, default, int.MaxValue, int.MaxValue));
@@ -2357,6 +2348,9 @@ public sealed class StyleResolver
         new(declaration.Keyword == StyleKeyword.Value ? declaration.ValueUntyped : null,
             declaration.Keyword,
             new StyleSource(origin, selector, ruleOrder, declarationOrder), rank, specificity, ruleOrder, declarationOrder);
+
+    private static Candidate MakeLocalCandidate(object? value, long order) =>
+        new(value, StyleKeyword.Value, new StyleSource(StyleOrigin.Local), 7, default, int.MaxValue, order);
 
     private static int Compare(Candidate left, Candidate right)
     {

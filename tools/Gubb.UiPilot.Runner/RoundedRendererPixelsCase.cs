@@ -9,10 +9,16 @@ internal static class RoundedRendererPixelsCase
     {
         GubbTestWindow window = app.MainWindow;
         GubbTestWindowGeometry initial = await window.ReadGeometryAsync(token);
-        if (!string.Equals(expectedRenderer, "gdi", StringComparison.Ordinal) &&
-            !string.Equals(expectedRenderer, "vulkan", StringComparison.Ordinal))
-            throw new ArgumentOutOfRangeException(nameof(expectedRenderer));
-        string expectedRendererName = expectedRenderer == "gdi" ? "GDI" : "Vulkan";
+        string expectedRendererName = expectedRenderer switch
+        {
+            "gdi" => "GDI",
+            "software" => "Software",
+            "d3d11" => "Direct3D11",
+            "d3d12" => "Direct3D12",
+            "opengl" => "OpenGL",
+            "vulkan" => "Vulkan",
+            _ => throw new ArgumentOutOfRangeException(nameof(expectedRenderer))
+        };
         string expectedHost = OperatingSystem.IsLinux() ? "Wayland" : "Win32";
         bool validFrame = OperatingSystem.IsWindows()
             ? initial.Frame == "frameless"
@@ -22,7 +28,7 @@ internal static class RoundedRendererPixelsCase
             throw new InvalidOperationException($"Expected the exact {expectedHost} {expectedRendererName} frameless proof window; observed host={initial.Host}, handle={initial.Handle}, renderer={initial.Renderer}, frame={initial.Frame}, scale={initial.Scale:R}.");
 
         GubbTestScreenshot first = await CaptureAndCheckGeometryAsync(window, initial, token);
-        CheckRoundedPixels(first, initial.Scale);
+        string roundedSamples = CheckRoundedPixels(first, initial.Scale);
         int firstMotionX = FindMotionLeft(first, initial.Scale);
         int secondMotionX = firstMotionX;
         for (int observation = 0; observation < MaximumMotionObservations && secondMotionX == firstMotionX; observation++)
@@ -34,7 +40,7 @@ internal static class RoundedRendererPixelsCase
 
         if (secondMotionX == firstMotionX)
             throw new InvalidOperationException($"The RequestNextFrame marker did not move within {MaximumMotionObservations} bounded screenshot observations.");
-        Console.WriteLine($"Rounded renderer pixels: renderer={initial.Renderer}; scale={initial.Scale:R}; motion marker x={firstMotionX}->{secondMotionX} physical pixels; rounded edge and fill samples passed.");
+        Console.WriteLine($"Rounded renderer pixels: renderer={initial.Renderer}; scale={initial.Scale:R}; joins={roundedSamples}; motion marker x={firstMotionX}->{secondMotionX} physical pixels.");
     }
 
     private static async Task<GubbTestScreenshot> CaptureAndCheckGeometryAsync(GubbTestWindow window,
@@ -60,7 +66,7 @@ internal static class RoundedRendererPixelsCase
             throw new InvalidOperationException("The authenticated renderer proof window or its client geometry changed between observations.");
     }
 
-    private static void CheckRoundedPixels(GubbTestScreenshot screenshot, double scale)
+    private static string CheckRoundedPixels(GubbTestScreenshot screenshot, double scale)
     {
         var surface = RoundedRendererProofSamplePixelConstants.Value;
         const int width = 220;
@@ -69,6 +75,17 @@ internal static class RoundedRendererPixelsCase
         CheckBox(280, 24, 140, surface.Fill, surface.Accent, surface.Fill, "bottom-only accent");
         CheckBox(24, 200, 140, surface.Outline, surface.Contrast, surface.Fill, "contrasting bottom override");
         CheckBox(280, 276, 76, surface.Canvas, surface.Accent, surface.Canvas, "unfilled bottom-only accent");
+        Expect(528, 42, new Rgb(84, 54, 34), "translucent rounded fill centre");
+
+        Rgb contrastSideJoin = Read(34, 329, "radius 32 contrasting side join");
+        Rgb contrastBottomJoin = Read(34, 331, "radius 32 contrasting bottom join");
+        Rgb filledSideJoin = Read(292, 153, "radius 32 filled side join");
+        Rgb filledBottomJoin = Read(292, 155, "radius 32 filled bottom join");
+        Rgb unfilledSideJoin = Read(294, 341, "radius 38 unfilled side join");
+        Rgb unfilledBottomJoin = Read(294, 343, "radius 38 unfilled bottom join");
+        Rgb tightSideJoin = Read(515, 105, "radius 16 contrasting side join");
+        Rgb tightBottomJoin = Read(515, 107, "radius 16 contrasting bottom join");
+        string joinSamples = $"r32 contrast side/bottom={Format(contrastSideJoin)}/{Format(contrastBottomJoin)}, r32 filled side/bottom={Format(filledSideJoin)}/{Format(filledBottomJoin)}, r38 unfilled side/bottom={Format(unfilledSideJoin)}/{Format(unfilledBottomJoin)}, r16 contrast side/bottom={Format(tightSideJoin)}/{Format(tightBottomJoin)}";
 
         void CheckBox(int x, int y, int height, Rgb expectedOtherEdges, Rgb expectedBottom, Rgb expectedInterior, string label)
         {
@@ -82,15 +99,24 @@ internal static class RoundedRendererPixelsCase
 
         void Expect(double logicalX, double logicalY, Rgb colour, string part)
         {
+            Rgb actual = Read(logicalX, logicalY, part);
+            if (actual != colour)
+                throw new InvalidOperationException($"The {part} pixel was RGB({actual.R},{actual.G},{actual.B}); expected RGB({colour.R},{colour.G},{colour.B}) at client pixel ({checked((int)Math.Round(logicalX * scale, MidpointRounding.AwayFromZero))},{checked((int)Math.Round(logicalY * scale, MidpointRounding.AwayFromZero))}).");
+        }
+
+        Rgb Read(double logicalX, double logicalY, string part)
+        {
             int px = checked((int)Math.Round(logicalX * scale, MidpointRounding.AwayFromZero));
             int py = checked((int)Math.Round(logicalY * scale, MidpointRounding.AwayFromZero));
             if ((uint)px >= (uint)screenshot.Width || (uint)py >= (uint)screenshot.Height)
                 throw new InvalidDataException($"The {part} sample ({px},{py}) falls outside the captured client pixels.");
             int offset = checked((py * screenshot.Width + px) * 4);
-            var actual = new Rgb(screenshot.Pixels[offset + 2], screenshot.Pixels[offset + 1], screenshot.Pixels[offset]);
-            if (actual != colour)
-                throw new InvalidOperationException($"The {part} pixel was RGB({actual.R},{actual.G},{actual.B}); expected RGB({colour.R},{colour.G},{colour.B}) at client pixel ({px},{py}).");
+            return new Rgb(screenshot.Pixels[offset + 2], screenshot.Pixels[offset + 1], screenshot.Pixels[offset]);
         }
+
+        static string Format(Rgb colour) => $"RGB({colour.R},{colour.G},{colour.B})";
+
+        return joinSamples;
     }
 
     private static int FindMotionLeft(GubbTestScreenshot screenshot, double scale)

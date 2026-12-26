@@ -5,6 +5,8 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Platform.Wayland;
+using Gubb.Rendering.Cpu;
+using Gubb.Rendering.Gpu;
 using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 using static Gubb.Platform.Wayland.WaylandProtocol;
@@ -23,6 +25,13 @@ internal enum WaylandRepeatRoute
 public static class WaylandHosting
 {
     internal const string DefaultAppId = "org.gubb";
+
+    internal static UiRendering CreateSoftwareRendering() =>
+        new(new CpuRenderFactory(static target => new WaylandCpuPresenter(target)));
+
+    internal static UiRendering CreateOpenGLRendering() =>
+        new(new GpuRenderFactory("OpenGL", UiNativeTargetKind.Wayland,
+            static target => new OpenGLSurface(new WaylandOpenGLContext(target))));
 
     /// <summary>Creates a UI context on the current thread and connects it to the Wayland display.</summary>
     /// <param name="rendering">The renderer used for Gubb content.</param>
@@ -367,6 +376,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
     }
 
     internal nint Display => display;
+    internal nint SharedMemory => shm;
     internal nint Compositor => compositor;
     internal nint Subcompositor => subcompositor;
     internal nint Wm => wm;
@@ -881,7 +891,12 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         Try(keymap.Dispose);
         foreach (OutputState output in outputs.Values.ToArray()) RetireOutput(output);
         outputs.Clear(); Destroy(ref toplevelExporter); Destroy(ref decorationManager); Destroy(ref wm); Destroy(ref subcompositor); Destroy(ref compositor, false); Destroy(ref registry, false);
-        if (display != 0) { wl_display_flush(display); wl_display_disconnect(display); display = 0; }
+        if (display != 0)
+        {
+            wl_display_flush(display);
+            wl_display_disconnect(display);
+            display = 0;
+        }
         listeners.Dispose();
         Try(wake.Dispose);
         if (failure is not null) throw failure;
@@ -1080,7 +1095,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     }
     internal nint Toplevel => toplevel;
     public UiNativeTarget Target => new(UiNativeTargetKind.Wayland, context.Display, surface,
-        window.OrdinaryWindow is not null && requestedFrame == UiFrameMode.GubbDrawn);
+        window.OrdinaryWindow is not null && requestedFrame == UiFrameMode.GubbDrawn, context.SharedMemory);
     internal nint Surface => surface;
     internal bool IsDestroyed => destroyed;
     internal bool IsConfigured => configured;

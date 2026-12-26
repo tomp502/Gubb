@@ -3,12 +3,6 @@ using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
-#if WINDOWS
-using Gubb.Hosting.Win32;
-#else
-using Gubb.Hosting.Wayland;
-#endif
-using Gubb.Hosting.Vulkan;
 using Gubb.Shortcuts;
 using Gubb.Styling;
 using Gubb.Themes;
@@ -32,16 +26,16 @@ internal static class Program
             return 2;
         }
 
-        bool rendererComparison = rendererSelection is not null;
+        bool rendererSelected = rendererSelection is not null;
         bool explicitFrame = selectedFrame.HasValue;
         bool showDiagnostics = OperatingSystem.IsWindows()
             && string.Equals(Environment.GetEnvironmentVariable("GUBB_WINDOW_DIAGNOSTICS"), "1", StringComparison.Ordinal);
-        UiFrameMode frameMode = selectedFrame ?? (rendererComparison ? UiFrameMode.Native : UiFrameMode.GubbDrawn);
+        UiFrameMode frameMode = selectedFrame ?? UiFrameMode.GubbDrawn;
         const string windowTitle = "Calculator";
         if (explicitFrame)
             Console.WriteLine($"Calculator requested frame: {FrameName(frameMode)}.");
-        if (rendererComparison)
-            Console.WriteLine($"Calculator renderer: {rendererSelection switch { "gdi" => "Win32 GDI", _ => "Win32 Vulkan" }}; requested-frame={FrameName(frameMode)}.");
+        if (rendererSelected)
+            Console.WriteLine($"Calculator renderer: {rendererSelection switch { "gdi" => "Win32 GDI", "software" => "Gubb software", "d3d11" => "Direct3D11", "d3d12" => "Direct3D12", "opengl" => "OpenGL", _ => "Vulkan" }}; requested-frame={FrameName(frameMode)}.");
 
         UiRoot? root = null;
         PreparedUi? prepared = null;
@@ -95,16 +89,18 @@ internal static class Program
             unattachedCSharpInstance = null;
             ApplyAppearance(root, calculatorStyleSheet, instrumentStyleSheet);
 
-#if WINDOWS
-            var rendering = rendererSelection switch
+            Renderer renderer = rendererSelection switch
             {
-                "gdi" => Win32Hosting.CreateGdiRendering(),
-                _ => VulkanHosting.CreateRendering()
-            };
-            context = Win32Hosting.CreateContext(rendering, new UiContextOptions());
-#else
-            context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+#if WINDOWS
+                "gdi" => Renderer.Gdi,
+                "d3d11" => Renderer.Direct3D11,
+                "d3d12" => Renderer.Direct3D12,
 #endif
+                "software" => Renderer.Software,
+                "opengl" => Renderer.OpenGL,
+                _ => Renderer.Vulkan
+            };
+            context = GubbApplication.CreateContext(renderer, new UiContextOptions());
             UiWindow window = context.OpenWindow(UiContent.Automatic(root),
                 new UiWindowOptions(windowTitle, 420, 500, Frame: frameMode)
                 {
@@ -181,7 +177,7 @@ internal static class Program
                     "qt" => "Gubb.Calculator.Qt",
                     _ => "Gubb.Calculator"
                 };
-                error = $"Usage: {executableName} [--ui {authoredUiName}|csharp] [--renderer gdi|vulkan] [--frame native|gubb|frameless].";
+                error = $"Usage: {executableName} [--ui {authoredUiName}|csharp] [--renderer {(OperatingSystem.IsWindows() ? "gdi|software|d3d11|d3d12|opengl|vulkan" : "software|opengl|vulkan")}] [--frame native|gubb|frameless].";
                 return false;
             }
             string option = args[i], value = args[++i];
@@ -199,14 +195,15 @@ internal static class Program
             }
             else
             {
-#if !WINDOWS
-                error = "Renderer selection is supported only on Win32.";
-                return false;
-#else
                 if (renderer is not null) { error = "--renderer may be specified once."; return false; }
-                if (value is not ("gdi" or "vulkan")) { error = $"Unsupported renderer '{value}'. Choose 'gdi' or 'vulkan'."; return false; }
+                if (value is not ("software" or "opengl" or "vulkan") && !(OperatingSystem.IsWindows() && value is "gdi" or "d3d11" or "d3d12"))
+                {
+                    error = OperatingSystem.IsWindows()
+                        ? $"Unsupported renderer '{value}'. Choose 'gdi', 'software', 'd3d11', 'd3d12', 'opengl' or 'vulkan'."
+                        : $"Unsupported renderer '{value}'. Choose 'software', 'opengl' or 'vulkan'.";
+                    return false;
+                }
                 renderer = value;
-#endif
             }
         }
         useCSharpUi = uiSelection == "csharp";

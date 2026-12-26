@@ -24,14 +24,18 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+#if WINDOWS
+        if (!TryGetRenderer(args, out Renderer renderer, out string rendererName))
+        {
+            Console.Error.WriteLine("Usage: Gubb.LiveDashboard [--renderer gdi|d3d11|d3d12|opengl|software|vulkan]");
+            return 2;
+        }
+#else
         if (!TryGetRenderer(args, out bool useGdi))
         {
             Console.Error.WriteLine("Usage: Gubb.LiveDashboard [--renderer gdi|vulkan]");
             return 2;
         }
-#if WINDOWS
-        string rendererName = useGdi ? "Win32 GDI" : "Win32 Vulkan";
-#else
         if (useGdi)
         {
             Console.Error.WriteLine("The GDI renderer is available only on Windows.");
@@ -66,8 +70,7 @@ internal static class Program
             view = new DashboardView(showTimingMonitorControls);
             view.SetRows(PriceSimulation.CreateRows(24));
 #if WINDOWS
-            context = Win32Hosting.CreateContext(useGdi ? Win32Hosting.CreateGdiRendering() : VulkanHosting.CreateRendering(),
-                new UiContextOptions());
+            context = Win32Hosting.CreateContext(GubbApplication.CreateRendering(renderer), new UiContextOptions());
 #else
             context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
 #endif
@@ -280,6 +283,32 @@ internal static class Program
         return id.Length > 8 ? id[..8] : id;
     }
 
+#if WINDOWS
+    private static bool TryGetRenderer(string[] args, out Renderer renderer, out string rendererName)
+    {
+        (Renderer Renderer, string Name)? selection = args switch
+        {
+            [] or ["--renderer", "vulkan"] => (Renderer.Vulkan, "Win32 Vulkan"),
+            ["--renderer", "gdi"] => (Renderer.Gdi, "Win32 GDI"),
+            ["--renderer", "d3d11"] => (Renderer.Direct3D11, "Win32 Direct3D11"),
+            ["--renderer", "d3d12"] => (Renderer.Direct3D12, "Win32 Direct3D12"),
+            ["--renderer", "opengl"] => (Renderer.OpenGL, "Win32 OpenGL"),
+            ["--renderer", "software"] => (Renderer.Software, "Win32 software"),
+            _ => null
+        };
+
+        if (selection is not { } selected)
+        {
+            renderer = default;
+            rendererName = string.Empty;
+            return false;
+        }
+
+        renderer = selected.Renderer;
+        rendererName = selected.Name;
+        return true;
+    }
+#else
     private static bool TryGetRenderer(string[] args, out bool useGdi)
     {
         useGdi = false;
@@ -287,6 +316,7 @@ internal static class Program
         if (args is ["--renderer", "gdi"]) { useGdi = true; return true; }
         return args is ["--renderer", "vulkan"];
     }
+#endif
 
     private sealed class RunSession(DashboardCase scenario, BenchmarkUpdateMode mode, bool motionEnabled, bool flashesEnabled,
         bool scriptedBenchmarkEnabled,

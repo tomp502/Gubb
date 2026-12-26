@@ -21,13 +21,22 @@ internal sealed partial class GdiDrawingContext
         using TextClipScope clip = BeginTextClip(bounds);
         if (clip.IsEmpty) return;
 
-        foreach (PreparedTextLine line in layout.Lines)
+        for (int lineIndex = 0; lineIndex < layout.Lines.Count; lineIndex++)
         {
-            double lineWidth = line.Glyphs.Sum(glyph => glyph.XAdvance);
-            double alignmentOffset = AlignmentOffset(alignment, bounds.Width, lineWidth);
+            PreparedTextLine line = layout.Lines[lineIndex];
+            double alignmentOffset = 0;
+            if (alignment != TextAlignment.Left)
+            {
+                double lineWidth = 0;
+                ReadOnlySpan<PreparedGlyph> glyphs = line.GlyphSpan;
+                for (int glyphIndex = 0; glyphIndex < glyphs.Length; glyphIndex++)
+                    lineWidth += glyphs[glyphIndex].XAdvance;
+                alignmentOffset = AlignmentOffset(alignment, bounds.Width, lineWidth);
+            }
             double x = _origin.X + bounds.X + alignmentOffset;
             double baseline = _origin.Y + bounds.Y + line.Baseline;
-            DrawGlyphSequence(line.Glyphs, x, baseline, _ => foreground, layout.FontSize);
+            DrawGlyphSequence(line.GlyphSpan, x, baseline, layout.FontSize,
+                foreground: foreground, palette: null, visibleOwners: null);
         }
     }
 
@@ -42,18 +51,13 @@ internal sealed partial class GdiDrawingContext
         using TextClipScope clip = BeginTextClip(bounds);
         if (clip.IsEmpty) return;
 
-        foreach (PreparedTextLine line in layout.Lines)
+        for (int lineIndex = 0; lineIndex < layout.Lines.Count; lineIndex++)
         {
+            PreparedTextLine line = layout.Lines[lineIndex];
             double x = _origin.X + bounds.X;
             double baseline = _origin.Y + bounds.Y + line.Baseline;
-            DrawGlyphSequence(line.Glyphs, x, baseline, glyph =>
-            {
-                if ((uint)glyph.OwnerSlot >= (uint)palette.Count)
-                    throw new InvalidOperationException("Prepared text refers to an invalid colour owner slot.");
-                if ((uint)glyph.OwnerSlot >= (uint)visibleOwners.Count)
-                    throw new InvalidOperationException("Prepared text refers to an invalid visibility owner slot.");
-                return visibleOwners[glyph.OwnerSlot] ? palette[glyph.OwnerSlot] : null;
-            }, layout.FontSize);
+            DrawGlyphSequence(line.GlyphSpan, x, baseline, layout.FontSize,
+                foreground: default, palette: palette, visibleOwners: visibleOwners);
         }
     }
 
@@ -102,6 +106,12 @@ internal sealed partial class GdiDrawingContext
         if (_emptyClip || geometry.Lines.Count == 0) return;
         using TextClipScope clip = BeginTextClip(bounds);
         if (clip.IsEmpty) return;
+        double logicalPerPixel = 96d / _dpi;
+        var activeClip = new LogicalBounds(_activeClip.Left * logicalPerPixel, _activeClip.Top * logicalPerPixel,
+            (_activeClip.Right - _activeClip.Left) * logicalPerPixel,
+            (_activeClip.Bottom - _activeClip.Top) * logicalPerPixel);
+        _textClipBounds = _textClipBounds.Intersect(activeClip);
+        if (_textClipBounds.Width <= 0 || _textClipBounds.Height <= 0) return;
 
         int selectionStart = Math.Min(anchor, caret);
         int selectionEnd = Math.Max(anchor, caret);
@@ -118,8 +128,10 @@ internal sealed partial class GdiDrawingContext
             if (lineY >= _textClipBounds.Bottom) break;
             if (lineY + geometry.LineHeight <= _textClipBounds.Y) continue;
 
-            int firstGlyph = FirstVisibleGlyph(line, _textClipBounds.X - originX - geometry.FontSize);
-            double x = originX + (line.Positions.Count == 0 ? 0 : line.Positions[BoundaryIndexForGlyph(line, firstGlyph)]);
+            var glyphRange = line.GetVisibleGlyphRange(_textClipBounds.X - originX,
+                _textClipBounds.Right - originX, geometry.FontSize);
+            int firstGlyph = glyphRange.FirstGlyph;
+            double x = originX + glyphRange.StartingPenX;
             double baseline = originY + lineIndex * geometry.LineHeight + line.Baseline;
             var visibleGlyphs = new List<PreparedGlyph>();
             RgbColor? runColour = null;
@@ -128,18 +140,15 @@ internal sealed partial class GdiDrawingContext
             double? leftCut = null, rightCut = null;
             Flush();
 
-            for (int glyphIndex = firstGlyph; glyphIndex < line.Glyphs.Count; glyphIndex++)
+            for (int glyphIndex = firstGlyph; glyphIndex < glyphRange.EndGlyph; glyphIndex++)
             {
                 PreparedGlyph glyph = line.Glyphs[glyphIndex];
                 if (selectionStart != selectionEnd && glyphIndex >= nextGlyphGroup)
                     line.GetSelectionInkCuts(glyphIndex, selectionStart, selectionEnd,
                         out nextGlyphGroup, out leftCut, out rightCut);
 
-                int sourceIndex = line.Start + glyph.SourceCluster;
-                bool selected = sourceIndex >= selectionStart && sourceIndex < selectionEnd;
-                RgbColor ordinaryColour = highlightingSnapshot?.GetForeground(sourceIndex, foreground) ?? foreground;
-                RgbColor selectedInk = selectedForeground ??
-                    (highlightingSnapshot?.UseEditorForegroundForSelectedSpans == true ? foreground : ordinaryColour);
+                line.GetEditorGlyphInk(glyph.SourceCluster, selectionStart, selectionEnd, foreground, selectedForeground,
+                    highlightingSnapshot, out bool selected, out RgbColor ordinaryColour, out RgbColor selectedInk);
                 RgbColor glyphColour = selected ? selectedInk : ordinaryColour;
 
                 bool visible = glyph.HasGlyph && IsGlyphVisible(penX, penBaseline, glyph,
@@ -168,8 +177,6 @@ internal sealed partial class GdiDrawingContext
 
                 penX += glyph.XAdvance;
                 penBaseline -= glyph.YAdvance;
-                if (penX > _textClipBounds.Right + geometry.FontSize && glyph.XAdvance >= 0)
-                    break;
             }
             Flush();
 
@@ -250,9 +257,8 @@ internal sealed partial class GdiDrawingContext
     private void DrawSelection(TextEditorGeometry geometry, int selectionStart, int selectionEnd,
         double scrollX, double scrollY, LogicalBounds bounds, RgbColor colour)
     {
-        (int firstLine, int endLine) = geometry.GetLineRange(selectionStart, selectionEnd);
-
         if (geometry.LineHeight <= 0) return;
+        (int firstLine, int endLine) = geometry.GetLineRange(selectionStart, selectionEnd);
         double originY = _origin.Y + bounds.Y - scrollY;
         double deviceScale = 96d / _dpi;
         double visibleTop = Math.Max(_textClipBounds.Y, _activeClip.Top * deviceScale);
@@ -266,82 +272,73 @@ internal sealed partial class GdiDrawingContext
         for (int lineIndex = firstLine; lineIndex < endLine; lineIndex++)
         {
             TextEditorLineGeometry line = geometry.Lines[lineIndex];
+            if (!line.TryGetSelectionBoundaryRange(selectionStart, selectionEnd,
+                    out int firstBoundary, out int endBoundary, out bool includesLineBreak)) continue;
+
             double y = lineIndex * geometry.LineHeight - scrollY;
             double absoluteY = _origin.Y + bounds.Y + y;
             if (absoluteY + geometry.LineHeight <= _textClipBounds.Y || absoluteY >= _textClipBounds.Bottom) continue;
-            double runLeft = 0, runRight = 0;
-            bool hasRun = false;
-            double visibleLeft = scrollX + _textClipBounds.X - _origin.X - bounds.X;
-            double visibleRight = scrollX + _textClipBounds.Right - _origin.X - bounds.X;
-            int firstCell = Math.Max(0, LowerBound(line.Positions, visibleLeft) - 1);
-            for (int i = firstCell; i + 1 < line.Boundaries.Count && line.Positions[i] <= visibleRight; i++)
+            if (firstBoundary < endBoundary)
             {
-                if (line.Boundaries[i] >= selectionEnd || line.Boundaries[i + 1] <= selectionStart) continue;
-                double x1 = line.Positions[i] - scrollX;
-                double x2 = line.Positions[i + 1] - scrollX;
-                if (hasRun && Math.Abs(x1 - runRight) < 0.0001)
-                    runRight = x2;
-                else
-                {
-                    if (hasRun) FillRectangle(new LogicalBounds(bounds.X + runLeft, bounds.Y + y,
-                        Math.Max(96d / _dpi, runRight - runLeft), geometry.LineHeight), colour);
-                    runLeft = x1;
-                    runRight = x2;
-                    hasRun = true;
-                }
+                double runLeft = line.Positions[firstBoundary] - scrollX;
+                double runRight = line.Positions[endBoundary] - scrollX;
+                double runWidth = Math.Max(96d / _dpi, runRight - runLeft);
+                double absoluteLeft = _origin.X + bounds.X + runLeft;
+                if (absoluteLeft + runWidth > _textClipBounds.X && absoluteLeft < _textClipBounds.Right)
+                    FillRectangle(new LogicalBounds(bounds.X + runLeft, bounds.Y + y,
+                        runWidth, geometry.LineHeight), colour);
             }
-            if (hasRun) FillRectangle(new LogicalBounds(bounds.X + runLeft, bounds.Y + y,
-                Math.Max(96d / _dpi, runRight - runLeft), geometry.LineHeight), colour);
+
             double breakLeft = _origin.X + bounds.X + line.Width - scrollX;
             double breakRight = breakLeft + geometry.CellWidth;
-            if (line.BreakEnd > line.End && selectionStart < line.BreakEnd && selectionEnd > line.End &&
+            if (includesLineBreak &&
                 breakRight > _textClipBounds.X && breakLeft < _textClipBounds.Right)
                 FillRectangle(new LogicalBounds(bounds.X + line.Width - scrollX, bounds.Y + y,
                     geometry.CellWidth, geometry.LineHeight), colour);
         }
     }
 
-    private void DrawGlyphSequence(IReadOnlyList<PreparedGlyph> glyphs, double x, double baseline,
-        Func<PreparedGlyph, RgbColor?> colourForGlyph, double fontSize)
+    private void DrawGlyphSequence(ReadOnlySpan<PreparedGlyph> glyphs, double x, double baseline,
+        double fontSize, RgbColor foreground, IReadOnlyList<RgbColor>? palette, IReadOnlyList<bool>? visibleOwners)
     {
-        var run = new List<PreparedGlyph>();
         RgbColor? runColour = null;
+        int runStart = 0;
         double runX = x, runBaseline = baseline;
         double penX = x, penBaseline = baseline;
-        Flush();
-        foreach (PreparedGlyph glyph in glyphs)
+        for (int glyphIndex = 0; glyphIndex < glyphs.Length; glyphIndex++)
         {
-            RgbColor? colour = colourForGlyph(glyph);
+            PreparedGlyph glyph = glyphs[glyphIndex];
+            RgbColor? colour = foreground;
+            if (palette is not null)
+            {
+                if ((uint)glyph.OwnerSlot >= (uint)palette.Count)
+                    throw new InvalidOperationException("Prepared text refers to an invalid colour owner slot.");
+                if ((uint)glyph.OwnerSlot >= (uint)visibleOwners!.Count)
+                    throw new InvalidOperationException("Prepared text refers to an invalid visibility owner slot.");
+                colour = visibleOwners[glyph.OwnerSlot] ? palette[glyph.OwnerSlot] : null;
+            }
+
             bool visible = glyph.HasGlyph && colour.HasValue &&
                 IsGlyphVisible(penX, penBaseline, glyph, Math.Max(fontSize, glyph.LogicalFontSize));
-            if (visible && runColour == colour)
+            if (!visible || runColour != colour)
             {
-                run.Add(glyph);
-            }
-            else
-            {
-                Flush();
+                if (runColour is { } previousColour)
+                    DrawGlyphs(glyphs[runStart..glyphIndex], runX, runBaseline, previousColour);
+                runColour = null;
                 if (visible)
                 {
                     runColour = colour;
+                    runStart = glyphIndex;
                     runX = penX;
                     runBaseline = penBaseline;
-                    run.Add(glyph);
                 }
             }
 
             penX += glyph.XAdvance;
             penBaseline -= glyph.YAdvance;
         }
-        Flush();
-
-        void Flush()
-        {
-            if (run.Count != 0 && runColour is { } colour)
-                DrawGlyphs(CollectionsMarshal.AsSpan(run), runX, runBaseline, colour);
-            run.Clear();
-            runColour = null;
-        }
+        if (runColour is { } finalColour)
+            DrawGlyphs(glyphs[runStart..], runX, runBaseline, finalColour);
     }
 
     private bool IsGlyphVisible(double penX, double baseline, PreparedGlyph glyph, double fontSize)
@@ -383,53 +380,6 @@ internal sealed partial class GdiDrawingContext
         if (geometry.LineHeight <= 0) return 0;
         double top = _hasTextClip ? _textClipBounds.Y : _origin.Y;
         return Math.Max(0, (int)Math.Floor((top - originY) / geometry.LineHeight) - 1);
-    }
-
-    private static int FirstVisibleGlyph(TextEditorLineGeometry line, double minimumX)
-    {
-        int low = 0, high = line.Positions.Count;
-        while (low < high)
-        {
-            int middle = low + (high - low) / 2;
-            if (line.Positions[middle] < minimumX) low = middle + 1;
-            else high = middle;
-        }
-        int boundary = Math.Max(0, low - 1);
-        int source = line.Boundaries.Count == 0 ? 0 : line.Boundaries[boundary] - line.Start;
-        int first = 0, last = line.Glyphs.Count;
-        while (first < last)
-        {
-            int middle = first + (last - first) / 2;
-            if (line.Glyphs[middle].SourceCluster < source) first = middle + 1;
-            else last = middle;
-        }
-        return first;
-    }
-
-    private static int BoundaryIndexForGlyph(TextEditorLineGeometry line, int glyphIndex)
-    {
-        if (line.Boundaries.Count == 0 || glyphIndex >= line.Glyphs.Count) return 0;
-        int source = line.Glyphs[glyphIndex].SourceCluster + line.Start;
-        int low = 0, high = line.Boundaries.Count;
-        while (low < high)
-        {
-            int middle = low + (high - low) / 2;
-            if (line.Boundaries[middle] < source) low = middle + 1;
-            else high = middle;
-        }
-        return Math.Clamp(low, 0, line.Positions.Count - 1);
-    }
-
-    private static int LowerBound(IReadOnlyList<double> values, double target)
-    {
-        int low = 0, high = values.Count;
-        while (low < high)
-        {
-            int middle = low + (high - low) / 2;
-            if (values[middle] < target) low = middle + 1;
-            else high = middle;
-        }
-        return low;
     }
 
     private static double AlignmentOffset(TextAlignment alignment, double width, double textWidth) => alignment switch

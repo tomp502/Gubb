@@ -52,10 +52,10 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
         LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
             CaptionLayout.Ordinary);
         VulkanRoundedBox[] boxes = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
-        VulkanRoundedBox face = boxes.First(box => box.Area.X >= slot.X && box.Area.Y >= slot.Y &&
-            box.Area.X + box.Area.Width <= slot.Right && box.Area.Y + box.Area.Height <= slot.Bottom);
+        VulkanRoundedBox face = boxes.First(box => box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y &&
+            box.Bounds.X + box.Bounds.Width <= slot.Right && box.Bounds.Y + box.Bounds.Height <= slot.Bottom);
 
-        PixelBounds area = face.Area;
+        PixelBounds area = face.Bounds;
         float midX = area.X + area.Width / 2, midY = area.Y + area.Height / 2;
         Assert.That(LastEdgeColour(midX, area.Y + .5f), Is.EqualTo(expected.Top?.Color),
             "Top edge midpoint colour.");
@@ -69,7 +69,7 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
         RgbColor? LastEdgeColour(float x, float y)
         {
             VulkanFill? fill = drawing.Operations.OfType<VulkanFill>().LastOrDefault(candidate =>
-                candidate.A == 1f && Contains(candidate.Area, x, y) && Contains(candidate.Clipping, x, y));
+                candidate.A == 1f && Contains(candidate.Bounds, x, y) && Contains(candidate.Clip, x, y));
             return fill is null ? null : new RgbColor(
                 (byte)Math.Round(fill.R * 255f), (byte)Math.Round(fill.G * 255f), (byte)Math.Round(fill.B * 255f));
         }

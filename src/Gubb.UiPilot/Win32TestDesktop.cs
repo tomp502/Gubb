@@ -138,9 +138,8 @@ internal static partial class Win32TestDesktop
     internal static bool TryActivate(nint window, uint processId, nint ownerWindow = 0)
     {
         VerifyInputWindow(window, processId, ownerWindow);
-        if (GetForegroundWindow() != window)
-            SetForegroundWindow(window);
-        return IsForeground(window, processId, ownerWindow);
+        if (GetForegroundWindow() == window) return true;
+        return SetForegroundWindow(window);
     }
 
     internal static bool IsForeground(nint window, uint processId, nint ownerWindow = 0)
@@ -508,6 +507,26 @@ internal static partial class Win32TestDesktop
             client.Right - client.Left, client.Bottom - client.Top, windowDpi);
     }
 
+    internal static WindowPlacement ReadWindowPlacement(nint window, uint processId)
+    {
+        using var dpi = new PhysicalCoordinates();
+        WindowGeometry geometry = ReadWindowGeometry(window, processId);
+        (nint monitor, Rect workArea) = ReadWindowMonitorWorkArea(window, processId);
+        return new WindowPlacement(geometry, monitor, workArea.Left, workArea.Top,
+            workArea.Right, workArea.Bottom);
+    }
+
+    private static (nint Monitor, Rect WorkArea) ReadWindowMonitorWorkArea(nint window, uint processId)
+    {
+        VerifyWindow(window, processId);
+        nint monitor = MonitorFromWindow(window, MonitorDefaultToNearest);
+        var information = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == 0 || !GetMonitorInfoW(monitor, ref information) ||
+            information.Work.Right <= information.Work.Left || information.Work.Bottom <= information.Work.Top)
+            throw LastError("Cannot read the exact window monitor work area");
+        return (monitor, information.Work);
+    }
+
     internal static WindowGeometry PlaceInPrimaryLeftThird(nint window, uint processId, WindowGeometry initial)
     {
         using var dpi = new PhysicalCoordinates();
@@ -588,6 +607,31 @@ internal static partial class Win32TestDesktop
         PixelPoint screenPoint = clientPoint;
         if (!ClientToScreen(window, ref screenPoint)) throw LastError("Cannot map the caption edge hit to screen pixels");
         return new CaptionButtonTarget(clientPoint, screenPoint, nativeDpi, client.Right, client.Bottom);
+    }
+
+    internal static CaptionBoundaryTarget GetCaptionTitleTarget(TestingWindow observation, uint processId,
+        TestingWin32CaptionButtonState caption)
+    {
+        using var dpi = new PhysicalCoordinates();
+        nint window = checked((nint)observation.Handle);
+        VerifyWindow(window, processId);
+        uint nativeDpi = GetDpiForWindow(window);
+        if (nativeDpi == 0 || observation.Scale != nativeDpi / 96d || caption.Scale != observation.Scale ||
+            !GetClientRect(window, out Rect client) || client.Left != 0 || client.Top != 0 ||
+            client.Right != observation.PixelWidth || client.Bottom != observation.PixelHeight ||
+            Math.Abs(caption.SurfaceWidth * caption.Scale - observation.PixelWidth) > 0.001 ||
+            Math.Abs(caption.SurfaceHeight * caption.Scale - observation.PixelHeight) > 0.001)
+            throw new InvalidOperationException("The ordinary caption layout no longer matches the exact HWND client extent and DPI.");
+
+        int clientX = client.Right / 2;
+        int clientY = FramePixelEdge.Round(caption.Top + caption.Height / 2, caption.Scale);
+        if (clientX < 0 || clientX >= client.Right || clientY < 0 || clientY >= client.Bottom)
+            throw new InvalidOperationException("The ordinary caption title point lies outside the exact client extent.");
+        PixelPoint clientPoint = new(clientX, clientY);
+        PixelPoint screenPoint = clientPoint;
+        if (!ClientToScreen(window, ref screenPoint)) throw LastError("Cannot map the ordinary caption title point to screen pixels");
+        return new CaptionBoundaryTarget(new CaptionBoundaryPoint("ordinary-title-centre", clientX, clientY, HitCaption),
+            screenPoint, nativeDpi, client.Right, client.Bottom);
     }
 
     internal static CaptionButtonTarget GetXpMaximiseInteriorTarget(TestingWindow observation,
@@ -925,11 +969,7 @@ internal static partial class Win32TestDesktop
         VerifyWindow(window, processId);
         if (ReadWindowGeometry(window, processId) != initial)
             throw new InvalidOperationException("The exact HWND geometry changed before caption-move work-area admission.");
-        nint monitor = MonitorFromWindow(window, MonitorDefaultToNearest);
-        var information = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-        if (monitor == 0 || !GetMonitorInfoW(monitor, ref information))
-            throw LastError("Cannot read the exact window monitor work area for caption movement");
-        Rect work = information.Work;
+        (nint monitor, Rect work) = ReadWindowMonitorWorkArea(window, processId);
         int expectedLeft = checked(initial.Left + deltaX);
         int expectedTop = checked(initial.Top + deltaY);
         int expectedRight = checked(initial.Right + deltaX);
@@ -1385,6 +1425,8 @@ internal static partial class Win32TestDesktop
 
     internal readonly record struct WindowGeometry(int Left, int Top, int Right, int Bottom,
         int ClientWidth, int ClientHeight, uint Dpi);
+    internal readonly record struct WindowPlacement(WindowGeometry Geometry, nint Monitor,
+        int WorkLeft, int WorkTop, int WorkRight, int WorkBottom);
 
     internal readonly record struct NativeSizingState(nint MoveSizeWindow, bool MoveSizeActive, nint Capture);
 

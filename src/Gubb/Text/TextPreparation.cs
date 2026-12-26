@@ -72,6 +72,7 @@ internal class TextPreparation : IDisposable
                 var boundaries = new List<int> { start };
                 var positions = new List<double> { 0 };
                 var glyphs = new List<PreparedGlyph>();
+                bool canSearchVisibleGlyphRange = true;
                 double x = 0; int offset = 0;
                 while (offset < rawLine.Length)
                 {
@@ -92,10 +93,12 @@ internal class TextPreparation : IDisposable
                         x += glyph.XAdvance;
                     }
                     offset += elementLength;
-                    boundaries.Add(start + offset); positions.Add(x);
+                    if (x < positions[^1]) canSearchVisibleGlyphRange = false;
+                    boundaries.Add(start + offset);
+                    positions.Add(x);
                 }
                 lines.Add(new TextEditorLineGeometry(start, end, breakEnd, baseline, x, boundaries, positions,
-                    glyphs, logicalLineIndex));
+                    glyphs, logicalLineIndex, canSearchVisibleGlyphRange));
             }
             else
             {
@@ -138,6 +141,7 @@ internal class TextPreparation : IDisposable
                     var boundaries = new List<int> { tokenStart < tokens.Count ? tokens[tokenStart].Start : end };
                     var positions = new List<double> { 0 };
                     var glyphs = new List<PreparedGlyph>();
+                    bool canSearchVisibleGlyphRange = true;
                     double x = 0;
                     for (int i = tokenStart; i < tokenEnd; i++)
                     {
@@ -159,14 +163,16 @@ internal class TextPreparation : IDisposable
                                 glyphs.Add(glyph with { SourceCluster = token.Start - tokens[tokenStart].Start });
                             x += token.Advance;
                         }
-                        boundaries.Add(token.End); positions.Add(x);
+                        if (x < positions[^1]) canSearchVisibleGlyphRange = false;
+                        boundaries.Add(token.End);
+                        positions.Add(x);
                     }
                     int rowStart = tokenStart < tokens.Count ? tokens[tokenStart].Start : end;
                     int rowEnd = tokenEnd > tokenStart ? tokens[tokenEnd - 1].End : end;
                     // The final row of a hard line owns its logical newline; soft rows share their boundary.
                     int rowBreakEnd = tokenEnd == tokens.Count ? breakEnd : rowEnd;
                     lines.Add(new TextEditorLineGeometry(rowStart, rowEnd, rowBreakEnd, baseline, x, boundaries,
-                        positions, glyphs, logicalLineIndex));
+                        positions, glyphs, logicalLineIndex, canSearchVisibleGlyphRange));
                     tokenStart = tokenEnd;
                 } while (tokenStart < tokens.Count);
             }
@@ -197,12 +203,17 @@ internal class TextPreparation : IDisposable
         var boundaries = new List<int>(sourceBoundaries.Length + 1) { 0 };
         boundaries.AddRange(sourceBoundaries.Skip(1));
         if (text.Length != 0) boundaries.Add(text.Length);
-        var clusterX = new SortedDictionary<int, double>(); double x = 0;
+        var clusterX = new SortedDictionary<int, double>();
+        bool canSearchVisibleGlyphRange = true;
+        int previousSourceCluster = -1;
+        double x = 0;
         foreach (ShapedGlyph glyph in shaped.Glyphs)
         {
             int sourceCluster = isPassword
                 ? glyph.Cluster >= sourceBoundaries.Length ? text.Length : sourceBoundaries[Math.Max(0, glyph.Cluster)]
                 : Math.Clamp(glyph.Cluster, 0, text.Length);
+            if (sourceCluster < previousSourceCluster) canSearchVisibleGlyphRange = false;
+            previousSourceCluster = sourceCluster;
             if (!clusterX.ContainsKey(sourceCluster)) clusterX.Add(sourceCluster, x);
             x += glyph.XAdvance;
         }
@@ -220,17 +231,22 @@ internal class TextPreparation : IDisposable
             if (lower.Key == boundary || pointIndex + 1 == clusterPoints.Length)
             {
                 positions[boundaryIndex] = lower.Value;
-                continue;
             }
-            KeyValuePair<int, double> upper = clusterPoints[pointIndex + 1];
-            double fraction = (boundary - lower.Key) / (double)(upper.Key - lower.Key);
-            positions[boundaryIndex] = lower.Value + (upper.Value - lower.Value) * fraction;
+            else
+            {
+                KeyValuePair<int, double> upper = clusterPoints[pointIndex + 1];
+                double fraction = (boundary - lower.Key) / (double)(upper.Key - lower.Key);
+                positions[boundaryIndex] = lower.Value + (upper.Value - lower.Value) * fraction;
+            }
+            if (boundaryIndex > 0 && positions[boundaryIndex] < positions[boundaryIndex - 1])
+                canSearchVisibleGlyphRange = false;
         }
         PreparedGlyph[] glyphs = shaped.Glyphs.Select(glyph => new PreparedGlyph(glyph.Index, glyph.XAdvance,
             glyph.YAdvance, glyph.XOffset, glyph.YOffset,
             isPassword && glyph.Cluster < sourceBoundaries.Length ? sourceBoundaries[Math.Max(0, glyph.Cluster)] : glyph.Cluster,
             FaceId: glyph.FaceId, LogicalFontSize: fontSize)).ToArray();
-        var line = new TextEditorLineGeometry(0, text.Length, text.Length, baseline, x, boundaries, positions, glyphs);
+        var line = new TextEditorLineGeometry(0, text.Length, text.Length, baseline, x, boundaries, positions,
+            glyphs, canSearchVisibleGlyphRange: canSearchVisibleGlyphRange);
         double spaceWidth = metrics.Glyphs.Sum(glyph => (double)glyph.XAdvance);
         return new TextEditorGeometry(fontSize, lineHeight, spaceWidth, [line]);
     }

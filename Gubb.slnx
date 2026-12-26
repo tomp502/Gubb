@@ -39,6 +39,15 @@
     <Project Path="src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
+    <Project Path="src/Gubb.Rendering.Text/Gubb.Rendering.Text.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="Debug" />
+    </Project>
+    <Project Path="src/Gubb.Rendering.Cpu/Gubb.Rendering.Cpu.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="Debug" />
+    </Project>
+    <Project Path="src/Gubb.Rendering.Gpu/Gubb.Rendering.Gpu.csproj">
+      <BuildType Solution="WaylandDebug|*" Project="Debug" />
+    </Project>
     <Project Path="src/Gubb.Settings/Gubb.Settings.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
@@ -56,6 +65,7 @@
     <Project Path="tools/Gubb.Demos/Gubb.Demos.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
+    <Project Path="tools/Gubb.Performance/Gubb.Performance.csproj" />
     <Project Path="tools/Gubb.Designer/Gubb.Designer.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
@@ -180,5 +190,6 @@
     <Project Path="tests/Gubb.Tests/Gubb.Tests.csproj">
       <BuildType Solution="WaylandDebug|*" Project="Debug" />
     </Project>
+    <Project Path="tests/Gubb.Performance.Tests/Gubb.Performance.Tests.csproj" />
   </Folder>
 </Solution>

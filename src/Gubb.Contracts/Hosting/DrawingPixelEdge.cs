@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Drawing;
 
 namespace Gubb.Contracts.Hosting;
 
@@ -25,5 +26,31 @@ internal static class DrawingPixelEdge
         double right = Align(bounds.Right, offsetX, scale);
         double bottom = Align(bounds.Bottom, offsetY, scale);
         return new LogicalBounds(left, top, right - left, bottom - top);
+    }
+
+    internal static LogicalBounds ToPixelBounds(LogicalBounds bounds, double offsetX, double offsetY, double scale)
+    {
+        double left = Round(offsetX + bounds.X, scale);
+        double top = Round(offsetY + bounds.Y, scale);
+        double right = Round(offsetX + bounds.Right, scale);
+        double bottom = Round(offsetY + bounds.Bottom, scale);
+        return new LogicalBounds(left, top, right - left, bottom - top);
+    }
+
+    internal static RoundedBoxContour ToPixelContour(RoundedBoxContour contour, LogicalBounds scopeBounds,
+        double offsetX, double offsetY, double scale)
+    {
+        var translatedBounds = new LogicalBounds(scopeBounds.X + contour.Bounds.X,
+            scopeBounds.Y + contour.Bounds.Y, contour.Bounds.Width, contour.Bounds.Height);
+        return ToPixelContour(contour, ToPixelBounds(translatedBounds, offsetX, offsetY, scale), scale);
+    }
+
+    internal static RoundedBoxContour ToPixelContour(RoundedBoxContour contour, LogicalBounds pixelBounds, double scale)
+    {
+        static RoundedCornerRadii Scale(RoundedCornerRadii radii, double scale) =>
+            new(radii.Horizontal * scale, radii.Vertical * scale);
+
+        return new RoundedBoxContour(pixelBounds, Scale(contour.TopLeft, scale), Scale(contour.TopRight, scale),
+            Scale(contour.BottomRight, scale), Scale(contour.BottomLeft, scale)).NormaliseOverlaps();
     }
 }

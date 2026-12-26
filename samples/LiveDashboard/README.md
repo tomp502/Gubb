@@ -15,7 +15,7 @@ dotnet run --project samples/LiveDashboard
 dotnet run --project samples/XAMpLes/LiveDashboard
 ```
 
-For GDI on Windows, append `-- --renderer gdi` to either command.
+On Windows, append `-- --renderer <renderer>` to either command, replacing `<renderer>` with `gdi`, `d3d11`, `d3d12`, `opengl`, `software` or `vulkan`. The default remains Vulkan. Linux Wayland keeps its Vulkan default. It does not accept the Windows renderer selection option.
 For a matched package build, add `-p:GubbUsePackages=true -p:GubbPackageVersion=<version>` before any `--` application arguments. Replace `<version>` with the SDK package version.
 
 ## Try it

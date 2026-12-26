@@ -22,14 +22,14 @@ use them:
 - src/Gubb.Assets/THIRD-PARTY-NOTICES/Tabler-Icons-MIT.txt (Tabler Icons 3.58.0; bundled stock assets: minus, square, squares, x, plus, chevron-left and chevron-right; authored SVG examples in icon tests)
 - src/Gubb.Html/THIRD-PARTY-NOTICES/WHATWG-CC-BY-4.0.txt
 - src/Gubb.Html/THIRD-PARTY-NOTICES/WHATWG-ENTITIES-SOURCE.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/FreeType-FTL.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/FreeType-LICENSE.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/FreeTypeSharp-MIT.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/HarfBuzz-COPYING.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/HarfBuzzSharp-MIT.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/JetBrainsMono-OFL.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/NotoSans-OFL.txt
-- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/SOURCE.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/FreeType-FTL.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/FreeType-LICENSE.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/FreeTypeSharp-MIT.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/HarfBuzz-COPYING.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/HarfBuzzSharp-MIT.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/JetBrainsMono-OFL.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/NotoSans-OFL.txt
+- src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/SOURCE.txt
 
 For dependencies restored from NuGet, consult the licence and notice files in
 the corresponding package and preserve those terms when redistributing it.

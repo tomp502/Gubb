@@ -264,16 +264,24 @@ if (args is ["--help"] or ["-h"])
 }
 if (args.Contains("--rounded-renderer-proof", StringComparer.Ordinal))
 {
-    if (args is not ["--rounded-renderer-proof", "--renderer", "gdi" or "vulkan"])
+    if (args is not ["--rounded-renderer-proof", "--renderer", "gdi" or "software" or "d3d11" or "d3d12" or "opengl" or "vulkan"])
     {
-        Console.Error.WriteLine("Use --rounded-renderer-proof --renderer gdi|vulkan.");
+        Console.Error.WriteLine("Use --rounded-renderer-proof --renderer gdi|software|d3d11|d3d12|opengl|vulkan.");
         return 2;
     }
-    bool useGdi = args[2] == "gdi";
+    Renderer renderer = args[2] switch
+    {
+        "gdi" => Renderer.Gdi,
+        "software" => Renderer.Software,
+        "d3d11" => Renderer.Direct3D11,
+        "d3d12" => Renderer.Direct3D12,
+        "opengl" => Renderer.OpenGL,
+        _ => Renderer.Vulkan
+    };
     var sample = new RoundedRendererProofSample();
     return HostedPlayground.RunManual(sample.Root, sample.Layout,
         title: "Gubb rounded renderer proof", width: 760, height: 540, frame: UiFrameMode.Frameless,
-        useGdi: useGdi);
+        renderer: renderer);
 }
 if (args.Contains("--clipboard-form", StringComparer.Ordinal))
 {
@@ -1241,11 +1249,18 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
             return 1;
         }
     }
-    bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"] or
-        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "gdi"] or
-        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "vulkan"];
-    bool useGdiForVerticalScrollBarProof = args is
-        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "gdi"];
+    Renderer? verticalScrollBarRenderer = args switch
+    {
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "gdi"] => Renderer.Gdi,
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "software"] => Renderer.Software,
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "d3d11"] => Renderer.Direct3D11,
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "d3d12"] => Renderer.Direct3D12,
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "opengl"] => Renderer.OpenGL,
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "vulkan"] => Renderer.Vulkan,
+        _ => null
+    };
+    bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"] ||
+        verticalScrollBarRenderer.HasValue;
     bool sharedPickerProof = args is ["--text-editor-themes", "--shared-picker-proof"] or
         ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", _];
     string? sharedPickerStartFolder = null;
@@ -1260,7 +1275,7 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
     }
     if (!verticalScrollBarProof && !sharedPickerProof && args is not ["--text-editor-themes"] && sharedPickerStartFolder is null)
     {
-        Console.Error.WriteLine("Use --text-editor-themes [--vertical-scrollbar-proof [--renderer gdi|vulkan] | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
+        Console.Error.WriteLine("Use --text-editor-themes [--vertical-scrollbar-proof [--renderer gdi|software|d3d11|d3d12|opengl|vulkan] | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
         return 2;
     }
     try
@@ -1268,7 +1283,7 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
         var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof, sharedPickerStartFolder);
         Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text, use editor navigation, Enter and clipboard shortcuts, disable the editor, set and clear local colours, and close. Keyboard text entry is printable ASCII.");
         return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb TextEditor themes", frame: UiFrameMode.GubbDrawn,
-            useGdi: useGdiForVerticalScrollBarProof,
+            renderer: verticalScrollBarRenderer,
             opened: window =>
             {
                 sample.AttachWindow(window);

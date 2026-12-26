@@ -1,4 +1,5 @@
 using Gubb.Rendering.Vulkan;
+using Gubb.Rendering.Text;
 using Gubb.Styling;
 using Gubb.TextLayout;
 using NUnit.Framework;

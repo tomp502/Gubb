@@ -41,6 +41,9 @@ internal sealed class RoundedRendererProofSample
             drawing.DrawRoundedBox(BottomOnly, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, null, Accent);
             drawing.DrawRoundedBox(ContrastBottom, 32, new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, Outline, Contrast);
             drawing.DrawRoundedBox(UnfilledBottomOnly, 38, null, 10, null, Accent);
+            drawing.DrawRoundedBox(new LogicalBounds(510, 80, 36, 36), 16,
+                new RgbaColor(Fill.R, Fill.G, Fill.B, 255), 10, Outline, Contrast);
+            drawing.DrawRoundedBox(new LogicalBounds(510, 24, 36, 36), 6, new RgbaColor(204, 114, 54, 85), 0, null, null);
 
             drawing.FillRectangle(MotionArea, Fill);
             if (_firstPaintTimestamp == 0) _firstPaintTimestamp = input.PaintTimestamp;

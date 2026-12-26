@@ -9,6 +9,7 @@ using Gubb.Layout;
 using Gubb.Platform.Win32;
 using Gubb.Proofs.Win32;
 using Gubb.Rendering.Vulkan;
+using Gubb.Rendering.Text;
 using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -19,9 +20,27 @@ namespace Gubb.Project.Tests;
 public sealed class VulkanDrawingContextContractTests
 {
     [Test]
+    public void PortableTextPreparationSelectsCanonicalFamilyAndProbesBold()
+    {
+        using var preparation = new PortableTextPreparation();
+
+        Assert.That(preparation.GetSupportedTextEditorFontFamilies(), Does.Contain("JetBrains Mono"));
+        Assert.That(preparation.TryPrepareTextEditorFontFamily("The Vulkan renderer", "jetbrains mono", 16,
+            FontWeight.Normal, needsBold: true, out string? canonicalFamily, out string? error), Is.True);
+        Assert.That(canonicalFamily, Is.EqualTo("JetBrains Mono"));
+        Assert.That(error, Is.Null);
+
+        Assert.That(preparation.TryPrepareTextEditorFontFamily("The Vulkan renderer", "Missing Family", 16,
+            FontWeight.Normal, needsBold: false, out canonicalFamily, out error), Is.False);
+        Assert.That(canonicalFamily, Is.Null);
+        Assert.That(error, Is.EqualTo(
+            "The Vulkan renderer does not report 'Missing Family' as an available text family."));
+    }
+
+    [Test]
     public void BundledNotoSansReportsTextBoxPreparedClusters()
     {
-        using var preparation = new VulkanTextPreparation();
+        using var preparation = new PortableTextPreparation();
         var geometry = preparation.PrepareTextBox("fi", "Noto Sans", 32, false);
         var line = geometry.Lines[0];
 
@@ -44,7 +63,7 @@ public sealed class VulkanDrawingContextContractTests
     [Test]
     public void BundledLigatureSelectionCutsCropAdjacentVulkanGlyphBands()
     {
-        using var preparation = new VulkanTextPreparation();
+        using var preparation = new PortableTextPreparation();
         TextEditorLineGeometry line = preparation.PrepareTextBox("fi", "Noto Sans", 32, false).Lines[0];
         Assert.That(line.Glyphs.Select(glyph => glyph.SourceCluster).Distinct().Count(), Is.EqualTo(1));
 
@@ -140,7 +159,7 @@ public sealed class VulkanDrawingContextContractTests
     [Test]
     public void CapturedTextBoxSelectionKeepsAuthoredInkAndRealNotoGeometryInVulkanOperation()
     {
-        using var preparation = new VulkanTextPreparation();
+        using var preparation = new PortableTextPreparation();
         var root = new UiRoot();
         var editor = new TextBox { Text = "fi" };
         editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -327,12 +346,12 @@ public sealed class VulkanDrawingContextContractTests
 
         VulkanFill whiteFace = vulkan.Operations.OfType<VulkanFill>()
             .Single(fill => fill.R == 1 && fill.G == 1 && fill.B == 1);
-        Assert.That(whiteFace.Area, Is.EqualTo(new PixelBounds(6, 6, 16, 16)));
+        Assert.That(whiteFace.Bounds, Is.EqualTo(new PixelBounds(6, 6, 16, 16)));
         VulkanFill[] blackMarks = vulkan.Operations.OfType<VulkanFill>()
             .Where(fill => fill.R == 0 && fill.G == 0 && fill.B == 0 &&
-                fill.Area.X > whiteFace.Area.X && fill.Area.Y > whiteFace.Area.Y &&
-                fill.Area.X + fill.Area.Width < whiteFace.Area.X + whiteFace.Area.Width &&
-                fill.Area.Y + fill.Area.Height < whiteFace.Area.Y + whiteFace.Area.Height)
+                fill.Bounds.X > whiteFace.Bounds.X && fill.Bounds.Y > whiteFace.Bounds.Y &&
+                fill.Bounds.X + fill.Bounds.Width < whiteFace.Bounds.X + whiteFace.Bounds.Width &&
+                fill.Bounds.Y + fill.Bounds.Height < whiteFace.Bounds.Y + whiteFace.Bounds.Height)
             .ToArray();
         Assert.That(blackMarks, Is.Not.Empty,
             "Vulkan keeps black mark strokes inside the white face while the checkbox is held.");
@@ -356,7 +375,7 @@ public sealed class VulkanDrawingContextContractTests
             context.FillRectangle(new LogicalBounds(0, 0, 1, 1), RgbColor.White);
 
         VulkanFill fill = context.Operations.OfType<VulkanFill>().Single();
-        Assert.That(fill.Area, Is.EqualTo(new PixelBounds(85, 21, 1, 1)));
+        Assert.That(fill.Bounds, Is.EqualTo(new PixelBounds(85, 21, 1, 1)));
 
         using var gdi = new GdiDrawingContext(0, 120, default, null!, null!);
         Assert.That(GdiPixels(gdi, new LogicalBounds(67.6, 16.4, 1, 1)), Is.EqualTo((85, 21, 86, 22)));
@@ -373,8 +392,34 @@ public sealed class VulkanDrawingContextContractTests
         using (preciseVulkan.BeginControl(new LogicalBounds(justBelowHalf, justBelowHalf, 1, 1)))
             preciseVulkan.FillRectangle(new LogicalBounds(0, 0, 0.75, 0.75), RgbColor.White);
         VulkanFill preciseFill = preciseVulkan.Operations.OfType<VulkanFill>().Single();
-        Assert.That(preciseFill.Area, Is.EqualTo(new PixelBounds(0, 0, 1, 1)),
+        Assert.That(preciseFill.Bounds, Is.EqualTo(new PixelBounds(0, 0, 1, 1)),
             "The double scale keeps an edge just below the half-pixel from drifting up after float conversion.");
+    }
+
+    [Test]
+    public void PixelBoundsAndTranslatedContoursKeepSharedRoundedEdges()
+    {
+        const double scale = 1.25;
+        var first = DrawingPixelEdge.ToPixelBounds(new LogicalBounds(0, 0, 10.4, 8), 0, 0, scale);
+        var second = DrawingPixelEdge.ToPixelBounds(new LogicalBounds(10.4, 0, 9.6, 8), 0, 0, scale);
+
+        Assert.That(first.Right, Is.EqualTo(second.X));
+        Assert.That(DrawingPixelEdge.ToPixelBounds(new LogicalBounds(-0.4, 0, 0.8, 1), 0, 0, scale).X,
+            Is.EqualTo(-1));
+
+        var contour = new RoundedBoxContour(new LogicalBounds(1, 2, 12, 8),
+            new RoundedCornerRadii(9, 4), new RoundedCornerRadii(7, 3),
+            new RoundedCornerRadii(5, 6), new RoundedCornerRadii(4, 5));
+        RoundedBoxContour pixels = DrawingPixelEdge.ToPixelContour(contour,
+            new LogicalBounds(3, 4, 0, 0), 0.2, -0.2, scale);
+
+        Assert.That(pixels.Bounds, Is.EqualTo(new LogicalBounds(5, 7, 15, 10)));
+        Assert.That(pixels.TopLeft.Horizontal, Is.EqualTo(8.4375).Within(1e-10));
+        Assert.That(pixels.TopLeft.Vertical, Is.EqualTo(3.75).Within(1e-10));
+        Assert.That(pixels.TopRight.Horizontal, Is.EqualTo(6.5625).Within(1e-10));
+        Assert.That(pixels.BottomRight.Vertical, Is.EqualTo(5.625).Within(1e-10));
+        Assert.That(pixels.TopLeft.Horizontal + pixels.TopRight.Horizontal, Is.EqualTo(pixels.Bounds.Width));
+        Assert.That(pixels.TopLeft.Vertical + pixels.BottomLeft.Vertical, Is.LessThan(pixels.Bounds.Height));
     }
 
     [Test]
@@ -400,10 +445,10 @@ public sealed class VulkanDrawingContextContractTests
 
         VulkanRoundedBox[] contours = context.Operations.OfType<VulkanRoundedBox>().ToArray();
         Assert.That(contours, Has.Length.EqualTo(2));
-        Assert.That(contours[0].Area.X + contours[0].Area.Width, Is.EqualTo(contours[1].Area.X),
+        Assert.That(contours[0].Bounds.X + contours[0].Bounds.Width, Is.EqualTo(contours[1].Bounds.X),
             "The title's painted right edge and the close button's left edge must round from the same absolute boundary.");
-        Assert.That(contours[0].Area, Is.EqualTo(new PixelBounds(127, 13, 126, 38)));
-        Assert.That(contours[1].Area, Is.EqualTo(new PixelBounds(253, 13, 35, 38)));
+        Assert.That(contours[0].Bounds, Is.EqualTo(new PixelBounds(127, 13, 126, 38)));
+        Assert.That(contours[1].Bounds, Is.EqualTo(new PixelBounds(253, 13, 35, 38)));
     }
 
     [Test]
@@ -470,11 +515,11 @@ public sealed class VulkanDrawingContextContractTests
                 caretColour: RgbColor.White, caretWidth: 1);
 
         VulkanTextEditor editor = context.Operations.OfType<VulkanTextEditor>().Single();
-        Assert.That(editor.Area.Y, Is.EqualTo(20));
-        Assert.That(editor.Clipping, Is.EqualTo(new PixelBounds(0, 47, 125, 25)));
+        Assert.That(editor.Bounds.Y, Is.EqualTo(20));
+        Assert.That(editor.Clip, Is.EqualTo(new PixelBounds(0, 47, 125, 25)));
         Assert.That(VisibleEditorRows(editor), Is.EqualTo((1, 6)),
             "The partial clip shows rows 2–4; the renderer deliberately retains one row on each side.");
-        Assert.That(VisibleEditorRows(editor with { Clipping = default }), Is.EqualTo((0, 0)));
+        Assert.That(VisibleEditorRows(editor with { Clip = default }), Is.EqualTo((0, 0)));
         Assert.That(VisibleEditorRows(editor with { ScrollY = 986 }), Is.EqualTo((99, 100)));
         Assert.That(VisibleEditorRows(editor with { Scale = 0 }), Is.EqualTo((0, 0)));
     }
@@ -555,12 +600,12 @@ public sealed class VulkanDrawingContextContractTests
 
         Assert.That(context.Operations, Has.Count.EqualTo(2));
         VulkanFill fill = (VulkanFill)context.Operations[0];
-        Assert.That(fill.Area, Is.EqualTo(new PixelBounds(24, 28, 20, 20)));
-        Assert.That(fill.Clipping, Is.EqualTo(new PixelBounds(22, 24, 20, 40)));
+        Assert.That(fill.Bounds, Is.EqualTo(new PixelBounds(24, 28, 20, 20)));
+        Assert.That(fill.Clip, Is.EqualTo(new PixelBounds(22, 24, 20, 40)));
         VulkanText text = (VulkanText)context.Operations[1];
         Assert.That(text.Text, Is.EqualTo("first"));
         Assert.That(text.FontSize, Is.EqualTo(16));
-        Assert.That(text.Clipping, Is.EqualTo(new PixelBounds(22, 24, 20, 40)));
+        Assert.That(text.Clip, Is.EqualTo(new PixelBounds(22, 24, 20, 40)));
     }
 
     [Test]
@@ -591,14 +636,14 @@ public sealed class VulkanDrawingContextContractTests
 
         Assert.That(context.Operations, Has.Count.EqualTo(3));
         VulkanFill left = (VulkanFill)context.Operations[0];
-        Assert.That(left.Area, Is.EqualTo(new PixelBounds(5, 22, 15, 4)));
-        Assert.That(left.Clipping, Is.EqualTo(new PixelBounds(10, 10, 20, 20)));
+        Assert.That(left.Bounds, Is.EqualTo(new PixelBounds(5, 22, 15, 4)));
+        Assert.That(left.Clip, Is.EqualTo(new PixelBounds(10, 10, 20, 20)));
         VulkanRoundedBox top = (VulkanRoundedBox)context.Operations[1];
-        Assert.That(top.Area, Is.EqualTo(new PixelBounds(22, 5, 4, 15)));
-        Assert.That(top.Clipping, Is.EqualTo(new PixelBounds(10, 10, 20, 20)));
+        Assert.That(top.Bounds, Is.EqualTo(new PixelBounds(22, 5, 4, 15)));
+        Assert.That(top.Clip, Is.EqualTo(new PixelBounds(10, 10, 20, 20)));
         VulkanRoundedBox corner = (VulkanRoundedBox)context.Operations[2];
-        Assert.That(corner.Area, Is.EqualTo(new PixelBounds(25, 25, 10, 10)));
-        Assert.That(corner.Clipping, Is.EqualTo(new PixelBounds(10, 10, 20, 20)));
+        Assert.That(corner.Bounds, Is.EqualTo(new PixelBounds(25, 25, 10, 10)));
+        Assert.That(corner.Clip, Is.EqualTo(new PixelBounds(10, 10, 20, 20)));
     }
 
     [Test]
@@ -611,9 +656,9 @@ public sealed class VulkanDrawingContextContractTests
 
         Assert.That(context.Operations, Has.Count.EqualTo(1));
         VulkanFill fill = (VulkanFill)context.Operations[0];
-        Assert.That(fill.Area, Is.EqualTo(new PixelBounds(1, 1, 1, 1)),
+        Assert.That(fill.Bounds, Is.EqualTo(new PixelBounds(1, 1, 1, 1)),
             "the 0.75 logical extent maps from rounded edges 1 to 2; rounding the extent alone would give 2 pixels");
-        Assert.That(fill.Clipping, Is.EqualTo(new PixelBounds(1, 1, 5, 5)));
+        Assert.That(fill.Clip, Is.EqualTo(new PixelBounds(1, 1, 5, 5)));
     }
 
     [Test]
@@ -629,9 +674,9 @@ public sealed class VulkanDrawingContextContractTests
 
         Assert.That(context.Operations, Has.Count.EqualTo(1));
         VulkanRoundedBox rounded = (VulkanRoundedBox)context.Operations[0];
-        Assert.That(rounded.Area, Is.EqualTo(new PixelBounds(-1, -1, 3, 3)),
+        Assert.That(rounded.Bounds, Is.EqualTo(new PixelBounds(-1, -1, 3, 3)),
             "negative half-pixel edges round away from zero before the extent is subtracted");
-        Assert.That(rounded.Clipping, Is.EqualTo(new PixelBounds(0, 0, 6, 6)));
+        Assert.That(rounded.Clip, Is.EqualTo(new PixelBounds(0, 0, 6, 6)));
         Assert.That(rounded.Radius, Is.EqualTo(0.5f));
         Assert.That(rounded.BorderWidth, Is.EqualTo(0.5f));
         Assert.That(rounded.RoundedClip, Is.EqualTo(new RoundedBoxContour(new LogicalBounds(1, 1, 3, 3),
@@ -670,6 +715,9 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(context.Operations, Has.Count.EqualTo(8));
         Assert.That(context.Operations.Take(7).All(operation => operation.RoundedClip ==
             contour with { Bounds = new LogicalBounds(0, 0, 40, 40) }), Is.True);
+        Assert.That(context.Operations.Take(7).All(operation =>
+            ReferenceEquals(operation.RoundedClipReference, context.Operations[0].RoundedClipReference)), Is.True,
+            "operations in one rounded scope share its captured contour");
         Assert.That(context.Operations[0], Is.TypeOf<VulkanFill>());
         Assert.That(context.Operations[1], Is.TypeOf<VulkanText>());
         Assert.That(context.Operations[2], Is.TypeOf<VulkanPreparedText>());
@@ -680,5 +728,32 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(context.Operations[0].Bounds, Is.EqualTo(new PixelBounds(1, 1, 4, 4)));
         Assert.That(context.Operations[7].RoundedClip, Is.Null);
         Assert.That(context.Operations[7].Bounds, Is.EqualTo(new PixelBounds(1, 16, 20, 10)));
+    }
+
+    [Test]
+    public void AppendedOperationsKeepNestedClipsAfterSourceDisposal()
+    {
+        var context = new VulkanDrawingContext(1.5, 0.25, -0.25, new LogicalBounds(0, 0, 60, 60));
+        var outer = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 50, 50), 8);
+        var inner = RoundedBoxContour.FromUniformRadius(new LogicalBounds(4, 4, 30, 30), 3);
+
+        using (context.BeginControl(new LogicalBounds(0, 0, 50, 50), new LogicalBounds(0, 0, 50, 50), outer))
+        {
+            context.FillRectangle(new LogicalBounds(1, 1, 4, 4), RgbColor.White);
+            using (context.BeginRoundedClip(inner))
+                context.FillRectangle(new LogicalBounds(5, 5, 4, 4), RgbColor.White);
+            context.FillRectangle(new LogicalBounds(10, 10, 4, 4), RgbColor.White);
+        }
+
+        VulkanDrawOperation[] recorded = context.Operations.ToArray();
+        using var appended = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 60, 60));
+        appended.Append(context);
+        context.Dispose();
+
+        Assert.That(recorded[0].RoundedClip, Is.Not.Null);
+        Assert.That(recorded[1].RoundedClip, Is.Not.Null);
+        Assert.That(recorded[0].RoundedClip, Is.Not.EqualTo(recorded[1].RoundedClip));
+        Assert.That(recorded[0].RoundedClipReference, Is.SameAs(recorded[2].RoundedClipReference));
+        Assert.That(appended.Operations, Is.EqualTo(recorded));
     }
 }

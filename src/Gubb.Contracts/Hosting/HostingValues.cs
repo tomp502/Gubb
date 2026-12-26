@@ -78,7 +78,7 @@ public sealed class GameWindowFrame
 
 internal enum UiNativeTargetKind { Win32, Wayland }
 internal readonly record struct UiNativeTarget(UiNativeTargetKind Kind, nint Connection, nint Window,
-    bool RoundedFrameRequested = false);
+    bool RoundedFrameRequested = false, nint SharedMemory = 0);
 internal readonly record struct UiNativePaintTarget(nint DeviceContext);
 internal sealed record UiGeometrySnapshot(WindowGeometry Public, uint PixelWidth, uint PixelHeight,
     double ContentOffsetX = 0, double ContentOffsetY = 0, UiFrameSnapshot? Frame = null,

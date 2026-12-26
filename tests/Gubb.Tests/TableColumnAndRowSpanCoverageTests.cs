@@ -1,5 +1,6 @@
 using Gubb.Layout;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -9,6 +10,44 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class TableColumnAndRowSpanCoverageTests
 {
+    [Test]
+    public void Fitting_label_text_before_first_table_column_background_keeps_table_validation()
+    {
+        var root = new UiRoot();
+        UiElement table = Table(200);
+        root.AddChild(table);
+
+        UiElement group = Role(LayoutDisplay.TableColumnGroup);
+        UiElement column = Role(LayoutDisplay.TableColumn);
+        column.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        group.AddChild(column);
+        table.AddChild(group);
+
+        UiElement row = Role(LayoutDisplay.TableRow);
+        row.AddChild(Cell(10));
+        table.AddChild(row);
+
+        var label = new Label { Text = "short" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(label);
+
+        PlainTextPreparer prepareText = (text, _, fontSize, width, _) =>
+            new PreparedTextLayout(fontSize, width, 14,
+                [new PreparedTextLine(10, [new PreparedGlyph(1, 4, 0, 0, 0)], 14)]);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText);
+        var viewport = new LogicalBounds(0, 0, 240, 80);
+        coordinator.Update(viewport);
+
+        label.Text = "fits";
+        column.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)new RgbaColor(40, 80, 120, 255));
+        NotSupportedException error = Assert.Catch<NotSupportedException>(() => coordinator.Update(viewport))!;
+
+        Assert.That(error.Message, Does.Contain("background-color"));
+        Assert.That(error.Message, Does.Contain("Table structures do not support backgrounds"));
+    }
+
     [Test]
     public void Fixed_table_grows_explicit_column_tracks_by_their_hint_ratio_and_publishes_group_extents()
     {

@@ -19,6 +19,8 @@ internal static unsafe class WaylandProtocol
     internal static readonly nint DataSource = Core("wl_data_source");
     internal static readonly nint DataOffer = Core("wl_data_offer");
     internal static readonly nint Shm = Core("wl_shm");
+    internal static readonly nint ShmPool = Core("wl_shm_pool");
+    internal static readonly nint Buffer = Core("wl_buffer");
     internal static readonly nint Output = Core("wl_output");
     internal static readonly nint Callback = Core("wl_callback");
     internal static readonly nint Subcompositor = Core("wl_subcompositor");

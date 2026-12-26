@@ -28,6 +28,54 @@ namespace Gubb.Project.Tests;
 public sealed class StatusBarTransitionClockTests
 {
     [Test]
+    public void Public_capture_takes_over_a_test_capture_and_keeps_app_capture_exclusive()
+    {
+        using var fixture = new ManagedWindowFixture(openThroughContext: true);
+
+        (UiFrameCapture testCapture, bool startedByTest) = fixture.Window.GetOrBeginTestingFrameCapture();
+        UiFrameCapture applicationCapture = fixture.Window.BeginFrameCapture();
+
+        Assert.That(startedByTest, Is.True);
+        Assert.That(testCapture.IsStopped, Is.True);
+        Assert.That(testCapture.InterruptedByApplication, Is.True);
+        Assert.That(testCapture.Summary, Is.Not.Null);
+        Assert.That(applicationCapture.IsStopped, Is.False);
+        Assert.Throws<InvalidOperationException>(() => fixture.Window.BeginFrameCapture());
+
+        applicationCapture.Stop();
+    }
+
+    [Test]
+    public void Testing_capture_borrows_an_active_application_capture_without_stopping_it()
+    {
+        using var fixture = new ManagedWindowFixture(openThroughContext: true);
+        UiFrameCapture applicationCapture = fixture.Window.BeginFrameCapture();
+
+        (UiFrameCapture borrowedCapture, bool startedByTest) = fixture.Window.GetOrBeginTestingFrameCapture();
+
+        Assert.That(startedByTest, Is.False);
+        Assert.That(borrowedCapture, Is.SameAs(applicationCapture));
+        Assert.That(applicationCapture.IsStopped, Is.False);
+        Assert.Throws<InvalidOperationException>(() => fixture.Window.BeginFrameCapture());
+
+        applicationCapture.Stop();
+        Assert.That(applicationCapture.Summary, Is.Not.Null);
+    }
+
+    [Test]
+    public void Window_close_stops_a_test_owned_capture()
+    {
+        using var fixture = new ManagedWindowFixture(openThroughContext: true);
+        (UiFrameCapture capture, bool startedByTest) = fixture.Window.GetOrBeginTestingFrameCapture();
+
+        fixture.Window.RequestClose();
+
+        Assert.That(startedByTest, Is.True);
+        Assert.That(capture.IsStopped, Is.True);
+        Assert.That(capture.Summary, Is.Not.Null);
+    }
+
+    [Test]
     public void Incomplete_window_layout_replies_keep_the_retry_flag_when_protocols_are_added()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
@@ -3514,20 +3562,7 @@ public sealed class StatusBarTransitionClockTests
     {
         var native = new FakeNativeWindow(targetHasConnection: true, noStatusBar: true);
         using var fixture = new ManagedWindowFixture(nativeWindow: native, replacesWholeSurface: true);
-        var viewport = new UiElement();
-        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
-        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
-        var content = new UiElement();
-        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-        var first = Button("first row");
-        var second = Button("second row");
-        content.AddChild(first);
-        content.AddChild(second);
-        viewport.AddChild(content);
-        fixture.Root.AddChild(viewport);
+        (UiElement viewport, Button first, Button second) = AddScrollableButtonRows(fixture);
 
         Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(UiPaintOutcome.Submitted));
         ControlCoordinator coordinator = fixture.Window.Coordinator!;
@@ -3552,6 +3587,71 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(native.InvalidateCount, Is.EqualTo(invalidationsAfterScroll + (drawSucceeds ? 0 : 1)),
             "A submitted whole-surface frame consumes the hover invalidation; a failed draw requests another paint.");
         Assert.That(fixture.DrawCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void WholeSurfaceVulkanScrollStartsFirstStationaryHoverFadeFromIdleColour()
+    {
+        var native = new FakeNativeWindow(targetHasConnection: true, noStatusBar: true);
+        using var fixture = new ManagedWindowFixture(nativeWindow: native, replacesWholeSurface: true);
+        fixture.Root.SetStyleSheets([ScrollHoverTransitionSheet()]);
+        (UiElement viewport, Button first, Button second) = AddScrollableButtonRows(fixture);
+        first.AddClass("scroll-hover");
+
+        Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(UiPaintOutcome.Submitted));
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(first, out LogicalBounds firstBoundsBeforeScroll), Is.True);
+
+        viewport.ScrollTo(0, 20);
+        Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(coordinator.TryGetDisplayBounds(second, out LogicalBounds scrolledSecondBounds), Is.True);
+        Assert.That(viewport.ScrollOffsetY, Is.EqualTo(20));
+        Assert.That(scrolledSecondBounds, Is.EqualTo(firstBoundsBeforeScroll));
+        Assert.That(first.IsHovered || second.IsHovered, Is.False);
+        Assert.That(coordinator.HasActiveTransitions, Is.False,
+            "A settled scroll without a pointer or style change must not start CSS transitions.");
+
+        double pointerX = scrolledSecondBounds.X + scrolledSecondBounds.Width / 2;
+        double pointerY = scrolledSecondBounds.Y + scrolledSecondBounds.Height / 2;
+        fixture.Window.HandleInput(current => current.PointerMoved(pointerX, pointerY));
+        Assert.That(second.IsHovered, Is.True);
+        Assert.That(coordinator.HasActiveTransitions, Is.False,
+            "The second row has no transition, so hover changes there without starting an animation.");
+
+        viewport.ScrollTo(0, 0);
+        Assert.That(first.IsHovered, Is.False, "The stationary pointer is retargeted only when paint prepares layout.");
+        Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(first.IsHovered, Is.True);
+        Assert.That(second.IsHovered, Is.False);
+        long start = ReadBackgroundAnimationStart(first);
+        Assert.That(CaptureTransitionBackground(coordinator, first, start), Is.EqualTo(ScrollHoverIdle));
+        Assert.That(CaptureTransitionBackground(coordinator, first, start + Stopwatch.Frequency * 5L),
+            Is.EqualTo(ScrollHoverMidpoint));
+
+        Assert.That(CaptureTransitionBackground(coordinator, first, start + Stopwatch.Frequency * 11L),
+            Is.EqualTo(ScrollHoverTarget));
+        Assert.That(first.HasActiveBackgroundColorTransition, Is.False);
+        Assert.That(coordinator.HasActiveTransitions, Is.False);
+    }
+
+    private static (UiElement Viewport, Button First, Button Second) AddScrollableButtonRows(
+        ManagedWindowFixture fixture)
+    {
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        var first = Button("first row");
+        var second = Button("second row");
+        content.AddChild(first);
+        content.AddChild(second);
+        viewport.AddChild(content);
+        fixture.Root.AddChild(viewport);
+        return (viewport, first, second);
 
         static Button Button(string caption)
         {
@@ -4578,6 +4678,26 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(restoredBounds, Is.EqualTo(initialBounds), "Restoring the client size must restore the same editor geometry.");
         Assert.That(CaptureClientPixels(fixture.Handle, initialWidth, initialHeight), Is.EqualTo(fullReference),
             "The restored window must repaint the same caret state without trails.");
+        var custom = new EmptyCustomControl();
+        custom.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        custom.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        custom.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        fixture.Root.AddChild(custom);
+        fixture.Paint();
+
+        using (ControlFrame frame = fixture.Window.Coordinator!.CaptureForPresentation())
+        {
+            Assert.That(frame.Controls, Is.Empty, "Presentation capture omits the logical controls list.");
+            Assert.That(frame.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, custom)), Is.True,
+                "An empty custom drawing keeps its placeholder in the paint sequence.");
+        }
+        int caretBeforeMove = editor.Caret;
+        SendKey(fixture.Handle, WmKeyDown, 0x25, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, 0x25, KeyUpLParam);
+        fixture.Paint();
+        Assert.That(editor.Caret, Is.Not.EqualTo(caretBeforeMove), "The focused stock TextBox remains eligible for caret updates.");
+        Assert.That(ReadGdiRenderSession(fixture.Window).LastDamageReplayCount, Is.Zero,
+            "A later empty custom origin makes GDI use a full repaint.");
     }
 
     [TestCase(false, "GDI")]
@@ -4588,6 +4708,8 @@ public sealed class StatusBarTransitionClockTests
     [NonParallelizable]
     public void Win32TextBoxSelectionInkFollowsTheSelectedHalfOfAJoinedFi(bool useVulkan, string rendererName)
     {
+        using var privateFont = useVulkan ? null : new PrivateGdiFont(
+            Path.Combine(FindRepositoryRoot(), "src", "Gubb.Rendering.Text", "Assets", "NotoSans-Regular.ttf"));
         using var fixture = new Win32NativeMessageFixture(
             $"native {rendererName} joined TextBox selection ink",
             useGdiRendering: !useVulkan,
@@ -4644,7 +4766,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(bottomInk, Is.GreaterThan(topInk));
 
         Assert.That((editor.SelectionAnchor, editor.CaretIndex), Is.EqualTo((1, 2)));
-        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) forwardSelected = WaitForSelectionBackground(
+        (GubbTestScreenshot? Screenshot, uint[]? ClientPixels, NativeMethods.Rect Frame) forwardSelected = WaitForSelectionBackground(
             selectionCut + cutGap, rightInkEnd, selectionBackgroundInk);
         Assert.That(CountPixels(forwardSelected, leftInkStart, selectionCut - cutGap, selectionBackgroundInk, 24), Is.Zero);
 
@@ -4656,7 +4778,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(reverseHandled, Is.True);
         Assert.That((editor.SelectionAnchor, editor.CaretIndex), Is.EqualTo((1, 0)));
         fixture.PaintAndDrainAccessibility();
-        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) reverseSelected = WaitForSelectionBackground(
+        (GubbTestScreenshot? Screenshot, uint[]? ClientPixels, NativeMethods.Rect Frame) reverseSelected = WaitForSelectionBackground(
             leftInkStart, selectionCut - cutGap, selectionBackgroundInk);
         Assert.That(CountPixels(reverseSelected, selectionCut + cutGap, rightInkEnd, selectionBackgroundInk, 24), Is.Zero);
 
@@ -4676,27 +4798,30 @@ public sealed class StatusBarTransitionClockTests
         int ToClientPixel(double logicalCoordinate) =>
             checked((int)Math.Round(logicalCoordinate * windowGeometry.Public.Scale, MidpointRounding.AwayFromZero));
 
-        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) CaptureScreenshot()
+        (GubbTestScreenshot? Screenshot, uint[]? ClientPixels, NativeMethods.Rect Frame) CapturePixels()
         {
+            if (!useVulkan)
+                return (null, CaptureClientPixels(fixture.Handle, width, height), default);
+
             NativeMethods.Rect frame = ReadVisibleDwmFrame(fixture.Handle);
             GubbTestScreenshot screenshot = Win32TestDesktop.CaptureScreenshot(fixture.Handle,
                 (uint)Environment.ProcessId, checked((int)windowGeometry.PixelWidth),
                 checked((int)windowGeometry.PixelHeight), windowGeometry.Public.Scale);
             Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frame),
                 "The frame must stay fixed while the native TextBox pixels are captured.");
-            return (screenshot, frame);
+            return (screenshot, null, frame);
         }
 
-        (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) WaitForSelectionBackground(
+        (GubbTestScreenshot? Screenshot, uint[]? ClientPixels, NativeMethods.Rect Frame) WaitForSelectionBackground(
             int left, int right, RgbColor expectedBackground)
         {
             fixture.PaintAndDrainAccessibility();
             var wait = Stopwatch.StartNew();
-            (GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) capture = CaptureScreenshot();
+            (GubbTestScreenshot? Screenshot, uint[]? ClientPixels, NativeMethods.Rect Frame) capture = CapturePixels();
             while (CountPixels(capture, left, right, expectedBackground, 24) < 8 &&
                 wait.Elapsed < TimeSpan.FromSeconds(1))
             {
-                capture = CaptureScreenshot();
+                capture = CapturePixels();
             }
 
             Assert.That(CountPixels(capture, left, right, expectedBackground, 24), Is.GreaterThanOrEqualTo(8),
@@ -4704,17 +4829,14 @@ public sealed class StatusBarTransitionClockTests
             return capture;
         }
 
-        int CountPixels((GubbTestScreenshot Screenshot, NativeMethods.Rect Frame) capture,
+        int CountPixels((GubbTestScreenshot? Screenshot, uint[]? ClientPixels, NativeMethods.Rect Frame) capture,
             int left, int right, RgbColor colour, int tolerance)
         {
             int matchingPixels = 0;
             for (int y = topInk; y < bottomInk; y++)
             for (int x = left; x < right; x++)
             {
-                double contentX = x / windowGeometry.Public.Scale - originX;
-                double contentY = y / windowGeometry.Public.Scale - originY;
-                RgbColor actual = ReadScreenshotPixel(fixture, windowGeometry, capture.Screenshot, capture.Frame,
-                    contentX, contentY);
+                RgbColor actual = ReadCapturePixel(capture, x, y);
                 if (ColourDistance(actual, colour) <= tolerance)
                 {
                     matchingPixels++;
@@ -4723,6 +4845,62 @@ public sealed class StatusBarTransitionClockTests
 
             return matchingPixels;
         }
+
+        RgbColor ReadCapturePixel(
+            (GubbTestScreenshot? Screenshot, uint[]? ClientPixels, NativeMethods.Rect Frame) capture, int x, int y)
+        {
+            if (capture.ClientPixels is { } pixels)
+            {
+                uint pixel = pixels[checked(y * width + x)];
+                return new RgbColor((byte)(pixel >> 16), (byte)(pixel >> 8), (byte)pixel);
+            }
+
+            double contentX = x / windowGeometry.Public.Scale - originX;
+            double contentY = y / windowGeometry.Public.Scale - originY;
+            return ReadScreenshotPixel(fixture, windowGeometry,
+                capture.Screenshot ?? throw new InvalidOperationException("The composed frame capture is missing."),
+                capture.Frame, contentX, contentY);
+        }
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "Gubb.slnx")))
+                return directory.FullName;
+        throw new DirectoryNotFoundException("Could not locate Gubb.slnx.");
+    }
+
+    private sealed class PrivateGdiFont : IDisposable
+    {
+        private const uint PrivateFont = 0x10;
+        private readonly string _path;
+        private bool _registered;
+
+        internal PrivateGdiFont(string path)
+        {
+            _path = path;
+            if (AddFontResourceExW(_path, PrivateFont, 0) == 0)
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "AddFontResourceExW failed for the private GDI test font.");
+            _registered = true;
+        }
+
+        public void Dispose()
+        {
+            if (!_registered) return;
+            if (!RemoveFontResourceExW(_path, PrivateFont, 0))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "RemoveFontResourceExW failed for the private GDI test font.");
+            _registered = false;
+        }
+
+        [DllImport("gdi32.dll", EntryPoint = "AddFontResourceExW", CharSet = CharSet.Unicode,
+            ExactSpelling = true, SetLastError = true)]
+        private static extern int AddFontResourceExW(string fileName, uint flags, nint fontData);
+
+        [DllImport("gdi32.dll", EntryPoint = "RemoveFontResourceExW", CharSet = CharSet.Unicode,
+            ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool RemoveFontResourceExW(string fileName, uint flags, nint fontData);
     }
 
     private static void AssertFullPaint(GdiRenderSession renderer, int width, int height)
@@ -6554,6 +6732,13 @@ public sealed class StatusBarTransitionClockTests
         }
     }
 
+    private sealed class EmptyCustomControl : CustomControl
+    {
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) => new(0, 0, 24);
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing) { }
+    }
+
     private sealed class Win32NativeMessageFixture : IDisposable
     {
         private readonly Win32NativeContext _native;
@@ -7065,6 +7250,17 @@ public sealed class StatusBarTransitionClockTests
         return colour;
     }
 
+    private static RgbaColor CaptureTransitionBackground(ControlCoordinator coordinator, UiElement element,
+        long timestamp)
+    {
+        Assert.That(coordinator.TryGetDisplayBounds(element, out LogicalBounds bounds), Is.True);
+        coordinator.AdvanceTransitions(timestamp);
+        using ControlFrame frame = coordinator.CaptureForPresentation(timestamp);
+        CapturedControl captured = frame.DrawOrder.Single(item => item.Bounds == bounds
+            && item.Decoration?.Background is not null);
+        return captured.Decoration!.Background!.Value;
+    }
+
     private static Label CurrentToolTipLabel(UiWindow window)
     {
         object overlay = CurrentToolTipOverlay(window);
@@ -7150,6 +7346,21 @@ public sealed class StatusBarTransitionClockTests
             StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.BackgroundColorLinear(10)))),
         new StyleRule(".clock-no-transition", new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
             StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.None)))
+    ]);
+
+    private static readonly RgbaColor ScrollHoverIdle = new(30, 50, 70, 255);
+    private static readonly RgbaColor ScrollHoverMidpoint = new(80, 100, 120, 255);
+    private static readonly RgbaColor ScrollHoverTarget = new(130, 150, 170, 255);
+
+    private static StyleSheet ScrollHoverTransitionSheet() => new([
+        new StyleRule(".scroll-hover",
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(ScrollHoverIdle)),
+            new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
+                StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.BackgroundColorLinear(10)))),
+        new StyleRule(".scroll-hover:hover",
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(ScrollHoverTarget)))
     ]);
 
     private static readonly RgbaColor ClockFrom = new(20, 40, 60, 255);

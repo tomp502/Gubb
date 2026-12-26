@@ -13,6 +13,21 @@ namespace Gubb.Tests;
 public sealed class TextPreparationTests
 {
     [Test]
+    public void PreparedTextLineSpanMatchesItsReadOnlyGlyphView()
+    {
+        PreparedGlyph[] source =
+        [
+            new PreparedGlyph(65, 4, 0, 1, 0),
+            new PreparedGlyph(66, 5, 0, 0, 1)
+        ];
+        var line = new PreparedTextLine(10, source);
+        source[0] = new PreparedGlyph(67, 99, 0, 0, 0);
+
+        Assert.That(line.GlyphSpan.ToArray(), Is.EqualTo(line.Glyphs));
+        Assert.That(line.GlyphSpan[0].Index, Is.EqualTo(65));
+    }
+
+    [Test]
     public void EditorPreservesHardBreakSourceOffsetsIncludingCrLfAndTrailingEmptyLine()
     {
         using var preparation = Create();
@@ -96,6 +111,101 @@ public sealed class TextPreparationTests
         Assert.That(hardBreaks.GetLineRange(4, 6), Is.EqualTo((1, 2)));
         Assert.That(hardBreaks.GetLineRange(0, 6), Is.EqualTo((0, 2)));
         Assert.That(hardBreaks.GetLineRange(6, 6), Is.EqualTo((2, 2)));
+    }
+
+    [Test]
+    public void EditorSelectionBoundaryRangeSharesTextAndLineBreakCoverage()
+    {
+        using var preparation = Create();
+        var geometry = preparation.PrepareEditor("ab\r\ncd", 10, 0, wrap: false);
+        TextEditorLineGeometry firstLine = geometry.Lines[0];
+
+        Assert.That(firstLine.TryGetSelectionBoundaryRange(0, 1,
+            out int firstBoundary, out int endBoundary, out bool includesLineBreak), Is.True);
+        Assert.That((firstBoundary, endBoundary, includesLineBreak), Is.EqualTo((0, 1, false)));
+
+        Assert.That(firstLine.TryGetSelectionBoundaryRange(2, 4,
+            out firstBoundary, out endBoundary, out includesLineBreak), Is.True);
+        Assert.That((firstBoundary, endBoundary, includesLineBreak), Is.EqualTo((2, 2, true)));
+
+        Assert.That(firstLine.TryGetSelectionBoundaryRange(0, 4,
+            out firstBoundary, out endBoundary, out includesLineBreak), Is.True);
+        Assert.That((firstBoundary, endBoundary, includesLineBreak), Is.EqualTo((0, 2, true)));
+    }
+
+    [Test]
+    public void EditorSelectionExpandsEndpointsInsideCombiningGraphemes()
+    {
+        using var preparation = Create();
+        var geometry = preparation.PrepareEditor("a\u0301b\u0301", 10, 0, wrap: false);
+        TextEditorLineGeometry line = geometry.Lines[0];
+
+        Assert.That(line.Boundaries, Is.EqualTo(new[] { 0, 2, 4 }));
+        Assert.That(line.TryGetSelectionBoundaryRange(1, 3,
+            out int firstBoundary, out int endBoundary, out bool includesLineBreak), Is.True);
+        Assert.That((firstBoundary, endBoundary, includesLineBreak), Is.EqualTo((0, 2, false)));
+    }
+
+    [Test]
+    public void EditorVisibleRowsKeepOneRowOfOverhang()
+    {
+        using var preparation = Create();
+        var geometry = preparation.PrepareEditor("a\nb\nc\nd", 10, 0, wrap: false);
+
+        Assert.That(geometry.GetVisibleLineRange(2, 2), Is.EqualTo((1, 3)));
+    }
+
+    [Test]
+    public void EditorVisibleGlyphRangeSkipsOffscreenPartOfLongLine()
+    {
+        using var preparation = Create();
+        TextEditorLineGeometry line = preparation.PrepareEditor(new string('a', 512), 10, 0, wrap: false).Lines[0];
+
+        var range = line.GetVisibleGlyphRange(400, 410, 0);
+
+        Assert.That(line.CanSearchVisibleGlyphRange, Is.True);
+        Assert.That((range.FirstGlyph, range.EndGlyph), Is.EqualTo((199, 206)));
+        Assert.That(range.StartingPenX, Is.EqualTo(398));
+    }
+
+    [Test]
+    public void VisibleGlyphRangeKeepsPartialLigaturesAndGroupedEditorGlyphs()
+    {
+        using var ligaturePreparation = new TextPreparation(new VisibleRangeShaper());
+        TextEditorLineGeometry ligature = ligaturePreparation.PrepareTextBox("fi", "fixture", 10, false).Lines[0];
+
+        var partialLigature = ligature.GetVisibleGlyphRange(2.1, 3.9, 0);
+
+        Assert.That(ligature.CanSearchVisibleGlyphRange, Is.True);
+        Assert.That(ligature.Glyphs, Has.Count.EqualTo(1));
+        Assert.That((partialLigature.FirstGlyph, partialLigature.EndGlyph, partialLigature.StartingPenX),
+            Is.EqualTo((0, 1, 0d)));
+
+        using var editorPreparation = Create();
+        TextEditorLineGeometry grouped = editorPreparation.PrepareEditor("a\u0301\tb", 10, 0, wrap: false).Lines[0];
+        int tabStart = grouped.Glyphs.ToList().FindIndex(glyph => glyph.SourceCluster == 2);
+        int tabEnd = grouped.Glyphs.ToList().FindIndex(glyph => glyph.SourceCluster == 3);
+
+        var combiningMark = grouped.GetVisibleGlyphRange(1, 2, 0);
+        var partialTab = grouped.GetVisibleGlyphRange(5, 6, 0);
+
+        Assert.That(grouped.CanSearchVisibleGlyphRange, Is.True);
+        Assert.That((combiningMark.FirstGlyph, combiningMark.EndGlyph), Is.EqualTo((0, tabStart)));
+        Assert.That(tabEnd - tabStart, Is.GreaterThan(1));
+        Assert.That((partialTab.FirstGlyph, partialTab.EndGlyph), Is.EqualTo((tabStart, tabEnd)));
+    }
+
+    [Test]
+    public void TextBoxVisibleGlyphRangeKeepsReorderedShapingOnWholeLinePath()
+    {
+        using var preparation = new TextPreparation(new VisibleRangeShaper());
+        TextEditorLineGeometry line = preparation.PrepareTextBox("abc", "fixture", 10, false).Lines[0];
+
+        var range = line.GetVisibleGlyphRange(1, 2, 0);
+
+        Assert.That(line.CanSearchVisibleGlyphRange, Is.False);
+        Assert.That((range.FirstGlyph, range.EndGlyph), Is.EqualTo((0, line.Glyphs.Count)));
+        Assert.That(range.StartingPenX, Is.EqualTo(0), "The fallback starts at the first shaped glyph's pen position.");
     }
 
     [Test]
@@ -673,6 +783,8 @@ public sealed class TextPreparationTests
 
     private static TextPreparation Create() => new(new SyntheticShaper());
 
+    internal static TextPreparation CreateSyntheticShaperPreparation() => new(new SyntheticShaper());
+
     private static PreparedLabelDrawing CapturedPreparedLabel(ControlFrame frame, Label label)
     {
         CapturedControl captured = frame.DrawOrder.Single(control => ReferenceEquals(control.Origin, label));
@@ -682,7 +794,7 @@ public sealed class TextPreparationTests
 
     private static string LineText(PreparedTextLine line) => string.Concat(line.Glyphs.Select(glyph => (char)glyph.Index));
 
-    private sealed class SyntheticShaper : ITextShapingProvider
+    internal sealed class SyntheticShaper : ITextShapingProvider
     {
         public bool IsDisposed { get; private set; }
 
@@ -737,6 +849,34 @@ public sealed class TextPreparationTests
             float descender = family is null ? -4 : -1;
             float lineGap = family is null ? 2 : 1;
             return new ShapedText(ascender, descender, lineGap, glyphs);
+        }
+    }
+
+    private sealed class VisibleRangeShaper : ITextShapingProvider
+    {
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal)
+        {
+            if (text == "fi") return new ShapedText(3, -1, 1, [new ShapedGlyph(99, 4, 0, 0, 0, 0)]);
+            if (text == "abc") return new ShapedText(3, -1, 1,
+                [new ShapedGlyph('a', 2, 0, 0, 0, 2), new ShapedGlyph('b', 2, 0, 0, 0, 1), new ShapedGlyph('c', 2, 0, 0, 0, 0)]);
+            return Make(text);
+        }
+
+        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono",
+            FontWeight weight = FontWeight.Normal) => Make(text);
+
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => 1;
+
+        public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Make(text);
+
+        public void Dispose() { }
+
+        private static ShapedText Make(string text)
+        {
+            ShapedGlyph[] glyphs = new ShapedGlyph[text.Length];
+            for (int index = 0; index < text.Length; index++)
+                glyphs[index] = new ShapedGlyph(text[index], text[index] == ' ' ? 1 : 2, 0, 0, 0, index);
+            return new ShapedText(3, -1, 1, glyphs);
         }
     }
 }

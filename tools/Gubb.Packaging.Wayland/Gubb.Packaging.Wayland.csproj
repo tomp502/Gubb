@@ -23,6 +23,9 @@
     <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Rendering.Text/Gubb.Rendering.Text.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Rendering.Cpu/Gubb.Rendering.Cpu.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Rendering.Gpu/Gubb.Rendering.Gpu.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />

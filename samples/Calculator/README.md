@@ -10,6 +10,7 @@ in [Program.cs](Program.cs). Try `8 + 2`, then press Enter to see `10`.
 
 Use the .NET 10 SDK on Windows or in a Linux Wayland session. The source
 build needs `glslc` via `VULKAN_SDK` or `PATH`, even when running with GDI.
+Windows builds that compile Direct3D shaders also need `fxc` from the Windows SDK.
 Pick one command. The examples below use HTML, C#, XAML and Qt Designer
 respectively.
 
@@ -24,19 +25,39 @@ Each project accepts its own form name (`--ui html`, `--ui xaml` or `--ui qt`)
 or `--ui csharp`. The C# option calls `CalculatorForm.Create` in
 [CalculatorForm.cs](CalculatorForm.cs).
 
-`dotnet run` forwards everything after `--` to the app. On Windows, try a
-native frame with GDI.
+`dotnet run` forwards everything after `--` to the app. Without options, the
+app uses Vulkan with a Gubb-drawn frame. F6 cycles appearances, F9 toggles the
+sign, Escape clears and Backspace deletes the last digit.
+
+Both Win32 and Wayland hosts accept `--renderer software`, `opengl` and
+`vulkan`. Windows also accepts `gdi`, `d3d11` and `d3d12`. An unsupported
+selection exits with code 2 before opening a window. Renderer selection does
+not change the frame. Use `--frame native`, `gubb` or `frameless` explicitly.
+No renderer falls back to another renderer.
+
+When you pass `--renderer`, startup output names the selected renderer and
+requested frame. Passing `--frame` also prints the requested frame.
 
 ```powershell
 dotnet run --project samples/Calculator -- --ui csharp --renderer gdi --frame native
 ```
 
-- Both hosts accept `--frame native`, `--frame gubb` and `--frame frameless`.
-- By default the app uses Vulkan and a Gubb-drawn frame. Only Windows accepts
-  `--renderer gdi` or `--renderer vulkan`. Either requests a native frame
-  unless you also specify `--frame`.
-- F6 cycles appearances, F9 toggles the sign, Escape clears and Backspace
-  deletes the last digit.
+Software uses Gubb’s CPU rasteriser. Direct3D 11 uses a hardware DXGI swap
+chain and embedded HLSL shaders. Direct3D 12 is a Win32 route through the shared
+GPU drawing and text preparation. OpenGL 3.3 uses GLSL with WGL on Windows and
+EGL 1.5 plus `libwayland-egl` on Wayland. Software, Direct3D, OpenGL and
+Vulkan use HarfBuzz and FreeType for text. The default renderer needs a working Vulkan driver.
+
+Calculator embeds one transparent PNG window icon and loads it once during
+setup. A Gubb-drawn effective frame shows it in the caption.
+
+On Win32, set `GUBB_WINDOW_DIAGNOSTICS=1` in the launching PowerShell session
+to opt into `UiWindowOptions.ShowDiagnostics`. Diagnostics are off by default.
+
+```powershell
+$env:GUBB_WINDOW_DIAGNOSTICS = "1"
+dotnet run --project samples/Calculator -- --renderer gdi
+```
 
 ## Compare the forms
 

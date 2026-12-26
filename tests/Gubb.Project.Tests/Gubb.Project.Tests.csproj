@@ -18,6 +18,8 @@
     <ProjectReference Include="..\..\src\Gubb.Platform.Win32\Gubb.Platform.Win32.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\src\Gubb.Platform.Wayland\Gubb.Platform.Wayland.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Rendering.Vulkan\Gubb.Rendering.Vulkan.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Rendering.Text\Gubb.Rendering.Text.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Rendering.Cpu\Gubb.Rendering.Cpu.csproj" />
     <ProjectReference Include="..\..\tools\Gubb.Build\Gubb.Build.csproj" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\tools\Gubb.Designer\Gubb.Designer.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\..\samples\Gubb.Playground.Win32\Gubb.Playground.Win32.csproj" Aliases="PlaygroundWin32" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
@@ -51,6 +53,8 @@
     <Compile Include="WindowPostQueueContractTests.cs" />
     <Compile Include="HostedVulkanReservationContractTests.cs" />
     <Compile Include="VulkanRasterTextureCacheTests.cs" />
+    <Compile Include="GpuDrawingContextTests.cs" />
+    <Compile Include="CpuEditorRasterTests.cs" />
     <Compile Include="FilePickerDirectorySnapshotTests.cs" />
     <Compile Include="SettingsStoreTests.cs" />
     <Compile Include="SettingsSampleTests.cs" />

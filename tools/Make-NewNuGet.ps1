@@ -272,7 +272,7 @@ try {
                 Set-Content -LiteralPath (Join-Path $kitRoot 'README.md') -Value $sdkReadme -NoNewline
                 Copy-Item -LiteralPath (Join-Path $worktreePath 'LICENSE') -Destination $kitRoot
                 Copy-Item -LiteralPath (Join-Path $worktreePath 'THIRD-PARTY-NOTICES.txt') -Destination $kitRoot
-                foreach ($noticeRoot in @('src/Gubb.Assets/THIRD-PARTY-NOTICES', 'src/Gubb.Html/THIRD-PARTY-NOTICES', 'src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES')) {
+                foreach ($noticeRoot in @('src/Gubb.Assets/THIRD-PARTY-NOTICES', 'src/Gubb.Html/THIRD-PARTY-NOTICES', 'src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES')) {
                     $sourceNotices = Join-Path $worktreePath $noticeRoot
                     if (-not (Test-Path -LiteralPath $sourceNotices -PathType Container)) { throw "SDK notice directory is missing: $sourceNotices" }
                     $targetNotices = Join-Path $kitRoot $noticeRoot

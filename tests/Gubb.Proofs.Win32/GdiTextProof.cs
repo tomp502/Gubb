@@ -86,7 +86,7 @@ internal static class GdiTextProof
             proof = "gdi-text",
             status = "passed",
             scope = "Latin only; bounded headless GDI surface; no window created",
-            sources = new[] { "src/Gubb.Rendering.Vulkan/VulkanTextPreparation.cs", "src/Gubb.Hosting/UiWindow.MessageDialog.cs" },
+            sources = new[] { "src/Gubb.Rendering.Text/PortableTextPreparation.cs", "src/Gubb.Hosting/UiWindow.MessageDialog.cs" },
             liveObjectsAtStart = beforeObjects,
             retainedFrame,
             rendererWarmup,

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Reflection;
 using Gubb.Controls;
 using Gubb.Drawing;
@@ -293,6 +294,223 @@ public sealed class SubtreeLayoutCoverageTests
         AssertSettledLabelParity(local, localCoordinator.Capture(), combinedLocal, combinedCoordinator.Capture());
     }
 
+    [Test]
+    public void Settled_fitting_labels_background_first_set_and_replacement_use_local_prepare()
+    {
+        var local = CreateFixture();
+        var oracle = CreateFixture();
+        var originalSiblingBackground = new RgbaColor(10, 20, 30, 255);
+        var firstBackground = new RgbaColor(40, 50, 60, 255);
+        var replacementBackground = new RgbaColor(70, 80, 90, 255);
+        local.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)originalSiblingBackground);
+        oracle.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)originalSiblingBackground);
+        using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText);
+        using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        localCoordinator.Update(viewport);
+        oracleCoordinator.Update(viewport);
+
+        long fullBefore = localCoordinator.FullBlockCalculationCount;
+        long preparesBefore = localCoordinator.LocalLabelPrepareCount;
+        local.Label.Text = "label A";
+        local.Label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)firstBackground);
+        local.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)replacementBackground);
+        local.Sibling.Text = "sibling B";
+        localCoordinator.Update(viewport);
+
+        oracle.Label.Text = "label A";
+        oracle.Label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)firstBackground);
+        oracle.Sibling.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)replacementBackground);
+        oracle.Sibling.Text = "sibling B";
+        oracle.Root.UpdateLayout();
+
+        AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(preparesBefore + 2));
+        AssertBackground(local.Label, firstBackground);
+        AssertBackground(local.Sibling, replacementBackground);
+        Assert.That(local.Label.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> labelBackground), Is.True);
+        Assert.That(labelBackground.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(local.Sibling.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> siblingBackground), Is.True);
+        Assert.That(siblingBackground.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Explicit_null_background_masks_underlying_value_until_local_style_is_cleared(bool inherited)
+    {
+        var fixture = CreateFixture();
+        UiRoot root = fixture.Root;
+        Label label = fixture.Label;
+        label.Id = "important-background-label";
+        var inheritedBackground = new RgbaColor(45, 67, 89, 255);
+        var authorBackground = new RgbaColor(12, 34, 56, 255);
+        root.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)inheritedBackground);
+        root.SetStyleSheets([new StyleSheet([new StyleRule("#important-background-label",
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                inherited ? StyleValue<RgbaColor?>.Inherit : StyleValue<RgbaColor?>.From(authorBackground),
+                important: true))])]);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+
+        label.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)null);
+        coordinator.Update(viewport);
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> explicitNull), Is.True);
+        Assert.That(explicitNull.Value, Is.Null);
+        Assert.That(explicitNull.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        Assert.That(label.LocalStyle.Clear(StyleProperties.BackgroundColor), Is.True);
+        coordinator.Update(viewport);
+        AssertBackground(label, inherited ? inheritedBackground : authorBackground);
+        Assert.That(label.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> revealed), Is.True);
+        Assert.That(revealed.Source.Origin, Is.EqualTo(inherited ? StyleOrigin.Inherited : StyleOrigin.Author));
+        if (inherited)
+            Assert.That(revealed.Source.InheritedFrom, Is.SameAs(root));
+    }
+
+    [Test]
+    public void Two_fitting_labels_publish_the_final_direct_and_bound_values()
+    {
+        var local = CreateFixture();
+        var oracle = CreateFixture();
+        var source = new LabelTextSource("sibling");
+        var prepareCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        PlainTextPreparer prepare = (text, family, size, width, weight) =>
+        {
+            prepareCounts[text] = prepareCounts.GetValueOrDefault(text) + 1;
+            return MakePreparedText(text, size, width);
+        };
+
+        using IDisposable binding = UiBinding.BindOneWay(local.Sibling, source, nameof(source.Value),
+            model => model.Value, (target, value) => target.Text = value);
+        using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, prepare);
+        using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        localCoordinator.Update(viewport);
+        oracleCoordinator.Update(viewport);
+        ControlFrame original = localCoordinator.Capture();
+        ControlFrame originalOracle = oracleCoordinator.Capture();
+
+        long fullBefore = localCoordinator.FullBlockCalculationCount;
+        long placementsBefore = localCoordinator.PlacementReplacementCount;
+        long visibilityBefore = localCoordinator.VisibilityCandidateRefreshCount;
+        long localPreparesBefore = localCoordinator.LocalLabelPrepareCount;
+        local.Label.Text = "label temp";
+        local.Label.Text = "label A";
+        source.Value = "sib B";
+        localCoordinator.Update(viewport);
+        oracle.Label.Text = "label A";
+        oracle.Sibling.Text = "sib B";
+        oracle.Root.UpdateLayout();
+
+        AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+        Assert.That(prepareCounts.GetValueOrDefault("label temp"), Is.Zero);
+        Assert.That(prepareCounts.GetValueOrDefault("label A"), Is.EqualTo(1));
+        Assert.That(prepareCounts.GetValueOrDefault("sib B"), Is.EqualTo(1));
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(localPreparesBefore + 2));
+        Assert.That(localCoordinator.PlacementReplacementCount, Is.EqualTo(placementsBefore));
+        Assert.That(localCoordinator.VisibilityCandidateRefreshCount, Is.EqualTo(visibilityBefore));
+        Assert.That(PreparedLabel(original, local.Label).Layout.Lines, Has.Count.EqualTo(1));
+        Assert.That(PreparedLabel(original, local.Sibling).Layout.Lines, Has.Count.EqualTo(1));
+        AssertLabelCaptureParity(original, local.Label, originalOracle, oracle.Label);
+        AssertLabelCaptureParity(original, local.Sibling, originalOracle, oracle.Sibling);
+
+        fullBefore = localCoordinator.FullBlockCalculationCount;
+        placementsBefore = localCoordinator.PlacementReplacementCount;
+        visibilityBefore = localCoordinator.VisibilityCandidateRefreshCount;
+
+        foreach ((bool changeLabel, string text) in new[]
+        {
+            (true, "label B"),
+            (false, "sib A"),
+            (true, "label C")
+        })
+        {
+            ControlFrame retained = localCoordinator.Capture();
+            ControlFrame expectedRetained = oracleCoordinator.Capture();
+            string unchangedText = changeLabel ? local.Sibling.Text : local.Label.Text;
+            int preparesBefore = prepareCounts.GetValueOrDefault(text);
+            if (changeLabel)
+            {
+                local.Label.Text = text;
+                oracle.Label.Text = text;
+            }
+            else
+            {
+                source.Value = text;
+                oracle.Sibling.Text = text;
+            }
+            localCoordinator.Update(viewport);
+            oracle.Root.UpdateLayout();
+
+            AssertSettledLabelParity(local, localCoordinator.Capture(), oracle, oracleCoordinator.Capture());
+            Assert.That(prepareCounts.GetValueOrDefault(text), Is.EqualTo(preparesBefore + 1));
+            AssertSettledLabelParity(local, retained, oracle, expectedRetained);
+            Assert.That(changeLabel ? local.Sibling.Text : local.Label.Text, Is.EqualTo(unchangedText));
+            Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
+            Assert.That(localCoordinator.PlacementReplacementCount, Is.EqualTo(placementsBefore));
+            Assert.That(localCoordinator.VisibilityCandidateRefreshCount, Is.EqualTo(visibilityBefore));
+        }
+    }
+
+    [Test]
+    public void End_aligned_auto_width_label_moves_left_when_its_text_grows()
+    {
+        var local = CreateEndAlignedLabelFixture("A");
+        var oracle = CreateEndAlignedLabelFixture("A");
+        using var localCoordinator = new ControlCoordinator(local.Root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        using var oracleCoordinator = new ControlCoordinator(oracle.Root, static () => { }, PrepareText,
+            measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 40);
+        localCoordinator.Update(viewport);
+        oracleCoordinator.Update(viewport);
+        double initialLeft = Layout(local.Root, local.Label).BorderBox.X;
+        long fullBefore = localCoordinator.FullBlockCalculationCount;
+        long placementsBefore = localCoordinator.PlacementReplacementCount;
+        long visibilityBefore = localCoordinator.VisibilityCandidateRefreshCount;
+
+        local.Label.Text = "B";
+        localCoordinator.Update(viewport);
+        oracle.Label.Text = "B";
+        oracle.Root.UpdateLayout();
+
+        Assert.That(Layout(local.Root, local.Label).BorderBox.Width,
+            Is.EqualTo(Layout(oracle.Root, oracle.Label).BorderBox.Width));
+        Assert.That(Layout(local.Root, local.Label).BorderBox.X, Is.EqualTo(initialLeft));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(1));
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore));
+        Assert.That(localCoordinator.PlacementReplacementCount, Is.EqualTo(placementsBefore));
+        Assert.That(localCoordinator.VisibilityCandidateRefreshCount, Is.EqualTo(visibilityBefore));
+        ControlFrame equalWidthFrame = localCoordinator.Capture();
+        ControlFrame expectedEqualWidthFrame = oracleCoordinator.Capture();
+        AssertLabelCaptureParity(equalWidthFrame, local.Label, expectedEqualWidthFrame, oracle.Label);
+
+        local.Label.Text = "Longer";
+        localCoordinator.Update(viewport);
+        oracle.Label.Text = "Longer";
+        oracle.Root.UpdateLayout();
+
+        LayoutBox actual = Layout(local.Root, local.Label);
+        LayoutBox expected = Layout(oracle.Root, oracle.Label);
+        Assert.That(actual, Is.EqualTo(expected));
+        Assert.That(actual.BorderBox.X, Is.LessThan(initialLeft));
+        Assert.That(actual.BorderBox.Right, Is.EqualTo(200));
+        Assert.That(localCoordinator.LocalLabelPrepareCount, Is.EqualTo(1));
+        Assert.That(localCoordinator.FullBlockCalculationCount, Is.EqualTo(fullBefore + 1));
+        Assert.That(localCoordinator.PlacementReplacementCount, Is.GreaterThan(placementsBefore));
+        Assert.That(localCoordinator.VisibilityCandidateRefreshCount, Is.GreaterThan(visibilityBefore));
+        AssertLabelCaptureParity(localCoordinator.Capture(), local.Label,
+            oracleCoordinator.Capture(), oracle.Label);
+        AssertLabelCaptureParity(equalWidthFrame, local.Label, expectedEqualWidthFrame, oracle.Label);
+    }
+
     private static void AssertSettledLabelParity(
         (UiRoot Root, Label Label, Label Sibling, UiElement Scroll, Button HitTarget) actual,
         ControlFrame actualFrame,
@@ -300,6 +518,7 @@ public sealed class SubtreeLayoutCoverageTests
         ControlFrame expectedFrame)
     {
         Assert.That(actual.Label.Text, Is.EqualTo(expected.Label.Text));
+        Assert.That(actual.Sibling.Text, Is.EqualTo(expected.Sibling.Text));
         Assert.That(actual.Label.Foreground, Is.EqualTo(expected.Label.Foreground));
         Assert.That(actual.Root.TryGetLayoutBounds(actual.Label, out LayoutBox actualLabel), Is.True);
         Assert.That(expected.Root.TryGetLayoutBounds(expected.Label, out LayoutBox expectedLabel), Is.True);
@@ -310,9 +529,26 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(actual.Scroll.ScrollOffsetY, Is.EqualTo(expected.Scroll.ScrollOffsetY));
         Assert.That(actual.Scroll.CommittedScrollExtent, Is.EqualTo(expected.Scroll.CommittedScrollExtent));
         Assert.That(actual.Scroll.HasCommittedAutoOverflow, Is.EqualTo(expected.Scroll.HasCommittedAutoOverflow));
+        Assert.That(Layout(actual.Root, actual.HitTarget), Is.EqualTo(Layout(expected.Root, expected.HitTarget)));
 
-        PreparedLabelDrawing actualDrawing = PreparedLabel(actualFrame, actual.Label);
-        PreparedLabelDrawing expectedDrawing = PreparedLabel(expectedFrame, expected.Label);
+        AssertLabelCaptureParity(actualFrame, actual.Label, expectedFrame, expected.Label);
+        AssertLabelCaptureParity(actualFrame, actual.Sibling, expectedFrame, expected.Sibling);
+    }
+
+    private static void AssertLabelCaptureParity(
+        ControlFrame actualFrame, Label actualLabel,
+        ControlFrame expectedFrame, Label expectedLabel)
+    {
+        CapturedControl actualCapture = actualFrame.Controls.Single(control =>
+            control.Drawing is PreparedLabelDrawing && ReferenceEquals(control.Origin, actualLabel));
+        CapturedControl expectedCapture = expectedFrame.Controls.Single(control =>
+            control.Drawing is PreparedLabelDrawing && ReferenceEquals(control.Origin, expectedLabel));
+        Assert.That(actualCapture.Bounds, Is.EqualTo(expectedCapture.Bounds));
+        Assert.That(actualCapture.ContentBounds, Is.EqualTo(expectedCapture.ContentBounds));
+        Assert.That(actualCapture.Clip, Is.EqualTo(expectedCapture.Clip));
+
+        PreparedLabelDrawing actualDrawing = (PreparedLabelDrawing)actualCapture.Drawing!;
+        PreparedLabelDrawing expectedDrawing = (PreparedLabelDrawing)expectedCapture.Drawing!;
         Assert.That(actualDrawing.Foreground, Is.EqualTo(expectedDrawing.Foreground));
         Assert.That(actualDrawing.Layout.Width, Is.EqualTo(expectedDrawing.Layout.Width));
         Assert.That(actualDrawing.Layout.Height, Is.EqualTo(expectedDrawing.Layout.Height));
@@ -477,7 +713,7 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
-    public void Reentrant_text_change_during_local_prepare_keeps_previous_frame_and_retries_full_layout()
+    public void Interrupted_second_fitting_text_change_keeps_published_frame_and_retries_full_layout()
     {
         var fixture = CreateFixture();
         bool mutate = false;
@@ -486,7 +722,7 @@ public sealed class SubtreeLayoutCoverageTests
             if (mutate && text == "reenter")
             {
                 mutate = false;
-                fixture.Sibling.Text = "changed during preparation";
+                fixture.Label.Text = "changed during preparation";
             }
             return MakePreparedText(text, size, width);
         };
@@ -496,17 +732,34 @@ public sealed class SubtreeLayoutCoverageTests
         ControlFrame prior = coordinator.Capture();
         LayoutBox oldLabelBox = Layout(fixture.Root, fixture.Label);
         mutate = true;
-        fixture.Label.Text = "reenter";
+        fixture.Label.Text = "first";
+        fixture.Sibling.Text = "reenter";
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport))!;
         Assert.That(error.Message, Does.Contain("changed during layout preparation"));
-        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(1));
+        Assert.That(coordinator.LocalLabelPrepareCount, Is.Zero);
         Assert.That(Layout(fixture.Root, fixture.Label), Is.EqualTo(oldLabelBox));
         Assert.That(PreparedLabel(prior, fixture.Label).Layout.Lines.Count, Is.EqualTo(1));
+        Assert.That(PreparedLabel(prior, fixture.Sibling).Layout.Lines.Count, Is.EqualTo(1));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(1));
 
         coordinator.Update(viewport);
-        Assert.That(fixture.Sibling.Text, Is.EqualTo("changed during preparation"));
+        Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(2));
+        Assert.That(fixture.Label.Text, Is.EqualTo("changed during preparation"));
+        Assert.That(fixture.Sibling.Text, Is.EqualTo("reenter"));
         Assert.That(coordinator.LocalLabelPrepareCount, Is.Zero);
+        Assert.That(PreparedLabel(coordinator.Capture(), fixture.Label).Layout.Lines, Has.Count.EqualTo(2));
+        Assert.That(PreparedLabel(coordinator.Capture(), fixture.Sibling).Layout.Lines, Has.Count.EqualTo(1));
+
+        var expected = CreateFixture();
+        expected.Label.Text = "changed during preparation";
+        expected.Sibling.Text = "reenter";
+        using var expectedCoordinator = new ControlCoordinator(expected.Root, static () => { }, PrepareText);
+        expectedCoordinator.Update(viewport);
+        AssertLabelCaptureParity(coordinator.Capture(), fixture.Label,
+            expectedCoordinator.Capture(), expected.Label);
+        AssertLabelCaptureParity(coordinator.Capture(), fixture.Sibling,
+            expectedCoordinator.Capture(), expected.Sibling);
     }
 
     [Test]
@@ -1053,8 +1306,9 @@ public sealed class SubtreeLayoutCoverageTests
         }
     }
 
-    [Test]
-    public void Changing_a_second_label_uses_full_layout_and_keeps_first_local_text()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Changing_a_second_label_with_overflow_uses_full_layout_and_keeps_first_text(bool editFirstAgain)
     {
         var fixture = CreateFixture();
         int secondLabelPrepareCount = 0;
@@ -1071,19 +1325,21 @@ public sealed class SubtreeLayoutCoverageTests
         coordinator.Update(viewport);
         Assert.That(coordinator.LocalLabelPrepareCount, Is.EqualTo(1));
         long fullBeforeSecondChange = coordinator.FullBlockCalculationCount;
+        long fallbackBeforeSecondChange = coordinator.LocalLabelFallbackCount;
 
+        if (editFirstAgain)
+            fixture.Label.Text = "fits";
         fixture.Sibling.Text = "second label changed";
         coordinator.Update(viewport);
 
         ControlFrame frame = coordinator.Capture();
-        PreparedTextLayout[] layouts = frame.Controls.Where(control => control.Drawing is PreparedLabelDrawing)
-            .Select(control => ((PreparedLabelDrawing)control.Drawing!).Layout).ToArray();
-        Assert.That(layouts, Has.Length.EqualTo(2));
-        Assert.That(layouts[0].Lines, Has.Count.EqualTo(2));
-        Assert.That(layouts[1].Lines, Has.Count.EqualTo(2));
+        Assert.That(PreparedLabel(frame, fixture.Label).Layout.Lines,
+            Has.Count.EqualTo(editFirstAgain ? 1 : 2));
+        Assert.That(PreparedLabel(frame, fixture.Sibling).Layout.Lines, Has.Count.EqualTo(2));
         Assert.That(secondLabelPrepareCount, Is.EqualTo(1));
         Assert.That(coordinator.LocalLabelPrepareCount, Is.EqualTo(1));
         Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBeforeSecondChange + 1));
+        Assert.That(coordinator.LocalLabelFallbackCount, Is.EqualTo(fallbackBeforeSecondChange + 1));
     }
 
     [Test]
@@ -1175,6 +1431,23 @@ public sealed class SubtreeLayoutCoverageTests
         return (root, label, sibling, scroll, hitTarget);
     }
 
+    private static (UiRoot Root, Label Label) CreateEndAlignedLabelFixture(string text)
+    {
+        var root = new UiRoot();
+        var row = new UiElement();
+        row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        row.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+        row.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.FlexEnd);
+        var label = new Label { Text = text };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(row);
+        row.AddChild(label);
+        return (root, label);
+    }
+
     private static (UiRoot Root, UiElement Page, Label Label, Label Sibling, Button HitTarget) CreatePageFixture(
         bool pageVisible, string labelText)
     {
@@ -1217,8 +1490,17 @@ public sealed class SubtreeLayoutCoverageTests
         var lines = new PreparedTextLine[lineCount];
         for (int line = 0; line < lineCount; line++)
         {
-            var glyphs = Enumerable.Range(0, Math.Min(8, Math.Max(1, text.Length / lineCount)))
-                .Select(index => new PreparedGlyph((uint)(index + 1), 4, 0, 0, 0)).ToArray();
+            int glyphCount = Math.Min(8, Math.Max(1, text.Length / lineCount));
+            int glyphStart = line * glyphCount;
+            var glyphs = Enumerable.Range(0, glyphCount)
+                .Select(index =>
+                {
+                    uint glyphId = text.Length == 0
+                        ? 0u
+                        : text[Math.Min(glyphStart + index, text.Length - 1)];
+                    return new PreparedGlyph(glyphId, 4, 0, 0, 0);
+                })
+                .ToArray();
             lines[line] = new PreparedTextLine(10 + line * 14, glyphs, 14);
         }
         return new PreparedTextLayout(size, width, lineCount * 14, lines);
@@ -1226,8 +1508,27 @@ public sealed class SubtreeLayoutCoverageTests
 
     private static PreparedLabelDrawing PreparedLabel(ControlFrame frame, Label label)
     {
-        Assert.That(frame.Controls.Count(control => control.Drawing is PreparedLabelDrawing), Is.GreaterThanOrEqualTo(1));
-        return (PreparedLabelDrawing)frame.Controls.First(control => control.Drawing is PreparedLabelDrawing).Drawing!;
+        CapturedControl capture = frame.Controls.Single(control =>
+            control.Drawing is PreparedLabelDrawing && ReferenceEquals(control.Origin, label));
+        return (PreparedLabelDrawing)capture.Drawing!;
+    }
+
+    private sealed class LabelTextSource(string value) : INotifyPropertyChanged
+    {
+        private string _value = value;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public string Value
+        {
+            get => _value;
+            set
+            {
+                if (_value == value) return;
+                _value = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+            }
+        }
     }
 
     private static LayoutBox Layout(UiRoot root, UiElement element)

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gubb\Gubb.csproj" />
+    <PackageReference Include="HarfBuzzSharp" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
+    <PackageReference Include="FreeTypeSharp" />
+    <EmbeddedResource Include="Assets\NotoSans-Regular.ttf" LogicalName="Gubb.Rendering.Text.NotoSans-Regular.ttf" />
+    <EmbeddedResource Include="Assets\NotoSans-Bold.ttf" LogicalName="Gubb.Rendering.Text.NotoSans-Bold.ttf" />
+    <EmbeddedResource Include="Assets\JetBrainsMonoNL-Regular.ttf" LogicalName="Gubb.Rendering.Text.JetBrainsMonoNL-Regular.ttf" />
+    <EmbeddedResource Include="Assets\JetBrainsMonoNL-Bold.ttf" LogicalName="Gubb.Rendering.Text.JetBrainsMonoNL-Bold.ttf" />
+    <None Update="THIRD-PARTY-NOTICES/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,122 @@
+using System.Globalization;
+
+internal static partial class PerformanceResults
+{
+    internal static string NewFreshOutputPath(string name, string extension)
+    {
+        string directory = Path.Combine(Environment.CurrentDirectory, "artifacts", "performance");
+        string timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff", CultureInfo.InvariantCulture);
+        string baseName = $"{name}-{timestamp}";
+        string path = Path.Combine(directory, baseName + extension);
+        for (int suffix = 2; File.Exists(path) || Directory.Exists(path); suffix++)
+            path = Path.Combine(directory, $"{baseName}-{suffix}{extension}");
+        return path;
+    }
+
+    internal static void PrintSavedSummary(string path, TextWriter writer)
+    {
+        SavedResult result = ReadSavedResult(path);
+        writer.WriteLine($"Saved result: {Path.GetFullPath(path)}");
+
+        if (result.Operations.Count > 0)
+        {
+            PrintFrameworkSummary(result, writer);
+            return;
+        }
+
+        int completedRuns = result.Runs.Count(run => run.Status == "complete");
+        writer.WriteLine($"Completed runs: {completedRuns}/{result.Runs.Count}");
+
+        foreach (SavedRun run in result.Runs.Where(run => run.Status != "complete"))
+            writer.WriteLine($"Failed {run.Phase} run {run.Repetition}: {run.Failure ?? "incomplete capture"}");
+
+        foreach (SavedRunGroup group in result.RunSummaries)
+        {
+            if (group.Status == "summarised")
+            {
+                bool hasMultipleRuns = group.Runs > 1;
+                string summary = hasMultipleRuns ? "; median of available runs" : "";
+                writer.WriteLine($"{group.Phase}: {group.CompleteRuns}/{group.Runs} complete{summary}");
+
+                foreach (SavedMetric metric in group.Metrics.Where(IsConsoleMetric))
+                    WriteMetric(writer, metric, hasMultipleRuns);
+                continue;
+            }
+
+            writer.WriteLine($"{group.Phase}: {group.CompleteRuns}/{group.Runs} complete");
+            foreach (SavedRun run in result.Runs.Where(run => run.Phase == group.Phase && run.Status == "complete"))
+            {
+                writer.WriteLine($"  run {run.Repetition}: completed");
+                foreach (SavedMetric metric in run.Metrics.Where(IsConsoleMetric))
+                    WriteMetric(writer, metric);
+            }
+        }
+    }
+
+    private static void PrintFrameworkSummary(SavedResult result, TextWriter writer)
+    {
+        writer.WriteLine($"Framework workload: {result.Count?.ToString("N0", CultureInfo.InvariantCulture) ?? "unavailable"} operations, " +
+            $"{result.Warmup?.ToString("N0", CultureInfo.InvariantCulture) ?? "unavailable"} warm-up, " +
+            $"{result.Repeats?.ToString("N0", CultureInfo.InvariantCulture) ?? "unavailable"} batches");
+        foreach (SavedOperation operation in result.Operations)
+        {
+            int completedBatches = operation.Batches.Count(batch => batch.ElapsedMilliseconds is not null);
+            int workPerBatch = operation.Batches.FirstOrDefault()?.AppliedWork ?? 0;
+            int completedWork = workPerBatch * completedBatches;
+            writer.WriteLine($"{operation.Name}: {completedWork.ToString("N0", CultureInfo.InvariantCulture)} completed operations " +
+                $"({completedBatches}/{operation.Batches.Count} batches, {workPerBatch.ToString("N0", CultureInfo.InvariantCulture)} operations per batch)");
+
+            foreach (IGrouping<string, SavedMetric> metrics in FrameworkMetrics(operation).GroupBy(metric => metric.Name, StringComparer.Ordinal))
+            {
+                SavedMetric metric = metrics.First();
+                double? value = Median(metrics.Where(metric => metric.Value is not null).Select(metric => metric.Value!.Value));
+                WriteMetric(writer, metric with { Name = "median " + metric.Name, Value = value });
+            }
+
+            SavedBatch? failedBatch = operation.Batches.FirstOrDefault(batch => batch.ElapsedMilliseconds is null);
+            if (failedBatch is not null)
+                writer.WriteLine($"Failed batch {failedBatch.Repeat}: result unavailable.");
+        }
+    }
+
+    private static bool IsConsoleMetric(SavedMetric metric) =>
+        metric.Name is "journey-duration" or "capture-duration" or "cpu-usage" or "working-set" or "gc-heap-size" or
+            "alloc-rate" or "frame-successful-host-draws" ||
+        metric.Name.EndsWith("-average", StringComparison.Ordinal) ||
+        metric.Name.EndsWith("-peak", StringComparison.Ordinal);
+
+    private static void WriteMetric(TextWriter writer, SavedMetric metric, bool medianAcrossRuns = false)
+    {
+        string value = metric.Value?.ToString("0.###", CultureInfo.InvariantCulture) ?? "unavailable";
+        string unit = string.IsNullOrWhiteSpace(metric.Unit) || metric.Name == "alloc-rate" && metric.Value is null
+            ? ""
+            : $" {metric.Unit}";
+        string name = metric.Name switch
+        {
+            "journey-duration" => "journey duration",
+            "capture-duration" => "capture duration",
+            "cpu-usage" => "cpu-usage (latest sample)",
+            "working-set" => "working-set (latest sample)",
+            "gc-heap-size" => "gc-heap-size (latest sample)",
+            "alloc-rate" when medianAcrossRuns => "observed allocation bytes per run",
+            "alloc-rate" => "observed allocation bytes",
+            _ => metric.Name
+        };
+        string samples = "";
+        if (metric.Value is not null && metric.Samples is not null &&
+            metric.Name is not ("journey-duration" or "capture-duration" or "frame-successful-host-draws"))
+        {
+            string sampleKind = "counter samples";
+            if (metric.Name == "alloc-rate")
+                sampleKind = "observed increments";
+            else if (metric.Name.StartsWith("median ", StringComparison.Ordinal))
+                sampleKind = "applied operations";
+            else if (metric.Name.StartsWith("frame-", StringComparison.Ordinal))
+                sampleKind = "frame samples";
+
+            string scope = medianAcrossRuns ? " across runs" : "";
+            samples = $" ({metric.Samples.Value.ToString("0.###", CultureInfo.InvariantCulture)} {sampleKind}{scope})";
+        }
+        writer.WriteLine($"  {name}: {value}{unit}{samples}");
+    }
+}

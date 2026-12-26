@@ -5,7 +5,7 @@ using HarfBuzzSharp;
 using Gubb.TextLayout;
 using static FreeTypeSharp.FT;
 
-namespace Gubb.Rendering.Vulkan;
+namespace Gubb.Rendering.Text;
 
 internal sealed record GlyphBitmap(int Width, int Height, int Left, int Top, byte[] Coverage);
 
@@ -49,7 +49,7 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         return Array.AsReadOnly(families.ToArray());
     }
 
-    internal HarfBuzzFreeTypeTextProvider(int faceId = 0, string resourceName = "Gubb.Rendering.Vulkan.NotoSans-Regular.ttf",
+    internal HarfBuzzFreeTypeTextProvider(int faceId = 0, string resourceName = "Gubb.Rendering.Text.NotoSans-Regular.ttf",
         string? filePath = null, int familySlot = 0, FontWeight weight = FontWeight.Normal)
     {
         _faceId = faceId;
@@ -75,7 +75,7 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
             _font.SetFunctionsOpenType();
             int major, minor, patch;
             FT_Library_Version(_library, &major, &minor, &patch);
-            Console.WriteLine($"Vulkan text: HarfBuzz {Marshal.PtrToStringUTF8(HarfBuzzVersion())}; FreeType {major}.{minor}.{patch}; {filePath ?? resourceName}; grayscale glyphs.");
+            Console.WriteLine($"Gubb text: HarfBuzz {Marshal.PtrToStringUTF8(HarfBuzzVersion())}; FreeType {major}.{minor}.{patch}; {filePath ?? resourceName}; grayscale glyphs.");
         }
         catch (Exception creationError)
         {
@@ -120,7 +120,7 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
                 catch (FileNotFoundException) { continue; }
             }
         }
-        throw new NotSupportedException($"No available Vulkan font in '{familyList}'. Supported families are "
+        throw new NotSupportedException($"No available Gubb font in '{familyList}'. Supported families are "
             + "installed Segoe UI on Windows, bundled Noto Sans (sans-serif), and bundled JetBrains Mono (monospace). "
             + "Add an explicit fallback family.");
     }
@@ -138,9 +138,9 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         string? path = null;
         string resource = family switch
         {
-            0 => weight == FontWeight.Bold ? "Gubb.Rendering.Vulkan.NotoSans-Bold.ttf" : "Gubb.Rendering.Vulkan.NotoSans-Regular.ttf",
-            1 => weight == FontWeight.Bold ? "Gubb.Rendering.Vulkan.JetBrainsMonoNL-Bold.ttf" : "Gubb.Rendering.Vulkan.JetBrainsMonoNL-Regular.ttf",
-            _ => "Gubb.Rendering.Vulkan.SegoeUI-Bold.ttf"
+            0 => weight == FontWeight.Bold ? "Gubb.Rendering.Text.NotoSans-Bold.ttf" : "Gubb.Rendering.Text.NotoSans-Regular.ttf",
+            1 => weight == FontWeight.Bold ? "Gubb.Rendering.Text.JetBrainsMonoNL-Bold.ttf" : "Gubb.Rendering.Text.JetBrainsMonoNL-Regular.ttf",
+            _ => string.Empty
         };
         if (family == 2)
         {

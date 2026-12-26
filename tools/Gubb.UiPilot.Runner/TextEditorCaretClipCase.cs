@@ -11,12 +11,27 @@ internal static class TextEditorCaretClipCase
     private const double FirstVisibleLineSearchHeight = 24;
     private const double MinimumCaretRunHeight = 4;
 
-    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token, string? expectedRenderer = null)
     {
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException("The TextEditor caret pixel proof requires an authenticated Win32 or Wayland screenshot and scrollbar route.");
 
         GubbTestWindow window = app.MainWindow;
+        GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(token);
+        string? expectedRendererName = expectedRenderer switch
+        {
+            null => null,
+            "gdi" => "GDI",
+            "software" => "Software",
+            "d3d11" => "Direct3D11",
+            "d3d12" => "Direct3D12",
+            "vulkan" => "Vulkan",
+            "opengl" => "OpenGL",
+            _ => throw new ArgumentOutOfRangeException(nameof(expectedRenderer))
+        };
+        if (expectedRendererName is not null &&
+            !string.Equals(geometry.Renderer, expectedRendererName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Expected the {geometry.Host} {expectedRendererName} TextEditor proof; observed renderer={geometry.Renderer}.");
         GubbTestElement editor = window.ById(EditorId);
         GubbTestTextEditorScrollState initial = await editor.ReadTextEditorScrollAsync(token);
         Require(initial.TextLength > 4096 && !initial.WordWrap && initial.HorizontalBarVisible && initial.VerticalBarVisible &&
@@ -76,8 +91,46 @@ internal static class TextEditorCaretClipCase
             "The horizontal scrollbar did not return to its committed right endpoint.");
         await CheckCaretPixelsAsync(window, restoredRight, present: true, nearRightEdge: true,
             "restored line-end caret", pixelFailures, token);
+        if (OperatingSystem.IsWindows())
+        {
+            GubbTestWindowGeometry beforeResize = await window.ReadGeometryAsync(token);
+            GubbTestWindowGeometry afterResize = await window.ResizeRightEdgeAsync(beforeResize.ContentWidth + 120, token);
+            Require(afterResize.ContentWidth > beforeResize.ContentWidth + 40,
+                $"The Win32 editor resize did not grow the content width enough: {beforeResize.ContentWidth} to {afterResize.ContentWidth}.");
+            await RequireTextStateAsync(editor, rightCaret, "after resizing the renderer window", token);
+            GubbTestTextEditorScrollState afterResizeScroll = await editor.ReadTextEditorScrollAsync(token);
+            Require(afterResizeScroll.HorizontalBarVisible && afterResizeScroll.VerticalBarVisible,
+                "Resizing removed the long TextEditor scrollbars.");
+            await CheckCaretPixelsAsync(window, afterResizeScroll, present: true, nearRightEdge: true,
+                "line-end caret after resizing", pixelFailures, token);
+        }
         if (pixelFailures.Count != 0)
             throw new InvalidOperationException(string.Join(Environment.NewLine, pixelFailures));
+
+        if (OperatingSystem.IsWindows())
+        {
+            await window.PressAsync(GubbTestKey.F6, token);
+            await editor.ExpectFocusedAsync(token);
+
+            await window.PressChordAsync(GubbTestChord.ControlA, token);
+            GubbTestTextState selected = await editor.ReadTextStateAsync(token);
+            Require(selected.SelectionStart == 0 && selected.TextLength == initial.TextLength &&
+                selected.SelectionLength == initial.TextLength,
+                "Ctrl+A did not select all TextEditor contents.");
+
+            const string replacement = "Renderer editing works.";
+            await editor.TypeTextAsync(replacement, token);
+            GubbTestTextState typed = await editor.ReadTextStateAsync(token);
+            Require(typed.Text == replacement && typed.SelectionLength == 0 && typed.CaretIndex == replacement.Length,
+                "Typing did not replace the selected TextEditor contents and place the caret after the replacement.");
+
+            await window.PressChordAsync(GubbTestChord.ShiftF8, token);
+            GubbTestPromptAction cancel = await window.ObservePromptActionAsync("cancel", "Cancel", token);
+            await cancel.ClickAsync(token);
+            GubbTestTextState afterPrompt = await editor.ReadTextStateAsync(token);
+            Require(afterPrompt.Text == replacement && afterPrompt.CaretIndex == replacement.Length && afterPrompt.SelectionLength == 0,
+                "Dismissing the Shift+F8 confirmation changed the edited TextEditor contents.");
+        }
     }
 
     private static async Task<GubbTestTextEditorScrollState> ClickTrackToEdgeAsync(GubbTestElement editor,

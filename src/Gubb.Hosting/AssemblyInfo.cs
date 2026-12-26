@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Gubb.Hosting.Win32")]
+[assembly: InternalsVisibleTo("Gubb.Rendering.Cpu")]
+[assembly: InternalsVisibleTo("Gubb.Rendering.Gpu")]
 [assembly: InternalsVisibleTo("Gubb.Hosting.Vulkan")]
 [assembly: InternalsVisibleTo("Gubb.Hosting.Wayland")]
 [assembly: InternalsVisibleTo("Gubb.Proofs.Win32")]

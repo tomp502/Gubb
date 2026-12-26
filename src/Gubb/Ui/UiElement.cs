@@ -1119,12 +1119,14 @@ public class UiElement : UiNode
         value = default!;
         return false;
     }
-    internal LayoutDisplay StoredDisplay => TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle display)
-        ? (LayoutDisplay)display.ValueUntyped!
-        : LayoutProperties.Display.InitialValue;
-    internal VisibilityMode StoredVisibility => TryGetUnanimatedStyleBoxed(StyleProperties.Visibility, out IEffectiveStyle visibility)
-        ? (VisibilityMode)visibility.ValueUntyped!
-        : StyleProperties.Visibility.InitialValue;
+    internal LayoutDisplay StoredDisplay => TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle display) &&
+        display is EffectiveStyle<LayoutDisplay> typedDisplay
+            ? typedDisplay.Value
+            : LayoutProperties.Display.InitialValue;
+    internal VisibilityMode StoredVisibility => TryGetUnanimatedStyleBoxed(StyleProperties.Visibility, out IEffectiveStyle visibility) &&
+        visibility is EffectiveStyle<VisibilityMode> typedVisibility
+            ? typedVisibility.Value
+            : StyleProperties.Visibility.InitialValue;
     internal void SetEffectiveStyleUntyped(IStyleProperty property, IEffectiveStyle value)
     {
         bool hadPrevious = _effective.TryGetValue(property, out IEffectiveStyle? previous);
@@ -1470,14 +1472,14 @@ public class UiElement : UiNode
     {
         _localStyleMutationCapture?.Add(mutation);
         _pendingNotifyingLocalStyleMutation = notifies &&
-            (IsLocalGeometryReplacement(mutation) || IsLocalBackgroundColorReplacement(mutation)) ? mutation : null;
+            (IsLocalGeometryReplacement(mutation) || IsLocalBackgroundColorAssignment(mutation)) ? mutation : null;
     }
 
     private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) =>
         StyleResolver.IsRawLocalGeometryWrite(mutation) && !Equals(mutation.OldValue, mutation.NewValue);
 
-    private static bool IsLocalBackgroundColorReplacement(LocalStyleMutation mutation) =>
-        mutation.HadOldValue && mutation.HasNewValue &&
+    private static bool IsLocalBackgroundColorAssignment(LocalStyleMutation mutation) =>
+        mutation.HasNewValue &&
         ReferenceEquals(mutation.Property, StyleProperties.BackgroundColor) &&
         mutation.AfterRevision == unchecked(mutation.BeforeRevision + 1);
 
@@ -1515,7 +1517,7 @@ public class UiElement : UiNode
         return result;
     }
 
-    internal LocalStyleMutation? TakeNotifyingBackgroundColorReplacement()
+    internal LocalStyleMutation? TakeNotifyingBackgroundColorAssignment()
     {
         LocalStyleMutation? mutation = _pendingNotifyingLocalStyleMutation;
         if (mutation is not { } value || !ReferenceEquals(value.Property, StyleProperties.BackgroundColor)) return null;

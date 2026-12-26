@@ -4,6 +4,7 @@ using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Layout;
 using Gubb.Rendering.Vulkan;
+using Gubb.Rendering.Text;
 using Silk.NET.Vulkan;
 
 namespace Gubb.Hosting.Vulkan;

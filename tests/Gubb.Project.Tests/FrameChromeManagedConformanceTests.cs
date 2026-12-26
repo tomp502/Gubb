@@ -90,7 +90,7 @@ public sealed class FrameChromeManagedConformanceTests
             Assert.That(UiFrameChromeLayout.HitButton(hitX, hitY, width, border, titleHeight,
                 CaptionLayout.Ordinary), Is.EqualTo(i + 1));
 
-            LogicalBounds face = new(faces[i].Area.X, faces[i].Area.Y, faces[i].Area.Width, faces[i].Area.Height);
+            LogicalBounds face = new(faces[i].Bounds.X, faces[i].Bounds.Y, faces[i].Bounds.Width, faces[i].Bounds.Height);
             Assert.That(face.X, Is.GreaterThan(slot.X), "The face should leave a visible left gap in its hit slot.");
             Assert.That(face.Y, Is.GreaterThanOrEqualTo(slot.Y), "The face should remain inside its hit slot.");
             Assert.That(face.Right, Is.LessThan(slot.Right), "The face should leave a visible right gap in its hit slot.");
@@ -116,9 +116,9 @@ public sealed class FrameChromeManagedConformanceTests
         Assert.That(AlphaMask(buttonArtwork[0]), Is.Not.EqualTo(AlphaMask(buttonArtwork[2])),
             "Minimise and Close must retain distinct authored silhouettes.");
 
-        Assert.That(faces[0].Area.X + faces[0].Area.Width, Is.LessThan(faces[1].Area.X),
+        Assert.That(faces[0].Bounds.X + faces[0].Bounds.Width, Is.LessThan(faces[1].Bounds.X),
             "Minimise and maximise faces should be separated.");
-        Assert.That(faces[1].Area.X + faces[1].Area.Width, Is.LessThan(faces[2].Area.X),
+        Assert.That(faces[1].Bounds.X + faces[1].Bounds.Width, Is.LessThan(faces[2].Bounds.X),
             "Maximise and close faces should be separated.");
 
         FrameThemePalette maximisedPalette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
@@ -131,8 +131,8 @@ public sealed class FrameChromeManagedConformanceTests
         LogicalBounds maximisedSlot = UiFrameChromeLayout.ButtonBounds(2, width, 0, titleHeight,
             CaptionLayout.Ordinary);
         VulkanRoundedBox maximisedFace = maximisedDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
-            box.Area.X >= maximisedSlot.X && box.Area.X + box.Area.Width <= maximisedSlot.Right);
-        Assert.That(maximisedFace.Area.Y - maximisedSlot.Y, Is.EqualTo(2).Within(.1),
+            box.Bounds.X >= maximisedSlot.X && box.Bounds.X + box.Bounds.Width <= maximisedSlot.Right);
+        Assert.That(maximisedFace.Bounds.Y - maximisedSlot.Y, Is.EqualTo(2).Within(.1),
             "A borderless caption should retain a two-pixel top rim.");
         VulkanImageDraw restoreArtwork = ImagesWithin(maximisedDrawing, maximisedSlot).Single();
         AssertArtwork(restoreArtwork, maximisedPalette.Maximise.GlyphImage!.Value, maximisedPalette.Maximise.Glyph);
@@ -163,9 +163,9 @@ public sealed class FrameChromeManagedConformanceTests
         Assert.That(standard, Has.Length.EqualTo(3));
         Assert.That(closeOnly, Has.Length.EqualTo(1));
         Assert.That(scaled, Has.Length.EqualTo(3));
-        Assert.That(standard[0].Area.Width, Is.InRange(26, 28),
+        Assert.That(standard[0].Bounds.Width, Is.InRange(26, 28),
             "Inward pixel snapping may trim a standard authored face by at most two logical pixels.");
-        Assert.That(closeOnly[0].Area.Width, Is.EqualTo(20).Within(.1),
+        Assert.That(closeOnly[0].Bounds.Width, Is.EqualTo(20).Within(.1),
             "The compact Close-only face should use the available 20px while retaining its outer rim.");
         Assert.That(standard[0].Radius, Is.GreaterThan(closeOnly[0].Radius),
             "The larger face should keep a proportionately rounded rim.");
@@ -177,8 +177,8 @@ public sealed class FrameChromeManagedConformanceTests
             FrameThemePartPalette band = palette.CaptionBand!.Value;
             double top = (palette.Border?.Top?.Width ?? 0) + (band.Border?.Top?.Width ?? 0) + Math.Max(band.PaddingTop, 1 / scale);
             double bottom = 32 - (band.Border?.Bottom?.Width ?? 0) - Math.Max(band.PaddingBottom, 1 / scale);
-            double topGap = face.Area.Y / scale - top;
-            double bottomGap = bottom - (face.Area.Y + face.Area.Height) / scale;
+            double topGap = face.Bounds.Y / scale - top;
+            double bottomGap = bottom - (face.Bounds.Y + face.Bounds.Height) / scale;
             Assert.That(topGap, Is.EqualTo(bottomGap).Within(1 / scale + .01),
                 "The face should keep equal colour gaps inside the painted band after inward snapping.");
         }
@@ -186,13 +186,13 @@ public sealed class FrameChromeManagedConformanceTests
         AssertBandGaps(scaled[0], 1.5);
         LogicalBounds shortSlot = UiFrameChromeLayout.ButtonBounds(3, width, border, 24,
             CaptionLayout.Ordinary);
-        Assert.That(standard[0].Area.Width, Is.LessThan(standardSlot.Width));
-        Assert.That(standard[0].Area.Height, Is.LessThan(standardSlot.Height));
-        Assert.That(closeOnly[0].Area.Width, Is.LessThan(shortSlot.Width));
-        Assert.That(closeOnly[0].Area.Height, Is.LessThan(shortSlot.Height));
-        Assert.That(closeOnly[0].Area.Width, Is.LessThan(standard[0].Area.Width),
+        Assert.That(standard[0].Bounds.Width, Is.LessThan(standardSlot.Width));
+        Assert.That(standard[0].Bounds.Height, Is.LessThan(standardSlot.Height));
+        Assert.That(closeOnly[0].Bounds.Width, Is.LessThan(shortSlot.Width));
+        Assert.That(closeOnly[0].Bounds.Height, Is.LessThan(shortSlot.Height));
+        Assert.That(closeOnly[0].Bounds.Width, Is.LessThan(standard[0].Bounds.Width),
             "CloseOnly faces should shrink to fit the 24px tool-window caption.");
-        Assert.That(scaled[0].Area.Width / 1.5, Is.EqualTo(standard[0].Area.Width).Within(1),
+        Assert.That(scaled[0].Bounds.Width / 1.5, Is.EqualTo(standard[0].Bounds.Width).Within(1),
             "The face should retain its logical size at a scaled display density.");
         foreach ((VulkanRoundedBox face, double scale) in standard.Select(face => (face, 1d))
             .Concat(scaled.Select(face => (face, 1.5))))
@@ -221,13 +221,13 @@ public sealed class FrameChromeManagedConformanceTests
         {
             LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
                 CaptionLayout.Ordinary);
-            VulkanRoundedBox face = faces.Single(candidate => candidate.Area.X >= slot.X * scale - 1 &&
-                candidate.Area.X + candidate.Area.Width <= slot.Right * scale + 1);
-            Assert.That(face.Area.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
-            Assert.That(face.Area.Y + face.Area.Height, Is.LessThanOrEqualTo(slot.Bottom * scale + 1));
-            Assert.That(face.Area.X, Is.GreaterThanOrEqualTo(border * scale));
-            Assert.That(face.Area.X + face.Area.Width, Is.LessThanOrEqualTo((width - border) * scale));
-            Assert.That(face.Area.Y + face.Area.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
+            VulkanRoundedBox face = faces.Single(candidate => candidate.Bounds.X >= slot.X * scale - 1 &&
+                candidate.Bounds.X + candidate.Bounds.Width <= slot.Right * scale + 1);
+            Assert.That(face.Bounds.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
+            Assert.That(face.Bounds.Y + face.Bounds.Height, Is.LessThanOrEqualTo(slot.Bottom * scale + 1));
+            Assert.That(face.Bounds.X, Is.GreaterThanOrEqualTo(border * scale));
+            Assert.That(face.Bounds.X + face.Bounds.Width, Is.LessThanOrEqualTo((width - border) * scale));
+            Assert.That(face.Bounds.Y + face.Bounds.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
                 "The face must stay above the client content area.");
 
             VulkanImageDraw artwork = ImagesWithin(drawing, slot, scale).Single();
@@ -238,15 +238,15 @@ public sealed class FrameChromeManagedConformanceTests
                 _ => palette.Close.GlyphImage!.Value
             };
             AssertArtwork(artwork, expectedArtwork, glyphs[button - 1]);
-            Assert.That(artwork.Area.X, Is.GreaterThanOrEqualTo(slot.X * scale - 1));
-            Assert.That(artwork.Area.X + artwork.Area.Width, Is.LessThanOrEqualTo(slot.Right * scale + 1));
-            Assert.That(artwork.Area.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
-            Assert.That(artwork.Area.Y + artwork.Area.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
+            Assert.That(artwork.Bounds.X, Is.GreaterThanOrEqualTo(slot.X * scale - 1));
+            Assert.That(artwork.Bounds.X + artwork.Bounds.Width, Is.LessThanOrEqualTo(slot.Right * scale + 1));
+            Assert.That(artwork.Bounds.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
+            Assert.That(artwork.Bounds.Y + artwork.Bounds.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
                 $"Caption role {button} artwork should stay within its surviving slot and outside client content.");
-            Assert.That(artwork.Clipping.X, Is.GreaterThanOrEqualTo(slot.X * scale - 1));
-            Assert.That(artwork.Clipping.X + artwork.Clipping.Width, Is.LessThanOrEqualTo(slot.Right * scale + 1));
-            Assert.That(artwork.Clipping.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
-            Assert.That(artwork.Clipping.Y + artwork.Clipping.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1));
+            Assert.That(artwork.Clip.X, Is.GreaterThanOrEqualTo(slot.X * scale - 1));
+            Assert.That(artwork.Clip.X + artwork.Clip.Width, Is.LessThanOrEqualTo(slot.Right * scale + 1));
+            Assert.That(artwork.Clip.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
+            Assert.That(artwork.Clip.Y + artwork.Clip.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1));
         }
     }
 
@@ -264,8 +264,8 @@ public sealed class FrameChromeManagedConformanceTests
         VulkanRoundedBox[] narrowFaces = narrowDrawing.Operations.OfType<VulkanRoundedBox>().ToArray();
         Assert.That(narrowFaces, Has.Length.EqualTo(1), "Only the surviving Close slot is wide enough for a face.");
         LogicalBounds closeSlot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Ordinary);
-        Assert.That(narrowFaces[0].Area.X, Is.GreaterThanOrEqualTo(closeSlot.X * scale));
-        Assert.That(narrowFaces[0].Area.X + narrowFaces[0].Area.Width, Is.LessThanOrEqualTo(closeSlot.Right * scale));
+        Assert.That(narrowFaces[0].Bounds.X, Is.GreaterThanOrEqualTo(closeSlot.X * scale));
+        Assert.That(narrowFaces[0].Bounds.X + narrowFaces[0].Bounds.Width, Is.LessThanOrEqualTo(closeSlot.Right * scale));
         Assert.That(UiFrameChromeLayout.HitButton(closeSlot.X + closeSlot.Width / 2,
             closeSlot.Y + closeSlot.Height / 2, width, border, titleHeight, CaptionLayout.Ordinary), Is.EqualTo(3));
         Assert.That(UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Ordinary),
@@ -305,8 +305,8 @@ public sealed class FrameChromeManagedConformanceTests
                 { Active = active, HoveredButton = hovered, PressedButton = down });
             LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Ordinary);
             VulkanRoundedBox face = drawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
-                box.Area.X >= slot.X && box.Area.Y >= slot.Y &&
-                box.Area.X + box.Area.Width <= slot.Right && box.Area.Y + box.Area.Height <= slot.Bottom);
+                box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y &&
+                box.Bounds.X + box.Bounds.Width <= slot.Right && box.Bounds.Y + box.Bounds.Height <= slot.Bottom);
             return (face.Background, face.BorderColour, face.BottomBorderColour);
         }
 
@@ -351,10 +351,10 @@ public sealed class FrameChromeManagedConformanceTests
         using var gradientDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFrame(gradientDrawing, geometry, geometry.Frame!);
         VulkanRoundedBox gradientFace = gradientDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
-            box.Area.X >= slot.X && box.Area.Y >= slot.Y && box.Area.X + box.Area.Width <= slot.Right);
+            box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y && box.Bounds.X + box.Bounds.Width <= slot.Right);
         Assert.That(gradientFace.BorderColour, Is.EqualTo(rim));
         Assert.That(gradientDrawing.Operations.OfType<VulkanFill>().Any(fill =>
-            fill.Area.X >= gradientFace.Area.X && fill.Area.X + fill.Area.Width <= gradientFace.Area.X + gradientFace.Area.Width &&
+            fill.Bounds.X >= gradientFace.Bounds.X && fill.Bounds.X + fill.Bounds.Width <= gradientFace.Bounds.X + gradientFace.Bounds.Width &&
             (Matches(fill, gradientTop) || Matches(fill, gradientBottom))), Is.True);
 
         StyleSheet reset = CompileStyleSheet(".gubb-frame-button.gubb-frame-close { background-image: none; background-color: #83592f; }");
@@ -367,10 +367,10 @@ public sealed class FrameChromeManagedConformanceTests
         using var resetDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
         UiFrameDrawing.DrawFrame(resetDrawing, resetGeometry, resetGeometry.Frame!);
         VulkanRoundedBox resetFace = resetDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
-            box.Area.X >= slot.X && box.Area.Y >= slot.Y && box.Area.X + box.Area.Width <= slot.Right);
+            box.Bounds.X >= slot.X && box.Bounds.Y >= slot.Y && box.Bounds.X + box.Bounds.Width <= slot.Right);
         Assert.That(resetFace.Background, Is.EqualTo(solid));
         Assert.That(resetDrawing.Operations.OfType<VulkanFill>().Any(fill =>
-            fill.Area.X >= resetFace.Area.X && fill.Area.X + fill.Area.Width <= resetFace.Area.X + resetFace.Area.Width &&
+            fill.Bounds.X >= resetFace.Bounds.X && fill.Bounds.X + fill.Bounds.Width <= resetFace.Bounds.X + resetFace.Bounds.Width &&
             (Matches(fill, gradientTop) || Matches(fill, gradientBottom))), Is.False);
     }
 
@@ -531,7 +531,7 @@ public sealed class FrameChromeManagedConformanceTests
         double bandHeight = Math.Max(0, titleHeight - bandY - Math.Min(titleHeight, band.Border?.Bottom?.Width ?? 0));
         var titleBandBounds = new LogicalBounds(0, bandY, width, bandHeight);
         VulkanFill titleBandPaint = drawing.Operations.OfType<VulkanFill>().Single(fill =>
-            fill.Area == new PixelBounds((int)titleBandBounds.X, (int)titleBandBounds.Y,
+            fill.Bounds == new PixelBounds((int)titleBandBounds.X, (int)titleBandBounds.Y,
                 (int)titleBandBounds.Width, (int)titleBandBounds.Height));
         Assert.That(Matches(titleBandPaint, new RgbColor(titleBandFill.R, titleBandFill.G, titleBandFill.B)), Is.True,
             "The title band must paint the authored literal colour in its resolved band bounds.");
@@ -622,8 +622,8 @@ public sealed class FrameChromeManagedConformanceTests
         UiFrameDrawing.DrawFrame(withIcon, withIconGeometry, withIconGeometry.Frame!);
         VulkanImageDraw imageDraw = withIcon.Operations.OfType<VulkanImageDraw>().Single();
 
-        Assert.That(imageDraw.Area, Is.EqualTo(new PixelBounds(15, 18, 24, 12)));
-        Assert.That(imageDraw.Clipping, Is.EqualTo(new PixelBounds(18, 20, 15, 8)));
+        Assert.That(imageDraw.Bounds, Is.EqualTo(new PixelBounds(15, 18, 24, 12)));
+        Assert.That(imageDraw.Clip, Is.EqualTo(new PixelBounds(18, 20, 15, 8)));
         Assert.That(imageDraw.Source, Is.SameAs(image));
 
         UiGeometrySnapshot noIconGeometry = Geometry(null);
@@ -767,8 +767,8 @@ public sealed class FrameChromeManagedConformanceTests
                 {
                     Assert.That(actualImage.RoundedClip, Is.EqualTo(expectedImage.RoundedClip),
                         $"{message} Image {index} rounded clip.");
-                    Assert.That(actualImage.Area, Is.EqualTo(expectedImage.Area), $"{message} Image {index} bounds.");
-                    Assert.That(actualImage.Clipping, Is.EqualTo(expectedImage.Clipping), $"{message} Image {index} clip.");
+                    Assert.That(actualImage.Bounds, Is.EqualTo(expectedImage.Bounds), $"{message} Image {index} bounds.");
+                    Assert.That(actualImage.Clip, Is.EqualTo(expectedImage.Clip), $"{message} Image {index} clip.");
                     Assert.That(actualImage.Source.Width, Is.EqualTo(expectedImage.Source.Width));
                     Assert.That(actualImage.Source.Height, Is.EqualTo(expectedImage.Source.Height));
                     Assert.That(actualImage.Source.RgbaPixels.ToArray(), Is.EqualTo(expectedImage.Source.RgbaPixels.ToArray()),
@@ -852,8 +852,8 @@ public sealed class FrameChromeManagedConformanceTests
         VulkanFill[] edgeFills = drawing.Operations.OfType<VulkanFill>()
             .Where(fill => Matches(fill, top) || Matches(fill, right) || Matches(fill, bottom) || Matches(fill, left)).ToArray();
         Assert.That(edgeFills, Is.Not.Empty);
-        Assert.That(edgeFills.All(fill => fill.Area.X >= 0 && fill.Area.Y >= 0 &&
-            fill.Area.X + fill.Area.Width <= pixelWidth && fill.Area.Y + fill.Area.Height <= pixelHeight), Is.True);
+        Assert.That(edgeFills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Y >= 0 &&
+            fill.Bounds.X + fill.Bounds.Width <= pixelWidth && fill.Bounds.Y + fill.Bounds.Height <= pixelHeight), Is.True);
         float clientX = maximised ? 0 : (float)Math.Round(2 * scale, MidpointRounding.AwayFromZero);
         float clientY = (float)Math.Round(6 * scale, MidpointRounding.AwayFromZero);
         float clientWidth = maximised ? pixelWidth : Math.Max(0, pixelWidth - (float)Math.Round(4 * scale, MidpointRounding.AwayFromZero));
@@ -868,8 +868,8 @@ public sealed class FrameChromeManagedConformanceTests
         }
         else
         {
-            PixelBounds[] leftAreas = edgeFills.Where(fill => Matches(fill, left)).Select(fill => fill.Area).ToArray();
-            PixelBounds[] rightAreas = edgeFills.Where(fill => Matches(fill, right)).Select(fill => fill.Area).ToArray();
+            PixelBounds[] leftAreas = edgeFills.Where(fill => Matches(fill, left)).Select(fill => fill.Bounds).ToArray();
+            PixelBounds[] rightAreas = edgeFills.Where(fill => Matches(fill, right)).Select(fill => fill.Bounds).ToArray();
             Assert.That(leftAreas.All(a => rightAreas.All(b => a.X + a.Width <= b.X || b.X + b.Width <= a.X)), Is.True);
         }
     }
@@ -891,7 +891,7 @@ public sealed class FrameChromeManagedConformanceTests
     }
 
     private static void AssertFrameEdge(VulkanDrawingContext drawing, RgbColor colour, PixelBounds bounds) =>
-        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, colour) && fill.Area == bounds), Is.True,
+        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, colour) && fill.Bounds == bounds), Is.True,
             $"Expected {colour} edge at {bounds}.");
 
     private static void AssertNoFrameEdgeIntersectsClient(VulkanDrawingContext drawing, RgbColor[] colours,
@@ -900,7 +900,7 @@ public sealed class FrameChromeManagedConformanceTests
         bool intersects(PixelBounds a, PixelBounds b) => a.X < b.X + b.Width && a.X + a.Width > b.X &&
             a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
         Assert.That(drawing.Operations.OfType<VulkanFill>().Where(fill => colours.Any(colour => Matches(fill, colour)))
-            .Any(fill => intersects(fill.Area, client)), Is.False);
+            .Any(fill => intersects(fill.Bounds, client)), Is.False);
     }
 
     private static bool Matches(VulkanFill fill, RgbColor colour) =>
@@ -908,15 +908,15 @@ public sealed class FrameChromeManagedConformanceTests
 
     private static VulkanImageDraw[] ImagesWithin(VulkanDrawingContext drawing, LogicalBounds bounds, double scale = 1) =>
         drawing.Operations.OfType<VulkanImageDraw>().Where(image =>
-            image.Area.X >= bounds.X * scale - 1 && image.Area.Y >= bounds.Y * scale - 1 &&
-            image.Area.X + image.Area.Width <= bounds.Right * scale + 1 &&
-            image.Area.Y + image.Area.Height <= bounds.Bottom * scale + 1).ToArray();
+            image.Bounds.X >= bounds.X * scale - 1 && image.Bounds.Y >= bounds.Y * scale - 1 &&
+            image.Bounds.X + image.Bounds.Width <= bounds.Right * scale + 1 &&
+            image.Bounds.Y + image.Bounds.Height <= bounds.Bottom * scale + 1).ToArray();
 
     private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbColor tint)
     {
         byte[] pixels = actual.Source.RgbaPixels.ToArray();
-        int width = Math.Max(1, (int)Math.Ceiling(actual.Area.Width));
-        int height = Math.Max(1, (int)Math.Ceiling(actual.Area.Height));
+        int width = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Width));
+        int height = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Height));
         DecodedRasterImage expectedPixels = expected.Resolve(width, height);
         Assert.That(actual.Source.Width, Is.EqualTo(expectedPixels.Width));
         Assert.That(actual.Source.Height, Is.EqualTo(expectedPixels.Height));

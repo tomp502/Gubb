@@ -134,6 +134,11 @@ internal static partial class NativeMethods
     internal static extern bool BitBlt(nint destination, int x, int y, int width, int height,
         nint source, int sourceX, int sourceY, uint operation);
 
+    [DllImport("gdi32.dll", SetLastError = true)]
+    internal static extern uint SetDIBitsToDevice(nint deviceContext, int xDestination, int yDestination,
+        uint destinationWidth, uint destinationHeight, int xSource, int ySource, uint startScan,
+        uint scanLines, nint bits, in BitmapInfo bitmapInfo, uint usage);
+
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SystemParametersInfoW(uint action, uint parameter, ref NonClientMetrics metrics, uint update);

@@ -1,4 +1,5 @@
 using Gubb.TextLayout;
+using Gubb.Rendering.Text;
 
 namespace Gubb.Rendering.Vulkan;
 

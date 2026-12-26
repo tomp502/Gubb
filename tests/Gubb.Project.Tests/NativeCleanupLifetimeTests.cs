@@ -13,6 +13,20 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class NativeCleanupLifetimeTests
 {
+    private sealed class FakeWaylandCpuBuffer(int width, int height) : Gubb.Hosting.Wayland.IWaylandCpuBuffer
+    {
+        private readonly byte[] _pixels = new byte[checked(width * height * 4)];
+        public int Width { get; } = width;
+        public int Height { get; } = height;
+        public nint Proxy => 1;
+        public Memory<byte> Pixels => _pixels;
+        public bool IsReleased { get; private set; } = true;
+        public bool IsDisposed { get; private set; }
+        public void MarkSubmitted() => IsReleased = false;
+        public void Release() => IsReleased = true;
+        public void Dispose() => IsDisposed = true;
+    }
+
     [TestCase(0u, "NoPreference")]
     [TestCase(1u, "Dark")]
     [TestCase(2u, "Light")]
@@ -106,6 +120,76 @@ public sealed class NativeCleanupLifetimeTests
         Assert.That(actual, Is.SameAs(failure));
         Assert.That(calls, Is.EqualTo(new[] { "request", "listen:15", "destroy:15" }));
         Assert.That((callback, listener), Is.EqualTo(((nint)0, (nint)0)));
+    }
+
+    [Test]
+    public void WaylandCpuPresenterNeverReusesAnInFlightBufferAndKeepsAtMostTwoSlots()
+    {
+        var buffers = new List<FakeWaylandCpuBuffer>();
+        var presenter = new Gubb.Hosting.Wayland.WaylandCpuPresenter((width, height) =>
+        {
+            var buffer = new FakeWaylandCpuBuffer(width, height);
+            buffers.Add(buffer);
+            return buffer;
+        }, static (_, _, _) => { });
+
+        Assert.That(presenter.TryAcquire(2, 2, null, out Memory<byte> firstPixels), Is.True);
+        firstPixels.Span[0] = 42;
+        presenter.Present(2, 2, null);
+        Assert.That(presenter.TryAcquire(2, 2, null, out _), Is.True);
+        presenter.Present(2, 2, null);
+        Assert.That(buffers, Has.Count.EqualTo(2));
+        Assert.That(presenter.TryAcquire(2, 2, null, out _), Is.False, "both buffers remain owned by the compositor");
+
+        buffers[0].Release();
+        Assert.That(presenter.TryAcquire(2, 2, null, out Memory<byte> releasedPixels), Is.True);
+        Assert.That(releasedPixels.Span[0], Is.EqualTo(42), "the released buffer keeps its contents until the next frame writes it");
+        presenter.Dispose();
+        Assert.That(buffers, Has.All.Property(nameof(FakeWaylandCpuBuffer.IsDisposed)).True);
+    }
+
+    [Test]
+    public void WaylandCpuPresenterReplacesOnlyReleasedBuffersAfterResize()
+    {
+        var buffers = new List<FakeWaylandCpuBuffer>();
+        var presenter = new Gubb.Hosting.Wayland.WaylandCpuPresenter((width, height) =>
+        {
+            var buffer = new FakeWaylandCpuBuffer(width, height);
+            buffers.Add(buffer);
+            return buffer;
+        }, static (_, _, _) => { });
+
+        Assert.That(presenter.TryAcquire(2, 2, null, out _), Is.True);
+        presenter.Present(2, 2, null);
+        Assert.That(presenter.TryAcquire(3, 2, null, out _), Is.True);
+        presenter.Present(3, 2, null);
+        Assert.That(presenter.TryAcquire(4, 2, null, out _), Is.False);
+
+        buffers[0].Release();
+        Assert.That(presenter.TryAcquire(4, 2, null, out _), Is.True);
+        Assert.That(buffers[0].IsDisposed, Is.True, "the released old-size slot is retired before replacement");
+        Assert.That(buffers[1].IsDisposed, Is.False, "the compositor-owned slot remains mapped and untouched");
+        presenter.Dispose();
+    }
+
+    [Test]
+    public void WaylandCpuPresenterCanRetryAfterBufferAllocationOrListenerFailureAndRetiresBusyBuffers()
+    {
+        int attempts = 0;
+        FakeWaylandCpuBuffer? allocated = null;
+        var presenter = new Gubb.Hosting.Wayland.WaylandCpuPresenter((width, height) =>
+        {
+            if (attempts++ == 0) throw new InvalidOperationException("wl_buffer listener registration failed.");
+            return allocated = new FakeWaylandCpuBuffer(width, height);
+        }, static (_, _, _) => { });
+
+        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() =>
+            presenter.TryAcquire(2, 2, null, out _))!;
+        Assert.That(failure.Message, Is.EqualTo("wl_buffer listener registration failed."));
+        Assert.That(presenter.TryAcquire(2, 2, null, out _), Is.True, "failed creation does not occupy either slot");
+        presenter.Present(2, 2, null);
+        presenter.Dispose();
+        Assert.That(allocated!.IsDisposed, Is.True, "closing retires a buffer still awaiting compositor release");
     }
 
     [Test]

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
+    <ProjectReference Include="..\Gubb.Rendering.Text\Gubb.Rendering.Text.csproj" />
+    <ProjectReference Include="..\Gubb.Hosting\Gubb.Hosting.csproj" />
+  </ItemGroup>
+</Project>

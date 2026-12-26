@@ -119,8 +119,7 @@ public sealed class BlockLayoutResult
     private readonly IReadOnlyDictionary<UiElement, LayoutBox> _boxes;
     private readonly IReadOnlyList<ControlPlacement> _placements;
     private readonly IReadOnlyDictionary<Control, PreparedTextLayout> _preparedText;
-    private readonly Control? _preparedTextOverrideControl;
-    private readonly PreparedTextLayout? _preparedTextOverride;
+    private readonly IReadOnlyDictionary<Control, PreparedTextLayout>? _preparedTextReplacements;
     private readonly IReadOnlyDictionary<UiElement, IReadOnlyList<LogicalBounds>> _fragments;
     private readonly IReadOnlyDictionary<UiElement, PreparedInlineParagraph> _preparedInline;
     private readonly IReadOnlyList<UiElement> _drawOrder;
@@ -144,13 +143,14 @@ public sealed class BlockLayoutResult
         _clips = new ReadOnlyDictionary<UiElement, LogicalBounds>(clips);
         _scrollStates = new ReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)>(scrollStates);
     }
-    private BlockLayoutResult(BlockLayoutResult source, Control control, PreparedTextLayout text)
+    private BlockLayoutResult(BlockLayoutResult source,
+        IReadOnlyDictionary<Control, PreparedTextLayout> replacements)
     {
         _boxes = source._boxes; _placements = source._placements; _preparedText = source._preparedText;
         _fragments = source._fragments; _preparedInline = source._preparedInline; _drawOrder = source._drawOrder;
         _paintOrder = source._paintOrder; _displayBoxes = source._displayBoxes; _clips = source._clips;
         _scrollStates = source._scrollStates; _thread = source._thread;
-        _preparedTextOverrideControl = control; _preparedTextOverride = text;
+        _preparedTextReplacements = replacements;
     }
     private void Verify(UiElement element)
     {
@@ -241,19 +241,20 @@ public sealed class BlockLayoutResult
     }
     internal bool TryGetPreparedText(Control control, out PreparedTextLayout text)
     {
-        if (ReferenceEquals(_preparedTextOverrideControl, control) && _preparedTextOverride is { } replacement)
-        { text = replacement; return true; }
+        if (_preparedTextReplacements is not null && _preparedTextReplacements.TryGetValue(control, out text!)) return true;
         return _preparedText.TryGetValue(control, out text!);
     }
-    internal bool TryWithPreparedText(Control control, PreparedTextLayout text, out BlockLayoutResult result)
+    internal BlockLayoutResult WithPreparedText(Dictionary<Control, PreparedTextLayout> replacements)
     {
-        if (_preparedTextOverrideControl is not null && !ReferenceEquals(_preparedTextOverrideControl, control))
-        { result = this; return false; }
-        result = new BlockLayoutResult(this, control, text);
-        return true;
+        if (_preparedTextReplacements is null)
+            return new BlockLayoutResult(this, replacements);
+
+        // The caller transfers this fresh map; prior replacements fill only missing entries.
+        replacements.EnsureCapacity(_preparedTextReplacements.Count + replacements.Count);
+        foreach (var replacement in _preparedTextReplacements)
+            replacements.TryAdd(replacement.Key, replacement.Value);
+        return new BlockLayoutResult(this, replacements);
     }
-    internal bool CanReplacePreparedText(Control control) =>
-        _preparedTextOverrideControl is null || ReferenceEquals(_preparedTextOverrideControl, control);
 }
 
 internal sealed record LayoutPaintEntry(UiElement Owner, UiElement? Element, PreparedInlineParagraph? Inline, LogicalBounds Bounds, LogicalBounds Clip,
@@ -784,19 +785,26 @@ public static class BlockLayout
     {
         void Walk(UiElement element)
         {
+            IReadOnlyList<UiNode> children = element.InternalChildren;
             LayoutDisplay display = element.StoredDisplay;
             if (display == LayoutDisplay.None) return;
             if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && GetMixedFlowParts(element) is { } parts)
             {
                 foreach (var part in parts)
                 {
-                    if (part.Inline is { } inline) _ = CollectInline(element, inline);
+                    if (part.Inline is { } inline) _ = CollectInline(element, inline, collect: false);
                     else if (part.Block is { } block) Walk(block);
                 }
                 return;
             }
-            if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && IsParagraph(element)) { _ = CollectInline(element); return; }
-            foreach (var child in element.InternalChildren.OfType<UiElement>()) Walk(child);
+            if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && IsParagraph(element))
+            {
+                _ = CollectInline(element, collect: false);
+                return;
+            }
+
+            for (int index = 0; index < children.Count; index++)
+                if (children[index] is UiElement child) Walk(child);
         }
         Walk(root);
     }
@@ -808,17 +816,25 @@ public static class BlockLayout
         foreach (UiElement owner in owners)
         {
             if (index++ < skip) continue;
-            if (owner.StoredDisplay == LayoutDisplay.None ||
-                Get(owner, StyleProperties.Visibility) == VisibilityMode.Hidden) continue;
-            if (owner.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) &&
-                image.Value is not null)
-            {
-                string source = image.Source.Selector is { Length: > 0 } selector
-                    ? $"winning selector '{selector}'" : $"winning origin '{image.Source.Origin}'";
-                throw Error(owner, "background-image", $"Inline text-run owners do not support background images ({source}).");
-            }
+            ValidateInlineOwnerPaintStyle(owner);
         }
     }
+    private static void ValidateInlineOwnerPaintStyle(UiElement owner)
+    {
+        if (owner.StoredDisplay == LayoutDisplay.None ||
+            Get(owner, StyleProperties.Visibility) == VisibilityMode.Hidden) return;
+        if (owner.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) &&
+            image.Value is not null)
+        {
+            string source = image.Source.Selector is { Length: > 0 } selector
+                ? $"winning selector '{selector}'" : $"winning origin '{image.Source.Origin}'";
+            throw Error(owner, "background-image", $"Inline text-run owners do not support background images ({source}).");
+        }
+    }
+    internal static bool IsTableStructureWithoutDecoration(LayoutDisplay display) =>
+        display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
+            LayoutDisplay.TableRow or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn;
+
     internal static void ValidateTableHeaderStyles(UiRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -832,8 +848,7 @@ public static class BlockLayout
             LayoutDisplay display = element.StoredDisplay;
             if (display == LayoutDisplay.None) return;
             if (Get(element, StyleProperties.Visibility) != VisibilityMode.Hidden &&
-                (display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
-                    LayoutDisplay.TableRow or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) &&
+                IsTableStructureWithoutDecoration(display) &&
                 Get(element, StyleProperties.BackgroundImage) is not null)
                 throw Error(element, "background-image", "Table groups, rows and columns do not support background images.");
             if (element is not Control && IsListTag(element, "th") && display == LayoutDisplay.TableCell)
@@ -4893,17 +4908,34 @@ public static class BlockLayout
     private static bool IsStrictInlineContainer(UiElement element) => element.Tag is string tag &&
         (tag.Equals("p", StringComparison.OrdinalIgnoreCase) || tag.Equals("span", StringComparison.OrdinalIgnoreCase) ||
          tag.Equals("pre", StringComparison.OrdinalIgnoreCase) || tag.Equals("code", StringComparison.OrdinalIgnoreCase));
-    private static IEnumerable<UiNode> InlineChildren(UiElement element) => element.InternalChildren.Where(node =>
+    private static bool IsInlineTopLevelChild(UiElement element, UiNode node) =>
         node is not UiElement child || child.StoredDisplay != LayoutDisplay.None &&
-        (IsStrictInlineContainer(element) || Get(child, LayoutProperties.Position) != PositionMode.Absolute));
+        (IsStrictInlineContainer(element) || Get(child, LayoutProperties.Position) != PositionMode.Absolute);
     private static bool IsParagraph(UiElement element)
     {
-        UiNode[] children = InlineChildren(element).ToArray();
-        return string.Equals(element.Tag, "pre", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(element.Tag, "code", StringComparison.OrdinalIgnoreCase) ||
-        (Get(element, StyleProperties.WhiteSpace) is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap && children.Any(n => n is UiText)) || children.Any(n => n is UiText text && !Whitespace(text.Text) ||
-        n is UiElement e && e is not Control && e.StoredDisplay == LayoutDisplay.Inline) ||
-        children.Length > 0 && children.All(n => n is UiText);
+        if (string.Equals(element.Tag, "pre", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(element.Tag, "code", StringComparison.OrdinalIgnoreCase)) return true;
+
+        bool preservesWhitespace = Get(element, StyleProperties.WhiteSpace) is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap;
+        bool hasChild = false;
+        bool allText = true;
+        IReadOnlyList<UiNode> children = element.InternalChildren;
+        for (int index = 0; index < children.Count; index++)
+        {
+            UiNode child = children[index];
+            if (!IsInlineTopLevelChild(element, child)) continue;
+            hasChild = true;
+            if (child is UiText text)
+            {
+                if (preservesWhitespace || !Whitespace(text.Text)) return true;
+                continue;
+            }
+
+            allText = false;
+            if (child is UiElement inline && inline is not Control && inline.StoredDisplay == LayoutDisplay.Inline) return true;
+        }
+
+        return hasChild && allText;
     }
     private static IReadOnlyList<MixedFlowPart>? GetMixedFlowParts(UiElement element)
     {
@@ -4935,50 +4967,79 @@ public static class BlockLayout
             if (item.StoredDisplay != LayoutDisplay.None && Get(item, LayoutProperties.Position) != PositionMode.Absolute) yield return item;
         }
     }
-    private static (IReadOnlyList<InlineTextRun> Runs, IReadOnlyList<UiElement> Owners) CollectInline(UiElement paragraph) => CollectInline(paragraph, InlineChildren(paragraph));
-    private static (IReadOnlyList<InlineTextRun> Runs, IReadOnlyList<UiElement> Owners) CollectInline(UiElement paragraph, IEnumerable<UiNode> topLevel)
+    private static (IReadOnlyList<InlineTextRun> Runs, IReadOnlyList<UiElement> Owners) CollectInline(
+        UiElement paragraph, IReadOnlyList<UiNode>? topLevel = null, bool collect = true)
     {
-        var owners = new List<UiElement> { paragraph }; var runs = new List<InlineTextRun>();
+        List<UiElement>? owners = collect ? new List<UiElement> { paragraph } : null;
+        List<InlineTextRun>? runs = collect ? new List<InlineTextRun>() : null;
         string? Family(UiElement element) => Get(element, StyleProperties.FontFamily);
         double Size(UiElement element) => Get(element, StyleProperties.FontSize);
         FontWeight Weight(UiElement element) => Get(element, StyleProperties.FontWeight);
-        void Walk(UiElement element, int slot, IReadOnlyList<int> ancestors)
+        void AddChild(UiElement element, UiNode child, int slot, IReadOnlyList<int> ancestors)
         {
-            foreach (var child in ReferenceEquals(element, paragraph) ? topLevel : element.InternalChildren)
+            if (child is UiText text)
             {
-                if (child is UiText text)
-                {
+                if (runs is not null)
                     runs.Add(new(text.Text, slot, FontFamily: Family(element), FontSize: Size(element), Ancestors: ancestors,
                         Weight: Weight(element), OverflowWrap: Get(element, StyleProperties.OverflowWrap)));
-                    continue;
-                }
-                if (child is not UiElement span) throw Error(paragraph, "display", "Inline paragraphs admit only text and noninteractive spans.");
-                if (span.StoredDisplay == LayoutDisplay.None) continue;
-                ValidateInlineOwnerPaintStyles([span]);
-                if (span is Control)
-                    throw Error(span, "display", "A control cannot be inside an inline paragraph. Place the control in block flow or a flex layout.");
-                if (Get(span, StyleProperties.WhiteSpace) != Get(paragraph, StyleProperties.WhiteSpace))
-                    throw Error(span, "white-space", "Visible inline elements must use the paragraph's white-space mode.");
-                if (string.Equals(span.Tag, "br", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (span.InternalChildren.Any()) throw Error(span, "display", "A br element must be empty.");
-                    if (span.StoredDisplay != LayoutDisplay.Inline) throw Error(span, "display", "A br element requires inline display.");
-                    if (HasUnsupportedInlineRestrictions(span, paragraph, true))
-                        throw Error(span, "display", "Inline br elements require shared font metrics and no explicit dimensions, background, radius, shadow or box edges.");
-                    int breakSlot = owners.Count; owners.Add(span);
+                return;
+            }
+            if (child is not UiElement span) throw Error(paragraph, "display", "Inline paragraphs admit only text and noninteractive spans.");
+            if (span.StoredDisplay == LayoutDisplay.None) return;
+            ValidateInlineOwnerPaintStyle(span);
+            if (span is Control)
+                throw Error(span, "display", "A control cannot be inside an inline paragraph. Place the control in block flow or a flex layout.");
+            if (Get(span, StyleProperties.WhiteSpace) != Get(paragraph, StyleProperties.WhiteSpace))
+                throw Error(span, "white-space", "Visible inline elements must use the paragraph's white-space mode.");
+            if (string.Equals(span.Tag, "br", StringComparison.OrdinalIgnoreCase))
+            {
+                if (span.InternalChildren.Count != 0) throw Error(span, "display", "A br element must be empty.");
+                if (span.StoredDisplay != LayoutDisplay.Inline) throw Error(span, "display", "A br element requires inline display.");
+                if (HasUnsupportedInlineRestrictions(span, paragraph, true))
+                    throw Error(span, "display", "Inline br elements require shared font metrics and no explicit dimensions, background, radius, shadow or box edges.");
+                if (owners is null) return;
+                int breakSlot = owners.Count;
+                owners.Add(span);
+                if (runs is not null)
                     runs.Add(InlineTextRun.Break(breakSlot, Family(span), Size(span), ancestors, Weight(span)));
-                    continue;
-                }
-                if (span.StoredDisplay != LayoutDisplay.Inline || HasUnsupportedInlineRestrictions(span, paragraph, true))
-                    throw Error(span, "display", "Inline spans require no explicit dimensions, radius, shadow or box edges.");
-                int next = owners.Count; owners.Add(span);
-                var childAncestors = ancestors.Append(next).ToArray();
-                runs.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, true, Weight(span)));
-                Walk(span, next, childAncestors);
-                runs.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, false, Weight(span)));
+                return;
+            }
+            if (span.StoredDisplay != LayoutDisplay.Inline || HasUnsupportedInlineRestrictions(span, paragraph, true))
+                throw Error(span, "display", "Inline spans require no explicit dimensions, radius, shadow or box edges.");
+            if (owners is null)
+            {
+                Walk(span, 0, Array.Empty<int>());
+                return;
+            }
+
+            int next = owners.Count;
+            owners.Add(span);
+            int[] childAncestors = ancestors.Append(next).ToArray();
+            runs!.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, true, Weight(span)));
+            Walk(span, next, childAncestors);
+            runs.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, false, Weight(span)));
+        }
+        void Walk(UiElement element, int slot, IReadOnlyList<int> ancestors)
+        {
+            IReadOnlyList<UiNode> children = element.InternalChildren;
+            bool isParagraph = ReferenceEquals(element, paragraph);
+            if (isParagraph && topLevel is not null)
+            {
+                for (int index = 0; index < topLevel.Count; index++) AddChild(element, topLevel[index], slot, ancestors);
+                return;
+            }
+
+            for (int index = 0; index < children.Count; index++)
+            {
+                UiNode child = children[index];
+                if (isParagraph && !IsInlineTopLevelChild(paragraph, child)) continue;
+                AddChild(element, child, slot, ancestors);
             }
         }
-        Walk(paragraph, 0, [0]); return (Array.AsReadOnly(runs.ToArray()), Array.AsReadOnly(owners.ToArray()));
+        Walk(paragraph, 0, collect ? [0] : Array.Empty<int>());
+        return collect
+            ? (Array.AsReadOnly(runs!.ToArray()), Array.AsReadOnly(owners!.ToArray()))
+            : (Array.Empty<InlineTextRun>(), Array.Empty<UiElement>());
     }
     private static bool HasUnsupportedInlineRestrictions(UiElement element, UiElement paragraph, bool mixedMetricsAllowed) =>
         (!mixedMetricsAllowed && (Get(element, StyleProperties.FontSize) != Get(paragraph, StyleProperties.FontSize) ||

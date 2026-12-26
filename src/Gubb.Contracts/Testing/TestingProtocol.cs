@@ -39,6 +39,8 @@ internal static class TestingProtocol
     internal const string MenuV2 = "gubb-menu-v2";
     internal const string DialogRetirementProtocolName = "gubb-dialog-retirement-v1";
     internal const string SurfaceScreenshotProtocolName = "gubb-wayland-surface-screenshot-v1";
+    internal const string PerformanceCaptureBeginOperation = "begin";
+    internal const string PerformanceCaptureEndOperation = "end";
     internal const string LiveInspectionProtocolName = "gubb-live-inspection-v1";
     internal const string LiveInspectionWindowScopeName = "window";
     internal const string LiveInspectionSubtreeScopeName = "subtree";
@@ -112,6 +114,11 @@ internal sealed record TestingHello(int Version, string Session, string Secret);
 
 internal sealed record TestingRequest(string? Id = null, double? X = null, double? Y = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingOwnedWindowRequest? OwnedWindow { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PerformanceCaptureOperation { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExactTargetProtocol { get; init; }
 
@@ -294,9 +301,21 @@ internal sealed record TestingRequest(string? Id = null, double? X = null, doubl
     public int? Win32CaptionButton { get; init; }
 }
 
+internal sealed record TestingOwnedWindowRequest(string Operation, string? RootId = null,
+    long? RootIdentity = null, long? RootAttachment = null, string? WindowId = null,
+    long? Handle = null, uint? SurfaceId = null, long? OwnerHandle = null, uint? OwnerSurfaceId = null);
+
+internal sealed record TestingOwnedWindowScope(string RootId, long RootIdentity, long RootAttachment,
+    string WindowId, long? Handle, uint? SurfaceId, long? OwnerHandle, uint? OwnerSurfaceId);
+
 internal sealed record TestingObservation(string Status, TestingWindow? Window = null,
     TestingElement? Element = null, string? Detail = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TestingOwnedWindowScope? OwnedWindow { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? PerformanceCapture { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? LayoutWaitAllowed { get; init; }
 
@@ -456,6 +475,12 @@ internal sealed record TestingObservation(string Status, TestingWindow? Window =
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Win32HeaderPointerRouteTraceProtocol { get; init; }
 }
+
+internal sealed record TestingPerformanceCapture(
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("owner")] string Owner,
+    [property: JsonPropertyName("summary")] JsonElement? Summary = null,
+    [property: JsonPropertyName("reason")] string? Reason = null);
 
 internal sealed record TestingLiveInspectionRequest(string Scope, long? RootIdentity = null,
     long? RootAttachment = null, string? TargetId = null, long? ContinuationIdentity = null,

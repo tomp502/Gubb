@@ -5,6 +5,8 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Platform.Win32;
+using Gubb.Rendering.Cpu;
+using Gubb.Rendering.Gpu;
 using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 
@@ -17,6 +19,21 @@ public static class Win32Hosting
     /// <returns>A renderer that draws Gubb controls with GDI.</returns>
     /// <remarks>Ordinary Gubb UI supports Native, GubbDrawn and Frameless frames. GDI rejects UI previews, and direct GDI rendering requires the Native system frame.</remarks>
     public static UiRendering CreateGdiRendering() => new(new GdiRenderFactory());
+
+    internal static UiRendering CreateSoftwareRendering() =>
+        new(new CpuRenderFactory(static _ => new Win32CpuPresenter()));
+
+    internal static UiRendering CreateDirect3D11Rendering() =>
+        new(new GpuRenderFactory("Direct3D11", UiNativeTargetKind.Win32,
+            static target => new Direct3D11Surface(target.Window, 1, 1)));
+
+    internal static UiRendering CreateDirect3D12Rendering() =>
+        new(new GpuRenderFactory("Direct3D12", UiNativeTargetKind.Win32,
+            static target => new Direct3D12Surface(target.Window, 1, 1)));
+
+    internal static UiRendering CreateOpenGLRendering() =>
+        new(new GpuRenderFactory("OpenGL", UiNativeTargetKind.Win32,
+            static target => new OpenGLSurface(new Win32OpenGLContext(target))));
 
     /// <summary>Projects a Gubb window and selected controls into Windows UI Automation.</summary>
     /// <param name="window">An open window owned by a Win32 context.</param>

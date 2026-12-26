@@ -5,6 +5,7 @@ using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 using Gubb.Drawing;
 using Gubb.TextLayout;
+using Gubb.Rendering.Text;
 using Gubb.UiPilot.Protocol;
 using Semaphore = Silk.NET.Vulkan.Semaphore;
 

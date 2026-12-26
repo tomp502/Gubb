@@ -1149,16 +1149,15 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
         RequestsNextFrame = requestsNextFrame;
     }
 
-    internal static ControlFrame FromOwnedLists(List<CapturedControl> controls, List<CapturedControl> drawOrder,
+    internal static ControlFrame FromOwnedLists(List<CapturedControl>? controls, List<CapturedControl> drawOrder,
         long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions,
         bool requestsNextFrame = false)
     {
-        ArgumentNullException.ThrowIfNull(controls);
         ArgumentNullException.ThrowIfNull(drawOrder);
-        IReadOnlyList<CapturedControl> controlView = controls.AsReadOnly();
-        IReadOnlyList<CapturedControl> drawOrderView = ReferenceEquals(controls, drawOrder)
-            ? controlView : drawOrder.AsReadOnly();
-        return new ControlFrame(controlView, drawOrderView, visualSerial, caretDamage, hasActiveTransitions,
+        IReadOnlyList<CapturedControl> controlView = controls is null
+            ? Array.Empty<CapturedControl>()
+            : controls.AsReadOnly();
+        return new ControlFrame(controlView, drawOrder.AsReadOnly(), visualSerial, caretDamage, hasActiveTransitions,
             requestsNextFrame);
     }
 

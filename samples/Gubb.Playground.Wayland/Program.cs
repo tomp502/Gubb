@@ -101,15 +101,21 @@ if (args.Contains("--vulkan-canvas", StringComparer.Ordinal))
 
 if (args.Contains("--rounded-renderer-proof", StringComparer.Ordinal))
 {
-    if (args is not ["--rounded-renderer-proof", "--renderer", "vulkan"])
+    if (args is not ["--rounded-renderer-proof", "--renderer", "software" or "opengl" or "vulkan"])
     {
-        Console.Error.WriteLine("Use --rounded-renderer-proof --renderer vulkan.");
+        Console.Error.WriteLine("Use --rounded-renderer-proof --renderer software|opengl|vulkan.");
         return 2;
     }
 
     var sample = new RoundedRendererProofSample();
     return WaylandHostedProgram.RunManual("Gubb rounded renderer proof", sample.Root, sample.Layout,
-        width: 760, height: 540, frame: UiFrameMode.Frameless);
+        width: 760, height: 540, frame: UiFrameMode.Frameless,
+        renderer: args[2] switch
+        {
+            "software" => Renderer.Software,
+            "opengl" => Renderer.OpenGL,
+            _ => Renderer.Vulkan
+        });
 }
 
 if (args.Contains("--app-vulkan", StringComparer.Ordinal))
@@ -883,7 +889,8 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
         ["--text-editor-themes", "--csharp-startup-proof", "dark"] or
         ["--text-editor-themes", "--csharp-startup-proof", "light", "--renderer", "vulkan"] or
         ["--text-editor-themes", "--csharp-startup-proof", "dark", "--renderer", "vulkan"];
-    bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"];
+    bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"] or
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "software" or "opengl" or "vulkan"];
     bool sharedPickerProof = args is ["--text-editor-themes", "--shared-picker-proof"] or
         ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", _];
     string? startFolder = null;
@@ -898,7 +905,7 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
     }
     if (!csharpStartupProof && !verticalScrollBarProof && !sharedPickerProof && args is not ["--text-editor-themes"])
     {
-        Console.Error.WriteLine("Use --text-editor-themes [--csharp-startup-proof light|dark [--renderer vulkan] | --vertical-scrollbar-proof | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
+        Console.Error.WriteLine("Use --text-editor-themes [--csharp-startup-proof light|dark [--renderer vulkan] | --vertical-scrollbar-proof [--renderer software|opengl|vulkan] | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
         return 2;
     }
     try
@@ -911,10 +918,18 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
                 : Gubb.Controls.TextEditorHighlightingPalette.Dark;
         }
         var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof, startFolder, startupPalette);
+        Renderer? renderer = verticalScrollBarProof && args.Length == 4 ? args[3] switch
+        {
+            "software" => Renderer.Software,
+            "opengl" => Renderer.OpenGL,
+            "vulkan" => Renderer.Vulkan,
+            _ => null
+        } : null;
         Console.WriteLine(csharpStartupProof
             ? $"C# startup proof: assigned {args[2]} highlighting before first layout; compare the startup readout and token colours."
             : "F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text; try Ctrl+arrow navigation and deletion, Ctrl+Home/End, PageUp/PageDown, Enter, clipboard shortcuts and wheel scrolling. Disable the editor, set and clear local colours, and close. The TextEditor route covers Western/Latin text with printable ASCII keyboard entry. Wayland keyboard, clipboard and editor-scroll routes have source/build coverage only; runtime acceptance is pending.");
         WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, frame: UiFrameMode.GubbDrawn,
+            renderer: renderer,
             opened: window =>
             {
                 sample.AttachWindow(window);

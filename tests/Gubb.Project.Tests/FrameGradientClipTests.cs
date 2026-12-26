@@ -73,16 +73,16 @@ public sealed class FrameGradientClipTests
         float clientBottom = (float)Math.Floor((height - border) * scale);
         PixelBounds client = new(clientLeft, clientTop, Math.Max(0, clientRight - clientLeft),
             Math.Max(0, clientBottom - clientTop));
-        Assert.That(fills.Any(fill => Intersects(fill.Area, client)), Is.False,
-            $"Frame drawing emitted paint inside the client rectangle {client}; overlaps: {string.Join(", ", fills.Where(fill => Intersects(fill.Area, client)).Select(fill => fill.Area))}.");
+        Assert.That(fills.Any(fill => Intersects(fill.Bounds, client)), Is.False,
+            $"Frame drawing emitted paint inside the client rectangle {client}; overlaps: {string.Join(", ", fills.Where(fill => Intersects(fill.Bounds, client)).Select(fill => fill.Bounds))}.");
 
         double bandTop = (border + 1) * scale;
         VulkanFill[] upperBandCorner = fills.Where(fill => Matches(fill, BandTop) &&
-            fill.Area.Y < bandTop + 2 * scale && fill.Area.Y + fill.Area.Height > bandTop).ToArray();
+            fill.Bounds.Y < bandTop + 2 * scale && fill.Bounds.Y + fill.Bounds.Height > bandTop).ToArray();
         Assert.That(upperBandCorner, Is.Not.Empty);
-        Assert.That(upperBandCorner.All(fill => fill.Area.X > 0 && fill.Area.X + fill.Area.Width < width * scale), Is.True,
+        Assert.That(upperBandCorner.All(fill => fill.Bounds.X > 0 && fill.Bounds.X + fill.Bounds.Width < width * scale), Is.True,
             "The caption gradient must use the same rounded outer clip as its fill.");
-        Assert.That(fills.Any(fill => Matches(fill, SurfaceBottom) && fill.Area.Y >= (height - border) * scale), Is.True,
+        Assert.That(fills.Any(fill => Matches(fill, SurfaceBottom) && fill.Bounds.Y >= (height - border) * scale), Is.True,
             "The bottom frame rail must use the full surface ramp rather than a rail-local ramp.");
     }
 
@@ -182,7 +182,7 @@ public sealed class FrameGradientClipTests
         Assert.That(leftPalette.CaptionLayout, Is.EqualTo(rightPalette.CaptionLayout));
         VulkanText leftTitle = leftOperations.OfType<VulkanText>().Single(operation => operation.Text == title);
         VulkanText rightTitle = rightOperations.OfType<VulkanText>().Single(operation => operation.Text == title);
-        Assert.That((leftTitle.Area, leftTitle.Clipping), Is.EqualTo((rightTitle.Area, rightTitle.Clipping)),
+        Assert.That((leftTitle.Bounds, leftTitle.Clip), Is.EqualTo((rightTitle.Bounds, rightTitle.Clip)),
             "Changing which frame edge has an authored border must not change caption text geometry or clipping.");
 
         static void AssertBorder(IEnumerable<VulkanDrawOperation> operations, RgbColor colour,
@@ -190,8 +190,8 @@ public sealed class FrameGradientClipTests
         {
             VulkanFill[] authoredColour = operations.OfType<VulkanFill>().Where(fill => Matches(fill, colour)).ToArray();
             Assert.That(authoredColour, Has.Length.EqualTo(1), "The compiled authored side must produce one exact fill.");
-            Assert.That(authoredColour[0].Area, Is.EqualTo(expectedSide));
-            Assert.That(authoredColour.Any(fill => Intersects(fill.Area, client)), Is.False,
+            Assert.That(authoredColour[0].Bounds, Is.EqualTo(expectedSide));
+            Assert.That(authoredColour.Any(fill => Intersects(fill.Bounds, client)), Is.False,
                 "An authored frame edge must not paint into the client rectangle.");
         }
     }
@@ -261,8 +261,8 @@ public sealed class FrameGradientClipTests
             Assert.That(noneFace.BorderWidth, Is.EqualTo(2));
             Assert.That(absentFace.BorderColour, Is.EqualTo(expectedBorder));
             Assert.That(noneFace.BorderColour, Is.EqualTo(expectedBorder));
-            Assert.That(absentFace.Area, Is.EqualTo(noneFace.Area));
-            Assert.That(absentFace.Clipping, Is.EqualTo(noneFace.Clipping));
+            Assert.That(absentFace.Bounds, Is.EqualTo(noneFace.Bounds));
+            Assert.That(absentFace.Clip, Is.EqualTo(noneFace.Clip));
             Assert.That(absentFace.RoundedClip, Is.EqualTo(noneFace.RoundedClip));
         }
 
@@ -270,8 +270,8 @@ public sealed class FrameGradientClipTests
             "Changing only image provenance must not move caption commands or change their clips.");
 
         static VulkanRoundedBox FaceInSlot(IEnumerable<VulkanRoundedBox> faces, LogicalBounds slot) => faces.Single(face =>
-            face.Area.X >= slot.X && face.Area.Y >= slot.Y &&
-            face.Area.X + face.Area.Width <= slot.Right && face.Area.Y + face.Area.Height <= slot.Bottom);
+            face.Bounds.X >= slot.X && face.Bounds.Y >= slot.Y &&
+            face.Bounds.X + face.Bounds.Width <= slot.Right && face.Bounds.Y + face.Bounds.Height <= slot.Bottom);
 
         static (Type Kind, PixelBounds Bounds, PixelBounds Clip, RoundedBoxContour? RoundedClip)
             OperationGeometry(VulkanDrawOperation operation) =>
@@ -329,20 +329,20 @@ public sealed class FrameGradientClipTests
             "The normal Win32 frame fallback keeps its top edge while the authored bottom edge is resolved separately.");
 
         VulkanFill[] inheritedBottom = inheritedOperations.OfType<VulkanFill>().Where(fill => Matches(fill, parentColour) &&
-            fill.Area.Y >= (height - frameBorder)).ToArray();
+            fill.Bounds.Y >= (height - frameBorder)).ToArray();
         VulkanFill[] explicitBottom = explicitOperations.OfType<VulkanFill>().Where(fill => Matches(fill, explicitColour) &&
-            fill.Area.Y >= (height - frameBorder)).ToArray();
+            fill.Bounds.Y >= (height - frameBorder)).ToArray();
         var expectedBottom = new PixelBounds(0, (float)(height - frameBorder), (float)width, (float)frameBorder);
         Assert.That(inheritedBottom, Is.Not.Empty, "currentColor must reach the bottom frame edge.");
         Assert.That(explicitBottom, Is.Not.Empty, "An authored edge colour must reach the bottom frame edge.");
-        Assert.That(inheritedBottom.All(fill => fill.Area.Y >= expectedBottom.Y && fill.Area.Y + fill.Area.Height <= expectedBottom.Y + expectedBottom.Height), Is.True);
-        Assert.That(explicitBottom.All(fill => fill.Area.Y >= expectedBottom.Y && fill.Area.Y + fill.Area.Height <= expectedBottom.Y + expectedBottom.Height), Is.True);
+        Assert.That(inheritedBottom.All(fill => fill.Bounds.Y >= expectedBottom.Y && fill.Bounds.Y + fill.Bounds.Height <= expectedBottom.Y + expectedBottom.Height), Is.True);
+        Assert.That(explicitBottom.All(fill => fill.Bounds.Y >= expectedBottom.Y && fill.Bounds.Y + fill.Bounds.Height <= expectedBottom.Y + expectedBottom.Height), Is.True);
         Assert.That(inheritedOperations.OfType<VulkanFill>().Any(fill => Matches(fill, explicitColour)), Is.False);
         Assert.That(explicitOperations.OfType<VulkanFill>().Any(fill => Matches(fill, parentColour) &&
-            fill.Area.Y >= (height - frameBorder)), Is.False);
+            fill.Bounds.Y >= (height - frameBorder)), Is.False);
         Assert.That(omittedPalette.Border?.Bottom, Is.EqualTo(new FrameThemeEdge(parentColour, 4)));
         Assert.That(omittedOperations.OfType<VulkanFill>().Any(fill => Matches(fill, parentColour) &&
-            fill.Area.Y >= (height - frameBorder)), Is.True,
+            fill.Bounds.Y >= (height - frameBorder)), Is.True,
             "An omitted edge colour must keep the currentColor bottom border in the actual frame draw.");
     }
 

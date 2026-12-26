@@ -1,0 +1,74 @@
+using Gubb.Assets;
+using Gubb.Contracts.Hosting;
+using Gubb.Controls;
+using Gubb.Drawing;
+
+namespace Gubb.Rendering.Cpu;
+
+internal sealed partial class CpuDrawingContext
+{
+    public void DrawImage(DecodedRasterImage source, LogicalBounds bounds)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(source);
+        LogicalBounds area = ToPixels(Translate(bounds, _origin.X, _origin.Y));
+        DrawImagePixels(source, area, _clip.Intersect(area));
+    }
+
+    private void DrawImagePixels(DecodedRasterImage source, LogicalBounds area, LogicalBounds clip)
+    {
+        if (clip.Width <= 0 || clip.Height <= 0) return;
+
+        int left = DrawingPixelEdge.Round(clip.X, 1);
+        int top = DrawingPixelEdge.Round(clip.Y, 1);
+        int right = DrawingPixelEdge.Round(clip.Right, 1);
+        int bottom = DrawingPixelEdge.Round(clip.Bottom, 1);
+        ReadOnlySpan<byte> rgba = source.RgbaPixels;
+
+        for (int y = top; y < bottom; y++)
+        {
+            if (!TryGetRoundedRowSpans(y, left, right, out RoundedRowSpans spans)) continue;
+            int sourceY = Math.Clamp((int)((y + 0.5 - area.Y) / area.Height * source.Height), 0, source.Height - 1);
+            int rowLeft = Math.Max(left, (int)Math.Floor(spans.MinimumLeft));
+            int rowRight = Math.Min(right, (int)Math.Ceiling(spans.MaximumRight));
+            for (int x = rowLeft; x < rowRight; x++)
+            {
+                double shapeCoverage = spans.Coverage(x);
+                if (shapeCoverage <= 0) continue;
+                int sourceX = Math.Clamp((int)((x + 0.5 - area.X) / area.Width * source.Width), 0, source.Width - 1);
+                int index = (sourceY * source.Width + sourceX) * 4;
+                byte alpha = (byte)Math.Clamp((int)Math.Round(rgba[index + 3] * shapeCoverage), 0, byte.MaxValue);
+                if (alpha != 0) Blend(x, y, new(rgba[index], rgba[index + 1], rgba[index + 2]), alpha);
+            }
+        }
+    }
+
+    public void DrawImage(CapturedIcon source, LogicalBounds bounds)
+    {
+        VerifyDrawing();
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        LogicalBounds area = ToPixels(Translate(bounds, _origin.X, _origin.Y));
+        LogicalBounds visible = _clip.Intersect(area);
+        foreach (RoundedBoxContour roundedClip in _roundedClips)
+            visible = visible.Intersect(roundedClip.Bounds);
+
+        if (visible.Width <= 0 || visible.Height <= 0) return;
+
+        int width = checked((int)area.Width);
+        int height = checked((int)area.Height);
+        DrawImagePixels(source.Resolve(width, height), area, visible);
+    }
+
+    public void DrawPreviewFrame(ICapturedDrawingFrame frame, double width, double height)
+    {
+        VerifyDrawing();
+        ArgumentNullException.ThrowIfNull(frame);
+        double childOffsetX = _offsetX + _origin.X;
+        double childOffsetY = _offsetY + _origin.Y;
+        var child = new CpuDrawingContext(_pixels, _width, _height, _stride, TextProvider,
+            _scale, childOffsetX, childOffsetY, _clip);
+        ShareGlyphCacheWith(child);
+        child._roundedClips.AddRange(_roundedClips);
+        frame.Draw(child, new LogicalBounds(0, 0, width, height));
+    }
+}

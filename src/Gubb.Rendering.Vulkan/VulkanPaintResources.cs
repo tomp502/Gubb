@@ -4,6 +4,7 @@ using Gubb.Assets;
 using Gubb.Drawing;
 using Gubb.Styling;
 using Gubb.TextLayout;
+using Gubb.Rendering.Text;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -525,8 +526,15 @@ internal sealed unsafe class VulkanPaintResources
                 (int firstLine, int endLine) = VisibleEditorRows(editor);
                 int size = PhysicalSize(editor.Geometry.FontSize, editor.Scale);
                 for (int lineIndex = firstLine; lineIndex < endLine; lineIndex++)
-                    foreach (PreparedGlyph glyph in editor.Geometry.Lines[lineIndex].Glyphs)
+                {
+                    TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
+                    var glyphRange = VisibleEditorGlyphRange(editor, line);
+                    for (int glyphIndex = glyphRange.FirstGlyph; glyphIndex < glyphRange.EndGlyph; glyphIndex++)
+                    {
+                        PreparedGlyph glyph = line.Glyphs[glyphIndex];
                         AddPreparedKey(new GlyphKey(glyph.FaceId, glyph.Index, size));
+                    }
+                }
             }
 
         if (keys.Count > 0 || hasOtherGlyph)
@@ -539,7 +547,7 @@ internal sealed unsafe class VulkanPaintResources
                 break;
             }
         if (needsBundledFace || hasJetBrainsGlyph)
-            _editorTextProvider ??= new HarfBuzzFreeTypeTextProvider(1, "Gubb.Rendering.Vulkan.JetBrainsMonoNL-Regular.ttf", familySlot: 1);
+            _editorTextProvider ??= new HarfBuzzFreeTypeTextProvider(1, "Gubb.Rendering.Text.JetBrainsMonoNL-Regular.ttf", familySlot: 1);
         if (!ReferenceEquals(_shapedRunProvider, _textProvider))
         {
             _shapedRuns.Clear();
@@ -1145,8 +1153,8 @@ internal sealed unsafe class VulkanPaintResources
     {
         float scale = editor.Scale;
         int size = PhysicalSize(editor.Geometry.FontSize, scale);
-        float originX = editor.Area.X - (float)(editor.ScrollX * scale);
-        float originY = editor.Area.Y - (float)(editor.ScrollY * scale);
+        float originX = editor.Bounds.X - (float)(editor.ScrollX * scale);
+        float originY = editor.Bounds.Y - (float)(editor.ScrollY * scale);
         (int visibleFirst, int visibleEnd) = VisibleEditorRows(editor);
         int selectionStart = Math.Min(editor.Anchor, editor.Caret), selectionEnd = Math.Max(editor.Anchor, editor.Caret);
         if (selectionStart != selectionEnd)
@@ -1159,15 +1167,18 @@ internal sealed unsafe class VulkanPaintResources
                 TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
                 float y = originY + lineIndex * lineHeight;
                 if (IsOutsideScissorVertically(y, lineHeight, scissor)) continue;
-                for (int i = 0; i + 1 < line.Boundaries.Count; i++)
+                if (!line.TryGetSelectionBoundaryRange(selectionStart, selectionEnd,
+                        out int firstBoundary, out int endBoundary, out bool includesLineBreak)) continue;
+
+                for (int boundary = firstBoundary; boundary < endBoundary;)
                 {
-                    if (line.Boundaries[i] >= selectionEnd || line.Boundaries[i + 1] <= selectionStart) continue;
-                    float x1 = originX + (float)(line.Positions[i] * scale);
-                    float x2 = originX + (float)(line.Positions[i + 1] * scale);
+                    (double runLeft, double runRight) = line.GetSelectionRun(ref boundary, endBoundary, scale);
+                    float x1 = originX + (float)(runLeft * scale);
+                    float x2 = originX + (float)(runRight * scale);
                     var bounds = new PixelBounds(x1, y, Math.Max(1, x2 - x1), lineHeight);
                     if (!IsOutsideScissor(bounds, scissor)) DrawQuad(bounds, selectionColour, default, false);
                 }
-                if (line.BreakEnd > line.End && selectionStart < line.BreakEnd && selectionEnd > line.End)
+                if (includesLineBreak)
                 {
                     float x = originX + (float)(line.Width * scale);
                     var bounds = new PixelBounds(x, y, (float)(editor.Geometry.CellWidth * scale), lineHeight);
@@ -1178,20 +1189,19 @@ internal sealed unsafe class VulkanPaintResources
         for (int lineIndex = visibleFirst; lineIndex < visibleEnd; lineIndex++)
         {
             TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
-            double x = originX;
+            (int firstGlyph, int endGlyph, double startingPenX) = VisibleEditorGlyphRange(editor, line);
+            double x = originX + startingPenX * scale;
             double baseline = originY + lineIndex * editor.Geometry.LineHeight * scale + line.Baseline * scale;
             int nextGlyphGroup = 0;
             double? leftCut = null;
             double? rightCut = null;
-            for (int glyphIndex = 0; glyphIndex < line.Glyphs.Count; glyphIndex++)
+            for (int glyphIndex = firstGlyph; glyphIndex < endGlyph; glyphIndex++)
             {
                 PreparedGlyph shaped = line.Glyphs[glyphIndex];
                 if (selectionStart != selectionEnd && glyphIndex >= nextGlyphGroup)
                     line.GetSelectionInkCuts(glyphIndex, selectionStart, selectionEnd,
                         out nextGlyphGroup, out leftCut, out rightCut);
 
-                int sourceIndex = line.Start + shaped.SourceCluster;
-                bool selected = sourceIndex >= selectionStart && sourceIndex < selectionEnd;
                 AtlasGlyph glyph = _textAtlas!.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, size)];
                 GlyphBitmap bitmap = glyph.Bitmap;
                 if (bitmap.Width > 0 && bitmap.Height > 0)
@@ -1202,11 +1212,8 @@ internal sealed unsafe class VulkanPaintResources
                     {
                         Vector4 uv = new(glyph.X / (float)_textAtlas.Width, glyph.Y / (float)_textAtlas.Height,
                             bitmap.Width / (float)_textAtlas.Width, bitmap.Height / (float)_textAtlas.Height);
-                        RgbColor ordinaryColour = editor.HighlightingSnapshot?.GetForeground(sourceIndex, editor.Colour) ?? editor.Colour;
-                        RgbColor selectedInk = editor.SelectedForeground ??
-                            (editor.HighlightingSnapshot?.UseEditorForegroundForSelectedSpans == true
-                                ? editor.Colour
-                                : ordinaryColour);
+                        line.GetEditorGlyphInk(shaped.SourceCluster, selectionStart, selectionEnd, editor.Colour, editor.SelectedForeground,
+                            editor.HighlightingSnapshot, out bool selected, out RgbColor ordinaryColour, out RgbColor selectedInk);
 
                         if ((leftCut is not null || rightCut is not null) && ordinaryColour != selectedInk)
                         {
@@ -1247,11 +1254,11 @@ internal sealed unsafe class VulkanPaintResources
                 DrawQuad(bandBounds, tint, bandUv, true);
             }
         }
-        float caretWidth = editor.CaretWidth <= 0 ? 0 : Math.Min(AlignedCaretPixels(editor.CaretWidth), editor.Area.Width);
+        float caretWidth = editor.CaretWidth <= 0 ? 0 : Math.Min(AlignedCaretPixels(editor.CaretWidth), editor.Bounds.Width);
         if (editor.ShowCaret && caretWidth > 0 && editor.Geometry.TryLocate(editor.Caret, out int caretLine, out double caretX, out _, out _, editor.CaretVisualLine))
         {
             Gubb.Styling.RgbColor caretInk = editor.CaretColour ?? editor.Colour;
-            DrawQuad(new PixelBounds(Math.Clamp(originX + (float)(caretX * scale), editor.Area.X, Math.Max(editor.Area.X, editor.Area.X + editor.Area.Width - caretWidth)),
+            DrawQuad(new PixelBounds(Math.Clamp(originX + (float)(caretX * scale), editor.Bounds.X, Math.Max(editor.Bounds.X, editor.Bounds.X + editor.Bounds.Width - caretWidth)),
                 originY + caretLine * (float)(editor.Geometry.LineHeight * scale),
                 caretWidth, (float)(editor.Geometry.LineHeight * scale)),
                 new Vector4(caretInk.R / 255f, caretInk.G / 255f, caretInk.B / 255f, 1), default, false);
@@ -1286,12 +1293,21 @@ internal sealed unsafe class VulkanPaintResources
     {
         int count = editor.Geometry.Lines.Count;
         float lineHeight = (float)(editor.Geometry.LineHeight * editor.Scale);
-        if (count == 0 || editor.Clipping.IsEmpty || !double.IsFinite(lineHeight) || lineHeight <= 0) return (0, 0);
+        if (count == 0 || editor.Clip.IsEmpty || !double.IsFinite(lineHeight) || lineHeight <= 0) return (0, 0);
 
-        float originY = editor.Area.Y - (float)(editor.ScrollY * editor.Scale);
-        double first = Math.Floor((editor.Clipping.Y - originY) / lineHeight) - 1;
-        double end = Math.Ceiling((editor.Clipping.Y + editor.Clipping.Height - originY) / lineHeight) + 1;
-        return ((int)Math.Clamp(first, 0, count), (int)Math.Clamp(end, 0, count));
+        float originY = editor.Bounds.Y - (float)(editor.ScrollY * editor.Scale);
+        float firstRow = (editor.Clip.Y - originY) / lineHeight;
+        float endRow = (editor.Clip.Y + editor.Clip.Height - originY) / lineHeight;
+        return editor.Geometry.GetVisibleLineRange(firstRow, endRow);
+    }
+
+    private static (int FirstGlyph, int EndGlyph, double StartingPenX) VisibleEditorGlyphRange(
+        VulkanTextEditor editor, TextEditorLineGeometry line)
+    {
+        float originX = editor.Bounds.X - (float)(editor.ScrollX * editor.Scale);
+        double visibleLeft = (editor.Clip.X - originX) / editor.Scale;
+        double visibleRight = (editor.Clip.X + editor.Clip.Width - originX) / editor.Scale;
+        return line.GetVisibleGlyphRange(visibleLeft, visibleRight, editor.Geometry.FontSize);
     }
 
     private static bool IsOutsideScissor(PixelBounds bounds, in Rect2D scissor) =>

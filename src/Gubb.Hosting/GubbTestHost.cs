@@ -526,6 +526,7 @@ public static partial class GubbTestHost
             DecimalMinimum: numeric.Minimum, DecimalMaximum: numeric.Maximum, Increment: numeric.Increment),
         DomainUpDown domain => TestingDomainUpDownValue(domain),
         ComboBox combo => TestingComboBoxValue(combo),
+        DropDownList list => TestingDropDownListValue(list),
         CheckBox checkBox => new TestingControlValue("CheckBox", IsChecked: checkBox.IsChecked)
         {
             IsIndeterminate = checkBox.CheckState == CheckBoxCheckState.Indeterminate
@@ -648,6 +649,22 @@ public static partial class GubbTestHost
             SelectedItemLength = selected?.Length,
             SelectedItemOmitted = omitted,
             ContentRevision = combo.ValueRevision
+        };
+    }
+
+    private static TestingControlValue TestingDropDownListValue(DropDownList list)
+    {
+        int selectedIndex = list.SelectedIndex;
+        string? selected = list.SelectedValue;
+        bool omitted = selected is { Length: > TestingProtocol.MaximumControlValueTextLength };
+        return new TestingControlValue("DropDownList")
+        {
+            SelectedIndex = selectedIndex,
+            ItemCount = list.Options.Count,
+            SelectedItem = selected is null || omitted ? null : selected,
+            SelectedItemLength = selected?.Length,
+            SelectedItemOmitted = omitted,
+            ContentRevision = list.SelectionRevision
         };
     }
 
@@ -1594,6 +1611,15 @@ public static partial class GubbTestHost
         private TestingToolTipAppearance? _toolTipAppearance;
         private string? _toolTipDiagnostic;
         private string? _waylandMarker;
+        private UiFrameCapture? _performanceCapture;
+        private volatile PerformanceCaptureOwner _performanceCaptureOwner;
+
+        private enum PerformanceCaptureOwner
+        {
+            None,
+            UiPilotRunner,
+            Application
+        }
 
         internal void Start(string pipeName, TestingHello hello, IUiTestingWaylandWindow? native, string? marker)
         {
@@ -1798,9 +1824,25 @@ public static partial class GubbTestHost
             }
             finally
             {
-                try { await StopAsync().ConfigureAwait(false); }
+                try
+                {
+                    await StopAsync().ConfigureAwait(false);
+                    StopOwnedPerformanceCapture();
+                }
                 finally { _lifetime.Dispose(); }
             }
+        }
+
+        private void StopOwnedPerformanceCapture()
+        {
+            if (_performanceCaptureOwner != PerformanceCaptureOwner.UiPilotRunner) return;
+
+            posts.TryPost(() =>
+            {
+                if (_performanceCaptureOwner == PerformanceCaptureOwner.UiPilotRunner &&
+                    _performanceCapture is { IsStopped: false } capture)
+                    capture.Stop();
+            });
         }
 
         private async Task<(TestingObservation Observation, TestingSurfacePixels? Pixels)> CaptureSurfacePixelsAsync(
@@ -1869,7 +1911,7 @@ public static partial class GubbTestHost
             catch (Exception error)
             {
                 reply.TrySetResult((new TestingObservation("error",
-                    Detail: $"The Vulkan surface screenshot failed ({error.GetType().Name})."), null));
+                    Detail: $"The surface screenshot failed ({error.GetType().Name})."), null));
             }
         }
 
@@ -1881,6 +1923,18 @@ public static partial class GubbTestHost
                 if (token.IsCancellationRequested) return;
                 try
                 {
+                    if (request.OwnedWindow is { } ownedWindow)
+                    {
+                        reply.SetResult(ObserveOwnedWindow(ownedWindow, request with { OwnedWindow = null }, token));
+                        return;
+                    }
+
+                    if (request.PerformanceCaptureOperation is { } captureOperation)
+                    {
+                        reply.SetResult(ObservePerformanceCapture(captureOperation, request));
+                        return;
+                    }
+
                     if (request.LiveInspectionProtocol is not null || request.LiveInspection is not null ||
                         request.ControlInspectionProtocol is not null || request.ControlInspectionRegionKey is not null ||
                         request.ComboBoxEditorProtocol is not null || request.ComboBoxEditorOwnerId is not null ||
@@ -1993,6 +2047,237 @@ public static partial class GubbTestHost
                     };
 
             return await reply.Task.WaitAsync(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+        }
+
+        private TestingObservation ObserveOwnedWindow(TestingOwnedWindowRequest request,
+            TestingRequest childRequest, CancellationToken token)
+        {
+            if (request.Operation == "select")
+            {
+                if (request.RootId is not { Length: > 0 } rootId || rootId.Length > 256 || rootId.IndexOf('\0') >= 0 ||
+                    request.RootIdentity is not null || request.RootAttachment is not null || request.WindowId is not null ||
+                    request.Handle is not null || request.SurfaceId is not null || request.OwnerHandle is not null ||
+                    request.OwnerSurfaceId is not null || childRequest != new TestingRequest())
+                    return new TestingObservation("invalid", Detail: "Owned-window selection requires one exact root ID.");
+
+                string? selectionStatus = FindUniqueOwnedWindow(rootId, token,
+                    out UiWindow? child, out UiElement? selectedRoot, out string? selectionDetail);
+                if (selectionStatus == "missing") return new TestingObservation("not-ready");
+                if (selectionStatus is not null)
+                    return new TestingObservation(selectionStatus, Detail: selectionDetail);
+                UiWindow childWindowOwner = child ?? throw new InvalidDataException("Owned-window selection omitted its unique child.");
+                UiElement selectedRootElement = selectedRoot ?? throw new InvalidDataException("Owned-window selection omitted its exact root.");
+
+                TestingObservation ownerObservation = window.ObserveForTesting(_windowId, new TestingRequest(), token);
+                if (ownerObservation.Status == "not-ready")
+                    return ownerObservation with { Detail = "The authenticated owner window is not ready. " + ownerObservation.Detail };
+                if (ownerObservation.Status != "ok")
+                    return ownerObservation with { Detail = "The authenticated owner observation returned " + ownerObservation.Status + ". " + ownerObservation.Detail };
+                if (ownerObservation.Window is not { } owner)
+                    return new TestingObservation("not-ready", Detail: "The authenticated owner observation has no window facts yet.");
+                if (owner.InputBlocked)
+                    return new TestingObservation("blocked", Detail: "The authenticated owner window is input-blocked.");
+                if (!IsAuthenticatedOwnedNativeWindow(owner, ownerObservation.Wayland))
+                    return new TestingObservation("unsupported", Detail: $"The authenticated owner did not expose a supported native target (host '{owner.Host}', handle {owner.Handle}, Wayland surface {ownerObservation.Wayland?.SurfaceId}).");
+
+                string childWindowId = Guid.NewGuid().ToString("N");
+                TestingObservation childObservation = childWindowOwner.ObserveForTesting(childWindowId, new TestingRequest(), token);
+                if (childObservation.Status == "not-ready" || childObservation.Status == "closed")
+                    return new TestingObservation("not-ready", Detail: "The owned window's native target is not ready yet. " + childObservation.Detail);
+                if (childObservation.Status != "ok")
+                    return childObservation with { Detail = "The owned-window observation returned " + childObservation.Status + ". " + childObservation.Detail };
+                if (childObservation.Window is not { } childWindow)
+                    return new TestingObservation("not-ready", Detail: "The owned-window observation has no window facts yet.");
+                if (childWindow.InputBlocked)
+                    return new TestingObservation("blocked", Detail: "The selected owned window is input-blocked.");
+                if (!IsAuthenticatedOwnedNativeWindow(childWindow, childObservation.Wayland))
+                    return new TestingObservation("unsupported", Detail: $"The owned window did not expose a supported native target (host '{childWindow.Host}', handle {childWindow.Handle}, Wayland surface {childObservation.Wayland?.SurfaceId}).");
+
+                uint? ownerSurfaceId = owner.Host == "Wayland" ? ownerObservation.Wayland?.SurfaceId : null;
+                uint? childSurfaceId = childWindow.Host == "Wayland" ? childObservation.Wayland?.SurfaceId : null;
+                if (ownerSurfaceId is not null && childSurfaceId is not null && ownerSurfaceId == childSurfaceId)
+                    return new TestingObservation("unsupported", Detail: "The owned Wayland window did not expose a distinct authenticated surface.");
+
+                var scope = new TestingOwnedWindowScope(rootId, TestingIdentity(selectedRootElement), selectedRootElement.AttachmentVersion,
+                    childWindowId, childWindow.Host == "Win32" ? childWindow.Handle : null, childSurfaceId,
+                    owner.Host == "Win32" ? owner.Handle : null, ownerSurfaceId);
+                return childObservation with { OwnedWindow = scope };
+            }
+
+            bool ownerTarget = request.Operation == "owner";
+            if (request.Operation is not ("scope" or "owner") || request.RootId is not { Length: > 0 } selectedRootId ||
+                request.RootIdentity is not > 0 || request.RootAttachment is not > 0 ||
+                request.WindowId is not { Length: > 0 } childId ||
+                (request.Handle is > 0) == (request.SurfaceId is > 0) ||
+                (request.OwnerHandle is > 0) == (request.OwnerSurfaceId is > 0))
+                return new TestingObservation("invalid", Detail: "The owned-window scope is incomplete.");
+
+            string? currentSelection = FindUniqueOwnedWindow(selectedRootId, token,
+                out UiWindow? selectedChild, out UiElement? currentRoot, out string? currentDetail);
+            if (currentSelection == "missing")
+                return new TestingObservation("stale", Detail: "The selected owned window has closed or its root has detached.");
+            if (currentSelection is not null)
+                return new TestingObservation(currentSelection, Detail: currentDetail);
+            UiWindow selectedChildWindow = selectedChild ?? throw new InvalidDataException("Owned-window scope lookup omitted its unique child.");
+            UiElement verifiedRoot = currentRoot ?? throw new InvalidDataException("Owned-window scope lookup omitted its exact root.");
+            if (TestingIdentity(verifiedRoot) != request.RootIdentity || verifiedRoot.AttachmentVersion != request.RootAttachment)
+                return new TestingObservation("stale", Detail: "The selected owned window root has been replaced.");
+
+            TestingObservation ownerNow = window.ObserveForTesting(_windowId, new TestingRequest(), token);
+            if (ownerNow.Status == "not-ready")
+                return ownerNow with { Detail = "The authenticated owner window is not ready. " + ownerNow.Detail };
+            if (ownerNow.Status != "ok")
+                return ownerNow with { Detail = "The authenticated owner observation returned " + ownerNow.Status + ". " + ownerNow.Detail };
+            if (ownerNow.Window is not { } currentOwner)
+                return new TestingObservation("not-ready", Detail: "The authenticated owner observation has no window facts yet.");
+            if (currentOwner.InputBlocked)
+                return new TestingObservation("blocked", Detail: "The authenticated owner window is input-blocked.");
+            if (!IsAuthenticatedOwnedNativeWindow(currentOwner, ownerNow.Wayland))
+                return new TestingObservation("unsupported", Detail: $"The authenticated owner did not expose a supported native target (host '{currentOwner.Host}', handle {currentOwner.Handle}, Wayland surface {ownerNow.Wayland?.SurfaceId}).");
+            if ((currentOwner.Host == "Win32" ? currentOwner.Handle : null) != request.OwnerHandle ||
+                (ownerNow.Wayland?.SurfaceId > 0 ? ownerNow.Wayland.SurfaceId : null) != request.OwnerSurfaceId)
+                return new TestingObservation("blocked", Detail: "The selected owned window is no longer attached to the authenticated unblocked owner.");
+
+            if (ownerTarget)
+            {
+                TestingObservation childNow = selectedChildWindow.ObserveForTesting(childId, new TestingRequest(), token);
+                if (childNow.Status == "closed") return new TestingObservation("stale", Detail: "The selected owned window has closed.");
+                if (childNow.Status == "not-ready") return childNow;
+                if (childNow.Status != "ok") return childNow;
+                if (childNow.Window is not { } selectedChildFacts ||
+                    !IsAuthenticatedOwnedNativeWindow(selectedChildFacts, childNow.Wayland) ||
+                    (selectedChildFacts.Host == "Win32" ? selectedChildFacts.Handle : null) != request.Handle ||
+                    (childNow.Wayland?.SurfaceId > 0 ? childNow.Wayland.SurfaceId : null) != request.SurfaceId)
+                    return new TestingObservation("stale", Detail: "The selected owned window target changed or became blocked.");
+                if (selectedChildFacts.InputBlocked)
+                    return new TestingObservation("blocked", Detail: "The selected owned window is currently input-blocked.");
+            }
+
+            TestingObservation observed = ownerTarget
+                ? window.ObserveForTesting(_windowId, childRequest, token)
+                : selectedChildWindow.ObserveForTesting(childId, childRequest, token);
+            if (observed.Status == "not-ready") return observed;
+            if (observed.Status != "ok") return observed;
+            if (!ownerTarget && (observed.Window is not { } currentChild ||
+                !IsAuthenticatedOwnedNativeWindow(currentChild, observed.Wayland) ||
+                (currentChild.Host == "Win32" ? currentChild.Handle : null) != request.Handle ||
+                (observed.Wayland?.SurfaceId > 0 ? observed.Wayland.SurfaceId : null) != request.SurfaceId))
+                return new TestingObservation("stale", Detail: "The selected owned window target changed or became blocked.");
+            if (!ownerTarget && observed.Window!.InputBlocked)
+                return new TestingObservation("blocked", Detail: "The selected owned window is currently input-blocked.");
+            if (ownerTarget && (observed.Window is not { } observedOwner || observedOwner.InputBlocked ||
+                !IsAuthenticatedOwnedNativeWindow(observedOwner, observed.Wayland) ||
+                (observedOwner.Host == "Win32" ? observedOwner.Handle : null) != request.OwnerHandle ||
+                (observed.Wayland?.SurfaceId > 0 ? observed.Wayland.SurfaceId : null) != request.OwnerSurfaceId))
+                return new TestingObservation("blocked", Detail: "The authenticated owner target changed or is input-blocked.");
+
+            return observed with
+            {
+                OwnedWindow = new TestingOwnedWindowScope(selectedRootId, request.RootIdentity.Value,
+                    request.RootAttachment.Value, childId, request.Handle, request.SurfaceId,
+                    request.OwnerHandle, request.OwnerSurfaceId)
+            };
+        }
+
+        private string? FindUniqueOwnedWindow(string rootId, CancellationToken token,
+            out UiWindow? selectedWindow, out UiElement? selectedRoot, out string? detail)
+        {
+            selectedWindow = null;
+            selectedRoot = null;
+            detail = null;
+            int matches = 0;
+            foreach (UiWindow candidate in window.OwnedWindows)
+            {
+                if (candidate.State != UiWindowState.Open || !ReferenceEquals(candidate.Owner, window) ||
+                    candidate.IsOwnerModalChild) continue;
+                string? failure = FindTestingTarget(candidate.Content.Root, null, rootId, token,
+                    out UiElement? root, out string? candidateDetail);
+                if (failure == "missing") continue;
+                if (failure is not null)
+                {
+                    detail = candidateDetail;
+                    return failure;
+                }
+                if (root is null) continue;
+                selectedWindow = candidate;
+                selectedRoot = root;
+                matches++;
+            }
+            if (matches > 1)
+            {
+                selectedWindow = null;
+                selectedRoot = null;
+                detail = "More than one live non-modal owned window has that root ID.";
+                return "ambiguous";
+            }
+            return matches == 0 ? "missing" : null;
+        }
+
+        private static bool IsAuthenticatedOwnedNativeWindow(TestingWindow candidate,
+            TestingWaylandObservation? wayland) => candidate.Host == "Win32" && candidate.Handle != 0 ||
+                IsAuthenticatedWaylandWindow(candidate, wayland);
+
+        private TestingObservation ObservePerformanceCapture(string operation, TestingRequest request)
+        {
+            if (operation is not (TestingProtocol.PerformanceCaptureBeginOperation or TestingProtocol.PerformanceCaptureEndOperation) ||
+                (request with { PerformanceCaptureOperation = null }) != new TestingRequest())
+                return PerformanceCaptureReply(window.ObserveForTesting(_windowId, new TestingRequest(), CancellationToken.None),
+                    "incomplete", "UiPilot.Runner", reason:
+                    "The renderer frame capture request was invalid.");
+
+            TestingObservation observed = window.ObserveForTesting(_windowId, new TestingRequest(), CancellationToken.None);
+
+            if (operation == TestingProtocol.PerformanceCaptureBeginOperation)
+            {
+                if (_performanceCapture is { IsStopped: false })
+                    return PerformanceCaptureReply(observed, "incomplete", _performanceCaptureOwner == PerformanceCaptureOwner.UiPilotRunner
+                        ? "UiPilot.Runner" : "Application",
+                        reason: "A renderer frame capture is already associated with this test session.");
+
+                (UiFrameCapture activeCapture, bool startedByTest) = window.GetOrBeginTestingFrameCapture();
+                _performanceCapture = activeCapture;
+                _performanceCaptureOwner = startedByTest
+                    ? PerformanceCaptureOwner.UiPilotRunner : PerformanceCaptureOwner.Application;
+                return PerformanceCaptureReply(observed, startedByTest ? "complete" : "incomplete",
+                    startedByTest ? "UiPilot.Runner" : "Application", reason: startedByTest
+                        ? null : "An application-owned frame capture was already running.");
+            }
+
+            if (_performanceCapture is not { } capture || _performanceCaptureOwner == PerformanceCaptureOwner.None)
+                return PerformanceCaptureReply(observed, "incomplete", "UiPilot.Runner",
+                    reason: "No renderer frame capture was started for this test session.");
+
+            bool runnerOwned = _performanceCaptureOwner == PerformanceCaptureOwner.UiPilotRunner;
+            string owner = runnerOwned ? "UiPilot.Runner" : "Application";
+            if (!capture.IsStopped && runnerOwned)
+                capture.Stop();
+
+            if (!capture.IsStopped)
+            {
+                _performanceCapture = null;
+                _performanceCaptureOwner = PerformanceCaptureOwner.None;
+                return PerformanceCaptureReply(observed, "incomplete", owner,
+                    reason: "The application-owned frame capture is still running.");
+            }
+
+            bool interrupted = runnerOwned && capture.InterruptedByApplication;
+            TestingObservation result = PerformanceCaptureReply(observed, interrupted ? "incomplete" : "complete", owner,
+                JsonSerializer.SerializeToElement(capture.Summary), interrupted
+                    ? "The application started its own frame capture and stopped the UiPilot capture early."
+                    : null);
+            _performanceCapture = null;
+            _performanceCaptureOwner = PerformanceCaptureOwner.None;
+            return result;
+        }
+
+        private static TestingObservation PerformanceCaptureReply(TestingObservation observed, string status, string owner,
+            JsonElement? summary = null, string? reason = null)
+        {
+            return observed with
+            {
+                PerformanceCapture = JsonSerializer.SerializeToElement(
+                    new TestingPerformanceCapture(status, owner, summary, reason))
+            };
         }
 
         private TestingObservation ObserveToolTipForTesting(TestingRequest request, CancellationToken token)

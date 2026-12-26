@@ -69,11 +69,12 @@ internal static class HostedPlayground
     internal static int RunManual(UiRoot root, Func<LogicalBounds, IReadOnlyList<ControlPlacement>> layout, string title = "Gubb Playground",
         double width = 800, double height = 500, UiFrameMode frame = UiFrameMode.Native, Action<UiWindow>? opened = null,
         Action? afterRun = null, bool showDiagnostics = false, bool useGdi = false,
-        bool connectTestingHost = true)
+        bool connectTestingHost = true, Renderer? renderer = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(layout);
-        return Run(UiContent.Manual(root, layout), Rendering(useGdi),
+        return Run(UiContent.Manual(root, layout), renderer is { } selectedRenderer
+                ? GubbApplication.CreateRendering(selectedRenderer) : Rendering(useGdi),
             new UiWindowOptions(title, width, height, Frame: frame) { ShowDiagnostics = showDiagnostics }, opened, afterRun,
             connectTestingHost);
     }
@@ -81,10 +82,11 @@ internal static class HostedPlayground
     internal static int RunAutomatic(UiRoot root, string title = "Gubb Playground", double width = 800, double height = 500,
         UiFrameMode frame = UiFrameMode.Native, Action<UiWindow>? opened = null, bool useGdi = false,
         bool showDiagnostics = false, double? minimumContentWidth = null, double? minimumContentHeight = null,
-        bool connectTestingHost = true)
+        bool connectTestingHost = true, Renderer? renderer = null)
     {
         ArgumentNullException.ThrowIfNull(root);
-        return Run(UiContent.Automatic(root), Rendering(useGdi), new UiWindowOptions(title, width, height, Frame: frame)
+        return Run(UiContent.Automatic(root), renderer is { } selectedRenderer
+                ? GubbApplication.CreateRendering(selectedRenderer) : Rendering(useGdi), new UiWindowOptions(title, width, height, Frame: frame)
         {
             ShowDiagnostics = showDiagnostics,
             MinimumContentWidth = minimumContentWidth,
@@ -452,9 +454,8 @@ internal static class HostedPlayground
         return 0;
     }
 
-    private static UiRendering Rendering(bool useGdi) => useGdi
-        ? Win32Hosting.CreateGdiRendering()
-        : VulkanHosting.CreateRendering();
+    private static UiRendering Rendering(bool useGdi) =>
+        GubbApplication.CreateRendering(useGdi ? Renderer.Gdi : Renderer.Vulkan);
 
     private static void Add(UiRoot root, IReadOnlyList<ControlPlacement> placements)
     {

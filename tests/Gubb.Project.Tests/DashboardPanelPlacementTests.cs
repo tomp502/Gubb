@@ -1,0 +1,65 @@
+using System.Reflection;
+using Gubb.UiPilot;
+using NUnit.Framework;
+
+namespace Gubb.Project.Tests;
+
+[TestFixture]
+public sealed class DashboardPanelPlacementTests
+{
+    private static readonly Func<GubbTestWindowPlacement, GubbTestWindowPlacement, bool,
+        (int Left, int Top)> ChooseDestination = Assembly.Load("Gubb.UiPilot.Runner")
+        .GetType("DashboardPanelCase", throwOnError: true)!
+        .GetMethod("ChoosePanelDestination", BindingFlags.Static | BindingFlags.NonPublic)!
+        .CreateDelegate<Func<GubbTestWindowPlacement, GubbTestWindowPlacement, bool, (int Left, int Top)>>();
+
+    [Test]
+    public void Destination_reserves_the_requested_owner_resize_on_the_right()
+    {
+        GubbTestWindowPlacement owner = Placement(100, 100, 600, 500, 0, 0, 1000, 800, 120);
+        GubbTestWindowPlacement panel = Placement(200, 200, 400, 350, 0, 0, 1000, 800, 120);
+
+        (int left, int top) = Choose(owner, panel, resize: true);
+
+        Assert.That((left, top), Is.EqualTo((762, 100)));
+    }
+
+    [Test]
+    public void Destination_uses_the_left_when_the_expanded_owner_leaves_no_room_on_the_right()
+    {
+        GubbTestWindowPlacement owner = Placement(300, 100, 900, 500, 0, 0, 1000, 800, 96);
+        GubbTestWindowPlacement panel = Placement(350, 180, 550, 330, 0, 0, 1000, 800, 96);
+
+        (int left, int top) = Choose(owner, panel, resize: true);
+
+        Assert.That((left, top), Is.EqualTo((88, 100)));
+    }
+
+    [Test]
+    public void Destination_uses_vertical_clearance_when_neither_horizontal_side_fits()
+    {
+        GubbTestWindowPlacement owner = Placement(100, 100, 500, 500, 0, 0, 600, 800, 96);
+        GubbTestWindowPlacement panel = Placement(150, 150, 350, 300, 0, 0, 600, 800, 96);
+
+        (int left, int top) = Choose(owner, panel, resize: true);
+
+        Assert.That((left, top), Is.EqualTo((100, 512)));
+    }
+
+    [Test]
+    public void Destination_fails_when_no_side_fits_the_current_work_area()
+    {
+        GubbTestWindowPlacement owner = Placement(50, 50, 550, 550, 0, 0, 600, 600, 96);
+        GubbTestWindowPlacement panel = Placement(100, 100, 500, 300, 0, 0, 600, 600, 96);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            Choose(owner, panel, resize: true));
+    }
+
+    private static GubbTestWindowPlacement Placement(int left, int top, int right, int bottom,
+        int workLeft, int workTop, int workRight, int workBottom, uint dpi)
+        => new(left, top, right, bottom, workLeft, workTop, workRight, workBottom, dpi);
+
+    private static (int Left, int Top) Choose(GubbTestWindowPlacement owner,
+        GubbTestWindowPlacement panel, bool resize) => ChooseDestination(owner, panel, resize);
+}

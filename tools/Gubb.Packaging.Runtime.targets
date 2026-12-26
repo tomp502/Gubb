@@ -9,7 +9,7 @@
           Condition="'$(GubbIncludeRuntimeThirdPartyNotices)' != 'false'"
           PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)"
           PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
-    <None Include="$(MSBuildThisFileDirectory)../src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/**/*" Pack="true"
+    <None Include="$(MSBuildThisFileDirectory)../src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/**/*" Pack="true"
           Condition="'$(GubbIncludeRuntimeThirdPartyNotices)' != 'false'"
           PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)"
           PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />

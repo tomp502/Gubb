@@ -2348,6 +2348,90 @@ public sealed class ControlDrawingReplayTests
         }
     }
 
+    [Test]
+    public void GradientPainterKeepsFractionalBandEdgesAndRepeatedStopSampling()
+    {
+        var gradient = new CssVerticalGradient([
+            new(0, new RgbColor(0, 0, 0)),
+            new(0.17, new RgbColor(80, 0, 0)),
+            new(0.17, new RgbColor(140, 0, 0)),
+            new(0.63, new RgbColor(180, 0, 0)),
+            new(1, new RgbColor(255, 0, 0))
+        ]);
+        var bounds = new LogicalBounds(3, 7, 14, 3.4);
+        var context = new RecordingContext();
+
+        GradientPainter.DrawVertical(context, gradient, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0,
+            roundedCorners: GradientPainter.RoundedCorners.None);
+
+        var expected = ExpectedGradientBands(gradient, bounds);
+        Assert.That(context.Fills.Count, Is.EqualTo(expected.Count));
+        for (int index = 0; index < expected.Count; index++)
+        {
+            Assert.That(context.Fills[index].Bounds.Y, Is.EqualTo(expected[index].Top).Within(0.0001));
+            Assert.That(context.Fills[index].Bounds.Bottom, Is.EqualTo(expected[index].Bottom).Within(0.0001));
+            Assert.That(context.Fills[index].Colour, Is.EqualTo(expected[index].Colour),
+                $"Band {index} must sample the repeated stop sequence at its centre.");
+        }
+    }
+
+    [Test]
+    public void GradientPainterClipsBandsAndAppliesOnlySelectedCorners()
+    {
+        var gradient = new CssVerticalGradient([
+            new(0, new RgbColor(0, 0, 0)),
+            new(1, new RgbColor(240, 240, 240))
+        ]);
+        var clip = new LogicalBounds(11, 20.25, 11, 11.5);
+        var context = new RecordingContext();
+
+        GradientPainter.DrawVertical(context, gradient, 10, 20, 12, 12, 4,
+            roundedCorners: GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.BottomRight,
+            clip: clip);
+
+        Assert.That(context.Fills, Is.Not.Empty);
+        Assert.That(context.Fills.All(fill => fill.Bounds.X >= clip.X && fill.Bounds.Y >= clip.Y &&
+            fill.Bounds.Right <= clip.Right && fill.Bounds.Bottom <= clip.Bottom), Is.True);
+        Assert.That(context.Fills[0].Bounds.X, Is.GreaterThan(clip.X),
+            "The selected top-left corner leaves its left inset visible.");
+        Assert.That(context.Fills[0].Bounds.Right, Is.EqualTo(clip.Right).Within(0.0001),
+            "The unselected top-right corner keeps the full right span.");
+        Assert.That(context.Fills[0].Colour, Is.EqualTo(ReferenceSample(gradient.Stops, 0.5 / 12)),
+            "The clipped first band samples its original, unclipped centre.");
+        Assert.That(context.Fills[^1].Bounds.Right, Is.LessThan(clip.Right),
+            "The selected bottom-right corner leaves its right inset in the last band.");
+        Assert.That(context.Fills[^1].Bounds.X, Is.EqualTo(clip.X).Within(0.0001),
+            "The unselected bottom-left corner keeps the full left span.");
+        Assert.That(context.Fills[^1].Colour, Is.EqualTo(ReferenceSample(gradient.Stops, 11.5 / 12)),
+            "The clipped last band samples its original, unclipped centre.");
+    }
+
+    [Test]
+    public void GradientPainterContourAndCornerPathsAgreeForEquivalentRoundedBounds()
+    {
+        var gradient = new CssVerticalGradient([
+            new(0, new RgbColor(0, 30, 60)),
+            new(0.41, new RgbColor(90, 120, 150)),
+            new(1, new RgbColor(180, 210, 240))
+        ]);
+        var bounds = new LogicalBounds(5, 9, 16, 11);
+        var contour = RoundedBoxContour.FromUniformRadius(bounds, 3);
+        var cornerContext = new RecordingContext();
+        var contourContext = new RecordingContext();
+
+        GradientPainter.DrawVertical(cornerContext, gradient, bounds.X, bounds.Y, bounds.Width, bounds.Height, 3);
+        GradientPainter.DrawVertical(contourContext, gradient, contour);
+
+        Assert.That(contourContext.Fills.Count, Is.EqualTo(cornerContext.Fills.Count));
+        for (int index = 0; index < cornerContext.Fills.Count; index++)
+        {
+            Assert.That(contourContext.Fills[index].Bounds.X, Is.EqualTo(cornerContext.Fills[index].Bounds.X).Within(0.0001));
+            Assert.That(contourContext.Fills[index].Bounds.Width, Is.EqualTo(cornerContext.Fills[index].Bounds.Width).Within(0.0001));
+            Assert.That(contourContext.Fills[index].Bounds.Y, Is.EqualTo(cornerContext.Fills[index].Bounds.Y).Within(0.0001));
+            Assert.That(contourContext.Fills[index].Colour, Is.EqualTo(cornerContext.Fills[index].Colour));
+        }
+    }
+
     private static List<(double Top, double Bottom, RgbColor Colour)> ExpectedGradientBands(
         CssVerticalGradient gradient, LogicalBounds partBounds)
     {
@@ -3745,7 +3829,7 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
-    public void PresentationCaptureOmitsOnlyFullyHiddenStockTextAndKeepsFrameControls()
+    public void PresentationOmitsFullyHiddenStockTextWhileExplicitCaptureKeepsIt()
     {
         var root = new UiRoot();
         root.SetThemeStyleSheets([]);
@@ -3797,11 +3881,12 @@ public sealed class ControlDrawingReplayTests
                 Is.Not.Null, "Ordinary Capture continues to retain fully hidden stock text at the same scroll offset.");
         using ControlFrame presentation = coordinator.CaptureForPresentation();
 
-        CapturedControl hiddenCapture = presentation.Controls.Single(entry => ReferenceEquals(entry.Origin, fullyHidden));
+        Assert.That(presentation.Controls, Is.Empty,
+            "Presentation frames do not retain the logical control list.");
+        Assert.That(presentation.DrawOrder.Any(entry => ReferenceEquals(entry.Origin, fullyHidden)), Is.False,
+            "Fully hidden stock text has no presentation drawing entry.");
         CapturedControl partialCapture = presentation.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, partlyVisible));
         CapturedControl visibleCapture = presentation.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, visible));
-        Assert.That(hiddenCapture.Bounds, Is.Not.EqualTo(default(LogicalBounds)));
-        Assert.That(hiddenCapture.Drawing, Is.Null, "Only fully hidden stock text loses its prepared drawing.");
         Assert.That(partialCapture.Drawing, Is.TypeOf<PreparedLabelDrawing>(),
             "Partially clipped stock text remains available to paint its visible portion.");
         Assert.That(visibleCapture.Drawing, Is.TypeOf<PreparedLabelDrawing>());
@@ -3990,6 +4075,34 @@ public sealed class ControlDrawingReplayTests
             coordinator.CaptureForPresentation())!;
         Assert.That(error.Message, Does.Contain("Inline text-run owners do not support background images"));
         Assert.That(error.Message, Does.Contain("Element UiElement<span>, property 'background-image'."));
+    }
+
+    [Test]
+    public void InvalidFinalInlineStyleUpdateKeepsPreviousCompletedBounds()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var paragraph = new UiElement { Tag = "p" };
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var span = new UiElement { Tag = "span" };
+        span.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Inline);
+        span.AddChild(new UiText("inline text"));
+        paragraph.AddChild(span);
+        root.AddChild(paragraph);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        LogicalBounds viewport = new(0, 0, 100, 40);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(paragraph, out LayoutBox previousBounds), Is.True);
+
+        span.LocalStyle.Set(StyleProperties.BackgroundImage,
+            new CssVerticalGradient([new(0, Ink), new(1, Ink)]));
+
+        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() => coordinator.Update(viewport))!;
+        Assert.That(error.Message, Does.Contain("Inline text-run owners do not support background images"));
+        Assert.That(root.TryGetLayoutBounds(paragraph, out LayoutBox retainedBounds), Is.True);
+        Assert.That(retainedBounds, Is.EqualTo(previousBounds));
     }
 
     [Test]

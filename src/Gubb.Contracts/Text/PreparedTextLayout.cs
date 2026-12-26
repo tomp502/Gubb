@@ -11,17 +11,21 @@ internal readonly record struct PreparedGlyph(uint Index, double XAdvance, doubl
 
 internal sealed class PreparedTextLine
 {
+    private readonly PreparedGlyph[] _glyphs;
+
     internal PreparedTextLine(double baseline, IReadOnlyList<PreparedGlyph> glyphs, double lineHeight = 0)
     {
         if (!double.IsFinite(baseline)) throw new ArgumentOutOfRangeException(nameof(baseline));
         ArgumentNullException.ThrowIfNull(glyphs);
         Baseline = baseline;
         LineHeight = lineHeight;
-        Glyphs = Array.AsReadOnly(glyphs.ToArray());
+        _glyphs = glyphs.ToArray();
+        Glyphs = Array.AsReadOnly(_glyphs);
     }
     internal double Baseline { get; }
     internal double LineHeight { get; }
     internal IReadOnlyList<PreparedGlyph> Glyphs { get; }
+    internal ReadOnlySpan<PreparedGlyph> GlyphSpan => _glyphs;
 }
 
 internal sealed class PreparedTextLayout

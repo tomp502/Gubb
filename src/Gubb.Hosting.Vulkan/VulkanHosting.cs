@@ -3,6 +3,7 @@ using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Layout;
 using Gubb.Rendering.Vulkan;
+using Gubb.Rendering.Text;
 using Gubb.Styling;
 using System.Runtime.ExceptionServices;
 using Silk.NET.Vulkan;
@@ -64,7 +65,7 @@ internal sealed class VulkanRenderFactory : IUiRenderFactory
         {
             VulkanCanvasControl canvas => canvas.Reserve(),
             HostedVulkanControl hosted => hosted.Reserve(),
-            _ => EmptyVulkanBinding.Instance
+            _ => EmptyUiContentBinding.Instance
         };
     }
 
@@ -78,21 +79,13 @@ internal sealed class VulkanRenderFactory : IUiRenderFactory
     {
         Validate(target.Kind, UiFrameMode.Native);
         if (target.Window == 0) throw new ArgumentException("Vulkan rendering requires a valid native window target.", nameof(target));
-        return new VulkanRenderSession(target, EmptyVulkanBinding.Instance);
+        return new VulkanRenderSession(target, EmptyUiContentBinding.Instance);
     }
-}
-
-internal sealed class EmptyVulkanBinding : IUiContentBinding
-{
-    internal static readonly EmptyVulkanBinding Instance = new();
-    public Control? ContinuousControl => null;
-    public void ValidateAttachment(Control control) => throw new InvalidOperationException("The window has no hosted Vulkan control.");
-    public void ReleaseReservation() { }
 }
 
 internal sealed class VulkanPreviewRenderSession : IUiPreviewRenderSession
 {
-    private readonly VulkanTextPreparation _text = new();
+    private readonly PortableTextPreparation _text = new();
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private bool _disposed;
     public PlainTextPreparer PrepareText => _text.Prepare;
@@ -120,7 +113,7 @@ internal sealed class VulkanPreviewRenderSession : IUiPreviewRenderSession
 
 internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRenderSession, IUiFrameMetricsSource, IVulkanCanvasSession
 {
-    private readonly VulkanTextPreparation _text = new();
+    private readonly PortableTextPreparation _text = new();
     private readonly VulkanRenderer _renderer;
     private bool _disposed;
     private UiRetirementResult? _retirement;
@@ -207,38 +200,12 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     public PlainTextPreparer PrepareText => _text.Prepare;
     public InlineTextPreparer PrepareInline => _text.PrepareInline;
     public TextEditorGeometryPreparer PrepareEditor => _text.PrepareEditor;
-    public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => _text.TextProvider.GetSupportedTextEditorFontFamilies();
+    public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => _text.GetSupportedTextEditorFontFamilies();
     public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
         bool needsBold, out string? canonicalFamily, out string? error)
     {
-        IReadOnlyList<string> supported = _text.TextProvider.GetSupportedTextEditorFontFamilies();
-        string? canonical = supported.FirstOrDefault(family => family.Equals(singleFamilyRequest, StringComparison.OrdinalIgnoreCase));
-        if (canonical is null)
-        {
-            canonicalFamily = null;
-            error = $"The Vulkan renderer does not report '{singleFamilyRequest}' as an available text family.";
-            return false;
-        }
-        try
-        {
-            IReadOnlyList<(int Start, int Length)>? boldRuns = needsBold ? [(0, 1)] : null;
-            _text.PrepareEditor(" ", fontSize, 0, false, weight, boldRuns, $"\"{canonical}\"");
-            canonicalFamily = canonical;
-            error = null;
-            return true;
-        }
-        catch (NotSupportedException refusal)
-        {
-            canonicalFamily = null;
-            error = refusal.Message;
-            return false;
-        }
-        catch (FileNotFoundException refusal)
-        {
-            canonicalFamily = null;
-            error = refusal.Message;
-            return false;
-        }
+        return _text.TryPrepareTextEditorFontFamily("The Vulkan renderer", singleFamilyRequest, fontSize,
+            weight, needsBold, out canonicalFamily, out error);
     }
     public TextBoxGeometryPreparer PrepareTextBox => _text.PrepareTextBox;
     public TextContentMeasurer MeasureText => _text.MeasureText;
@@ -272,11 +239,7 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
 
         using var content = new VulkanDrawingContext(observed.Scale,
             geometry.ContentOffsetX, geometry.ContentOffsetY, viewport);
-        if (frame is not null) frame.Draw(content, viewport);
-        else direct!.Draw(content, viewport);
-        if (overlay is UiDiagnosticsOverlayFrame diagnosticsOverlay)
-            diagnosticsOverlay.DrawContent(content, viewport);
-        else overlay?.Draw(content, viewport);
+        UiFrameDrawing.DrawContentAndOverlay(content, frame, overlay, direct, viewport);
 
         IReadOnlyList<VulkanDrawOperation> operations = content.Operations;
         if (surface is not null)

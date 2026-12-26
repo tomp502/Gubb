@@ -76,7 +76,7 @@ public sealed class GroupedCaptionPaintTests
         LogicalBounds maximise = UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Grouped);
         PixelBounds seam = new((int)maximise.X, (int)maximise.Y, 1, (int)maximise.Height);
         RgbColor winningSeam = stockPalette.Maximise.Border!.Value.Left!.Value.Color;
-        Assert.That(stockPaint.Fills.Count(fill => fill.Area == seam && Matches(fill, winningSeam)), Is.EqualTo(1),
+        Assert.That(stockPaint.Fills.Count(fill => fill.Bounds == seam && Matches(fill, winningSeam)), Is.EqualTo(1),
             "The right-hand slot owns the shared vertical seam for the full straight slot height.");
 
         FrameThemePalette restorePalette = Sample(stock, maximised: true);
@@ -132,7 +132,7 @@ public sealed class GroupedCaptionPaintTests
         int seamY = FramePixelEdge.Round(maximise.Y + maximise.Height / 2, scale);
         RgbColor seamColour = palette.Maximise.Border!.Value.Left!.Value.Color;
         VulkanFill[] seamPaint = drawing.Operations.OfType<VulkanFill>().Where(fill =>
-            fill.Area.X == seamX && fill.Area.Y <= seamY && fill.Area.Y + fill.Area.Height > seamY &&
+            fill.Bounds.X == seamX && fill.Bounds.Y <= seamY && fill.Bounds.Y + fill.Bounds.Height > seamY &&
             Matches(fill, seamColour)).ToArray();
 
         Assert.That(seamPaint, Has.Length.EqualTo(1), "The right slot must paint one seam at the rounded device edge.");
@@ -228,15 +228,15 @@ public sealed class GroupedCaptionPaintTests
         Math.Abs(fill.B - colour.B / 255f) < 1e-6f;
 
     private static VulkanImageDraw[] ImagesWithin(IEnumerable<VulkanImageDraw> images, LogicalBounds bounds) =>
-        images.Where(image => image.Area.X >= bounds.X - 1 && image.Area.Y >= bounds.Y - 1 &&
-            image.Area.X + image.Area.Width <= bounds.Right + 1 &&
-            image.Area.Y + image.Area.Height <= bounds.Bottom + 1).ToArray();
+        images.Where(image => image.Bounds.X >= bounds.X - 1 && image.Bounds.Y >= bounds.Y - 1 &&
+            image.Bounds.X + image.Bounds.Width <= bounds.Right + 1 &&
+            image.Bounds.Y + image.Bounds.Height <= bounds.Bottom + 1).ToArray();
 
     private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbColor tint)
     {
         byte[] pixels = actual.Source.RgbaPixels.ToArray();
-        int width = Math.Max(1, (int)Math.Ceiling(actual.Area.Width));
-        int height = Math.Max(1, (int)Math.Ceiling(actual.Area.Height));
+        int width = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Width));
+        int height = Math.Max(1, (int)Math.Ceiling(actual.Bounds.Height));
         DecodedRasterImage expectedPixels = expected.Resolve(width, height);
         Assert.That(actual.Source.Width, Is.EqualTo(expectedPixels.Width));
         Assert.That(actual.Source.Height, Is.EqualTo(expectedPixels.Height));
@@ -255,8 +255,8 @@ public sealed class GroupedCaptionPaintTests
     }
 
     private static bool HasButtonFillAt(VulkanDrawingContext drawing, LogicalBounds slot, int x, int y, double frameWidth) =>
-        drawing.Operations.OfType<VulkanFill>().Any(fill => fill.Area.Width < frameWidth &&
-            fill.Area.X >= slot.X && fill.Area.X + fill.Area.Width <= slot.Right &&
-            x >= fill.Area.X && x < fill.Area.X + fill.Area.Width &&
-            y >= fill.Area.Y && y < fill.Area.Y + fill.Area.Height);
+        drawing.Operations.OfType<VulkanFill>().Any(fill => fill.Bounds.Width < frameWidth &&
+            fill.Bounds.X >= slot.X && fill.Bounds.X + fill.Bounds.Width <= slot.Right &&
+            x >= fill.Bounds.X && x < fill.Bounds.X + fill.Bounds.Width &&
+            y >= fill.Bounds.Y && y < fill.Bounds.Y + fill.Bounds.Height);
 }

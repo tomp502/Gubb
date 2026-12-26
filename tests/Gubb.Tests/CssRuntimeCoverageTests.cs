@@ -722,6 +722,39 @@ public sealed class CssExtendedSelectorCoverageTests
 public sealed class StyleReuseParityCoverageTests
 {
     [Test]
+    public void Hosted_leaf_local_background_assignment_masks_invalid_variable_diagnostic_until_cleared()
+    {
+        using var root = new UiRoot();
+        var target = new UiElement();
+        target.AddClass("target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(target);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".target",
+            Deferred("background-color", "var(--missing)", CompiledStyleDeclarationKind.DeferredLonghand))])]);
+
+        var viewport = new LogicalBounds(0, 0, 160, 100);
+        using var coordinator = new ControlCoordinator(root, static () => { }, styleViewport: viewport);
+        coordinator.Update(viewport);
+        Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(1));
+
+        var localBackground = new RgbaColor(40, 80, 120, 255);
+        target.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)localBackground);
+        coordinator.Update(viewport);
+
+        Assert.That(root.StyleDiagnostics, Is.Empty);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> masked), Is.True);
+        Assert.That(masked.Value, Is.EqualTo(localBackground));
+        Assert.That(masked.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        Assert.That(target.LocalStyle.Clear(StyleProperties.BackgroundColor), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public void Hosted_hidden_read_resolves_changed_custom_property_without_publishing_styles_or_layout()
     {
         using var root = new UiRoot();

@@ -1,0 +1,572 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
+using Gubb.Assets;
+using Gubb.Controls;
+using Gubb.Contracts.Hosting;
+using Gubb.Drawing;
+using Gubb.Hosting;
+using Gubb.Rendering.Gpu;
+using Gubb.Rendering.Text;
+using Gubb.Styling;
+using Gubb.TextLayout;
+using Gubb.UiPilot.Protocol;
+using NUnit.Framework;
+
+namespace Gubb.Project.Tests;
+
+[TestFixture]
+public sealed class GpuDrawingContextTests
+{
+    [Test]
+    public void FailedFrameDoesNotPresentAndRetirementRetainsUnconfirmedSurfaceOnce()
+    {
+        var surfaceFailure = new InvalidOperationException("Queue completion was not confirmed.");
+        var surface = new RecordingSurface
+        {
+            RequiresWindowRetention = true,
+            DisposeFailure = surfaceFailure
+        };
+        var session = new GpuRenderSession("test GPU renderer", surface);
+        var frameFailure = new InvalidOperationException("Frame replay failed.");
+        var viewport = new LogicalBounds(0, 0, 80, 30);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(viewport, 1), 80, 30);
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+            session.Draw(new ThrowingFrame(frameFailure), null, geometry, null))!;
+
+        Assert.That(thrown, Is.SameAs(frameFailure), "frame replay preserves the original exception instance");
+        Assert.That(surface.BeginDrawCount, Is.EqualTo(1));
+        Assert.That(surface.PresentCount, Is.Zero, "a failed frame never reaches presentation");
+        Assert.That(surface.AbortDrawCount, Is.EqualTo(1));
+        GlyphBitmap[] replayedGlyphs = surface.Draws.Select(draw => draw.Glyph)
+            .OfType<GlyphBitmap>().ToArray();
+        Assert.That(replayedGlyphs, Has.Length.GreaterThan(1));
+        Assert.That(replayedGlyphs.All(glyph => ReferenceEquals(glyph, replayedGlyphs[0])), Is.True,
+            "repeated letters use the same glyph mask before replay aborts");
+
+        UiRetirementResult firstRetirement = session.Retire();
+        UiRetirementResult repeatedRetirement = session.Retire();
+
+        Assert.That(firstRetirement.State, Is.EqualTo(UiRetirementState.Retained));
+        Assert.That(firstRetirement.Error, Is.SameAs(surfaceFailure));
+        Assert.That(repeatedRetirement, Is.EqualTo(firstRetirement), "retirement returns its recorded outcome");
+        Assert.That(surface.DisposeCount, Is.EqualTo(1), "the surface is disposed once even when completion is unconfirmed");
+    }
+
+    [Test]
+    public void SelectedEditorTextUsesOneFillAndKeepsOnePixelMinimum()
+    {
+        using var preparation = new PortableTextPreparation();
+        var bounds = new LogicalBounds(0, 0, 80, 30);
+        var foreground = new RgbColor(30, 40, 50);
+        var selection = new RgbColor(20, 80, 180);
+        TextEditorGeometry geometry = preparation.PrepareEditor("abcd", 14, bounds.Width, wrap: false);
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1, bounds);
+
+        using (context.BeginControl(bounds))
+            context.DrawTextEditor(geometry, "abcd", 0, 4, 0, 0, foreground, selection, bounds, false,
+                null, -1, null, foreground, 1);
+
+        RecordedDraw[] fills = surface.Draws.Where(draw => draw.Glyph is null && draw.Image is null).ToArray();
+        Assert.That(fills, Has.Length.EqualTo(1), "contiguous selected cells use one background fill");
+        Assert.That(fills[0].Parameters.Bounds.Z, Is.GreaterThan(1));
+
+        TextEditorGeometry narrowGeometry = preparation.PrepareEditor("a", 14, bounds.Width, wrap: false);
+        var narrowSurface = new RecordingSurface();
+        var narrowContext = CreateContext(narrowSurface, preparation.TextProvider, 0.1, bounds);
+        using (narrowContext.BeginControl(bounds))
+            narrowContext.DrawTextEditor(narrowGeometry, "a", 0, 1, 0, 0, foreground, selection, bounds, false,
+                null, -1, null, foreground, 1);
+
+        RecordedDraw narrowFill = narrowSurface.Draws.Single(draw => draw.Glyph is null && draw.Image is null);
+        Assert.That(narrowFill.Parameters.Bounds.Z, Is.EqualTo(1),
+            "a selected cell narrower than one physical pixel remains visible");
+    }
+
+    [Test]
+    public void EditorSelectionAddsHardBreakCellButNotSoftWrapCell()
+    {
+        using var preparation = new PortableTextPreparation();
+        HarfBuzzFreeTypeTextProvider provider = preparation.TextProvider;
+        var bounds = new LogicalBounds(0, 0, 80, 36);
+        var foreground = new RgbColor(30, 40, 50);
+        var selection = new RgbColor(20, 80, 180);
+        var hardBreakGeometry = new TextEditorGeometry(14, 18, 8,
+        [
+            new TextEditorLineGeometry(0, 2, 3, 12, 16, [0, 1, 2], [0, 8, 16], [],
+                canSearchVisibleGlyphRange: true),
+            new TextEditorLineGeometry(3, 5, 5, 12, 16, [3, 4, 5], [0, 8, 16], [],
+                canSearchVisibleGlyphRange: true)
+        ]);
+        var softWrapGeometry = new TextEditorGeometry(14, 18, 8,
+        [
+            new TextEditorLineGeometry(0, 2, 2, 12, 16, [0, 1, 2], [0, 8, 16], [],
+                canSearchVisibleGlyphRange: true),
+            new TextEditorLineGeometry(2, 4, 4, 12, 16, [2, 3, 4], [0, 8, 16], [],
+                canSearchVisibleGlyphRange: true)
+        ]);
+
+        static Vector4[] DrawFills(TextEditorGeometry geometry, string text, int selectionEnd,
+            LogicalBounds bounds, HarfBuzzFreeTypeTextProvider provider, RgbColor foreground, RgbColor selection)
+        {
+            var surface = new RecordingSurface();
+            var context = CreateContext(surface, provider, 1, bounds);
+            using (context.BeginControl(bounds))
+                context.DrawTextEditor(geometry, text, 0, selectionEnd, 0, 0, foreground, selection, bounds, false,
+                    null, -1, null, foreground, 1);
+            return surface.Draws.Where(draw => draw.Glyph is null && draw.Image is null)
+                .Select(draw => draw.Parameters.Bounds).ToArray();
+        }
+
+        Vector4[] hardBreakFills = DrawFills(hardBreakGeometry, "ab\ncd", 5, bounds, provider, foreground, selection);
+        Vector4[] softWrapFills = DrawFills(softWrapGeometry, "abcd", 4, bounds, provider, foreground, selection);
+        Assert.That(hardBreakFills.Select(fill => fill.Z), Is.EqualTo(new[] { 16, 8, 16 }),
+            "the selected hard line break gets its own cell between the text runs");
+        Assert.That(softWrapFills.Select(fill => fill.Z), Is.EqualTo(new[] { 16, 16 }),
+            "a soft wrap does not add a line break cell");
+    }
+
+    [Test]
+    public void PartialClusterSelectionUsesHighlightInkAndSkipsSameColourSplits()
+    {
+        using var preparation = new PortableTextPreparation();
+        var bounds = new LogicalBounds(0, 0, 80, 30);
+        TextEditorGeometry prepared = preparation.PrepareEditor("W", 14, bounds.Width, wrap: false);
+        PreparedGlyph glyph = prepared.Lines[0].Glyphs.Single();
+        var line = new TextEditorLineGeometry(0, 2, 2, prepared.Lines[0].Baseline, 4,
+            [0, 1, 2], [0, 2, 4], [glyph with { SourceCluster = 0 }]);
+        var geometry = new TextEditorGeometry(14, 18, 8, [line]);
+        var foreground = new RgbColor(30, 40, 50);
+        var highlightedInk = new RgbColor(180, 20, 30);
+        var selectedInk = new RgbColor(240, 250, 255);
+        var selection = new RgbColor(20, 80, 180);
+        var highlighting = TextEditorHighlightingSnapshot.FromOwnedSpans(
+            [new TextEditorHighlightingSnapshot.Span(0, 2, highlightedInk)]);
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, preparation.TextProvider, 1, bounds);
+
+        using (context.BeginControl(bounds))
+            context.DrawTextEditor(geometry, "W!", 1, 2, 0, 0, foreground, selection, bounds, false,
+                highlighting, -1, selectedInk, foreground, 1);
+
+        Vector4[] splitInk = surface.Draws.Where(draw => draw.Glyph is not null)
+            .Select(draw => draw.Parameters.Colour).ToArray();
+        Assert.That(splitInk, Is.EqualTo(new[] { Tint(highlightedInk), Tint(selectedInk) }),
+            "a cut inside one glyph cluster changes ink only across the selected part");
+
+        surface.Draws.Clear();
+        using (context.BeginControl(bounds))
+            context.DrawTextEditor(geometry, "W!", 1, 2, 0, 0, foreground, selection, bounds, false,
+                highlighting, -1, highlightedInk, foreground, 1);
+
+        Assert.That(surface.Draws.Count(draw => draw.Glyph is not null), Is.EqualTo(1),
+            "a cut does not split a glyph when both sides use the same ink");
+
+        static Vector4 Tint(RgbColor colour) => new(colour.R / 255f, colour.G / 255f, colour.B / 255f, 1);
+    }
+
+    [TestCase(1, 0.4, 0, 17)]
+    [TestCase(1.25, 0.4, 1, 21)]
+    [TestCase(1.5, 0.1, 0, 26)]
+    public void ResolvesIconsToSnappedPhysicalSizeAtTranslatedOrigin(double scale, double origin,
+        int expectedOriginPixels, int expectedPixels)
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, scale, new LogicalBounds(-100, -100, 200, 200));
+        var icon = SvgImage.LoadSvg(Encoding.UTF8.GetBytes(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'><path d='M0 0H1V1H0Z'/></svg>"));
+
+        using (context.BeginControl(new LogicalBounds(origin, origin, 40, 40)))
+            context.DrawImage(icon.Capture(new RgbColor(10, 20, 30)), new LogicalBounds(0, 0, 17, 17));
+
+        RecordedDraw recorded = surface.Draws.Single();
+        GpuDrawParameters draw = recorded.Parameters;
+        DecodedRasterImage resolved = recorded.Image ?? throw new AssertionException("The icon was not sent to the surface.");
+        Assert.That((resolved.Width, resolved.Height),
+            Is.EqualTo((expectedPixels, expectedPixels)));
+        Assert.That((draw.Bounds.X, draw.Bounds.Y), Is.EqualTo((expectedOriginPixels, expectedOriginPixels)));
+        Assert.That(draw.Bounds.Z, Is.EqualTo(expectedPixels));
+        Assert.That(draw.Bounds.W, Is.EqualTo(expectedPixels));
+    }
+
+    [Test]
+    public void KeepsFullDestinationForPartialClipAndSkipsInvisibleGlyphsAndImages()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, 1, new LogicalBounds(0, 0, 40, 30));
+        var image = new DecodedRasterImage(2, 3, new byte[2 * 3 * 4]);
+
+        using (context.BeginControl(new LogicalBounds(0, 0, 40, 30), new LogicalBounds(10, 7, 10, 8)))
+        {
+            context.DrawImage(image, new LogicalBounds(5, 5, 20, 10));
+            context.DrawRoundedBox(new LogicalBounds(11, 8, 4, 4), 0,
+                new RgbaColor(20, 40, 60, 255), 0, null, null);
+        }
+
+        Assert.That(surface.Draws, Has.Count.EqualTo(2));
+        Assert.That(surface.Draws[0].Parameters.Bounds, Is.EqualTo(new Vector4(5, 5, 20, 10)));
+        Assert.That(surface.Draws[0].Parameters.Clip, Is.EqualTo(new Vector4(10, 7, 10, 8)));
+        Assert.That(surface.Draws[0].Parameters.Viewport, Is.EqualTo(new Vector4(40, 30, 2, 3)));
+        Assert.That(surface.Draws[0].Parameters.Shape.Z, Is.EqualTo(2), "the shared image draw uses image sampling mode");
+        Assert.That(surface.Draws[1].Glyph, Is.Null);
+        Assert.That(surface.Draws[1].Image, Is.Null);
+        Assert.That(surface.Draws[1].Parameters.Shape.Z, Is.Zero, "the following box is an untextured draw");
+        Assert.That(surface.Draws[1].Parameters.RoundedClip, Is.EqualTo(new Vector4(0, 0, -1, -1)));
+        Assert.That(surface.Draws[1].Parameters.Border, Is.EqualTo(Vector4.Zero));
+
+        surface.Draws.Clear();
+        using (context.BeginControl(new LogicalBounds(0, 0, 40, 30), new LogicalBounds(0, 0, 10, 10)))
+        {
+            context.DrawImage(image, new LogicalBounds(20, 2, 5, 5));
+            context.DrawText("A", null, 14, new RgbColor(255, 255, 255), new LogicalBounds(20, 2, 5, 20));
+            CapturedIcon icon = new(new ThrowingIconImage(), default);
+            context.DrawImage(icon, new LogicalBounds(20, 2, 5, 5));
+        }
+
+        Assert.That(surface.Draws, Is.Empty,
+            "fully clipped image and glyph work must not reach the surface, where image and glyph uploads begin");
+
+        RoundedBoxContour disjointRoundedBounds =
+            RoundedBoxContour.FromUniformRadius(new LogicalBounds(20, 0, 10, 10), 2);
+        using (context.BeginControl(new LogicalBounds(0, 0, 40, 30), new LogicalBounds(0, 0, 10, 10),
+            disjointRoundedBounds))
+            context.DrawImage(image, new LogicalBounds(5, 2, 20, 5));
+
+        Assert.That(surface.Draws, Is.Empty,
+            "a destination crossing both clip bounds is invisible when those bounds do not overlap");
+    }
+
+    [Test]
+    public void PreservesRoundedClipRestoresStateAndPacksAllTenShaderVectors()
+    {
+        Assert.That(Marshal.SizeOf<GpuDrawParameters>(), Is.EqualTo(10 * 16));
+        string[] vectorFields =
+        [
+            nameof(GpuDrawParameters.Bounds), nameof(GpuDrawParameters.Colour), nameof(GpuDrawParameters.Clip),
+            nameof(GpuDrawParameters.RoundedClip), nameof(GpuDrawParameters.ClipTop), nameof(GpuDrawParameters.ClipBottom),
+            nameof(GpuDrawParameters.Viewport), nameof(GpuDrawParameters.Shape), nameof(GpuDrawParameters.Border),
+            nameof(GpuDrawParameters.BorderBottom)
+        ];
+        for (int index = 0; index < vectorFields.Length; index++)
+            Assert.That(Marshal.OffsetOf<GpuDrawParameters>(vectorFields[index]).ToInt32(), Is.EqualTo(index * 16));
+
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, provider, 1, new LogicalBounds(0, 0, 80, 60));
+        var controlBounds = new LogicalBounds(0, 0, 80, 60);
+        RoundedBoxContour controlClip = RoundedBoxContour.FromUniformRadius(controlBounds, 8);
+        RoundedBoxContour nestedClip = new(new LogicalBounds(5, 5, 20, 20),
+            new RoundedCornerRadii(3, 2), new RoundedCornerRadii(2, 4),
+            new RoundedCornerRadii(5, 3), new RoundedCornerRadii(4, 6));
+        var fill = new RgbaColor(12, 34, 56, 64);
+        var border = new RgbColor(255, 128, 0);
+        var bottom = new RgbColor(0, 200, 50);
+
+        using (context.BeginControl(controlBounds, controlBounds, controlClip))
+        {
+            using (context.BeginRoundedClip(nestedClip))
+                context.DrawRoundedBox(new LogicalBounds(1, 2, 30, 20), 4, fill, 2, border, bottom);
+            context.DrawRoundedBox(new LogicalBounds(2, 3, 10, 8), 2, null, 1, null, bottom);
+        }
+
+        GpuDrawParameters nested = surface.Draws[0].Parameters;
+        Assert.That(nested.Bounds, Is.EqualTo(new Vector4(1, 2, 30, 20)));
+        Assert.That(nested.Clip, Is.EqualTo(new Vector4(0, 0, 80, 60)));
+        Assert.That(nested.RoundedClip, Is.EqualTo(new Vector4(5, 5, 20, 20)));
+        Assert.That(nested.ClipTop, Is.EqualTo(new Vector4(3, 2, 2, 4)));
+        Assert.That(nested.ClipBottom, Is.EqualTo(new Vector4(5, 3, 4, 6)));
+        Assert.That(nested.Viewport, Is.EqualTo(new Vector4(80, 60, 0, 0)));
+        Assert.That(nested.Shape, Is.EqualTo(new Vector4(4, 2, 0, 0)));
+        Assert.That(nested.Colour, Is.EqualTo(new Vector4(12 / 255f, 34 / 255f, 56 / 255f, 64 / 255f)));
+        Assert.That(nested.Border, Is.EqualTo(new Vector4(1, 128 / 255f, 0, 1)));
+        Assert.That(nested.BorderBottom, Is.EqualTo(new Vector4(0, 200 / 255f, 50 / 255f, 1)));
+
+        GpuDrawParameters restored = surface.Draws[1].Parameters;
+        Assert.That(restored.RoundedClip, Is.EqualTo(new Vector4(0, 0, 80, 60)));
+        Assert.That(restored.Colour, Is.EqualTo(Vector4.Zero), "a missing background stays transparent");
+        Assert.That(restored.Border, Is.EqualTo(Vector4.Zero), "a missing border stays transparent");
+        Assert.That(restored.BorderBottom, Is.EqualTo(new Vector4(0, 200 / 255f, 50 / 255f, 1)));
+    }
+
+    [Test]
+    public void ScrolledEditorUploadsOnlyVisibleGlyphsWithRoundedClipRestored()
+    {
+        using var preparation = new TextPreparation(new HarfBuzzFreeTypeTextProvider());
+        var surface = new RecordingSurface();
+        var context = CreateContext(surface, (HarfBuzzFreeTypeTextProvider)preparation.TextProvider, 1,
+            new LogicalBounds(0, 0, 40, 24));
+        string text = new string('A', 48);
+        TextEditorGeometry geometry = preparation.PrepareEditor(text, 14, 100, wrap: false);
+        var bounds = new LogicalBounds(0, 0, 40, 24);
+        RoundedBoxContour clip = RoundedBoxContour.FromUniformRadius(bounds, 6);
+
+        using (context.BeginControl(bounds, bounds, clip))
+        {
+            context.DrawTextEditor(geometry, text, 0, 0, 60, 0,
+                new RgbColor(240, 240, 240), new RgbColor(20, 80, 180), bounds, false,
+                null, 0, null, new RgbColor(240, 240, 240), 1);
+        }
+
+        Assert.That(surface.Draws, Is.Not.Empty, "horizontal scrolling leaves some glyphs in the editor viewport");
+        Assert.That(surface.Draws.All(draw => draw.Glyph is not null), Is.True);
+        foreach (RecordedDraw draw in surface.Draws)
+        {
+            GlyphBitmap glyph = draw.Glyph ?? throw new AssertionException("The editor submitted a non-glyph draw.");
+            Assert.That(draw.Parameters.Shape.Z, Is.EqualTo(1), "glyph coverage uses glyph sampling mode");
+            Assert.That((draw.Parameters.Viewport.Z, draw.Parameters.Viewport.W),
+                Is.EqualTo((glyph.Width, glyph.Height)), "the source size matches the glyph bitmap");
+            Assert.That(new LogicalBounds(draw.Parameters.Bounds.X, draw.Parameters.Bounds.Y,
+                draw.Parameters.Bounds.Z, draw.Parameters.Bounds.W).Intersects(
+                    new LogicalBounds(draw.Parameters.Clip.X, draw.Parameters.Clip.Y,
+                        draw.Parameters.Clip.Z, draw.Parameters.Clip.W)), Is.True,
+                "the scrolled editor submits only glyphs that intersect its physical clip");
+        }
+        Assert.That(surface.Draws.All(draw => draw.Parameters.RoundedClip == new Vector4(0, 0, 40, 24)), Is.True,
+            "visible glyphs retain the editor's rounded control clip");
+        GlyphBitmap firstMask = surface.Draws[0].Glyph!;
+        Assert.That(surface.Draws.Count(draw => ReferenceEquals(draw.Glyph, firstMask)), Is.GreaterThan(1),
+            "repeated letters share the text provider's actual glyph mask instance");
+    }
+
+    [Test]
+    public void FrameGlyphResourcesReuseMaskReferencesAndReleaseAtFrameEnd()
+    {
+        byte[] coverage = [0x80];
+        var firstMask = new GlyphBitmap(1, 1, 0, 0, coverage);
+        var equalButDistinctMask = new GlyphBitmap(1, 1, 0, 0, coverage);
+        Assert.That(equalButDistinctMask, Is.EqualTo(firstMask));
+        Assert.That(equalButDistinctMask, Is.Not.SameAs(firstMask));
+
+        int nextResource = 0;
+        var released = new List<int>();
+        using var resources = new FrameResourceCache<GlyphBitmap, int>(_ => ++nextResource, released.Add);
+
+        int firstResource = resources.GetOrCreate(firstMask);
+        Assert.That(resources.GetOrCreate(firstMask), Is.EqualTo(firstResource),
+            "the same mask object reuses its frame resource");
+        int distinctResource = resources.GetOrCreate(equalButDistinctMask);
+        Assert.That(distinctResource, Is.Not.EqualTo(firstResource),
+            "a distinct mask object gets its own frame resource even when its fields compare equal");
+
+        resources.Clear();
+        Assert.That(released, Is.EquivalentTo(new[] { firstResource, distinctResource }),
+            "frame completion releases every resource exactly once");
+
+        int nextFrameResource = resources.GetOrCreate(firstMask);
+        Assert.That(nextFrameResource, Is.Not.EqualTo(firstResource),
+            "the next frame creates a fresh native resource for the same mask");
+        resources.Clear();
+        Assert.That(released, Is.EquivalentTo(new[] { firstResource, distinctResource, nextFrameResource }));
+    }
+
+    [Test]
+    public void FrameRasterImageResourcesReuseHitsAtCapacityAndReleaseOnce()
+    {
+        int nextResource = 0;
+        var released = new List<int>();
+        using var resources = new FrameRasterImageResourceCache<int>(_ => ++nextResource, released.Add);
+
+        var images = Enumerable.Range(0, FrameRasterImageResourceCache<int>.MaximumImageCount)
+            .Select(_ => new DecodedRasterImage(1, 1, new byte[4]))
+            .ToArray();
+        var admittedResources = new int[images.Length];
+        for (int index = 0; index < images.Length; index++)
+        {
+            admittedResources[index] = resources.GetOrCreate(images[index], out bool admittedTemporary);
+            Assert.That(admittedTemporary, Is.False);
+        }
+
+        int repeatedResource = resources.GetOrCreate(images[0], out bool repeatedTemporary);
+        Assert.That(repeatedTemporary, Is.False);
+        Assert.That(repeatedResource, Is.EqualTo(admittedResources[0]), "a cached hit still works when full");
+        Assert.That(nextResource, Is.EqualTo(images.Length), "a hit does not create another native resource");
+
+        var bypassedImage = new DecodedRasterImage(1, 1, new byte[4]);
+        int temporaryResource = resources.GetOrCreate(bypassedImage, out bool temporary);
+        Assert.That(temporary, Is.True);
+        resources.ReleaseTemporary(temporaryResource);
+        Assert.That(released, Is.EqualTo(new[] { temporaryResource }), "an image over the entry limit is released after its draw");
+
+        resources.Clear();
+        Assert.That(released, Is.EquivalentTo(admittedResources.Append(temporaryResource)),
+            "frame cleanup releases every cached resource once, along with the bypassed temporary");
+
+        int nextFrameResource = resources.GetOrCreate(images[0], out bool nextFrameTemporary);
+        Assert.That(nextFrameTemporary, Is.False);
+        Assert.That(nextFrameResource, Is.Not.EqualTo(admittedResources[0]), "the next frame creates a fresh resource");
+        resources.Clear();
+        Assert.That(released.Count(resource => resource == nextFrameResource), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void FrameRasterImageResourcesBypassImagesPastThePixelByteLimit()
+    {
+        int nextResource = 0;
+        var released = new List<int>();
+        using var resources = new FrameRasterImageResourceCache<int>(_ => ++nextResource, released.Add);
+        var maximumImage = new DecodedRasterImage(1024, 1024, new byte[4 * 1024 * 1024]);
+        var overLimitImage = new DecodedRasterImage(1, 1, new byte[4]);
+
+        _ = resources.GetOrCreate(maximumImage, out bool maximumTemporary);
+        Assert.That(maximumTemporary, Is.False);
+        int temporaryResource = resources.GetOrCreate(overLimitImage, out bool temporary);
+        Assert.That(temporary, Is.True);
+        resources.ReleaseTemporary(temporaryResource);
+        Assert.That(released, Is.EqualTo(new[] { temporaryResource }));
+
+        resources.Clear();
+        _ = resources.GetOrCreate(maximumImage, out bool nextFrameTemporary);
+        Assert.That(nextFrameTemporary, Is.False, "clearing the frame resets its full 4 MiB pixel budget");
+
+        using var borrowedResources = new FrameRasterImageResourceCache<int>(_ => ++nextResource);
+        _ = borrowedResources.GetOrCreate(maximumImage, out bool borrowedImageTemporary);
+        Assert.That(borrowedImageTemporary, Is.False, "borrowed resources can use the same frame byte budget without a release callback");
+    }
+
+    [Test]
+    public void DrawingContextsInOneFrameShareGlyphMasksButNextFrameDoesNot()
+    {
+        var surface = new RecordingSurface();
+        using var session = new GpuRenderSession("test GPU renderer", surface);
+        var contentBounds = new LogicalBounds(0, 0, 400, 30);
+        var chrome = new UiFrameSnapshot(UiNativeTargetKind.Win32, "A", true, false, 0, 0, 0, 20);
+        var geometry = new UiGeometrySnapshot(new WindowGeometry(contentBounds, 1), 400, 50, Frame: chrome);
+
+        session.Draw(new TextFrame(), null, geometry, null);
+        session.Draw(new TextFrame(), null, geometry, null);
+
+        GlyphBitmap[] glyphs = surface.Draws.Select(draw => draw.Glyph).OfType<GlyphBitmap>().ToArray();
+        Assert.That(glyphs, Has.Length.EqualTo(4), "each frame draws one title glyph and one content glyph");
+        Assert.That(glyphs[1], Is.SameAs(glyphs[0]),
+            "title and content reuse the frame's glyph mask instance");
+        Assert.That(glyphs[3], Is.SameAs(glyphs[2]),
+            "title and content share the next frame's glyph mask instance");
+        Assert.That(glyphs[2], Is.Not.SameAs(glyphs[0]),
+            "a fresh frame rasterises into its own glyph mask dictionary");
+    }
+
+    [Test]
+    public void OpenGlScreenshotFailureDoesNotSkipPresentationAndFatalErrorsPropagate()
+    {
+        Assert.That(OpenGLSurface.GetScreenshotByteLength(4096, 4096), Is.EqualTo(64 * 1024 * 1024));
+
+        int presentCount = 0;
+        (TestingSurfacePixels? Pixels, Exception? Error) failedCapture = OpenGLSurface.CaptureAndPresent(
+            () =>
+            {
+                OpenGLSurface.GetScreenshotByteLength(4097, 4097);
+                throw new AssertionException("An oversized screenshot passed validation.");
+            },
+            () => presentCount++);
+
+        Assert.That(presentCount, Is.EqualTo(1), "an oversized capture still presents its valid frame");
+        Assert.That(failedCapture.Error, Is.TypeOf<InvalidOperationException>());
+
+        var expectedPixels = new TestingSurfacePixels(1, 1, "bgra8-premultiplied", new byte[4], false);
+        bool swapCompleted = false;
+        (TestingSurfacePixels? Pixels, Exception? Error) successfulCapture = OpenGLSurface.CaptureAndPresent(
+            () => expectedPixels,
+            () => swapCompleted = true);
+        Assert.That(successfulCapture.Pixels, Is.SameAs(expectedPixels));
+        Assert.That(swapCompleted, Is.True, "successful pixels return only after presentation");
+
+        var fatalReadbackError = new OpenGLSurface.FatalOpenGLReadbackException("native readback failure");
+        Assert.Throws<OpenGLSurface.FatalOpenGLReadbackException>(() => OpenGLSurface.CaptureAndPresent(
+            () => throw fatalReadbackError,
+            () => presentCount++));
+        Assert.That(presentCount, Is.EqualTo(1), "fatal native errors propagate without presentation");
+
+        var swapFailure = new InvalidOperationException("swap failed");
+        Assert.Throws<InvalidOperationException>(() => OpenGLSurface.CaptureAndPresent(
+            static () => new TestingSurfacePixels(1, 1, "bgra8-premultiplied", new byte[4], false),
+            () => throw swapFailure));
+    }
+
+    [Test]
+    public void FrameResourceCacheReusesBorrowedSourceAndCreatesItAgainAfterClear()
+    {
+        var glyph = new GlyphBitmap(1, 1, 0, 0, [0x80]);
+        int createCount = 0;
+        var addresses = new FrameResourceCache<GlyphBitmap, ulong>(_ => (ulong)++createCount);
+
+        ulong firstAddress = addresses.GetOrCreate(glyph);
+        Assert.That(addresses.GetOrCreate(glyph), Is.EqualTo(firstAddress),
+            "repeated draws of one glyph reuse its upload address within the frame");
+        Assert.That(createCount, Is.EqualTo(1));
+
+        addresses.Clear();
+
+        addresses.GetOrCreate(glyph);
+        Assert.That(createCount, Is.EqualTo(2),
+            "clearing the frame cache makes the next frame create a fresh upload");
+    }
+
+    private static GpuDrawingContext CreateContext(RecordingSurface surface, HarfBuzzFreeTypeTextProvider provider,
+        double scale, LogicalBounds viewport) => new(surface, provider, scale, 0, 0, viewport,
+            checked((int)Math.Round(viewport.Width * scale)), checked((int)Math.Round(viewport.Height * scale)));
+
+    private sealed class RecordingSurface : IGpuSurface
+    {
+        internal List<RecordedDraw> Draws { get; } = [];
+        internal bool RequiresWindowRetention { get; init; }
+        internal Exception? DisposeFailure { get; init; }
+        internal int BeginDrawCount { get; private set; }
+        internal int PresentCount { get; private set; }
+        internal int AbortDrawCount { get; private set; }
+        internal int DisposeCount { get; private set; }
+
+        bool IGpuSurface.RequiresWindowRetention => RequiresWindowRetention;
+        public void Resize(int width, int height) { }
+        public void BeginDraw() => BeginDrawCount++;
+        public void EndDrawAndPresent() => PresentCount++;
+        public void AbortDraw(Exception replayFailure)
+        {
+            AbortDrawCount++;
+        }
+        public void Draw(in GpuDrawParameters draw, GlyphBitmap? glyph, DecodedRasterImage? image) =>
+            Draws.Add(new RecordedDraw(draw, glyph, image));
+        public void Dispose()
+        {
+            DisposeCount++;
+            if (DisposeFailure is not null) throw DisposeFailure;
+        }
+    }
+
+    private sealed class ThrowingFrame(Exception failure) : ICapturedDrawingFrame
+    {
+        public void Draw(IControlDrawingContext context, LogicalBounds viewport)
+        {
+            using IDisposable scope = context.BeginControl(viewport);
+            context.DrawText("AAA", null, 14, new RgbColor(255, 255, 255), viewport);
+            throw failure;
+        }
+        public void Dispose() { }
+    }
+
+    private sealed class TextFrame : ICapturedDrawingFrame
+    {
+        public void Draw(IControlDrawingContext context, LogicalBounds viewport)
+        {
+            using IDisposable scope = context.BeginControl(viewport);
+            context.DrawText("A", null, 16, new RgbColor(255, 255, 255), viewport);
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class ThrowingIconImage : IconImage
+    {
+        internal override double AspectRatio => 1;
+
+        internal override DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
+            RgbColor foreground, bool tintWithCurrentColor) =>
+            throw new AssertionException("A clipped icon must not be resolved.");
+    }
+
+    private readonly record struct RecordedDraw(GpuDrawParameters Parameters, GlyphBitmap? Glyph,
+        DecodedRasterImage? Image);
+}

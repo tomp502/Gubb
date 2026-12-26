@@ -218,7 +218,7 @@ function Assert-SdkDistributionContents {
     $noticeRoots = @(
         'src/Gubb.Assets/THIRD-PARTY-NOTICES',
         'src/Gubb.Html/THIRD-PARTY-NOTICES',
-        'src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES'
+        'src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES'
     )
     $sourceNotices = @($noticeRoots | ForEach-Object {
         $directory = Join-Path $SourcePath $_
@@ -228,7 +228,7 @@ function Assert-SdkDistributionContents {
         Get-ChildItem -LiteralPath $directory -File -Force
     })
     $compilerNotices = @($sourceNotices | Where-Object {
-        $_.DirectoryName -notlike '*Gubb.Rendering.Vulkan*'
+        $_.DirectoryName -notlike '*Gubb.Rendering.Vulkan*' -and $_.DirectoryName -notlike '*Gubb.Rendering.Text*'
     })
 
     $archive = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)

@@ -1,0 +1,577 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using Gubb.UiPilot;
+
+internal sealed class DashboardPanelCase
+{
+    private const string PanelRootId = "benchmark-panel-root";
+    private const string RunningStatus = "Running 64 × 3 cells at 24/s + burst for 30 seconds";
+    private const string PostPerUpdateSummary = "mode one post per update";
+    private const string BoundedInboxSummary = "mode bounded FIFO inbox";
+    private const int OwnerResizeLogicalPixels = 120;
+    private const int PanelOwnerGapPixels = 12;
+    private static readonly TimeSpan ControlStateWaitTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ControlStatePollInterval = TimeSpan.FromMilliseconds(40);
+    private string? _completedPanelReceipt;
+
+    internal async Task RunAsync(GubbTestApp app, string caseName,
+        PerformanceRunnerOptions? performanceOptions, CancellationToken token)
+    {
+        GubbTestWindow owner = app.MainWindow;
+        _completedPanelReceipt = null;
+        GubbTestWindow panel = await OpenPanelAsync(owner, token);
+
+        switch (caseName)
+        {
+            case "dashboard-panel":
+                await RunPostPerUpdateAsync(owner, panel, caseName, performanceOptions, token);
+                return;
+            case "dashboard-panel-close-owner":
+                await RunOwnerCloseAsync(owner, panel, caseName, performanceOptions, token);
+                return;
+            case "dashboard-panel-bounded-inbox-flashes-off":
+                await RunBoundedInboxAsync(owner, panel, caseName, motionEnabled: false,
+                    flashesEnabled: false, performanceOptions, token);
+                return;
+            case "dashboard-panel-bounded-inbox-flashes-on":
+                await RunBoundedInboxAsync(owner, panel, caseName, motionEnabled: false,
+                    flashesEnabled: true, performanceOptions, token);
+                return;
+            case "dashboard-panel-bounded-inbox-motion-flashes-on":
+                await RunBoundedInboxAsync(owner, panel, caseName, motionEnabled: true,
+                    flashesEnabled: true, performanceOptions, token);
+                return;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(caseName), caseName, "Unknown dashboard panel case.");
+        }
+    }
+
+    private async Task RunPostPerUpdateAsync(GubbTestWindow owner, GubbTestWindow panel, string caseName,
+        PerformanceRunnerOptions? performanceOptions, CancellationToken token)
+    {
+        await SelectWorkloadAsync(panel, 2, token);
+        await SelectUpdateModeAsync(panel, 1, token);
+        await SetCheckedAsync(panel, "motion", false, token);
+        await SetCheckedAsync(panel, "flashes", true, token);
+        GubbTestWindow stalePanel = panel;
+        await panel.CloseAsync(token);
+
+        panel = await OpenPanelAsync(owner, token);
+        await RequireStaleScopeAsync(stalePanel, token);
+        await RequireSettingsAsync(panel, 2, 1, motionEnabled: false, flashesEnabled: true, token);
+
+        await SelectWorkloadAsync(panel, 4, token);
+        await SelectUpdateModeAsync(panel, 0, token);
+        await SetCheckedAsync(panel, "motion", true, token);
+        await SetCheckedAsync(panel, "flashes", false, token);
+        await RunAndVerifyAsync(owner, panel, caseName, performanceOptions, "post-per-update", resize: true, token);
+    }
+
+    private async Task RunBoundedInboxAsync(GubbTestWindow owner, GubbTestWindow panel, string caseName,
+        bool motionEnabled, bool flashesEnabled, PerformanceRunnerOptions? performanceOptions, CancellationToken token)
+    {
+        await SetCheckedAsync(panel, "motion", motionEnabled, token);
+        await SetCheckedAsync(panel, "flashes", flashesEnabled, token);
+        await SelectWorkloadAsync(panel, 4, token);
+        await SelectUpdateModeAsync(panel, 1, token);
+        await RunAndVerifyAsync(owner, panel, caseName, performanceOptions, "bounded-inbox", resize: false, token);
+    }
+
+    private async Task RunOwnerCloseAsync(GubbTestWindow owner, GubbTestWindow panel, string caseName,
+        PerformanceRunnerOptions? performanceOptions, CancellationToken token)
+    {
+        await RunAndVerifyAsync(owner, panel, caseName, performanceOptions, "post-per-update", resize: false, token);
+
+        await SetCheckedAsync(panel, "motion", false, token);
+        await SetCheckedAsync(panel, "flashes", true, token);
+        await SelectWorkloadAsync(panel, 4, token);
+        await SelectUpdateModeAsync(panel, 1, token);
+        await panel.ById("start").ClickAsync(token);
+        await panel.ById("status").ExpectTextAsync(RunningStatus, token);
+        await RequireSettingsDisabledAsync(panel, token);
+
+        await Task.Delay(TimeSpan.FromSeconds(3), token);
+        await panel.ClickOwnerAsync("typing", token);
+        await owner.CloseAsync(token);
+
+    }
+
+    private async Task RunAndVerifyAsync(GubbTestWindow owner, GubbTestWindow panel,
+        string caseName, PerformanceRunnerOptions? performanceOptions, string expectedMode, bool resize,
+        CancellationToken token)
+    {
+        await PlacePanelForOwnerActivityAsync(owner, panel, resize, token);
+        await panel.ById("start").ClickAsync(token);
+        await panel.ById("status").ExpectTextAsync(RunningStatus, token);
+        await RequireSettingsDisabledAsync(panel, token);
+
+        string expectedSummary = expectedMode == "bounded-inbox" ? BoundedInboxSummary : PostPerUpdateSummary;
+        string expectedInput = expectedMode == "bounded-inbox" ? "bounded input stays live" : "updates retained";
+        GubbTestElement typing = owner.ById("typing");
+
+        async Task ObserveRunAsync(CancellationToken captureToken)
+        {
+            await panel.ClickOwnerAsync("typing", captureToken);
+            if (resize)
+            {
+                GubbTestWindowGeometry before = await owner.ReadGeometryAsync(captureToken);
+                GubbTestWindowGeometry resized = await owner.ResizeRightEdgeAsync(before.ContentWidth + OwnerResizeLogicalPixels, captureToken);
+                if (resized.ContentWidth <= before.ContentWidth)
+                    throw new InvalidOperationException("The Live Dashboard main window did not grow while the benchmark panel was open.");
+            }
+
+            await typing.TypeTextAsync(expectedInput, captureToken);
+            await typing.ExpectFocusedAsync(captureToken);
+            SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
+                "after typing");
+            await ScrollPriceTableAsync(owner, captureToken);
+            await WaitForCompletedReceiptAsync(panel, expectedSummary, captureToken);
+            await typing.ExpectFocusedAsync(captureToken);
+            SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
+                "after the benchmark and owner activity");
+        }
+
+        if (performanceOptions is null)
+        {
+            await ObserveRunAsync(token);
+        }
+        else
+        {
+            await PerformanceJourney.RunAsync(owner, caseName,
+                performanceOptions, ObserveRunAsync, token);
+        }
+
+        string panelReceipt = (await panel.ById("receipt").ReadTextStateAsync(token)).Text ?? string.Empty;
+        if (!Regex.IsMatch(panelReceipt, @"Queue drain: [^\r\n]*, complete", RegexOptions.IgnoreCase) ||
+            !HasSuccessfulHostDraw(panelReceipt))
+            throw new InvalidDataException("The completed Live Dashboard panel receipt did not report a drained queue and frame summary.");
+        _completedPanelReceipt = panelReceipt;
+        await owner.ById("status").ExpectTextAsync("Ready · quiet feed active", token);
+        await WaitForQuietPriceChangeAsync(owner.ById("dashboard-first-price"), token);
+
+    }
+
+    private static async Task ScrollPriceTableAsync(GubbTestWindow owner, CancellationToken token)
+    {
+        GubbTestElement price = owner.ById("dashboard-first-price");
+        double initialTop = await WaitForPriceTopAsync(price, static _ => true, token);
+        await owner.ById("price-table-scrollbar").WheelAsync(GubbTestWheelAxis.Vertical, -2, token);
+        _ = await WaitForPriceTopAsync(price, top => top != initialTop, token);
+
+        await owner.ById("price-table-scrollbar").WheelAsync(GubbTestWheelAxis.Vertical, 2, token);
+        _ = await WaitForPriceTopAsync(price, top => top == initialTop, token);
+    }
+
+    private static async Task PlacePanelForOwnerActivityAsync(GubbTestWindow owner,
+        GubbTestWindow panel, bool resize, CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        GubbTestWindowPlacement ownerPlacement = await owner.ReadNativePlacementAsync(token);
+        GubbTestWindowPlacement panelPlacement = await panel.ReadNativePlacementAsync(token);
+        (int left, int top) = ChoosePanelDestination(ownerPlacement, panelPlacement, resize);
+        await panel.MoveOwnedWindowToAsync(left, top, token);
+
+        ownerPlacement = await owner.ReadNativePlacementAsync(token);
+        panelPlacement = await panel.ReadNativePlacementAsync(token);
+        RequirePanelClearOfOwner(ownerPlacement, panelPlacement, resize);
+    }
+
+    internal static (int Left, int Top) ChoosePanelDestination(GubbTestWindowPlacement owner,
+        GubbTestWindowPlacement panel, bool resize)
+    {
+        if (owner.WorkLeft != panel.WorkLeft || owner.WorkTop != panel.WorkTop ||
+            owner.WorkRight != panel.WorkRight || owner.WorkBottom != panel.WorkBottom ||
+            owner.Right <= owner.Left || owner.Bottom <= owner.Top ||
+            panel.Right <= panel.Left || panel.Bottom <= panel.Top || owner.Dpi == 0)
+            throw new InvalidOperationException("The Live Dashboard owner and panel must have valid geometry on the same monitor work area.");
+
+        int expandedOwnerRight = PlannedOwnerRight(owner, resize);
+        int panelWidth = panel.Right - panel.Left;
+        int panelHeight = panel.Bottom - panel.Top;
+        (int Left, int Top)[] candidates =
+        [
+            (checked(expandedOwnerRight + PanelOwnerGapPixels), owner.Top),
+            (checked(owner.Left - panelWidth - PanelOwnerGapPixels), owner.Top),
+            (owner.Left, checked(owner.Bottom + PanelOwnerGapPixels)),
+            (owner.Left, checked(owner.Top - panelHeight - PanelOwnerGapPixels))
+        ];
+
+        foreach ((int left, int top) in candidates)
+        {
+            bool fitsWorkArea = left >= owner.WorkLeft && top >= owner.WorkTop &&
+                (long)left + panelWidth <= owner.WorkRight && (long)top + panelHeight <= owner.WorkBottom;
+            if (!fitsWorkArea)
+                continue;
+
+            return (left, top);
+        }
+
+        throw new InvalidOperationException(
+            $"The Live Dashboard panel {panelWidth}×{panelHeight} cannot be placed clear of the owner and planned resize inside the current monitor work area.");
+    }
+
+    private static void RequirePanelClearOfOwner(GubbTestWindowPlacement owner,
+        GubbTestWindowPlacement panel, bool resize)
+    {
+        int expandedOwnerRight = PlannedOwnerRight(owner, resize);
+        bool overlapsOwner = panel.Left < expandedOwnerRight + PanelOwnerGapPixels &&
+            panel.Right > owner.Left - PanelOwnerGapPixels &&
+            panel.Top < owner.Bottom + PanelOwnerGapPixels && panel.Bottom > owner.Top - PanelOwnerGapPixels;
+        if (overlapsOwner)
+            throw new InvalidOperationException("The Live Dashboard panel still overlaps the owner or its planned resize edge after caption movement.");
+    }
+
+    private static int PlannedOwnerRight(GubbTestWindowPlacement owner, bool resize) =>
+        resize
+            ? checked(owner.Right + (int)Math.Ceiling((double)OwnerResizeLogicalPixels * owner.Dpi / 96d))
+            : owner.Right;
+
+    private static async Task<double> WaitForPriceTopAsync(GubbTestElement price,
+        Func<double, bool> matches, CancellationToken token)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            token.ThrowIfCancellationRequested();
+            GubbTestControlState state = await price.ReadStateAsync(token);
+            if (state.Status == GubbTestControlStateStatus.NotReady)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(40), token);
+                continue;
+            }
+            if (state.Status != GubbTestControlStateStatus.Present || state.Bounds is not { } bounds)
+                throw new InvalidDataException("The Live Dashboard first price lost its committed bounds while scrolling.");
+            if (matches(bounds.Top))
+                return bounds.Top;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(40), token);
+        }
+
+        throw new TimeoutException("The Live Dashboard first price did not reach the expected vertical scroll position.");
+    }
+
+    private static async Task WaitForQuietPriceChangeAsync(GubbTestElement price, CancellationToken token)
+    {
+        string? initialText = (await price.ObserveForCaseAsync(token)).Text;
+        if (initialText is null)
+            throw new InvalidDataException("The Live Dashboard first price text was unavailable after the benchmark.");
+
+        Stopwatch elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(11))
+        {
+            token.ThrowIfCancellationRequested();
+            string? currentText = (await price.ObserveForCaseAsync(token)).Text;
+            if (currentText is not null && currentText != initialText)
+                return;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(125), token);
+        }
+
+        throw new TimeoutException("The Live Dashboard quiet price feed did not update after the benchmark completed.");
+    }
+
+    private static async Task WaitForCompletedReceiptAsync(GubbTestWindow panel, string expectedSummary,
+        CancellationToken token)
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(40);
+        Stopwatch elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < timeout)
+        {
+            token.ThrowIfCancellationRequested();
+            string status = (await panel.ById("status").ObserveForCaseAsync(token)).Text ?? string.Empty;
+            if (status.StartsWith("normal completion", StringComparison.Ordinal))
+            {
+                string receipt = (await panel.ById("receipt").ReadTextStateAsync(token)).Text ?? string.Empty;
+                if (!receipt.Contains(expectedSummary, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"The completed panel receipt did not use {expectedSummary}: {status}");
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1), token);
+        }
+
+        throw new TimeoutException("The Live Dashboard benchmark did not complete within 40 seconds.");
+    }
+
+    private static async Task<GubbTestWindow> OpenPanelAsync(GubbTestWindow owner, CancellationToken token)
+    {
+        return await owner.OpenOwnedWindowAsync("benchmark-panel", PanelRootId, token);
+    }
+
+    internal void VerifyReceipt(string caseName, GubbTestReceipt receipt)
+    {
+        if (receipt.Outcome != "passed" || receipt.ChildExitCode != 0 || receipt.ForcedTermination ||
+            receipt.CleanupErrors.Count != 0)
+            throw new InvalidDataException("The Live Dashboard UiPilot process did not finish with a clean shutdown receipt.");
+
+        bool ownerCloseCase = caseName == "dashboard-panel-close-owner";
+        if (ownerCloseCase
+                ? receipt.CloseRequested || !receipt.UserCloseRequested
+                : !receipt.CloseRequested || receipt.UserCloseRequested)
+            throw new InvalidDataException("The Live Dashboard UiPilot process reported the wrong close route.");
+
+        string output = NormaliseDashboardReceiptSeparators(receipt.StandardOutput);
+        if (caseName == "dashboard-panel-close-owner")
+        {
+            RequireInterruptedCloseReceipt(output, _completedPanelReceipt);
+            return;
+        }
+
+        if (_completedPanelReceipt is null)
+            throw new InvalidDataException("The Live Dashboard case did not retain its Latest receipt text.");
+        string panelReceipt = _completedPanelReceipt;
+        Match panelRun = Regex.Match(panelReceipt, @"Run: ([0-9a-f]{8}) · mode ");
+        Match outputRun = Regex.Match(output, @"Run: ([0-9a-f]{8}) · mode ");
+        if (!panelRun.Success || !outputRun.Success || panelRun.Groups[1].Value != outputRun.Groups[1].Value)
+            throw new InvalidDataException("The Live Dashboard Latest receipt and process stdout did not identify the same benchmark run.");
+        RequireMatchingSummary(panelReceipt, output);
+
+        string expectedMode = caseName == "dashboard-panel" ? PostPerUpdateSummary : BoundedInboxSummary;
+        string expectedToggles = caseName switch
+        {
+            "dashboard-panel" => "Toggle use: motion on · flash off",
+            "dashboard-panel-bounded-inbox-flashes-off" => "Toggle use: motion off · flash off",
+            "dashboard-panel-bounded-inbox-motion-flashes-on" => "Toggle use: motion on · flash on",
+            _ => "Toggle use: motion off · flash on"
+        };
+        if (!panelReceipt.Contains(expectedMode, StringComparison.OrdinalIgnoreCase) ||
+            !output.Contains(expectedMode, StringComparison.OrdinalIgnoreCase) ||
+            !output.Contains("Workload: 64 rows × 3 price columns", StringComparison.Ordinal) ||
+            !output.Contains(expectedToggles, StringComparison.Ordinal) ||
+            !Regex.IsMatch(output, @"Queue drain: [^\r\n]*, complete", RegexOptions.IgnoreCase) ||
+            !HasSuccessfulHostDraw(output))
+            throw new InvalidDataException("The completed Live Dashboard process receipt did not match its panel settings, queue drain and successful frame summary.");
+
+        bool resizeExpected = caseName == "dashboard-panel";
+        if (!output.Contains(resizeExpected ? "resize/mixed yes" : "resize/mixed no", StringComparison.Ordinal))
+            throw new InvalidDataException("The completed Live Dashboard process receipt did not match the case's resize setting.");
+
+        if (caseName == "dashboard-panel")
+        {
+            GubbTestStep? staleRefusal = receipt.Steps.FirstOrDefault(step =>
+                step.Action == "observe owned-window click admission" && step.Locator == "start");
+            if (staleRefusal is null || staleRefusal.Status != "stale" ||
+                staleRefusal.AttemptedInputEvents != 0 || staleRefusal.InsertedInputEvents != 0)
+                throw new InvalidDataException("The stale panel scope did not leave a zero-input refusal in the UiPilot receipt.");
+        }
+    }
+
+    private static async Task RequireStaleScopeAsync(GubbTestWindow stalePanel, CancellationToken token)
+    {
+        GubbTestStep refusal = await stalePanel.ObserveOwnedClickAdmissionAsync("start", token);
+        if (refusal.Status != "stale" || refusal.AttemptedInputEvents != 0 || refusal.InsertedInputEvents != 0)
+            throw new InvalidOperationException("The closed Live Dashboard panel scope was not refused before it could click Start.");
+    }
+
+    private static async Task RequireSettingsAsync(GubbTestWindow panel, int workloadIndex, int modeIndex,
+        bool motionEnabled, bool flashesEnabled, CancellationToken token)
+    {
+        await RequireSelectedIndexAsync(panel, "workload", workloadIndex, token);
+        await RequireSelectedIndexAsync(panel, "update-mode", modeIndex, token);
+        await RequireCheckedAsync(panel, "motion", motionEnabled, token);
+        await RequireCheckedAsync(panel, "flashes", flashesEnabled, token);
+    }
+
+    private static async Task SelectWorkloadAsync(GubbTestWindow panel, int selectedIndex, CancellationToken token) =>
+        await SelectIndexAsync(panel, "workload", selectedIndex, token);
+
+    private static async Task SelectUpdateModeAsync(GubbTestWindow panel, int selectedIndex, CancellationToken token) =>
+        await SelectIndexAsync(panel, "update-mode", selectedIndex, token);
+
+    private static async Task SelectIndexAsync(GubbTestWindow panel, string id, int selectedIndex,
+        CancellationToken token)
+    {
+        GubbTestElement element = panel.ById(id);
+        GubbTestControlState state = await WaitForControlStateAsync(element, id, static _ => true,
+            "a present control state", token);
+        int currentIndex = RequireValue(state, id).SelectedIndex
+            ?? throw new InvalidDataException($"The Live Dashboard {id} selection index was unavailable.");
+        await FocusByTabAsync(panel, id, token);
+
+        GubbTestKey key = selectedIndex > currentIndex ? GubbTestKey.Down : GubbTestKey.Up;
+        for (int index = currentIndex; index != selectedIndex; index += selectedIndex > currentIndex ? 1 : -1)
+            await panel.PressAsync(key, token);
+
+        await RequireSelectedIndexAsync(panel, id, selectedIndex, token);
+    }
+
+    private static async Task FocusByTabAsync(GubbTestWindow panel, string id, CancellationToken token)
+    {
+        GubbTestElement element = panel.ById(id);
+        for (int tabPress = 0; tabPress < 12; tabPress++)
+        {
+            GubbTestControlState state = await WaitForControlStateAsync(element, id, static _ => true,
+                "a present control state before keyboard focus input", token);
+            if (state.Focused == true)
+                return;
+
+            await panel.PressAsync(GubbTestKey.Tab, token);
+        }
+
+        GubbTestControlState finalState = await WaitForControlStateAsync(element, id, static _ => true,
+            "a present control state after keyboard focus input", token);
+        if (finalState.Focused == true)
+            return;
+
+        throw new TimeoutException($"The Live Dashboard {id} did not receive focus after 12 Tab presses.");
+    }
+
+    private static async Task RequireSelectedIndexAsync(GubbTestWindow panel, string id, int expected,
+        CancellationToken token)
+    {
+        await WaitForControlStateAsync(panel.ById(id), id,
+            state => RequireSelectedIndex(state, id) == expected,
+            $"selection index {expected}", token);
+    }
+
+    private static async Task SetCheckedAsync(GubbTestWindow panel, string id, bool expected,
+        CancellationToken token)
+    {
+        GubbTestElement element = panel.ById(id);
+        GubbTestControlState state = await WaitForControlStateAsync(element, id, static _ => true,
+            "a present control state", token);
+        bool actual = RequireValue(state, id).IsChecked
+            ?? throw new InvalidDataException($"The Live Dashboard {id} checkbox state was unavailable.");
+        if (actual != expected)
+            await element.ClickAsync(token);
+        await RequireCheckedAsync(panel, id, expected, token);
+    }
+
+    private static async Task RequireCheckedAsync(GubbTestWindow panel, string id, bool expected,
+        CancellationToken token)
+    {
+        await WaitForControlStateAsync(panel.ById(id), id,
+            state => RequireCheckedValue(state, id) == expected,
+            $"checkbox checked state {expected}", token);
+    }
+
+    private static async Task<GubbTestControlState> WaitForControlStateAsync(GubbTestElement element, string id,
+        Func<GubbTestControlState, bool> matches, string expected, CancellationToken token)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        GubbTestControlStateStatus? lastStatus = null;
+        while (elapsed.Elapsed < ControlStateWaitTimeout)
+        {
+            token.ThrowIfCancellationRequested();
+            GubbTestControlState state = await element.ReadStateAsync(token);
+            lastStatus = state.Status;
+            if (state.Status == GubbTestControlStateStatus.NotReady)
+            {
+                await Task.Delay(ControlStatePollInterval, token);
+                continue;
+            }
+
+            if (state.Status != GubbTestControlStateStatus.Present)
+                throw new InvalidOperationException($"The Live Dashboard {id} control state was unavailable: {state.Status}.");
+            if (matches(state))
+                return state;
+
+            await Task.Delay(ControlStatePollInterval, token);
+        }
+
+        throw new TimeoutException(
+            $"The Live Dashboard {id} did not reach {expected} within {ControlStateWaitTimeout.TotalSeconds:0} seconds (last status {lastStatus}).");
+    }
+
+    private static int RequireSelectedIndex(GubbTestControlState state, string id) =>
+        RequireValue(state, id).SelectedIndex
+            ?? throw new InvalidDataException($"The Live Dashboard {id} selection index was unavailable.");
+
+    private static bool RequireCheckedValue(GubbTestControlState state, string id) =>
+        RequireValue(state, id).IsChecked
+            ?? throw new InvalidDataException($"The Live Dashboard {id} checkbox state was unavailable.");
+
+    private static GubbTestControlValue RequireValue(GubbTestControlState state, string id)
+    {
+        if (state.Status != GubbTestControlStateStatus.Present || state.Value is null)
+            throw new InvalidDataException($"The Live Dashboard {id} value was unavailable: {state.Status}.");
+        return state.Value;
+    }
+
+    private static async Task RequireSettingsDisabledAsync(GubbTestWindow panel, CancellationToken token)
+    {
+        foreach (string id in new[] { "workload", "update-mode", "motion", "flashes", "start" })
+        {
+            await WaitForControlStateAsync(panel.ById(id), id,
+                state => state.Enabled switch
+                {
+                    false => true,
+                    true => false,
+                    null => throw new InvalidDataException($"The Live Dashboard {id} enabled state was unavailable."),
+                },
+                "disabled while a benchmark is running", token);
+        }
+    }
+
+    private void RequireInterruptedCloseReceipt(string output, string? completedPanelReceipt)
+    {
+        int closeReceiptStart = output.LastIndexOf("Close receipt", StringComparison.Ordinal);
+        string closeReceipt = closeReceiptStart < 0 ? string.Empty : output[closeReceiptStart..];
+        Match run = Regex.Match(closeReceipt, @"Run: ([0-9a-f]{8}) · mode bounded FIFO inbox");
+        Match counts = Regex.Match(closeReceipt, @"Close receipt · accepted/applied ([0-9]+)/([0-9]+)");
+        Match feedCounts = Regex.Match(closeReceipt, @"Feed counts: .*accepted ([0-9]+) · applied ([0-9]+)");
+        if (!run.Success || !counts.Success || closeReceiptStart < 0 ||
+            !int.TryParse(counts.Groups[1].Value, out int accepted) || accepted <= 0 ||
+            !int.TryParse(counts.Groups[2].Value, out int applied) || applied < 0 || applied > accepted ||
+            !feedCounts.Success || counts.Groups[1].Value != feedCounts.Groups[1].Value || counts.Groups[2].Value != feedCounts.Groups[2].Value ||
+            !closeReceipt.Contains("Feed: early close", StringComparison.OrdinalIgnoreCase) ||
+            !HasSuccessfulHostDraw(closeReceipt) ||
+            !closeReceipt.Contains("Workload: 64 rows × 3 price columns", StringComparison.Ordinal) ||
+            !closeReceipt.Contains("Toggle use: motion off · flash on", StringComparison.Ordinal))
+            throw new InvalidDataException("The Live Dashboard owner-close stdout did not contain the bounded-inbox interrupted run ID, reason, counts and frame summary.");
+        Match previousRun = Regex.Match(completedPanelReceipt ?? string.Empty, @"Run: ([0-9a-f]{8}) · mode ");
+        if (!previousRun.Success || previousRun.Groups[1].Value == run.Groups[1].Value)
+            throw new InvalidDataException("The Live Dashboard owner-close receipt did not identify a different run from the completed Latest receipt.");
+    }
+
+    private static bool HasSuccessfulHostDraw(string receipt)
+    {
+        Match frames = Regex.Match(receipt, @"frames [0-9.]+s, ([0-9]+) successful host draws");
+        return frames.Success && int.TryParse(frames.Groups[1].Value, out int drawCount) && drawCount > 0;
+    }
+
+    private static void RequireMatchingSummary(string panelReceipt, string output)
+    {
+        string[] prefixes =
+        [
+            "Run:", "Workload:", "Feed:", "Feed counts:", "Feed stops:", "Queue drain:",
+            "Schedule slip:", "Admission cap:", "Cap depth:", "Oldest admitted age:",
+            "Peak logical outstanding:", "Latency:", "Toggle use:", "Geometry:"
+        ];
+        foreach (string prefix in prefixes)
+        {
+            if (!string.Equals(FindLine(panelReceipt, prefix), FindLine(output, prefix), StringComparison.Ordinal))
+                throw new InvalidDataException($"The Live Dashboard panel and process stdout receipts differed at {prefix}");
+        }
+
+        if (!string.Equals(FindFrameSummary(panelReceipt), FindFrameSummary(output), StringComparison.Ordinal))
+            throw new InvalidDataException("The Live Dashboard panel and process stdout frame summaries differed.");
+    }
+
+    private static string FindLine(string receipt, string prefix) =>
+        receipt.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n')
+            .FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal))
+            ?? throw new InvalidDataException($"A Live Dashboard receipt was missing its {prefix} line.");
+
+    private static string NormaliseDashboardReceiptSeparators(string receipt)
+    {
+        receipt = receipt.Replace(" rows \uFFFD 3 price columns", " rows × 3 price columns", StringComparison.Ordinal);
+        receipt = receipt.Replace(" \uFFFD ", " · ", StringComparison.Ordinal);
+        receipt = Regex.Replace(receipt, "(?<=\\d)\\uFFFD(?=\\d)", "×");
+        receipt = receipt.Replace("\uFFFD · resize/mixed", "× · resize/mixed", StringComparison.Ordinal);
+        return receipt.Replace("Paint?draw: p95/max", "Paint→draw: p95/max", StringComparison.Ordinal);
+    }
+
+    private static string FindFrameSummary(string receipt)
+    {
+        receipt = receipt.Replace("\r\n", "\n", StringComparison.Ordinal);
+        int frameStart = receipt.IndexOf("Frames: ", StringComparison.Ordinal);
+        int buildStart = frameStart < 0 ? -1 : receipt.IndexOf("\nBuild:", frameStart, StringComparison.Ordinal);
+        if (frameStart < 0 || buildStart < 0)
+            throw new InvalidDataException("A Live Dashboard receipt did not contain its complete frame summary.");
+        return receipt[frameStart..buildStart];
+    }
+}

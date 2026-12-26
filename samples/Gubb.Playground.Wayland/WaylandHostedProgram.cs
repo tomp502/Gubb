@@ -127,15 +127,16 @@ internal static class WaylandHostedProgram
     internal static int RunAutomatic(string title, UiRoot root, double width = 800, double height = 500,
         UiFrameMode frame = UiFrameMode.Native, Action<UiWindow>? opened = null, bool showDiagnostics = false,
         double? minimumContentWidth = null, double? minimumContentHeight = null,
-        bool connectTesting = true)
+        bool connectTesting = true, Renderer? renderer = null)
         => Run(title, root, UiContent.Automatic(root), width, height, frame, opened,
             showDiagnostics: showDiagnostics, minimumContentWidth: minimumContentWidth,
-            minimumContentHeight: minimumContentHeight, connectTesting: connectTesting);
+            minimumContentHeight: minimumContentHeight, connectTesting: connectTesting, renderer: renderer);
 
     internal static int RunManual(string title, UiRoot root, Func<LogicalBounds, IReadOnlyList<ControlPlacement>> arrange,
         double width = 800, double height = 500, UiFrameMode frame = UiFrameMode.Native, Action<UiWindow>? opened = null,
-        Action? afterRun = null, bool showDiagnostics = false)
-        => Run(title, root, UiContent.Manual(root, arrange), width, height, frame, opened, afterRun, showDiagnostics);
+        Action? afterRun = null, bool showDiagnostics = false, Renderer? renderer = null)
+        => Run(title, root, UiContent.Manual(root, arrange), width, height, frame, opened, afterRun, showDiagnostics,
+            renderer: renderer);
 
     internal static int RunCombinedThemes(CombinedThemesFormSample sample, bool captionThemeSwitchTestProof = false)
     {
@@ -260,7 +261,7 @@ internal static class WaylandHostedProgram
     private static int Run(string title, UiRoot root, UiContent content, double width, double height, UiFrameMode frame,
         Action<UiWindow>? opened = null, Action? afterRun = null, bool showDiagnostics = false,
         double? minimumContentWidth = null, double? minimumContentHeight = null,
-        bool connectTesting = true, UiContextOptions? contextOptions = null)
+        bool connectTesting = true, UiContextOptions? contextOptions = null, Renderer? renderer = null)
     {
         UiContext? context = null;
         IDisposable? testing = null;
@@ -268,7 +269,7 @@ internal static class WaylandHostedProgram
         Exception? failure = null;
         try
         {
-            UiRendering rendering = VulkanHosting.CreateRendering();
+            UiRendering rendering = GubbApplication.CreateRendering(renderer ?? Renderer.Vulkan);
             context = WaylandHosting.CreateContext(rendering, contextOptions ?? new UiContextOptions());
             UiWindow window = context.OpenWindow(content,
                 new UiWindowOptions(title, width, height, Frame: frame)

@@ -57,7 +57,7 @@ internal sealed class GdiRenderFactory : IUiRenderFactory
             foreach (UiNode child in node.InternalChildren) Visit(child);
         }
         Visit(root);
-        if (canvas is null) return EmptyContentBinding.Instance;
+        if (canvas is null) return EmptyUiContentBinding.Instance;
         return canvas.Reserve();
     }
 
@@ -261,35 +261,17 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "FillRect failed while clearing a hosted GDI frame.");
 
             _textProvider.SetDpi(dpi);
-            if (geometry.Frame is { } chrome)
-            {
-                using var surfaceDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
+            using GdiDrawingContext? surfaceDrawing = geometry.Frame is null ? null :
+                new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
                     viewport: geometry.SurfaceBounds, captionRasterCache: _captionRasterCache);
-                UiFrameDrawing.DrawFrame(surfaceDrawing, geometry, chrome, deferBorder: true);
-            }
+            using var contentDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
+                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds);
+            using GdiDrawingContext? footerDrawing = overlay is UiDiagnosticsOverlayFrame ?
+                new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
+                    geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds) : null;
 
-            using (var contentDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
-                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.DrawingContentBounds))
-            {
-                if (frame is not null) frame.Draw(contentDrawing, geometry.DrawingContentBounds);
-                else direct!.Draw(contentDrawing, geometry.DrawingContentBounds);
-                if (overlay is UiDiagnosticsOverlayFrame diagnosticsOverlay)
-                    diagnosticsOverlay.DrawContent(contentDrawing, geometry.DrawingContentBounds);
-                else overlay?.Draw(contentDrawing, geometry.DrawingContentBounds);
-            }
-
-            if (overlay is UiDiagnosticsOverlayFrame diagnosticsFooter)
-            {
-                using var footerDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
-                    geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds);
-                diagnosticsFooter.DrawFooter(footerDrawing, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
-            }
-            if (geometry.Frame is { } finalFrame)
-            {
-                using var borderDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
-                    viewport: geometry.SurfaceBounds, captionRasterCache: _captionRasterCache);
-                UiFrameDrawing.DrawFinalFrameBorder(borderDrawing, geometry, finalFrame);
-            }
+            UiFrameDrawing.DrawImmediateFrame(surfaceDrawing, contentDrawing, footerDrawing,
+                frame, overlay, direct, geometry);
         }
         catch (Exception error) { drawingFailure = error; }
         finally
@@ -316,15 +298,16 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     {
         if (frame is not ControlFrame controls || overlay is not null || direct is not null || controls.HasActiveTransitions ||
             geometry.Frame is not null || geometry.DiagnosticsFooter is not null || geometry.StatusBarHeight != 0 ||
-            geometry.StatusBarWidth != 0 || geometry.ContentOffsetX != 0 || geometry.ContentOffsetY != 0 ||
-            controls.Controls.Any(control => control.Origin is UiElement element && element.HasCustomContentDrawing))
+            geometry.StatusBarWidth != 0 || geometry.ContentOffsetX != 0 || geometry.ContentOffsetY != 0)
             return null;
         CapturedControl control = default;
         TextBox? source = null;
         TextBoxDrawing? drawing = null;
         int focusedTextBoxCount = 0;
-        foreach (CapturedControl captured in controls.Controls)
+        foreach (CapturedControl captured in controls.DrawOrder)
         {
+            if (captured.Origin is UiElement element && element.HasCustomContentDrawing)
+                return null;
             if (captured.Origin is not TextBox candidateBox || captured.Drawing is not TextBoxDrawing candidateDrawing || !candidateDrawing.HasFocus)
                 continue;
             control = captured;
@@ -563,12 +546,4 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
         if (!alreadyRetired && result.Error is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(result.Error).Throw();
     }
-}
-
-internal sealed class EmptyContentBinding : IUiContentBinding
-{
-    internal static readonly EmptyContentBinding Instance = new();
-    public Control? ContinuousControl => null;
-    public void ValidateAttachment(Control control) => throw new InvalidOperationException("This renderer does not support window-bound controls.");
-    public void ReleaseReservation() { }
 }

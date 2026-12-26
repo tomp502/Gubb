@@ -47,7 +47,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     internal GubbTestWindowInfo? WindowInfo { get; private set; }
 
-    internal Task<GubbTestElementObservation> ObserveElementForCaseAsync(string id, CancellationToken token) =>
+    internal Task<GubbTestElementObservation> ObserveElementForCaseAsync(string id, CancellationToken token,
+        TestingOwnedWindowScope? scope = null) =>
         StartValueActionAsync(new GubbTestStep("read case element state", clean(id)), async (attempt, deadline) =>
         {
             while (true)
@@ -68,13 +69,138 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 return new GubbTestElementObservation(element.Kind, element.Enabled, element.Visible,
                     element.Left, element.Top, element.Width, element.Height, element.Text);
             }
-        }, token);
+        }, token, ownedWindowScope: scope);
+
+    internal Task<GubbTestWindow> OpenOwnedWindowAsync(string openerId, string childRootId, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(openerId);
+        ArgumentException.ThrowIfNullOrEmpty(childRootId);
+        return StartValueActionAsync(new GubbTestStep("open and select owned window", clean(childRootId)), async (attempt, deadline) =>
+        {
+            await ClickAsync(openerId, null, null, null, attempt, deadline).ConfigureAwait(false);
+            while (true)
+            {
+                TestingObservation observation = await ObserveAsync(new TestingRequest
+                {
+                    OwnedWindow = new TestingOwnedWindowRequest("select", childRootId)
+                }, attempt, deadline, recordText: false).ConfigureAwait(false);
+                if (observation.Status == "not-ready")
+                {
+                    await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                    continue;
+                }
+                if (observation.Status != "ok" || observation.OwnedWindow is not { } scope ||
+                    observation.Window is null)
+                    throw new InvalidOperationException($"Owned window '{clean(childRootId)}' selection returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
+                return new GubbTestWindow(this, ownedWindowScope: scope);
+            }
+        }, token, ownedWindowHandoffRootId: childRootId);
+    }
+
+    internal Task<GubbTestWindowPlacement> ReadWindowPlacementAsync(TestingOwnedWindowScope? scope,
+        CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("read exact Win32 window placement", null),
+            (attempt, deadline) => ReadWindowPlacementCoreAsync(attempt, deadline), token,
+            ownedWindowScope: scope);
+
+    internal Task MoveOwnedWindowAsync(TestingOwnedWindowScope scope, int targetLeft, int targetTop,
+        CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("move exact owned Gubb-drawn window by its caption", null),
+            (attempt, deadline) => MoveOwnedWindowCoreAsync(targetLeft, targetTop, attempt, deadline), token,
+            ownedWindowScope: scope);
+
+    protected virtual Task<GubbTestWindowPlacement> ReadWindowPlacementCoreAsync(
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("Native window placement is available only on Win32.");
+
+    protected virtual Task MoveOwnedWindowCoreAsync(int targetLeft, int targetTop,
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("Owned-window caption movement is available only on Win32.");
+
+    internal Task ClickOwnedAsync(TestingOwnedWindowScope scope, string id, CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("click owned-window element", clean(id)),
+            (attempt, deadline) => ClickAsync(id, null, null, null, attempt, deadline),
+            token, ownedWindowScope: scope);
+
+    internal Task<GubbTestStep> ObserveOwnedClickAdmissionAsync(TestingOwnedWindowScope scope, string id,
+        CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("observe owned-window click admission", clean(id)),
+            async (attempt, deadline) =>
+            {
+                while (true)
+                {
+                    TestingObservation observation = await ObserveAsync(new TestingRequest(id), attempt, deadline,
+                        recordText: false, allowStale: true).ConfigureAwait(false);
+                    if (observation.Status == "not-ready")
+                    {
+                        Update(attempt, step => step with { Phase = "wait for owned-window click admission" });
+                        await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+                        continue;
+                    }
+                    return attempt.Step;
+                }
+            }, token, ownedWindowScope: scope);
+
+    internal Task ClickOwnedOwnerAsync(TestingOwnedWindowScope scope, string id, CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("click owner element from owned window", clean(id)),
+            (attempt, deadline) => ClickAsync(id, null, null, null, attempt, deadline),
+            token, ownedWindowScope: scope, ownedWindowOwnerTarget: true);
+
+    internal Task<GubbTestControlState> ReadOwnedControlStateAsync(TestingOwnedWindowScope scope, string id,
+        CancellationToken token) => ReadControlStateAsync(id, null, null, token, ownedWindowScope: scope);
+
+    internal Task<GubbTestTextState> ReadOwnedTextStateAsync(TestingOwnedWindowScope scope, string id,
+        CancellationToken token) => ReadTextStateAsync(id, null, null, null, null, token, exactTarget: null,
+            ownedWindowScope: scope);
+
+    internal Task CloseOwnedWindowAsync(TestingOwnedWindowScope scope, CancellationToken token) =>
+        StartActionAsync(new GubbTestStep("close owned window", clean(scope.RootId)), async (attempt, deadline) =>
+        {
+            Update(attempt, step => step with { Phase = "request close for pinned owned window" });
+            await RequestOwnedWindowCloseCoreAsync(scope, attempt, deadline).ConfigureAwait(false);
+            while (true)
+            {
+                TestingObservation observation = await ObserveAsync(new TestingRequest(), attempt, deadline,
+                    recordText: false, allowStale: true, allowBlocked: true, allowClosed: true).ConfigureAwait(false);
+                if (observation.Status == "stale") return;
+                if (observation.Status is "blocked" or "closed")
+                    throw new InvalidOperationException($"Owned-window retirement returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
+                if (observation.Status != "ok")
+                    throw new InvalidOperationException($"Owned-window retirement returned '{clean(observation.Status)}'. {CleanNullable(observation.Detail)}");
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
+        }, token, ownedWindowScope: scope);
 
     internal Task<GubbTestWindowGeometry> ReadWindowGeometryAsync(CancellationToken token) =>
         StartValueActionAsync(new GubbTestStep("read main window geometry", null), async (attempt, deadline) =>
         {
             TestingWindow window = await ObserveCompletedMainWindowAsync(attempt, deadline, token).ConfigureAwait(false);
             return await ReadWindowGeometryCoreAsync(window, attempt, deadline).ConfigureAwait(false);
+        }, token);
+
+    internal async Task BeginPerformanceCaptureAsync(CancellationToken token)
+    {
+        await StartValueActionAsync(new GubbTestStep("begin renderer frame capture", null), async (attempt, deadline) =>
+        {
+            TestingObservation observation = await ObserveAsync(new TestingRequest
+            {
+                PerformanceCaptureOperation = TestingProtocol.PerformanceCaptureBeginOperation
+            }, attempt, deadline, recordText: false).ConfigureAwait(false);
+            if (observation.PerformanceCapture is null)
+                throw new InvalidDataException("The host omitted the renderer frame capture result.");
+            return true;
+        }, token).ConfigureAwait(false);
+    }
+
+    internal Task<System.Text.Json.JsonElement> EndPerformanceCaptureAsync(CancellationToken token) =>
+        StartValueActionAsync(new GubbTestStep("end renderer frame capture", null), async (attempt, deadline) =>
+        {
+            TestingObservation observation = await ObserveAsync(new TestingRequest
+            {
+                PerformanceCaptureOperation = TestingProtocol.PerformanceCaptureEndOperation
+            }, attempt, deadline, recordText: false).ConfigureAwait(false);
+            return observation.PerformanceCapture ??
+                throw new InvalidDataException("The host omitted the renderer frame capture result.");
         }, token);
 
     internal Task<GubbTestScreenshot> CaptureScreenshotAsync(CancellationToken token) =>
@@ -93,7 +219,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             return screenshot;
         }, token);
 
-    private async Task<TestingWindow> ObserveCompletedMainWindowAsync(ActionAttempt attempt,
+    protected async Task<TestingWindow> ObserveCompletedMainWindowAsync(ActionAttempt attempt,
         CancellationToken deadline, CancellationToken callerToken)
     {
         string lastStatus = "unavailable";
@@ -550,6 +676,10 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected virtual Task RequestMainWindowCloseCoreAsync(ActionAttempt attempt, CancellationToken token) =>
         throw new NotSupportedException("Normal main-window close requests are currently available only on Win32.");
 
+    protected virtual Task RequestOwnedWindowCloseCoreAsync(TestingOwnedWindowScope scope,
+        ActionAttempt attempt, CancellationToken token) =>
+        throw new NotSupportedException("Owned-window close is currently available only on native test drivers.");
+
     protected virtual void VerifyDialogSelection(string token, TestingObservation observation)
     {
         throw new NotSupportedException("Scoped owned-dialog input is not supported by this platform.");
@@ -728,6 +858,29 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             anchoredPopupRootIdentity);
     }
 
+    internal Task PressOwnedAsync(TestingOwnedWindowScope scope, GubbTestKey key, CancellationToken token)
+    {
+        ushort code = KeyCode(key);
+        return StartActionAsync(new GubbTestStep("press owned-window key", key.ToString()),
+            (attempt, deadline) => PressAsync(key, code, null, attempt, deadline), token,
+            ownedWindowScope: scope);
+    }
+
+    internal Task ExpectTextOwnedAsync(TestingOwnedWindowScope scope, string id, string expected,
+        CancellationToken token) => StartActionAsync(new GubbTestStep("expect owned-window text", clean(id))
+        { ExpectedText = clean(expected) },
+        (attempt, deadline) => ExpectTextAsync(id, expected, null, null, null, attempt, deadline),
+        token, ownedWindowScope: scope);
+
+    internal Task ExpectFocusedOwnedAsync(TestingOwnedWindowScope scope, string id,
+        CancellationToken token) => StartActionAsync(new GubbTestStep("expect owned-window focus", clean(id)),
+        (attempt, deadline) => ExpectFocusedAsync(id, null, null, null, attempt, deadline),
+        token, ownedWindowScope: scope);
+
+    internal Task TypeOwnedTextAsync(TestingOwnedWindowScope scope, string id, string text,
+        CancellationToken token) => TypeTextAsync(id, text, null, null, null, null, token,
+            exactTarget: null, ownedWindowScope: scope);
+
     internal Task HoldKeyAsync(GubbTestKey key, TimeSpan duration, string? dialogToken, CancellationToken token)
     {
         ValidateHeldKey(key, duration);
@@ -824,7 +977,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     private Task TypeTextAsync(string? id, string text, string? dialogToken, string? dialogPart,
         string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token,
-        GubbTestExactTarget? exactTarget)
+        GubbTestExactTarget? exactTarget, TestingOwnedWindowScope? ownedWindowScope = null)
     {
         if (string.IsNullOrEmpty(id) && exactTarget is null) throw new ArgumentException("A control ID is required.", nameof(id));
         ArgumentNullException.ThrowIfNull(text);
@@ -838,7 +991,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         }
         return StartActionAsync(new GubbTestStep("type text", id is null ? null : clean(id)),
             (attempt, deadline) => TypeTextAsync(id, text, dialogToken, dialogPart, dialogLabel, attempt, deadline),
-            token, anchoredPopupRootIdentity, exactTarget);
+            token, anchoredPopupRootIdentity, exactTarget, ownedWindowScope: ownedWindowScope);
     }
 
     internal Task ExpectTextAsync(string id, string expected, CancellationToken token) => ExpectTextAsync(id, expected, null, token);
@@ -1232,7 +1385,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     private Task<GubbTestTextState> ReadTextStateAsync(string? id, string? dialogToken, string? dialogPart,
         string? dialogLabel, long? anchoredPopupRootIdentity, CancellationToken token,
-        GubbTestExactTarget? exactTarget) =>
+        GubbTestExactTarget? exactTarget, TestingOwnedWindowScope? ownedWindowScope = null) =>
         StartValueActionAsync(new GubbTestStep("read text state", id is null ? null : clean(id)), async (attempt, deadline) =>
         {
             Update(attempt, step => step with { Phase = "observe text state" });
@@ -1254,13 +1407,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                     throw new InvalidOperationException(id is null
                         ? "The inspected target is no longer live."
                         : $"No live control has ID '{clean(id)}'.");
-                if (observation.TextStateProtocol != TestingProtocol.TextStateProtocolName)
-                    throw new NotSupportedException("The application host does not support text-state observation protocol 'gubb-text-state-v1'.");
                 if (observation.Status == "not-ready")
                 {
                     await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
                     continue;
                 }
+                if (observation.TextStateProtocol != TestingProtocol.TextStateProtocolName)
+                    throw new NotSupportedException("The application host does not support text-state observation protocol 'gubb-text-state-v1'.");
                 if (observation.Status == "unsupported")
                     throw new NotSupportedException(clean(observation.Detail ?? "The current control does not support text-state observation."));
                 if (observation.Status != "ok" || observation.TextState is not { } state)
@@ -1270,7 +1423,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                         throw new InvalidDataException("The host omitted the generated dialog part."));
                 return ToPublicTextState(state);
             }
-        }, token, anchoredPopupRootIdentity, exactTarget);
+        }, token, anchoredPopupRootIdentity, exactTarget, ownedWindowScope);
 
     internal Task<GubbTestTabState> ReadTabStateAsync(string id, CancellationToken token) => ReadTabStateAsync(id, null, token);
 
@@ -1885,7 +2038,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     internal Task<GubbTestControlState> ReadControlStateAsync(string id, string? dialogToken,
-        long? anchoredPopupRootIdentity, CancellationToken token)
+        long? anchoredPopupRootIdentity, CancellationToken token, TestingOwnedWindowScope? ownedWindowScope = null)
     {
         if (dialogToken is not null)
             throw new NotSupportedException("Control-state observation supports ordinary window controls, not scoped dialogs.");
@@ -1893,7 +2046,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         {
             Update(attempt, step => step with { Phase = "observe exact control state" });
             return await ReadControlStateWithinActionAsync(id, attempt, deadline).ConfigureAwait(false);
-        }, token, anchoredPopupRootIdentity);
+        }, token, anchoredPopupRootIdentity, ownedWindowScope: ownedWindowScope);
     }
 
     internal Task<GubbTestControlDetails> ReadControlDetailsAsync(string id, CancellationToken token) =>
@@ -2352,6 +2505,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
         {
             ControlStateProtocol = TestingProtocol.ControlStateProtocolName
         }, attempt, deadline, recordText: false).ConfigureAwait(false);
+        if (observation.Status == "not-ready")
+        {
+            if (observation.Element is not null || observation.ControlState is not null)
+                throw new InvalidDataException("The host returned control facts with a not-ready status.");
+            ClearControlFacts(attempt);
+            return (new GubbTestControlState(GubbTestControlStateStatus.NotReady), CleanControlStateDetail(observation.Detail));
+        }
         if (observation.ControlStateProtocol != TestingProtocol.ControlStateProtocolName)
             throw new NotSupportedException("The application host does not support control-state protocol 'gubb-control-state-v1'.");
         if (observation.Status == "missing")
@@ -2360,13 +2520,6 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 throw new InvalidDataException("The host returned an unverified missing control-state response.");
             ClearControlFacts(attempt);
             return (new GubbTestControlState(GubbTestControlStateStatus.Missing), CleanControlStateDetail(observation.Detail));
-        }
-        if (observation.Status == "not-ready")
-        {
-            if (observation.Element is not null || observation.ControlState is not null)
-                throw new InvalidDataException("The host returned control facts with a not-ready status.");
-            ClearControlFacts(attempt);
-            return (new GubbTestControlState(GubbTestControlStateStatus.NotReady), CleanControlStateDetail(observation.Detail));
         }
         if (observation.Status != "ok" || observation.Element is not { } element || element.Id != id ||
             observation.Window is not { } window || observation.ControlState is not { } state)
@@ -2493,6 +2646,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
                 value.EditorFocused.HasValue && HasValidSelectedItem(value),
             "ComboBox" => value.IsChecked is null && value.Value is null && value.Minimum is null && value.Maximum is null &&
+                value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
+                value.EditorFocused is null && HasValidSelectedItem(value),
+            "DropDownList" => value.IsChecked is null && value.Value is null && value.Minimum is null && value.Maximum is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
                 value.EditorFocused is null && HasValidSelectedItem(value),
             "CheckBox" => value.IsChecked.HasValue && (value.IsIndeterminate is null || value.IsIndeterminate == false || value.IsChecked == true) && value.Value is null &&
@@ -2805,7 +2961,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     private Task<T> StartValueActionAsync<T>(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task<T>> action,
-        CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null)
+        CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null,
+        TestingOwnedWindowScope? ownedWindowScope = null, string? ownedWindowHandoffRootId = null)
     {
         lock (InputGate)
         {
@@ -2813,7 +2970,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (UserCloseRequested) throw new InvalidOperationException("The in-script normal close is terminal; no further tester action is allowed.");
             if (_active is { IsCompleted: false }) throw new InvalidOperationException("Await each Gubb.UiPilot action before starting the next.");
             _actionFailure?.Throw();
-            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity, exactTarget?.Reference);
+            var attempt = new ActionAttempt(step, anchoredPopupRootIdentity, exactTarget?.Reference,
+                ownedWindowScope: ownedWindowScope, ownedWindowHandoffRootId: ownedWindowHandoffRootId);
             _steps.Add(attempt);
             Task<T> task = StartResultActionAsync(attempt, action, token);
             _active = task;
@@ -3107,7 +3265,8 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     private Task StartActionAsync(GubbTestStep step, Func<ActionAttempt, CancellationToken, Task> action,
         CancellationToken token, long? anchoredPopupRootIdentity = null, GubbTestExactTarget? exactTarget = null,
-        string? requestedRegionKey = null)
+        string? requestedRegionKey = null, TestingOwnedWindowScope? ownedWindowScope = null,
+        string? ownedWindowHandoffRootId = null, bool ownedWindowOwnerTarget = false)
     {
         lock (InputGate)
         {
@@ -3116,7 +3275,7 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             if (_active is { IsCompleted: false }) throw new InvalidOperationException("Await each Gubb.UiPilot action before starting the next.");
             _actionFailure?.Throw();
             var attempt = new ActionAttempt(step, anchoredPopupRootIdentity, exactTarget?.Reference,
-                requestedRegionKey);
+                requestedRegionKey, ownedWindowScope, ownedWindowHandoffRootId, ownedWindowOwnerTarget);
             _steps.Add(attempt);
             return _active = PerformActionAsync(attempt, action, token);
         }
@@ -3415,30 +3574,76 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     }
 
     protected async Task EnsureForegroundAsync(nint window, uint processId, ActionAttempt attempt, CancellationToken token,
-        nint ownerWindow = 0)
+        nint ownerWindow = 0, bool allowOwnedWindowHandoff = false,
+        nint ownedWindowChild = 0, nint ownedWindowOwner = 0)
     {
         Update(attempt, step => step with { Phase = "verify foreground child window" });
-        bool activationRefused = false;
+        bool? activationRequestAccepted = null;
+        bool inputAlreadyStarted;
         lock (InputGate)
         {
             token.ThrowIfCancellationRequested();
             if (_stopped) throw new InvalidOperationException("The Gubb.UiPilot script has ended.");
-            if (_inputStarted)
+            inputAlreadyStarted = _inputStarted;
+            if (!inputAlreadyStarted && !_activationAttempted)
+            {
+                _activationAttempted = true;
+                activationRequestAccepted = Win32TestDesktop.TryActivate(window, processId, ownerWindow);
+            }
+        }
+        if (inputAlreadyStarted)
+        {
+            if (!allowOwnedWindowHandoff || ownedWindowChild == 0 || ownedWindowOwner == 0 ||
+                attempt.OwnedWindowScope is null)
             {
                 Win32TestDesktop.VerifyForeground(window, processId, ownerWindow);
                 return;
             }
-            if (!_activationAttempted)
+
+            Win32TestDesktop.VerifyOwnedChildWindow(ownedWindowChild, ownedWindowOwner, processId);
+            bool targetIsOwnedChild = window == ownedWindowChild;
+            bool targetIsOwner = window == ownedWindowOwner;
+            if (!targetIsOwnedChild && !targetIsOwner)
+                throw new InvalidOperationException("The click target is outside the pinned owned-window pair.");
+
+            bool IsTargetForeground() => Win32TestDesktop.IsForeground(window, processId,
+                targetIsOwnedChild ? ownedWindowOwner : 0);
+            bool IsCounterpartForeground() => targetIsOwnedChild
+                ? Win32TestDesktop.IsForeground(ownedWindowOwner, processId)
+                : Win32TestDesktop.IsForeground(ownedWindowChild, processId, ownedWindowOwner);
+            if (IsTargetForeground()) return;
+            if (!IsCounterpartForeground())
+                Win32TestDesktop.VerifyForeground(window, processId,
+                    targetIsOwnedChild ? ownedWindowOwner : 0);
+
+            bool activationAccepted = Win32TestDesktop.TryActivate(window, processId,
+                targetIsOwnedChild ? ownedWindowOwner : 0);
+            if (!activationAccepted)
+                throw new InvalidOperationException("Win32 refused foreground handoff between the authenticated owner and selected owned window.");
+            while (!IsTargetForeground())
             {
-                _activationAttempted = true;
-                if (Win32TestDesktop.TryActivate(window, processId, ownerWindow)) return;
-                activationRefused = true;
+                if (!IsCounterpartForeground())
+                    throw new InvalidOperationException("Foreground left the authenticated owner and selected owned window during handoff.");
+                await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
             }
+            return;
         }
-        if (activationRefused)
-            await OnInitialForegroundActivationFailedAsync(window, processId, attempt, token, ownerWindow).ConfigureAwait(false);
+        if (activationRequestAccepted is { } requestAccepted)
+        {
+            Update(attempt, step => step with
+            {
+                Phase = requestAccepted
+                    ? "wait for foreground after accepted activation request"
+                    : "initial foreground activation request refused"
+            });
+            if (!requestAccepted)
+                await OnInitialForegroundActivationFailedAsync(window, processId, attempt, token, ownerWindow)
+                    .ConfigureAwait(false);
+        }
         while (!Win32TestDesktop.IsForeground(window, processId, ownerWindow))
+        {
             await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
     }
 
     protected virtual Task OnInitialForegroundActivationFailedAsync(nint window, uint processId,
@@ -3464,8 +3669,32 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             request = request with { AnchoredPopupRootIdentity = anchoredPopupRootIdentity };
         }
         if (dialogToken is not null) request = request with { DialogToken = dialogToken };
+        if (attempt?.OwnedWindowScope is { } ownedScope)
+        {
+            if (dialogToken is not null || request.AnchoredPopupRootIdentity is not null || request.OwnedWindow is not null)
+                throw new InvalidOperationException("Owned-window actions cannot be combined with a dialog or anchored-popup scope.");
+            request = request with
+            {
+                OwnedWindow = new TestingOwnedWindowRequest(attempt.OwnedWindowOwnerTarget ? "owner" : "scope",
+                    ownedScope.RootId, ownedScope.RootIdentity,
+                    ownedScope.RootAttachment, ownedScope.WindowId, ownedScope.Handle, ownedScope.SurfaceId,
+                    ownedScope.OwnerHandle, ownedScope.OwnerSurfaceId)
+            };
+        }
         token.ThrowIfCancellationRequested();
-        TestingObservation observation = await ExchangeAsync(request, token).ConfigureAwait(false);
+        TestingObservation observation;
+        while (true)
+        {
+            observation = await ExchangeAsync(request, token).ConfigureAwait(false);
+            if (attempt is null || attempt.OwnedWindowScope is null || dialogToken is not null ||
+                request.PerformanceCaptureOperation is not null || !IsLayoutWait(observation))
+                break;
+
+            Update(attempt, step => step with { Phase = "wait for pinned owned-window layout" });
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+        if (attempt?.OwnedWindowScope is not null && observation.Status == "ok" && observation.OwnedWindow is null)
+            throw new InvalidDataException("The host omitted the pinned owned-window scope from its observation.");
         ValidateAnchoredPopupScope(request, observation);
         if (attempt is not null)
         {
@@ -3728,13 +3957,18 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     protected string? CleanNullable(string? text) => text is null ? null : clean(text);
 
     protected sealed class ActionAttempt(GubbTestStep step, long? anchoredPopupRootIdentity = null,
-        TestingExactTargetReference? exactTarget = null, string? requestedRegionKey = null)
+        TestingExactTargetReference? exactTarget = null, string? requestedRegionKey = null,
+        TestingOwnedWindowScope? ownedWindowScope = null, string? ownedWindowHandoffRootId = null,
+        bool ownedWindowOwnerTarget = false)
     {
         internal GubbTestStep Step { get; set; } = step;
         internal string? LastObservationDetail { get; set; }
         internal long? AnchoredPopupRootIdentity { get; private set; } = anchoredPopupRootIdentity;
         internal TestingExactTargetReference? ExactTarget { get; } = exactTarget;
         internal string? RequestedRegionKey { get; } = requestedRegionKey;
+        internal TestingOwnedWindowScope? OwnedWindowScope { get; } = ownedWindowScope;
+        internal string? OwnedWindowHandoffRootId { get; } = ownedWindowHandoffRootId;
+        internal bool OwnedWindowOwnerTarget { get; } = ownedWindowOwnerTarget;
 
         internal void PinAnchoredPopupRoot(long rootIdentity)
         {

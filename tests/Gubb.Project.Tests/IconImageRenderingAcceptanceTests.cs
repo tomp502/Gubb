@@ -56,9 +56,9 @@ public sealed class IconImageRenderingAcceptanceTests
             captured.Draw(drawing, control.Width, control.Height);
 
         VulkanImageDraw image = drawing.Operations.OfType<VulkanImageDraw>().Single();
-        Assert.That(image.Area.Width, Is.EqualTo(24));
-        Assert.That(image.Area.Height, Is.EqualTo(24));
-        Assert.That(image.Clipping, Is.EqualTo(new PixelBounds(4, 20, 12, 12)));
+        Assert.That(image.Bounds.Width, Is.EqualTo(24));
+        Assert.That(image.Bounds.Height, Is.EqualTo(24));
+        Assert.That(image.Clip, Is.EqualTo(new PixelBounds(4, 20, 12, 12)));
         Assert.That(image.Source.Width, Is.EqualTo(24));
         Assert.That(image.Source.Height, Is.EqualTo(24));
         Assert.That(image.Source.RgbaPixels.ToArray().Chunk(4).All(pixel =>

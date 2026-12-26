@@ -591,7 +591,7 @@ internal static class SampleActionsCase
         await FocusDashboardTypingAsync(window, typing, token);
         await typing.TypeTextAsync("updates retained", token);
         await typing.ExpectFocusedAsync(token);
-        RequireText(await typing.ReadTextStateAsync(token), "updates retained", "after typing");
+        RequireDashboardText(await typing.ReadTextStateAsync(token), "updates retained", "after typing");
 
         string initialPrice = (await price.ObserveForCaseAsync(token)).Text
             ?? throw new InvalidDataException("The first Live Dashboard price label did not expose its text.");
@@ -599,7 +599,7 @@ internal static class SampleActionsCase
         await WaitForPriceUpdateAsync(price, initialPrice, token);
 
         await typing.ExpectFocusedAsync(token);
-        RequireText(await typing.ReadTextStateAsync(token), "updates retained", "after a quiet price update");
+        RequireDashboardText(await typing.ReadTextStateAsync(token), "updates retained", "after a quiet price update");
         await status.ExpectTextAsync("Ready · quiet feed active", token);
     }
 
@@ -669,7 +669,7 @@ internal static class SampleActionsCase
         throw new TimeoutException($"The first Live Dashboard price did not change within {timeout.TotalSeconds:0} seconds.");
     }
 
-    private static void RequireText(GubbTestTextState state, string expected, string operation)
+    internal static void RequireDashboardText(GubbTestTextState state, string expected, string operation)
     {
         if (state.Text != expected)
             throw new InvalidOperationException($"The Live Dashboard typing check did not retain its text {operation}.");

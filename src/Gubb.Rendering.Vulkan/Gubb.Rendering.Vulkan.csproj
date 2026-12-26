@@ -10,20 +10,12 @@
   <ItemGroup>
     <ProjectReference Include="..\Gubb\Gubb.csproj" />
     <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
-    <PackageReference Include="HarfBuzzSharp" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
-    <PackageReference Include="FreeTypeSharp" />
+    <ProjectReference Include="..\Gubb.Rendering.Text\Gubb.Rendering.Text.csproj" />
     <PackageReference Include="Silk.NET.Vulkan" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
     <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.vert.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.vert.spv" />
     <EmbeddedResource Include="$(GubbShaderOutputDirectory)/glyph.vert.spv" LogicalName="Gubb.Rendering.Vulkan.glyph.vert.spv" />
     <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.frag.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.frag.spv" />
-    <EmbeddedResource Include="Assets/NotoSans-Regular.ttf" LogicalName="Gubb.Rendering.Vulkan.NotoSans-Regular.ttf" />
-    <EmbeddedResource Include="Assets/NotoSans-Bold.ttf" LogicalName="Gubb.Rendering.Vulkan.NotoSans-Bold.ttf" />
-    <EmbeddedResource Include="Assets/JetBrainsMonoNL-Regular.ttf" LogicalName="Gubb.Rendering.Vulkan.JetBrainsMonoNL-Regular.ttf" />
-    <EmbeddedResource Include="Assets/JetBrainsMonoNL-Bold.ttf" LogicalName="Gubb.Rendering.Vulkan.JetBrainsMonoNL-Bold.ttf" />
-    <None Update="THIRD-PARTY-NOTICES/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CompileGubbRectangleShaders" BeforeTargets="BeforeBuild"
           Inputs="$(MSBuildProjectDirectory)/Shaders/rectangle.vert;$(MSBuildProjectDirectory)/Shaders/glyph.vert;$(MSBuildProjectDirectory)/Shaders/rectangle.frag;$(MSBuildProjectFullPath)"

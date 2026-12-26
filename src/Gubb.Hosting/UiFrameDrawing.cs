@@ -9,6 +9,34 @@ namespace Gubb.Hosting;
 
 internal static class UiFrameDrawing
 {
+    internal static void DrawContentAndOverlay(IControlDrawingContext drawing, ICapturedDrawingFrame? frame,
+        ICapturedDrawingFrame? overlay, IUiDirectDrawing? direct, LogicalBounds viewport)
+    {
+        if (frame is not null) frame.Draw(drawing, viewport);
+        else direct!.Draw(drawing, viewport);
+
+        if (overlay is UiDiagnosticsOverlayFrame diagnosticsOverlay)
+            diagnosticsOverlay.DrawContent(drawing, viewport);
+        else overlay?.Draw(drawing, viewport);
+    }
+
+    internal static void DrawImmediateFrame(IControlDrawingContext? surfaceDrawing,
+        IControlDrawingContext contentDrawing, IControlDrawingContext? footerDrawing,
+        ICapturedDrawingFrame? frame, ICapturedDrawingFrame? overlay, IUiDirectDrawing? direct,
+        UiGeometrySnapshot geometry)
+    {
+        if (surfaceDrawing is not null && geometry.Frame is { } chrome)
+            DrawFrame(surfaceDrawing, geometry, chrome, deferBorder: true);
+
+        DrawContentAndOverlay(contentDrawing, frame, overlay, direct, geometry.DrawingContentBounds);
+
+        if (footerDrawing is not null && overlay is UiDiagnosticsOverlayFrame diagnosticsFooter)
+            diagnosticsFooter.DrawFooter(footerDrawing, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
+
+        if (surfaceDrawing is not null && geometry.Frame is { } finalFrame)
+            DrawFinalFrameBorder(surfaceDrawing, geometry, finalFrame);
+    }
+
     internal static void DrawFrame(IControlDrawingContext drawing, UiGeometrySnapshot geometry, UiFrameSnapshot frame,
         bool clipTitleToCaption = false, bool deferBorder = false)
     {
@@ -79,14 +107,7 @@ internal static class UiFrameDrawing
                     DrawGroupedFrameButton(drawing, buttonBounds, groupedButton, button, frame);
                     continue;
                 }
-                if (authoredXpFrame && themedButton is { ImageWinner: true, FrameArtworkWinner: true, FrameArtwork: "xp-blue" } authoredButton)
-                {
-                    continue;
-                }
                 RgbColor icon = themedButton?.Glyph ?? (button == 3 ? new RgbColor(242, 166, 166) : glyph);
-                bool xpCloseProfile = button == 3 && themedButton is
-                    { ImageWinner: true, CloseArtworkWinner: true, CloseArtwork: "xp-blue" };
-                if (xpCloseProfile) continue;
                 if (themedButton is { ImageWinner: true }) continue;
                 if (!groupedCaption && !authoredXpFrame && themedButton is { } ordinaryButton &&
                     HasAuthoredButtonBox(ordinaryButton)) continue;
@@ -94,10 +115,7 @@ internal static class UiFrameDrawing
                 {
                     drawing.FillRectangle(buttonBounds, themedFill);
                 }
-                if (themedButton is { ImageWinner: true, FillGradient: { } gradient })
-                    GradientPainter.DrawVertical(drawing, gradient, buttonBounds.X, buttonBounds.Y,
-                        buttonBounds.Width, buttonBounds.Height, themedButton.Value.Radius);
-                else if (highlight && frame.Palette is null)
+                if (highlight && frame.Palette is null)
                 {
                     float buttonShade = frame.PressedButton == button ? .35f : frame.Kind == UiNativeTargetKind.Wayland ? .28f : .35f;
                     var fill = new RgbColor((byte)Math.Round(buttonShade * 255), (byte)Math.Round(buttonShade * 255), (byte)Math.Round(buttonShade * 255));

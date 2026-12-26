@@ -45,11 +45,18 @@ public sealed class UiRendering
         return new UiPreview(this, root, viewport);
     }
 
+    internal static bool ContainsWindowBoundControl(UiNode node)
+    {
+        if (node is Control control && control is IUiWindowBoundControl) return true;
+        foreach (UiNode child in node.InternalChildren)
+            if (ContainsWindowBoundControl(child)) return true;
+        return false;
+    }
+
     internal static void RejectHostedControls(UiNode node)
     {
-        if (node is Control control && control is IUiWindowBoundControl)
+        if (ContainsWindowBoundControl(node))
             throw new InvalidOperationException("Window-bound controls cannot be used in a preview.");
-        foreach (UiNode child in node.InternalChildren) RejectHostedControls(child);
     }
 
     internal static IUiContentBinding RequireWindowBinding(Control control)
@@ -1902,7 +1909,7 @@ public sealed class UiContext : IDisposable
     {
         lock (_exitWakeGate)
         {
-            if (_retained) throw new InvalidOperationException("The UI context was retained after Vulkan completion became unknown and cannot accept work.");
+            if (_retained) throw new InvalidOperationException("The UI context was retained after GPU completion became unknown and cannot accept work.");
             if (_disposed) throw new ObjectDisposedException(nameof(UiContext));
             if (_exitCommitting) return;
             ref int pending = ref (explicitRequest ? ref _exitRequestPending : ref _automaticExitPending);
@@ -2091,7 +2098,7 @@ public sealed class UiContext : IDisposable
         }
     }
     private static Exception? Combine(Exception? first, Exception? second) => first is null ? second : second is null || ReferenceEquals(first, second) ? first : new AggregateException(first, second);
-    private void Verify() { if (_retained) throw new InvalidOperationException("The UI context was retained after Vulkan completion became unknown and cannot be reused."); if (_disposed) throw new ObjectDisposedException(nameof(UiContext)); if (_ownerThread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("The context is owner-thread-only."); }
+    private void Verify() { if (_retained) throw new InvalidOperationException("The UI context was retained after GPU completion became unknown and cannot be reused."); if (_disposed) throw new ObjectDisposedException(nameof(UiContext)); if (_ownerThread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("The context is owner-thread-only."); }
     /// <summary>Closes the context's windows without consulting their <see cref="UiWindow.CloseRequested"/> handlers, then releases native context resources.</summary>
     /// <remarks>Call on the context owner thread. If the event loop is running, a window is opening, or a window operation is active, disposal is deferred until all three are idle; a running loop is asked to exit.</remarks>
     public void Dispose()
@@ -2201,6 +2208,7 @@ public sealed partial class UiWindow : IDisposable
     private EventHandler<UiMiddleClickEventArgs>? _middleClick;
     private IUiRenderSession? _renderSession;
     private UiFrameCapture? _activeFrameCapture;
+    private UiFrameCapture? _testingFrameCapture;
     private FrameCaptionLayoutResolver? _captionLayoutResolver;
     private long _captionLayoutGeneration;
     private CaptionLayout _captionLayout;
@@ -2551,10 +2559,31 @@ public sealed partial class UiWindow : IDisposable
     {
         VerifyOpen();
         if (_activeFrameCapture is { IsStopped: false })
-            throw new InvalidOperationException("This window already has an active frame capture.");
+        {
+            if (!ReferenceEquals(_activeFrameCapture, _testingFrameCapture))
+                throw new InvalidOperationException("This window already has an active frame capture.");
+            _activeFrameCapture.StopForApplicationTakeover();
+        }
+
+        return CreateFrameCapture();
+    }
+
+    internal (UiFrameCapture Capture, bool StartedByTest) GetOrBeginTestingFrameCapture()
+    {
+        VerifyOpen();
+        if (_activeFrameCapture is { IsStopped: false } active) return (active, false);
+
+        UiFrameCapture capture = CreateFrameCapture();
+        _testingFrameCapture = capture;
+        return (capture, true);
+    }
+
+    private UiFrameCapture CreateFrameCapture()
+    {
         var capture = new UiFrameCapture(_ownerThread, StopFrameCapture);
         if (_renderSession is not IUiFrameMetricsSource) capture.MarkRendererMetricsUnavailable();
-        return _activeFrameCapture = capture;
+        _activeFrameCapture = capture;
+        return capture;
     }
     /// <summary>Raised on the owner thread before close approval; set <see cref="CancelEventArgs.Cancel"/> to veto the request.</summary>
     public event EventHandler<CancelEventArgs>? CloseRequested
@@ -3425,6 +3454,7 @@ public sealed partial class UiWindow : IDisposable
     private void StopFrameCapture(UiFrameCapture capture)
     {
         if (ReferenceEquals(_activeFrameCapture, capture)) _activeFrameCapture = null;
+        if (ReferenceEquals(_testingFrameCapture, capture)) _testingFrameCapture = null;
     }
     private void StopActiveFrameCapture()
     {
@@ -3607,7 +3637,7 @@ public sealed partial class UiWindow : IDisposable
     internal Operation EnterNativeOperation() => EnterOperation();
     internal readonly struct Operation(UiWindow owner) : IDisposable { public void Dispose() => owner.LeaveOperation(); }
     private static Exception Combine(Exception? first, Exception second) => first is null ? second : ReferenceEquals(first, second) ? first : new AggregateException(first, second);
-    private void Verify() { if (_context.IsRetained) throw new InvalidOperationException("The owning UI context was retained after Vulkan completion became unknown."); VerifyOwnerThread(); }
+    private void Verify() { if (_context.IsRetained) throw new InvalidOperationException("The owning UI context was retained after GPU completion became unknown."); VerifyOwnerThread(); }
     private void VerifyOwnerThread() { if (_ownerThread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("Window operations are owner-thread-only."); }
     private void VerifyOpen() { Verify(); if (_state != UiWindowState.Open) throw new ObjectDisposedException(nameof(UiWindow)); }
     /// <summary>Force-closes this window and its owned child windows.</summary>
@@ -3689,6 +3719,25 @@ internal interface IUiContentBinding
     void ValidateAttachment(Control control);
     Control? ContinuousControl { get; }
     void ReleaseReservation();
+}
+internal sealed class EmptyUiContentBinding : IUiContentBinding
+{
+    internal static readonly EmptyUiContentBinding Instance = new();
+
+    internal static IUiContentBinding Prepare(UiRoot root, string rendererName)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        if (UiRendering.ContainsWindowBoundControl(root))
+            throw new NotSupportedException($"{rendererName} rendering does not support window-bound controls.");
+        return Instance;
+    }
+
+    public Control? ContinuousControl => null;
+
+    public void ValidateAttachment(Control control) =>
+        throw new InvalidOperationException("The window-bound control does not have a reservation for this renderer.");
+
+    public void ReleaseReservation() { }
 }
 internal interface IUiCanvasContentBinding
 {

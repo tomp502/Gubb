@@ -24,6 +24,44 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         return Task.FromResult(ToWindowGeometry(window));
     }
 
+    protected override async Task<GubbTestWindowPlacement> ReadWindowPlacementCoreAsync(
+        ActionAttempt attempt, CancellationToken token)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        TestingObservation observation;
+        while (true)
+        {
+            observation = await ObserveAsync(new TestingRequest(), attempt, token,
+                recordText: false).ConfigureAwait(false);
+            if (observation.Status != "not-ready")
+                break;
+            if (elapsed.Elapsed >= TimeSpan.FromSeconds(5))
+                throw new TimeoutException("The selected window placement did not become ready within five seconds.");
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
+        if (observation.Status != "ok" || observation.Window is not { Host: "Win32", Frame: "Gubb-drawn" } window)
+            throw new InvalidOperationException($"Native placement requires an exact unblocked Gubb-drawn Win32 window. {CleanNullable(observation.Detail)}");
+
+        nint target = TargetWindow(null, attempt);
+        if ((long)target != window.Handle || window.Id.Length == 0 || window.Handle == 0)
+            throw new InvalidOperationException("Native placement did not retain the exact selected HWND.");
+        if (attempt.OwnedWindowScope is { } scope &&
+            (scope.Handle != window.Handle || scope.OwnerHandle != (long)WindowHandle ||
+             target != checked((nint)scope.Handle.Value)))
+            throw new InvalidOperationException("Native placement did not retain the pinned owned child and exact owner HWNDs.");
+        if (attempt.OwnedWindowScope is null &&
+            (_initialWindow is not { } initial || initial.Handle != window.Handle || initial.Id != window.Id))
+            throw new InvalidOperationException("Native placement did not retain the exact authenticated main HWND.");
+
+        Win32TestDesktop.WindowPlacement placement = Win32TestDesktop.ReadWindowPlacement(target, processId);
+        if (placement.Geometry.ClientWidth != window.PixelWidth || placement.Geometry.ClientHeight != window.PixelHeight ||
+            placement.Geometry.Dpi / 96d != window.Scale)
+            throw new InvalidOperationException("The selected window placement differs from its committed client geometry or DPI.");
+        return new GubbTestWindowPlacement(placement.Geometry.Left, placement.Geometry.Top,
+            placement.Geometry.Right, placement.Geometry.Bottom, placement.WorkLeft, placement.WorkTop,
+            placement.WorkRight, placement.WorkBottom, placement.Geometry.Dpi);
+    }
+
     protected override Task<GubbTestScreenshot> CaptureScreenshotCoreAsync(
         GubbTestWindowGeometry expectedGeometry, ActionAttempt attempt, CancellationToken token)
     {
@@ -44,7 +82,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         token.ThrowIfCancellationRequested();
         if (WindowInfo is not { Host: "Win32", Frame: "Gubb-drawn" } info || WindowHandle == 0)
             throw new InvalidOperationException("Normal user close requires the exact observed Gubb-drawn Win32 main window.");
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         if ((long)targetWindow != info.Handle) throw new InvalidOperationException("The main HWND changed before its close request.");
         Update(attempt, step => step with
         {
@@ -57,14 +95,36 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         return Task.CompletedTask;
     }
 
+    protected override Task RequestOwnedWindowCloseCoreAsync(TestingOwnedWindowScope scope,
+        ActionAttempt attempt, CancellationToken token) => RequestOwnedWindowCloseAsync(scope, attempt, token);
+
+    private async Task RequestOwnedWindowCloseAsync(TestingOwnedWindowScope scope,
+        ActionAttempt attempt, CancellationToken token)
+    {
+        TestingObservation current = await ObserveAsync(new TestingRequest(), attempt, token,
+            recordText: false, allowStale: true, allowBlocked: true).ConfigureAwait(false);
+        if (current.Status != "ok")
+            throw new InvalidOperationException($"The pinned owned window is {CleanNullable(current.Status)} before close. {CleanNullable(current.Detail)}");
+
+        nint childWindow = TargetWindow(null, attempt);
+        if (scope.Handle != (long)childWindow || scope.OwnerHandle != (long)WindowHandle)
+            throw new InvalidOperationException("Owned-window close requires the exact pinned child and owner HWNDs.");
+        Update(attempt, step => step with
+        {
+            Phase = "post WM_CLOSE to the verified owned child HWND/PID",
+            ExpectedWindowHandle = (long)childWindow,
+            ExpectedProcessId = processId
+        });
+        Win32TestDesktop.VerifyForeground(childWindow, processId, checked((nint)scope.OwnerHandle.Value));
+        Win32TestDesktop.RequestClose(childWindow, processId);
+    }
+
     protected override async Task<GubbTestWindowGeometry> ResizeRightEdgeCoreAsync(double targetContentWidth,
         ActionAttempt attempt, CancellationToken token)
     {
         Update(attempt, step => step with { Phase = "observe exact Gubb-drawn main window before resize" });
-        TestingObservation observation = await ObserveAsync(new TestingRequest(), attempt, token,
-            recordText: false).ConfigureAwait(false);
-        if (observation.Status != "ok" || observation.Window is not { } window ||
-            window.Host != "Win32" || window.Frame != "Gubb-drawn")
+        TestingWindow window = await ObserveCompletedMainWindowAsync(attempt, token, token).ConfigureAwait(false);
+        if (window.Host != "Win32" || window.Frame != "Gubb-drawn")
             throw new InvalidOperationException("Right-edge resize requires the exact ordinary Win32 Gubb-drawn main window.");
         GubbTestWindowGeometry initial = ToWindowGeometry(window);
         if (!double.IsFinite(targetContentWidth) || targetContentWidth <= 0)
@@ -106,7 +166,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("Outline resize requires the exact ordinary Win32 Gubb-drawn main window.");
 
         GubbTestWindowGeometry initial = ToWindowGeometry(window);
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         if (targetWindow == 0 || (long)targetWindow != initial.Handle ||
             WindowInfo is not { Host: "Win32", Frame: "Gubb-drawn" } info ||
             info.Handle != initial.Handle)
@@ -163,7 +223,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow)
+                if (TargetWindow(null, attempt) != targetWindow)
                     throw new InvalidOperationException("The main HWND changed before outline resize down input.");
                 Win32TestDesktop.VerifyForeground(targetWindow, processId);
                 Win32TestDesktop.VerifyRightResizeHit(targetWindow, processId, edgePoint);
@@ -177,7 +237,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
 
             Update(attempt, step => step with { Phase = "wait for exact outline capture without native sizing" });
             await WaitForWindowCaptureAsync(targetWindow, expected: true, token).ConfigureAwait(false);
-            if (TargetWindow(null) != targetWindow)
+            if (TargetWindow(null, attempt) != targetWindow)
                 throw new InvalidOperationException("The main HWND changed during outline capture admission.");
             Win32TestDesktop.NativeSizingState capturedState = Win32TestDesktop.ReadNativeSizingState(targetWindow, processId);
             if (capturedState.Capture != targetWindow || capturedState.MoveSizeWindow != 0 || capturedState.MoveSizeActive)
@@ -187,7 +247,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow)
+                if (TargetWindow(null, attempt) != targetWindow)
                     throw new InvalidOperationException("The main HWND changed before outline pointer movement.");
                 Win32TestDesktop.MoveCapturedPointer(targetWindow, processId, endpoint, token);
             }
@@ -206,7 +266,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 lock (InputGate)
                 {
                     VerifyCanSendInput(token);
-                    if (TargetWindow(null) != targetWindow)
+                    if (TargetWindow(null, attempt) != targetWindow)
                         throw new InvalidOperationException("The main HWND changed before outline resize cancellation.");
                     Win32TestDesktop.PressEscapeDuringCapturedLeftDrag(targetWindow, processId,
                         (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
@@ -216,7 +276,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 lock (InputGate)
                 {
                     VerifyCanSendInput(token);
-                    if (TargetWindow(null) != targetWindow)
+                    if (TargetWindow(null, attempt) != targetWindow)
                         throw new InvalidOperationException("The main HWND changed before cancelled outline release.");
                     Win32TestDesktop.MoveOwnedPointerForRelease(targetWindow, processId, edgePoint);
                     Win32TestDesktop.ReleaseOwnedLeftButton(targetWindow, processId, edgePoint,
@@ -233,7 +293,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 lock (InputGate)
                 {
                     VerifyCanSendInput(token);
-                    if (TargetWindow(null) != targetWindow)
+                    if (TargetWindow(null, attempt) != targetWindow)
                         throw new InvalidOperationException("The main HWND changed before outline resize commit.");
                     Win32TestDesktop.VerifyForeground(targetWindow, processId);
                     Win32TestDesktop.VerifyWindowCapture(targetWindow);
@@ -261,7 +321,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                     Update(attempt, step => step with { Phase = "release outline input owned by this action" });
                     lock (InputGate)
                     {
-                        if (TargetWindow(null) != targetWindow)
+                        if (TargetWindow(null, attempt) != targetWindow)
                             throw new InvalidOperationException("The main HWND changed before outline input cleanup.");
                         Win32TestDesktop.VerifyForeground(targetWindow, processId);
                         Win32TestDesktop.NativeSizingState state = Win32TestDesktop.ReadNativeSizingState(targetWindow, processId);
@@ -367,7 +427,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             Math.Abs(targetContentWidth - initial.ContentWidth) <= 1d / initial.Scale ||
             Math.Abs(targetContentWidth - initial.ContentWidth) > 160)
             throw new ArgumentOutOfRangeException(nameof(targetContentWidth), "Each native right-edge resize step must move at least one physical pixel and at most 160 logical units.");
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         Win32TestDesktop.WindowGeometry nativeInitial = Win32TestDesktop.ReadWindowGeometry(targetWindow, processId);
         if (nativeInitial.ClientWidth != initial.PixelWidth || nativeInitial.ClientHeight != initial.PixelHeight ||
             nativeInitial.Dpi / 96d != initial.Scale || nativeInitial.Right <= nativeInitial.Left ||
@@ -384,7 +444,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             token.ThrowIfCancellationRequested();
-            if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The main HWND changed before resize input.");
+            if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The main HWND changed before resize input.");
             Win32TestDesktop.MovePointer(targetWindow, processId, resizePoint);
             Win32TestDesktop.VerifyRightResizeHit(targetWindow, processId, resizePoint);
         }
@@ -397,7 +457,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 token.ThrowIfCancellationRequested();
-                if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The main HWND changed before resize down input.");
+                if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The main HWND changed before resize down input.");
                 Win32TestDesktop.VerifyRightResizeHit(targetWindow, processId, resizePoint);
                 Win32TestDesktop.SendLeftButtonDown(targetWindow, processId, resizePoint,
                     (attempted, inserted) => { RecordInsertion(attempt, attempted, inserted); downInserted |= inserted > 0; });
@@ -493,14 +553,15 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         }
     }
 
-    private async Task WaitForNativeResizeReleaseAsync(nint targetWindow, bool sizingLoopObserved)
+    private async Task WaitForNativeResizeReleaseAsync(nint targetWindow, bool sizingLoopObserved,
+        ActionAttempt? attempt = null)
     {
         long started = Stopwatch.GetTimestamp();
         long quiescentSince = 0;
         while (true)
         {
-            if (TargetWindow(null) != targetWindow)
-                throw new InvalidOperationException("The main HWND changed while retiring native resize capture.");
+            if (TargetWindow(null, attempt) != targetWindow)
+                throw new InvalidOperationException("The exact HWND changed while retiring native resize capture.");
             Win32TestDesktop.NativeSizingState state = Win32TestDesktop.ReadNativeSizingState(targetWindow, processId);
             if (state.MoveSizeWindow != 0 && state.MoveSizeWindow != targetWindow)
                 throw new InvalidOperationException("A different HWND owns the native sizing loop during resize cleanup.");
@@ -599,7 +660,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 throw new InvalidOperationException("Initial caption activation requires the authenticated main HWND and PID.");
             if (Win32TestDesktop.IsForeground(window, processId)) return;
 
-            Update(attempt, step => step with { Phase = "prepare one verified title-bar activation click" });
+            Update(attempt, step => step with { Phase = "prepare title-bar activation after foreground request refused" });
             observation = await ObserveAsync(new TestingRequest(), attempt, token,
                 allowUnsupported: true, recordText: false, allowBlocked: true).ConfigureAwait(false);
             if (!IsInitialLayoutWait(observation, attempt.AnchoredPopupRootIdentity))
@@ -665,12 +726,12 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     {
         ClickAdmission admission = await PrepareClickAdmissionAsync(id, dialogToken, dialogPart, dialogLabel,
             attempt, token, requireMenuHeader, expectedMenuRegistrationId, expectedMenuAttachment, dataGridCell,
-            expectedPrompt: expectedPrompt, listBoxRow: listBoxRow).ConfigureAwait(false);
+            expectedPrompt: expectedPrompt, listBoxRow: listBoxRow, allowOwnedWindowHandoff: true).ConfigureAwait(false);
         Update(attempt, step => step with { Phase = "native click" });
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            nint selectedWindow = TargetWindow(dialogToken);
+            nint selectedWindow = TargetWindow(dialogToken, attempt);
             if (dialogPart == "PromptAction" && selectedWindow != admission.TargetWindow)
                 throw new InvalidOperationException("The observed prompt action's native window changed before input.");
             if (Win32TestDesktop.GetClickPoint(admission.Window, processId, admission.Point.LogicalX,
@@ -700,7 +761,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != admission.TargetWindow ||
+            if (TargetWindow(null, attempt) != admission.TargetWindow ||
                 Win32TestDesktop.GetClickPoint(admission.Window, processId,
                     admission.Point.LogicalX, admission.Point.LogicalY) != admission.Point)
                 throw new InvalidOperationException("The selected TextEditor or its native hit point changed before middle-click insertion.");
@@ -722,7 +783,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != admission.TargetWindow || Win32TestDesktop.GetClickPoint(admission.Window,
+            if (TargetWindow(null, attempt) != admission.TargetWindow || Win32TestDesktop.GetClickPoint(admission.Window,
                     processId, admission.Point.LogicalX, admission.Point.LogicalY) != admission.Point)
                 throw new InvalidOperationException("The selected TextEditor or its native hit point changed before double-click input.");
             Win32TestDesktop.DoubleClick(admission.TargetWindow, processId, admission.Point.Screen,
@@ -757,7 +818,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             {
                 VerifyCanSendInput(token);
                 Win32TestDesktop.VerifyNoNativeCapture();
-                if (TargetWindow(null) != admission.TargetWindow || Win32TestDesktop.GetClickPoint(admission.Window,
+                if (TargetWindow(null, attempt) != admission.TargetWindow || Win32TestDesktop.GetClickPoint(admission.Window,
                         processId, admission.Point.LogicalX, admission.Point.LogicalY) != admission.Point)
                     throw new InvalidOperationException("The selected TextEditor or its native selection start changed before pointer input.");
                 Win32TestDesktop.SendLeftButtonDown(admission.TargetWindow, processId, admission.Point.Screen,
@@ -789,7 +850,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != admission.TargetWindow)
+                if (TargetWindow(null, attempt) != admission.TargetWindow)
                     throw new InvalidOperationException("The selected native window changed before the TextEditor selection move.");
                 Win32TestDesktop.ClickPoint currentEnd = Win32TestDesktop.GetClickPoint(admission.Window, processId,
                     logicalEndX, logicalEndY);
@@ -846,7 +907,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             GubbTestKey.Escape => 0x1B,
             _ => throw new ArgumentOutOfRangeException(nameof(key), "The private ComboBox route supports Down and Escape only.")
         };
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         TestingComboBoxPopupKeyTarget keyTarget = new(ownerIdentity, ownerAttachment, popupGeneration, key.ToString());
         TestingObservation candidate = await ObserveComboBoxPopupAsync(id, keyTarget, null, null, attempt, token).ConfigureAwait(false);
         if (candidate is { Status: "blocked" or "closed" })
@@ -865,7 +926,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            _ = TargetWindow(null);
+            _ = TargetWindow(null, attempt);
             Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
             Win32TestDesktop.Press(targetWindow, processId, virtualKey,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
@@ -877,7 +938,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingObservation candidate = await ObserveComboBoxDisclosureAsync(id, null, null, null, attempt, token).ConfigureAwait(false);
         if (candidate is not { Status: "ok", Window: { } initialWindow, ComboBoxDisclosure: { } initialDisclosure })
             throw new InvalidOperationException("The ComboBox disclosure has no current Win32 hit admission.");
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
 
         TestingObservation fresh = await ObserveComboBoxDisclosureAsync(id, null, null, null, attempt, token).ConfigureAwait(false);
@@ -890,7 +951,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            _ = TargetWindow(null);
+            _ = TargetWindow(null, attempt);
             Win32TestDesktop.MovePointer(targetWindow, processId, point.Screen);
         }
 
@@ -977,7 +1038,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow)
+            if (TargetWindow(null, attempt) != targetWindow)
                 throw new InvalidOperationException("The selected Win32 window changed before the ComboBox disclosure click.");
             Win32TestDesktop.VerifyPointerAt(targetWindow, processId, point.Screen);
             if (Win32TestDesktop.GetClickPoint(exactWindow, processId, point.LogicalX, point.LogicalY) != point)
@@ -996,7 +1057,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException("The exact Calendar date has no current Win32 hit admission.");
         if (initialWindow.InputBlocked && locator.PopupGeneration is null)
             throw new InvalidOperationException("The ordinary Calendar window is blocked from native input.");
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         if (initialWindow.Host != "Win32" || initialWindow.Handle != targetWindow.ToInt64())
             throw new InvalidOperationException("The Calendar date owner or Win32 viewport changed before input.");
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
@@ -1024,7 +1085,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Calendar input.");
+            if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Calendar input.");
             Win32TestDesktop.MovePointer(targetWindow, processId, point.Screen);
         }
 
@@ -1034,7 +1095,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         while (true)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow)
+            if (TargetWindow(null, attempt) != targetWindow)
                 throw new InvalidOperationException("The selected Win32 window changed before Calendar hit acknowledgement.");
             Win32TestDesktop.VerifyForeground(targetWindow, processId);
             Win32TestDesktop.VerifyPointerAt(targetWindow, processId, point.Screen);
@@ -1058,7 +1119,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Calendar click.");
+            if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Calendar click.");
             Win32TestDesktop.VerifyForeground(targetWindow, processId);
             Win32TestDesktop.VerifyPointerAt(targetWindow, processId, point.Screen);
             if (Win32TestDesktop.GetClickPoint(current, processId, point.LogicalX, point.LogicalY) != point)
@@ -1091,7 +1152,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingObservation candidate = await ObserveCalendarDateKeyAsync(locator, key, attempt, token).ConfigureAwait(false);
         if (candidate is not { Status: "ok", Window: { } initialWindow, CalendarDateAdmission: { Admitted: true } })
             throw new InvalidOperationException($"The exact DatePicker popup refused native key input: {CleanNullable(candidate.CalendarDateAdmission?.Refusal ?? candidate.Detail)}");
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         if (initialWindow.Host != "Win32" || initialWindow.Handle != targetWindow.ToInt64())
             throw new InvalidOperationException("The DatePicker popup owner or Win32 window changed before key input.");
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
@@ -1104,7 +1165,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before DatePicker key input.");
+            if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before DatePicker key input.");
             Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
             Win32TestDesktop.Press(targetWindow, processId, virtualKey,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
@@ -1130,7 +1191,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         if (candidate is not { Status: "ok", Window: { } candidateWindow, ComboBoxPopup.Action: { Admitted: true } })
             return RefusedPopupAction(candidate, row.PopupGeneration);
 
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
         TestingObservation refreshed = await ObserveComboBoxPopupAsync(row.Id, null, null, preflightTarget, attempt, token)
             .ConfigureAwait(false);
@@ -1145,7 +1206,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            _ = TargetWindow(null);
+            _ = TargetWindow(null, attempt);
             Win32TestDesktop.MovePointer(targetWindow, processId, point.Screen);
         }
 
@@ -1164,7 +1225,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            _ = TargetWindow(null);
+            _ = TargetWindow(null, attempt);
             Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
             if (Win32TestDesktop.GetClickPoint(current, processId, point.LogicalX, point.LogicalY) != point)
                 return new(false, "refused-geometry-changed", exact.ComboBoxPopup?.PopupGeneration,
@@ -1582,7 +1643,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow || Win32TestDesktop.GetClickPoint(window, processId,
+            if (TargetWindow(null, attempt) != targetWindow || Win32TestDesktop.GetClickPoint(window, processId,
                     point.LogicalX, point.LogicalY) != point)
                 throw new InvalidOperationException("The selected TextEditor viewport moved before pointer movement.");
             Win32TestDesktop.MovePointer(targetWindow, processId, point.Screen);
@@ -1672,7 +1733,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            if (TargetWindow(null) != admission.TargetWindow)
+            if (TargetWindow(null, attempt) != admission.TargetWindow)
                 throw new InvalidOperationException("The registered TextEditor target HWND changed while awaiting the captured selection move.");
             Win32TestDesktop.VerifyCapturedPointerAt(admission.TargetWindow, processId, expectedPoint.Screen);
             TestingObservation observation = await ObserveAsync(TextEditorDriverRequest(id),
@@ -1733,7 +1794,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != admission.TargetWindow)
+            if (TargetWindow(null, attempt) != admission.TargetWindow)
                 throw new InvalidOperationException("The selected native window changed before wheel insertion.");
             if (Win32TestDesktop.GetClickPoint(admission.Window, processId, admission.Point.LogicalX,
                 admission.Point.LogicalY, admission.OwnerWindow) != admission.Point)
@@ -1754,7 +1815,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != admission.TargetWindow)
+            if (TargetWindow(null, attempt) != admission.TargetWindow)
                 throw new InvalidOperationException("The selected native window changed before wheel insertion.");
             if (Win32TestDesktop.GetClickPoint(admission.Window, processId, admission.Point.LogicalX,
                 admission.Point.LogicalY, admission.OwnerWindow) != admission.Point)
@@ -1774,7 +1835,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != first.TargetWindow ||
+            if (TargetWindow(null, attempt) != first.TargetWindow ||
                 Win32TestDesktop.GetClickPoint(first.Window, processId, first.Point.LogicalX,
                     first.Point.LogicalY, first.OwnerWindow) != first.Point)
                 throw new InvalidOperationException("The native DataGrid target moved before the first click pair.");
@@ -1811,7 +1872,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != first.TargetWindow ||
+            if (TargetWindow(null, attempt) != first.TargetWindow ||
                 Win32TestDesktop.GetClickPoint(second.Window, processId, second.Point.LogicalX,
                     second.Point.LogicalY, second.OwnerWindow) != second.Point)
                 throw new InvalidOperationException("The native DataGrid target moved before the second click pair.");
@@ -1828,7 +1889,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         LatinKeyAdmission initial = await ReadLatinKeyAdmissionAsync(id, cell, attempt, token).ConfigureAwait(false);
         if (initial.KeyboardFacts.CapsLockOn || initial.KeyboardFacts.CapsLockDown)
             throw new NotSupportedException("Latin key input requires Caps Lock to be off and not held down.");
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         nint layout = unchecked((nint)initial.KeyboardFacts.Layout);
         if (Win32TestDesktop.KeyboardLayoutHandle(targetWindow, processId) != layout)
             throw new InvalidOperationException("The target keyboard layout changed during admission.");
@@ -1844,7 +1905,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow)
+            if (TargetWindow(null, attempt) != targetWindow)
                 throw new InvalidOperationException("The target window changed before Latin key insertion.");
             Win32TestDesktop.TypeMappedLatinKeys(targetWindow, processId, layout, virtualKeys,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
@@ -1899,7 +1960,8 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
         GubbTestDataGridCellLocator? dataGridCell = null, bool ensureForeground = true,
         ClickAdmission? expectedAdmission = null, GubbTestPromptAction? expectedPrompt = null,
-        TimeSpan? explicitMovementDuration = null, GubbTestListBoxRowLocator? listBoxRow = null)
+        TimeSpan? explicitMovementDuration = null, GubbTestListBoxRowLocator? listBoxRow = null,
+        bool allowOwnedWindowHandoff = false)
     {
         if (dialogToken is { } retiredToken && IsExactRetiredDialogToken(retiredToken))
         {
@@ -1913,8 +1975,6 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException(detail);
         }
 
-        nint targetWindow = TargetWindow(dialogToken);
-        nint ownerWindow = dialogToken is null ? 0 : WindowHandle;
         bool traceOrdinaryPointerRouteRequested = dialogToken is null && dialogPart is null && dialogLabel is null &&
             dataGridCell is null && expectedPrompt is null && !requireMenuHeader &&
             id is not null && attempt.ExactTarget is null && ordinaryPointerRouteTraceElementId is not null &&
@@ -1922,6 +1982,8 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingObservation found = await ResolveClickAsync(id, attempt, token, dialogToken, dialogPart, dialogLabel,
             dataGridCell, listBoxRow, armWin32HeaderPointerRouteTrace: requireMenuHeader || traceOrdinaryPointerRouteRequested,
             expectedPrompt: expectedPrompt).ConfigureAwait(false);
+        nint targetWindow = TargetWindow(dialogToken, attempt);
+        nint ownerWindow = OwnerWindow(dialogToken, attempt);
         TestingWindow window = found.Window!;
         TestingElement target = found.Element!;
         if (listBoxRow is not null && (window.Id != listBoxRow.WindowId ||
@@ -1945,7 +2007,13 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             target.MenuBarAttachment != expectedMenuAttachment))
             throw new InvalidOperationException("The exact click target is no longer a registered menu-bar header.");
         if (ensureForeground)
-            await EnsureForegroundAsync(targetWindow, processId, attempt, token, ownerWindow).ConfigureAwait(false);
+        {
+            nint ownedChild = attempt.OwnedWindowScope?.Handle is long childHandle ? checked((nint)childHandle) : 0;
+            nint ownedOwner = attempt.OwnedWindowScope?.OwnerHandle is long ownerHandle ? checked((nint)ownerHandle) : 0;
+            await EnsureForegroundAsync(targetWindow, processId, attempt, token, ownerWindow,
+                allowOwnedWindowHandoff: allowOwnedWindowHandoff && attempt.OwnedWindowScope is not null,
+                ownedWindowChild: ownedChild, ownedWindowOwner: ownedOwner).ConfigureAwait(false);
+        }
         else
             Win32TestDesktop.VerifyForeground(targetWindow, processId, ownerWindow);
 
@@ -1979,7 +2047,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                _ = TargetWindow(dialogToken);
+                _ = TargetWindow(dialogToken, attempt);
                 Win32TestDesktop.MovePointer(targetWindow, processId, point.Screen, ownerWindow);
             }
         }
@@ -2111,7 +2179,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 lock (InputGate)
                 {
                     VerifyCanSendInput(token);
-                    if (TargetWindow(null) != targetWindow)
+                    if (TargetWindow(null, attempt) != targetWindow)
                         throw new InvalidOperationException("The main HWND changed during visible pointer movement.");
                     Win32TestDesktop.MovePointer(targetWindow, targetProcessId, next, ownerWindow);
                 }
@@ -2348,8 +2416,10 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     {
         if (dialogToken is not null)
             _ = await ObserveAsync(new TestingRequest(), attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
-        nint targetWindow = TargetWindow(dialogToken);
-        nint ownerWindow = dialogToken is null ? 0 : WindowHandle;
+        else if (attempt.OwnedWindowScope is not null)
+            _ = await ObserveAsync(new TestingRequest(), attempt, token, recordText: false).ConfigureAwait(false);
+        nint targetWindow = TargetWindow(dialogToken, attempt);
+        nint ownerWindow = OwnerWindow(dialogToken, attempt);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token, ownerWindow).ConfigureAwait(false);
         Update(attempt, step => step with { Phase = "observe keyboard focus" });
         while (true)
@@ -2365,7 +2435,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            _ = TargetWindow(dialogToken);
+            _ = TargetWindow(dialogToken, attempt);
             beforeDelivery?.Invoke();
             Win32TestDesktop.Press(targetWindow, processId, key,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted), ownerWindow);
@@ -2383,7 +2453,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             GubbTestKey.Down => 0x28,
             _ => throw new ArgumentOutOfRangeException(nameof(key))
         };
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         TestingObservation candidate = await ObserveValueControlAsync(id, attempt, token).ConfigureAwait(false);
         RequireCurrentFocusedValueControl(candidate, expected, kind);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
@@ -2399,7 +2469,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow) throw new InvalidOperationException($"The selected Win32 window changed before {kind} arrow input.");
+            if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException($"The selected Win32 window changed before {kind} arrow input.");
             Win32TestDesktop.VerifyKeyboardTarget(targetWindow, processId);
             Win32TestDesktop.Press(targetWindow, processId, virtualKey,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
@@ -2410,7 +2480,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingSliderActionTarget target, ActionAttempt attempt, CancellationToken token)
     {
         int targetValue = target.TargetValue;
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         TestingObservation candidate = await ObserveSliderActionAsync(id, target, attempt, token).ConfigureAwait(false);
         TestingSliderActionAdmission admitted = RequireAdmittedSlider(candidate, expected, target);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
@@ -2441,7 +2511,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Slider pointer movement.");
+            if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Slider pointer movement.");
             Win32TestDesktop.MovePointer(targetWindow, processId, admittedStart.Screen);
         }
 
@@ -2462,7 +2532,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Slider drag input.");
+                if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed before Slider drag input.");
                 if (Win32TestDesktop.GetClickPoint(exact.Window!, processId,
                     admittedStart.LogicalX, admittedStart.LogicalY) != admittedStart)
                     throw new InvalidOperationException("The Slider window moved after pointer admission; no button-down was sent.");
@@ -2489,7 +2559,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed during Slider drag input.");
+                if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The selected Win32 window changed during Slider drag input.");
                 if (Win32TestDesktop.GetClickPoint(exact.Window!, processId,
                     admittedEnd.LogicalX, admittedEnd.LogicalY) != admittedEnd)
                     throw new InvalidOperationException("The Slider window moved after destination admission; no pointer movement was sent.");
@@ -2528,7 +2598,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         TestingListViewResizeTarget target, ActionAttempt attempt, CancellationToken token)
     {
         double firstWidth = target.StartWidth;
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         Update(attempt, step => step with { Phase = "admit the committed ListView first-column divider" });
         TestingObservation candidate = await ObserveListViewResizeAsync(id, target, attempt, token).ConfigureAwait(false);
         TestingListViewResizeAdmission admission = RequireListViewResizeCandidate(candidate, expected, target);
@@ -2578,7 +2648,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow)
+                if (TargetWindow(null, attempt) != targetWindow)
                     throw new InvalidOperationException("The selected Win32 window changed before ListView divider movement.");
                 if (Win32TestDesktop.GetClickPoint(realised.Window!, processId, start.LogicalX, start.LogicalY) != start)
                     throw new InvalidOperationException("The ListView window or committed divider moved before input.");
@@ -2600,7 +2670,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow)
+                if (TargetWindow(null, attempt) != targetWindow)
                     throw new InvalidOperationException("The selected Win32 window changed before ListView divider press.");
                 if (Win32TestDesktop.GetClickPoint(hovered.Window!, processId, start.LogicalX, start.LogicalY) != start)
                     throw new InvalidOperationException("The ListView window moved before the divider press.");
@@ -2627,7 +2697,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow)
+                if (TargetWindow(null, attempt) != targetWindow)
                     throw new InvalidOperationException("The selected Win32 window changed during ListView divider drag.");
                 if (Win32TestDesktop.GetClickPoint(realised.Window!, processId, requestedEnd.LogicalX, requestedEnd.LogicalY) != requestedEnd)
                     throw new InvalidOperationException("The ListView window moved before the admitted divider destination.");
@@ -2678,7 +2748,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             FirstPaneIdentity = before.FirstPaneIdentity, FirstPaneAttachment = before.FirstPaneAttachment,
             SecondPaneIdentity = before.SecondPaneIdentity, SecondPaneAttachment = before.SecondPaneAttachment
         };
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         Update(attempt, step => step with { Phase = "admit the committed SplitContainer divider" });
         TestingObservation candidate = await ObserveSplitDividerAsync(id, target, attempt, token).ConfigureAwait(false);
         TestingSplitDividerAdmission admission = RequireSplitDividerCandidate(candidate, expected, target);
@@ -2739,7 +2809,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow ||
+                if (TargetWindow(null, attempt) != targetWindow ||
                     Win32TestDesktop.GetClickPoint(realised.Window!, processId, start.LogicalX, start.LogicalY) != start)
                     throw new InvalidOperationException("The selected Win32 window or committed divider moved before pointer movement.");
                 Win32TestDesktop.MovePointer(targetWindow, processId, start.Screen);
@@ -2755,7 +2825,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow ||
+                if (TargetWindow(null, attempt) != targetWindow ||
                     Win32TestDesktop.GetClickPoint(hovered.Window!, processId, start.LogicalX, start.LogicalY) != start)
                     throw new InvalidOperationException("The selected Win32 window moved before the divider press.");
                 Win32TestDesktop.VerifyPointerAt(targetWindow, processId, start.Screen);
@@ -2779,7 +2849,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             lock (InputGate)
             {
                 VerifyCanSendInput(token);
-                if (TargetWindow(null) != targetWindow ||
+                if (TargetWindow(null, attempt) != targetWindow ||
                     Win32TestDesktop.GetClickPoint(realised.Window!, processId, requestedEnd.LogicalX, requestedEnd.LogicalY) != requestedEnd)
                     throw new InvalidOperationException("The selected Win32 window moved before the admitted divider destination.");
                 Win32TestDesktop.MoveCapturedPointer(targetWindow, processId, requestedEnd.Screen, token);
@@ -3240,8 +3310,8 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     {
         if (dialogToken is not null)
             _ = await ObserveAsync(new TestingRequest(), attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
-        nint targetWindow = TargetWindow(dialogToken);
-        nint ownerWindow = dialogToken is null ? 0 : WindowHandle;
+        nint targetWindow = TargetWindow(dialogToken, attempt);
+        nint ownerWindow = OwnerWindow(dialogToken, attempt);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token, ownerWindow).ConfigureAwait(false);
         Update(attempt, step => step with { Phase = "observe keyboard focus for chord" });
         while (true)
@@ -3257,7 +3327,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            _ = TargetWindow(dialogToken);
+            _ = TargetWindow(dialogToken, attempt);
             Win32TestDesktop.PressChord(targetWindow, processId, chord,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted), ownerWindow);
         }
@@ -3269,8 +3339,10 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         bool allowComboBoxEditorKeyboard = attempt.ExactTarget?.ComboBoxOwner is not null;
         if (dialogToken is not null)
             _ = await ObserveAsync(new TestingRequest(), attempt, token, dialogToken: dialogToken).ConfigureAwait(false);
-        nint targetWindow = TargetWindow(dialogToken);
-        nint ownerWindow = dialogToken is null ? 0 : WindowHandle;
+        else if (attempt.OwnedWindowScope is not null)
+            _ = await ObserveAsync(new TestingRequest(), attempt, token, recordText: false).ConfigureAwait(false);
+        nint targetWindow = TargetWindow(dialogToken, attempt);
+        nint ownerWindow = OwnerWindow(dialogToken, attempt);
         await EnsureForegroundAsync(targetWindow, processId, attempt, token, ownerWindow).ConfigureAwait(false);
         TestingElement? initialTarget = null;
         TestingWindow? initialWindow = null;
@@ -3284,7 +3356,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         while (offset < text.Length || validateEmptyText)
         {
             token.ThrowIfCancellationRequested();
-            if (TargetWindow(dialogToken) != targetWindow)
+            if (TargetWindow(dialogToken, attempt) != targetWindow)
                 throw new InvalidOperationException("The native typing target changed while typing.");
             Win32TestDesktop.VerifyForeground(targetWindow, processId, ownerWindow);
             Update(attempt, step => step with { Phase = "verify focused text control" });
@@ -3324,7 +3396,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                         observation.TextEditorInputFocus is not { } transientFocus || initialEditorFocus is not { } expectedFocus ||
                         !SameTextEditorInputFocus(expectedFocus, transientFocus) || !transientFocus.Focused || transientFocus.IsReadOnly)
                         throw new InvalidOperationException($"{observation.Detail} The ordinary TextEditor no longer has the same writable focused editor identity and attachment; remaining text was not sent.");
-                    if (TargetWindow(dialogToken) != targetWindow)
+                    if (TargetWindow(dialogToken, attempt) != targetWindow)
                         throw new InvalidOperationException($"{observation.Detail} The authorised Win32 target window changed; remaining text was not sent.");
                     Win32TestDesktop.VerifyForeground(targetWindow, processId, ownerWindow);
                     if (initialEditorNativeGeometry is not { } expectedGeometry ||
@@ -3467,7 +3539,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
                 lock (InputGate)
                 {
                     VerifyCanSendInput(token);
-                    nint currentTargetWindow = TargetWindow(dialogToken);
+                    nint currentTargetWindow = TargetWindow(dialogToken, attempt);
                     if (ordinaryEditor && currentTargetWindow != targetWindow)
                         throw new InvalidOperationException("The authorised Win32 target window changed immediately before TextEditor input; remaining text was not sent.");
                     if (ordinaryTextBox && currentTargetWindow != targetWindow)
@@ -3502,7 +3574,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(dialogToken) != admission.TargetWindow ||
+            if (TargetWindow(dialogToken, attempt) != admission.TargetWindow ||
                 Win32TestDesktop.GetClickPoint(admission.Window, processId, admission.Point.LogicalX,
                     admission.Point.LogicalY, admission.OwnerWindow) != admission.Point)
                 throw new InvalidOperationException("The file-picker row or native hit point changed before wheel insertion.");
@@ -3514,8 +3586,8 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     protected override async Task PressMenuEscapeAsync(TestingMenuSnapshot expected, string? dialogToken,
         ActionAttempt attempt, CancellationToken token)
     {
-        nint targetWindow = TargetWindow(dialogToken);
-        nint ownerWindow = dialogToken is null ? 0 : WindowHandle;
+        nint targetWindow = TargetWindow(dialogToken, attempt);
+        nint ownerWindow = OwnerWindow(dialogToken, attempt);
         Update(attempt, step => step with { Phase = "verify native target for menu Escape" });
         Win32TestDesktop.VerifyForeground(targetWindow, processId, ownerWindow);
         TestingObservation current = await ReadMenuObservationAsync(attempt, token, dialogToken).ConfigureAwait(false);
@@ -3528,7 +3600,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            _ = TargetWindow(dialogToken);
+            _ = TargetWindow(dialogToken, attempt);
             Action<int, int> recordInsertion =
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted);
             if (isHeaderlessMenu)
@@ -3553,7 +3625,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             !HasHeaderlessMenuAction(initial.Menu, expected, exactRowLabel, requireSelected))
             throw new InvalidOperationException("The expected headerless menu row has no current Win32 keyboard admission.");
 
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         if (targetWindow == 0 || targetWindow != WindowHandle || (long)targetWindow != window.Handle)
             throw new InvalidOperationException("The headerless menu is not in the authenticated Win32 window.");
         await EnsureForegroundAsync(targetWindow, processId, attempt, token).ConfigureAwait(false);
@@ -3568,7 +3640,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow)
+            if (TargetWindow(null, attempt) != targetWindow)
                 throw new InvalidOperationException("The authenticated Win32 window changed before menu keyboard input.");
             Win32TestDesktop.PressMenuKey(targetWindow, processId, virtualKey,
                 (attempted, inserted) => RecordInsertion(attempt, attempted, inserted));
@@ -3626,7 +3698,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             throw new InvalidOperationException(candidate.Menu?.ActionAdmission?.Detail ??
                 "The current menu row has no fully committed hit inside its popup viewport clip.");
 
-        nint targetWindow = TargetWindow(null);
+        nint targetWindow = TargetWindow(null, attempt);
         if (targetWindow == 0 || targetWindow != WindowHandle || (long)targetWindow != candidateWindow.Handle)
             throw new InvalidOperationException("The selected native window changed before menu wheel input.");
         Win32TestDesktop.VerifyForeground(targetWindow, processId);
@@ -3638,7 +3710,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow) throw new InvalidOperationException("The selected native window changed before pointer movement.");
+            if (TargetWindow(null, attempt) != targetWindow) throw new InvalidOperationException("The selected native window changed before pointer movement.");
             Win32TestDesktop.VerifyForeground(targetWindow, processId);
             if (Win32TestDesktop.GetClickPoint(candidateWindow, processId, point.LogicalX, point.LogicalY) != point)
                 throw new InvalidOperationException("The native menu viewport moved before pointer movement.");
@@ -3679,7 +3751,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != targetWindow)
+            if (TargetWindow(null, attempt) != targetWindow)
                 throw new InvalidOperationException("The selected native window changed before wheel insertion.");
             Win32TestDesktop.VerifyForeground(targetWindow, processId);
             if (Win32TestDesktop.GetClickPoint(confirmedWindow, processId, point.LogicalX, point.LogicalY) != point)
@@ -3775,7 +3847,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != WindowHandle)
+            if (TargetWindow(null, attempt) != WindowHandle)
                 throw new InvalidOperationException("The selected native window changed before menu pointer movement.");
             Win32TestDesktop.VerifyForeground(WindowHandle, processId);
             if (Win32TestDesktop.GetClickPoint(candidateWindow, processId, point.LogicalX, point.LogicalY) != point)
@@ -3851,7 +3923,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         lock (InputGate)
         {
             VerifyCanSendInput(token);
-            if (TargetWindow(null) != WindowHandle)
+            if (TargetWindow(null, attempt) != WindowHandle)
                 throw new InvalidOperationException("The selected native window changed before menu-row click.");
             Win32TestDesktop.VerifyPointerAt(WindowHandle, processId, point.Screen);
             if (Win32TestDesktop.GetClickPoint(confirmedWindow, processId, point.LogicalX, point.LogicalY) != point)
@@ -3923,7 +3995,7 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     {
         nint childWindow = DialogHandle(dialogToken);
         nint ownerWindow = OwnerWindowHandle;
-        if (!_dialogRoutes.TryGetValue(dialogToken, out var expectedRoute) || TargetWindow(dialogToken) != childWindow)
+        if (!_dialogRoutes.TryGetValue(dialogToken, out var expectedRoute) || TargetWindow(dialogToken, attempt) != childWindow)
             throw new InvalidOperationException("The selected message-box route is stale or unverified.");
 
         TestingObservation ownerObservation = await ObserveAsync(new TestingRequest(), attempt, token,
@@ -3950,8 +4022,27 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     protected override void OnDialogRetired(string token) => _dialogRoutes.Remove(token);
     protected override void OnDialogSuperseded(string token) => _dialogRoutes.Remove(token);
 
-    private nint TargetWindow(string? dialogToken)
+    private nint OwnerWindow(string? dialogToken, ActionAttempt attempt)
     {
+        if (dialogToken is not null) return WindowHandle;
+        if (attempt.OwnedWindowOwnerTarget) return 0;
+        if (attempt.OwnedWindowScope?.OwnerHandle is long ownerHandle && ownerHandle > 0)
+            return checked((nint)ownerHandle);
+        return 0;
+    }
+
+    private nint TargetWindow(string? dialogToken, ActionAttempt? attempt = null)
+    {
+        if (attempt?.OwnedWindowScope is { } ownedScope)
+        {
+            if (dialogToken is not null || ownedScope.Handle is not long childWindow || childWindow == 0 ||
+                ownedScope.OwnerHandle is not long ownerWindow || ownerWindow != (long)WindowHandle)
+                throw new InvalidOperationException("The scoped owned window does not have the pinned Win32 child and owner HWNDs.");
+            nint pinnedChild = checked((nint)childWindow);
+            nint pinnedOwner = checked((nint)ownerWindow);
+            Win32TestDesktop.VerifyOwnedChildWindow(pinnedChild, pinnedOwner, processId);
+            return attempt.OwnedWindowOwnerTarget ? pinnedOwner : pinnedChild;
+        }
         if (dialogToken is null) return WindowHandle;
         nint child = DialogHandle(dialogToken);
         if (!_dialogRoutes.TryGetValue(dialogToken, out var expected))
@@ -3964,6 +4055,24 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
     protected override void ObserveWindow(TestingRequest request, TestingObservation observation)
     {
         if (observation.Window is not { } window) return;
+        if (request.OwnedWindow is { } ownedRequest)
+        {
+            if (ownedRequest.Operation == "scope")
+            {
+                if (ownedRequest.Handle is not long expectedHandle || ownedRequest.OwnerHandle is not long expectedOwnerHandle ||
+                    window.Host != "Win32" || window.Handle != expectedHandle || WindowHandle != expectedOwnerHandle)
+                    throw new InvalidOperationException("The owned-window observation changed its pinned Win32 HWND or owner.");
+                Win32TestDesktop.VerifyOwnedChildWindow(checked((nint)expectedHandle), checked((nint)expectedOwnerHandle), processId);
+            }
+            else if (ownedRequest.Operation == "owner")
+            {
+                if (ownedRequest.Handle is not long expectedChildHandle || ownedRequest.OwnerHandle is not long expectedOwnerHandle ||
+                    window.Host != "Win32" || window.Handle != expectedOwnerHandle || WindowHandle != expectedOwnerHandle)
+                    throw new InvalidOperationException("The owned-window owner observation changed its pinned owner HWND or child pair.");
+                Win32TestDesktop.VerifyOwnedChildWindow(checked((nint)expectedChildHandle), checked((nint)expectedOwnerHandle), processId);
+            }
+            return;
+        }
         if (request.DialogToken is { } dialogToken)
         {
             if (window.Host != "Win32" || window.Handle == 0 || !MatchesDialogWindow(dialogToken, window))
