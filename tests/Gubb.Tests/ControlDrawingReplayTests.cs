@@ -3926,6 +3926,33 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void PresentationCaptureKeepsEarlierFrameWhenDrawingCountShrinks()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        Label[] labels = Enumerable.Range(0, 8)
+            .Select(index => new Label { Text = $"Item {index}" })
+            .ToArray();
+        foreach (Label label in labels)
+        {
+            label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+            root.AddChild(label);
+        }
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 180, 200));
+        using ControlFrame earlier = coordinator.CaptureForPresentation();
+
+        foreach (Label label in labels.Skip(1)) root.RemoveChild(label);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 200));
+        using ControlFrame smaller = coordinator.CaptureForPresentation();
+
+        Assert.That(smaller.DrawOrder.Select(entry => entry.Origin), Is.EqualTo(new object[] { labels[0] }));
+        Assert.That(earlier.DrawOrder.Select(entry => entry.Origin), Is.EqualTo(labels));
+    }
+
+    [Test]
     public void PresentationCaptureSkipsClippedParagraphAndMixedRunsAndRestoresThemAfterScrolling()
     {
         var root = new UiRoot();

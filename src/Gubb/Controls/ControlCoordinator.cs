@@ -149,6 +149,7 @@ internal sealed class ControlCoordinator : IDisposable
     private readonly Action _changed;
     private readonly Action<UiNode, UiChangeKind>? _classifiedChanged;
     private long _visualSerial;
+    private int _previousPresentationDrawOrderCapacity;
     private CaretDamageCandidate? _caretDamageCandidate;
     internal long VisualSerial => _visualSerial;
     private readonly Action? _releaseContentPointerCapture;
@@ -2686,7 +2687,7 @@ internal sealed class ControlCoordinator : IDisposable
             }
         }
         List<CapturedControl>? capturedControls = presentationCapture ? null : new(_placements.Count);
-        var drawOrder = new List<CapturedControl>();
+        var drawOrder = new List<CapturedControl>(presentationCapture ? _previousPresentationDrawOrderCapacity : 0);
         var placedControls = _blockPlacementMembers!;
         long revision = _modelRevision;
         BlockLayoutResult layoutSnapshot = _completedBlockLayout!;
@@ -2702,15 +2703,24 @@ internal sealed class ControlCoordinator : IDisposable
                 transferTarget.CaptureTransferCue(this, layoutSnapshot, _hasHostViewport, _viewport,
                     _pointerInside, _pointerX, _pointerY) is { } cue) drawOrder.Add(cue);
             if (_modelRevision != revision) throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
-            return ControlFrame.FromOwnedLists(capturedControls, drawOrder, _visualSerial,
+            ControlFrame frame = ControlFrame.FromOwnedLists(capturedControls, drawOrder, _visualSerial,
                 requestsNextFrame ? null : GetCaretDamageCandidate(),
                 _presentationTransitions.HasActiveTransitions, requestsNextFrame);
+            if (presentationCapture)
+                _previousPresentationDrawOrderCapacity = GetDrawOrderCapacity(drawOrder.Count);
+            return frame;
         }
         catch (Exception captureError)
         {
             try { ControlFrame.DisposeOwnedDrawings(drawOrder); }
             catch (Exception cleanupError) { throw new AggregateException("Control capture and resource cleanup both failed.", captureError, cleanupError); }
             throw;
+        }
+
+        static int GetDrawOrderCapacity(int count)
+        {
+            if (count == 0) return 0;
+            return Math.Max(4, checked((int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)count)));
         }
 
         void CaptureNode(UiElement element, LayoutPaintEntry entry)
