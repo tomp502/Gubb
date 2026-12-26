@@ -34,11 +34,8 @@
     <ProjectReference Include="../Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" />
 
     <PackageReference Include="StbImageSharp" />
-    <PackageReference Include="Svg.Skia" />
-    <PackageReference Include="SkiaSharp" />
     <PackageReference Include="HarfBuzzSharp" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <PackageReference Include="FreeTypeSharp" />
     <PackageReference Include="Silk.NET.Vulkan" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />

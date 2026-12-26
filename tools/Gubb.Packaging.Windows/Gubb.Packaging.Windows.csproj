@@ -34,9 +34,6 @@
     <ProjectReference Include="../Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" />
 
     <PackageReference Include="StbImageSharp" />
-    <PackageReference Include="Svg.Skia" />
-    <PackageReference Include="SkiaSharp" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
     <PackageReference Include="HarfBuzzSharp" />
     <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" />
     <PackageReference Include="FreeTypeSharp" />

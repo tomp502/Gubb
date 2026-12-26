@@ -10,7 +10,7 @@
           PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)"
           PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
     <None Include="$(MSBuildThisFileDirectory)../src/Gubb.Rendering.Text/THIRD-PARTY-NOTICES/**/*" Pack="true"
-          Condition="'$(GubbIncludeRuntimeThirdPartyNotices)' != 'false'"
+          Condition="'$(GubbIncludeRuntimeThirdPartyNotices)' != 'false' and '$(GubbIncludeTextThirdPartyNotices)' != 'false'"
           PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)"
           PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
     <None Include="$(MSBuildThisFileDirectory)../src/Gubb.Html/THIRD-PARTY-NOTICES/**/*" Pack="true"

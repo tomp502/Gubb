@@ -1,6 +1,6 @@
-using System.Runtime.InteropServices;
+using System.Buffers.Binary;
+using System.IO.Compression;
 using Gubb.UiPilot;
-using SkiaSharp;
 
 internal static class WindowScreenshotCase
 {
@@ -89,18 +89,81 @@ internal static class WindowScreenshotCase
         if (screenshot.Pixels.Length != expectedLength)
             throw new InvalidDataException("The captured BGRA pixel buffer does not match its dimensions.");
 
-        SKAlphaType alpha = screenshot.PremultipliedAlpha ? SKAlphaType.Premul : SKAlphaType.Opaque;
-        var info = new SKImageInfo(screenshot.Width, screenshot.Height, SKColorType.Bgra8888, alpha);
-        using var bitmap = new SKBitmap(info);
-        IntPtr destination = bitmap.GetPixels();
-        if (destination == IntPtr.Zero || bitmap.RowBytes < rowBytes)
-            throw new InvalidDataException("Skia could not provide storage for the captured window pixels.");
-        for (int y = 0; y < screenshot.Height; y++)
-            Marshal.Copy(screenshot.Pixels, y * rowBytes, IntPtr.Add(destination, y * bitmap.RowBytes), rowBytes);
+        using var compressedRows = new MemoryStream();
+        using (var zlib = new ZLibStream(compressedRows, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            byte[] row = new byte[checked(rowBytes + 1)];
+            for (int y = 0; y < screenshot.Height; y++)
+            {
+                row[0] = 0;
+                int sourceOffset = checked(y * rowBytes);
+                for (int x = 0; x < screenshot.Width; x++)
+                {
+                    int source = sourceOffset + x * 4;
+                    int destination = 1 + x * 4;
+                    byte alpha = screenshot.PremultipliedAlpha ? screenshot.Pixels[source + 3] : byte.MaxValue;
+                    row[destination] = Unpremultiply(screenshot.Pixels[source + 2], alpha);
+                    row[destination + 1] = Unpremultiply(screenshot.Pixels[source + 1], alpha);
+                    row[destination + 2] = Unpremultiply(screenshot.Pixels[source], alpha);
+                    row[destination + 3] = alpha;
+                }
 
-        using SKImage image = SKImage.FromBitmap(bitmap) ?? throw new InvalidDataException("Skia could not create an image from the captured window.");
-        using SKData encoded = image.Encode(SKEncodedImageFormat.Png, 100) ?? throw new InvalidDataException("Skia could not encode the window screenshot as PNG.");
-        return encoded.ToArray();
+                zlib.Write(row);
+            }
+        }
+
+        using var png = new MemoryStream();
+        png.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+
+        Span<byte> header = stackalloc byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(header, (uint)screenshot.Width);
+        BinaryPrimitives.WriteUInt32BigEndian(header[4..], (uint)screenshot.Height);
+        header[8] = 8;
+        header[9] = 6;
+        header[10] = 0;
+        header[11] = 0;
+        header[12] = 0;
+        WriteChunk(png, "IHDR"u8, header);
+        WriteChunk(png, "IDAT"u8, compressedRows.GetBuffer().AsSpan(0, checked((int)compressedRows.Length)));
+        WriteChunk(png, "IEND"u8, ReadOnlySpan<byte>.Empty);
+        return png.ToArray();
+    }
+
+    private static byte Unpremultiply(byte colour, byte alpha)
+    {
+        if (alpha == 0)
+            return 0;
+        if (alpha == byte.MaxValue)
+            return colour;
+
+        int straight = (colour * byte.MaxValue + alpha / 2) / alpha;
+        return (byte)Math.Min(straight, byte.MaxValue);
+    }
+
+    private static void WriteChunk(Stream destination, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    {
+        Span<byte> integer = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(integer, checked((uint)data.Length));
+        destination.Write(integer);
+        destination.Write(type);
+        destination.Write(data);
+
+        uint crc = uint.MaxValue;
+        foreach (byte value in type)
+            crc = UpdateCrc(crc, value);
+        foreach (byte value in data)
+            crc = UpdateCrc(crc, value);
+
+        BinaryPrimitives.WriteUInt32BigEndian(integer, ~crc);
+        destination.Write(integer);
+    }
+
+    private static uint UpdateCrc(uint crc, byte value)
+    {
+        crc ^= value;
+        for (int bit = 0; bit < 8; bit++)
+            crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xedb88320;
+        return crc;
     }
 
     private static void Publish(string outputPath, byte[] png, CancellationToken token)

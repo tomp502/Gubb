@@ -3,18 +3,15 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using Gubb.Styling;
-using SkiaSharp;
-using Svg.Model;
-using Svg.Skia;
 
 namespace Gubb.Assets;
 
 /// <summary>A bounded, self-contained static SVG used for control artwork.</summary>
-/// <remarks>Only SVG paths and solid, <c>currentColor</c> or <c>none</c> paint are supported. The source is retained; resolved RGBA images are rasterised on demand, up to 512 pixels per side.</remarks>
+/// <remarks>Only SVG paths and solid, <c>currentColor</c> or <c>none</c> paint are supported. Validated paths are retained as commands and rasterised on demand, up to 512 pixels per side.</remarks>
 public sealed class SvgImage : IconImage
 {
     internal const int MaximumSourceBytes = 786_432;
-    private const int MaximumDimension = 512;
+    internal const int MaximumDimension = 512;
     private static readonly XNamespace SvgNamespace = "http://www.w3.org/2000/svg";
     private static readonly HashSet<string> RootAttributes = new(StringComparer.Ordinal)
     {
@@ -26,22 +23,21 @@ public sealed class SvgImage : IconImage
         "d", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "opacity"
     };
 
-    private readonly byte[] _source;
-    private readonly double _viewBoxWidth, _viewBoxHeight;
+    private readonly SvgViewport _viewport;
+    private readonly SvgPath[] _paths;
     private readonly object _cacheLock = new();
     private ResolvedImage? _lastResolved;
 
     private readonly record struct ResolvedKey(int Width, int Height, RgbColor Foreground, bool Tint);
     private sealed record ResolvedImage(ResolvedKey Key, DecodedRasterImage Image);
 
-    private SvgImage(byte[] source, double viewBoxWidth, double viewBoxHeight)
+    private SvgImage(SvgViewport viewport, SvgPath[] paths)
     {
-        _source = source;
-        _viewBoxWidth = viewBoxWidth;
-        _viewBoxHeight = viewBoxHeight;
+        _viewport = viewport;
+        _paths = paths;
     }
 
-    internal override double AspectRatio => _viewBoxWidth / _viewBoxHeight;
+    internal override double AspectRatio => _viewport.Width / _viewport.Height;
 
     /// <summary>Loads one bounded, self-contained static SVG from the stream's current position without taking ownership of it.</summary>
     /// <param name="source">A readable stream positioned at the SVG document.</param>
@@ -75,21 +71,8 @@ public sealed class SvgImage : IconImage
     {
         if (source.IsEmpty || source.Length > MaximumSourceBytes)
             throw new InvalidDataException("The SVG source must contain between 1 and 786432 bytes.");
-        byte[] ownedSource = source.ToArray();
-        (double width, double height) = ValidateSource(ownedSource);
-        using var stream = new MemoryStream(ownedSource, writable: false);
-        using var svg = CreateRenderer(width, height);
-        try
-        {
-            if (svg.Load(stream) is null || svg.Picture is null)
-                throw new InvalidDataException("The SVG could not be compiled as a static icon.");
-        }
-        catch (InvalidDataException) { throw; }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            throw new InvalidDataException("The SVG could not be compiled as a static icon.", exception);
-        }
-        return new SvgImage(ownedSource, width, height);
+        (SvgViewport viewport, SvgPath[] paths) = ParseSource(source.ToArray());
+        return new SvgImage(viewport, paths);
     }
 
     internal override DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
@@ -102,7 +85,8 @@ public sealed class SvgImage : IconImage
         lock (_cacheLock)
             if (_lastResolved is { } cached && cached.Key == key) return cached.Image;
 
-        DecodedRasterImage resolved = Render(width, height, foreground, tintWithCurrentColor);
+        DecodedRasterImage resolved = SvgRasterizer.Render(
+            _viewport, _paths, width, height, foreground, tintWithCurrentColor);
         lock (_cacheLock)
         {
             if (_lastResolved is { } cached && cached.Key == key) return cached.Image;
@@ -111,67 +95,7 @@ public sealed class SvgImage : IconImage
         }
     }
 
-    private DecodedRasterImage Render(int width, int height, RgbColor foreground, bool tintWithCurrentColor)
-    {
-        using var stream = new MemoryStream(_source, writable: false);
-        using var svg = CreateRenderer(_viewBoxWidth, _viewBoxHeight);
-        var parameters = new SvgParameters(null, null, Color.FromArgb(foreground.R, foreground.G, foreground.B));
-        SKPicture picture;
-        try
-        {
-            picture = svg.Load(stream, parameters) ??
-                throw new InvalidDataException("The SVG could not be rendered at the requested size.");
-        }
-        catch (InvalidDataException) { throw; }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            throw new InvalidDataException("The SVG could not be rendered at the requested size.", exception);
-        }
-        var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
-        using var bitmap = new SKBitmap(info);
-        using (var canvas = new SKCanvas(bitmap))
-        {
-            canvas.Clear(SKColors.Transparent);
-            SKRect viewport = picture.CullRect;
-            if (!float.IsFinite(viewport.Left) || !float.IsFinite(viewport.Top) ||
-                !float.IsFinite(viewport.Width) || !float.IsFinite(viewport.Height) ||
-                viewport.Width <= 0 || viewport.Height <= 0)
-                throw new InvalidDataException("The SVG has no finite positive viewport.");
-            float scale = Math.Min(width / viewport.Width, height / viewport.Height);
-            canvas.Translate((width - viewport.Width * scale) / 2 - viewport.Left * scale,
-                (height - viewport.Height * scale) / 2 - viewport.Top * scale);
-            canvas.Scale(scale);
-            canvas.DrawPicture(picture);
-            canvas.Flush();
-        }
-
-        byte[] pixels = new byte[checked(width * height * 4)];
-        for (int y = 0; y < height; y++)
-        for (int x = 0; x < width; x++)
-        {
-            SKColor pixel = bitmap.GetPixel(x, y); // GetPixel returns straight, unpremultiplied channels.
-            int offset = (y * width + x) * 4;
-            pixels[offset] = tintWithCurrentColor ? foreground.R : pixel.Red;
-            pixels[offset + 1] = tintWithCurrentColor ? foreground.G : pixel.Green;
-            pixels[offset + 2] = tintWithCurrentColor ? foreground.B : pixel.Blue;
-            pixels[offset + 3] = pixel.Alpha;
-        }
-        return new DecodedRasterImage(width, height, pixels);
-    }
-
-    private static SKSvg CreateRenderer(double width, double height)
-    {
-        var svg = new SKSvg();
-        svg.Settings.EnableJavaScript = false;
-        svg.Settings.EnableSvgFonts = false;
-        svg.Settings.EnableTextReferences = false;
-        svg.Settings.EnableFilterBackgroundInputs = false;
-        svg.Settings.EnableBrokenImagePlaceholders = false;
-        svg.Settings.StandaloneViewport = new SKRect(0, 0, (float)width, (float)height);
-        return svg;
-    }
-
-    private static (double Width, double Height) ValidateSource(byte[] source)
+    private static (SvgViewport Viewport, SvgPath[] Paths) ParseSource(byte[] source)
     {
         try
         {
@@ -189,7 +113,6 @@ public sealed class SvgImage : IconImage
                 throw new InvalidDataException("The SVG root must use the SVG namespace.");
 
             ValidateAttributes(root, RootAttributes);
-            ValidatePathNumbers(root);
             foreach (XNode node in document.Nodes())
                 if (node is XProcessingInstruction or XDocumentType)
                     throw new InvalidDataException("SVG processing instructions and document types are not supported.");
@@ -199,13 +122,21 @@ public sealed class SvgImage : IconImage
             string[] values = viewBox.Split([' ', '\t', '\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries);
             if (values.Length != 4 || !TryFinite(values[0], out double x) || !TryFinite(values[1], out double y) ||
                 !TryFinite(values[2], out double width) || !TryFinite(values[3], out double height) ||
-                !float.IsFinite((float)x) || !float.IsFinite((float)y) || !float.IsFinite((float)width) ||
-                !float.IsFinite((float)height) || width <= 0 || height <= 0 || !double.IsFinite(width / height) || width / height <= 0)
+                width <= 0 || height <= 0 || !double.IsFinite(width / height) || width / height <= 0)
                 throw new InvalidDataException("The SVG viewBox must contain four finite values and positive dimensions.");
 
-            ValidateRootDimensions(root);
+            (double? viewportWidth, double? viewportHeight) = ReadRootDimensions(root);
+            var rootFill = root.Attribute("fill") is { } rootFillAttribute
+                ? ParsePaint(rootFillAttribute.Value)
+                : new SvgPaint(false, 0, 0, 0, 255);
+            SvgPaint? rootStroke = root.Attribute("stroke") is { } rootStrokeAttribute
+                ? ParsePaint(rootStrokeAttribute.Value)
+                : null;
+            double rootStrokeWidth = ReadOptionalNumber(root, "stroke-width") ?? 1;
+            SvgLineCap rootCap = ReadLineCap(root, SvgLineCap.Butt);
+            SvgLineJoin rootJoin = ReadLineJoin(root, SvgLineJoin.Miter);
 
-            int pathCount = 0;
+            var paths = new List<SvgPath>();
             foreach (XNode node in root.Nodes())
             {
                 if (node is XComment) continue;
@@ -218,14 +149,21 @@ public sealed class SvgImage : IconImage
                 string data = (string?)path.Attribute("d") ?? "";
                 if (string.IsNullOrWhiteSpace(data))
                     throw new InvalidDataException("Every SVG path requires path data.");
-                using SKPath? parsed = SKPath.ParseSvgPathData(data);
-                if (parsed is null)
-                    throw new InvalidDataException("An SVG path contains invalid path data.");
-                ValidatePathNumbers(path);
-                pathCount++;
+                SvgPathCommand[] commands = SvgPathParser.Parse(data);
+                SvgPaint? fill = path.Attribute("fill") is { } fillAttribute
+                    ? ParsePaint(fillAttribute.Value)
+                    : rootFill;
+                SvgPaint? stroke = path.Attribute("stroke") is { } strokeAttribute
+                    ? ParsePaint(strokeAttribute.Value)
+                    : rootStroke;
+                double strokeWidth = ReadOptionalNumber(path, "stroke-width") ?? rootStrokeWidth;
+                SvgLineCap cap = ReadLineCap(path, rootCap);
+                SvgLineJoin join = ReadLineJoin(path, rootJoin);
+                double opacity = ReadOptionalNumber(path, "opacity") ?? 1;
+                paths.Add(new SvgPath(commands, fill, stroke, strokeWidth, cap, join, opacity));
             }
-            if (pathCount == 0) throw new InvalidDataException("The SVG must contain at least one path.");
-            return (width, height);
+            if (paths.Count == 0) throw new InvalidDataException("The SVG must contain at least one path.");
+            return (new SvgViewport(x, y, width, height, viewportWidth, viewportHeight), paths.ToArray());
         }
         catch (InvalidDataException) { throw; }
         catch (Exception exception) when (exception is XmlException or ArgumentException or InvalidOperationException or OverflowException)
@@ -241,51 +179,113 @@ public sealed class SvgImage : IconImage
             if (attribute.IsNamespaceDeclaration) continue;
             if (attribute.Name.NamespaceName.Length != 0 || !allowed.Contains(attribute.Name.LocalName))
                 throw new InvalidDataException($"SVG attribute '{attribute.Name}' is not supported for icons.");
-            string name = attribute.Name.LocalName;
-            if (name is "fill" or "stroke") ValidateInk(attribute.Value);
         }
     }
 
-    private static void ValidatePathNumbers(XElement path)
+    private static (double? Width, double? Height) ReadRootDimensions(XElement root)
     {
-        foreach (string name in new[] { "stroke-width", "opacity" })
-        {
-            string? value = (string?)path.Attribute(name);
-            if (value is not null && (!TryFinite(value, out double number) || number < 0 || name == "opacity" && number > 1))
-                throw new InvalidDataException(name == "opacity"
-                    ? "SVG opacity must be a finite number between zero and one."
-                    : "SVG stroke-width must be a finite non-negative number.");
-        }
-        ValidateLineValue(path, "stroke-linecap", "butt", "round", "square");
-        ValidateLineValue(path, "stroke-linejoin", "miter", "round", "bevel");
+        return (ReadRootDimension(root, "width"), ReadRootDimension(root, "height"));
     }
 
-    private static void ValidateRootDimensions(XElement root)
+    private static double? ReadRootDimension(XElement root, string name)
     {
-        foreach (string name in new[] { "width", "height" })
-        {
-            string? value = (string?)root.Attribute(name);
-            if (value is null) continue;
-            if (value.EndsWith("px", StringComparison.Ordinal)) value = value[..^2];
-            if (!TryFinite(value, out double number) || number <= 0 || !float.IsFinite((float)number))
-                throw new InvalidDataException($"SVG {name} must be a finite positive pixel value.");
-        }
+        string? value = (string?)root.Attribute(name);
+        if (value is null)
+            return null;
+
+        if (value.EndsWith("px", StringComparison.Ordinal))
+            value = value[..^2];
+
+        if (!TryFinite(value, out double number) || number <= 0)
+            throw new InvalidDataException($"SVG {name} must be a finite positive pixel value.");
+
+        return number;
     }
 
-    private static void ValidateInk(string value)
-    {
-        if (value.Equals("none", StringComparison.OrdinalIgnoreCase) || value.Equals("currentColor", StringComparison.OrdinalIgnoreCase)) return;
-        bool valid = value.StartsWith('#') && value.Length is 4 or 5 or 7 or 9 &&
-            value.AsSpan(1).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
-        if (!valid) valid = Color.FromName(value).IsKnownColor;
-        if (!valid) throw new InvalidDataException("SVG fill and stroke must be a solid colour, currentColor or none.");
-    }
-
-    private static void ValidateLineValue(XElement element, string name, params string[] allowed)
+    private static double? ReadOptionalNumber(XElement element, string name)
     {
         string? value = (string?)element.Attribute(name);
-        if (value is not null && !allowed.Contains(value, StringComparer.Ordinal))
-            throw new InvalidDataException($"SVG {name} has an unsupported value.");
+        if (value is null)
+            return null;
+
+        if (!TryFinite(value, out double number) || number < 0 || name == "opacity" && number > 1)
+            throw new InvalidDataException(name == "opacity"
+                ? "SVG opacity must be a finite number between zero and one."
+                : "SVG stroke-width must be a finite non-negative number.");
+
+        return number;
+    }
+
+    private static SvgLineCap ReadLineCap(XElement element, SvgLineCap fallback) =>
+        ((string?)element.Attribute("stroke-linecap")) switch
+        {
+            null => fallback,
+            "butt" => SvgLineCap.Butt,
+            "round" => SvgLineCap.Round,
+            "square" => SvgLineCap.Square,
+            _ => throw new InvalidDataException("SVG stroke-linecap has an unsupported value.")
+        };
+
+    private static SvgLineJoin ReadLineJoin(XElement element, SvgLineJoin fallback) =>
+        ((string?)element.Attribute("stroke-linejoin")) switch
+        {
+            null => fallback,
+            "miter" => SvgLineJoin.Miter,
+            "round" => SvgLineJoin.Round,
+            "bevel" => SvgLineJoin.Bevel,
+            _ => throw new InvalidDataException("SVG stroke-linejoin has an unsupported value.")
+        };
+
+    private static SvgPaint? ParsePaint(string value)
+    {
+        if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (value.Equals("currentColor", StringComparison.OrdinalIgnoreCase))
+            return new SvgPaint(true, 0, 0, 0, 255);
+
+        if (value.StartsWith('#'))
+        {
+            string hex = value[1..];
+            if (hex.Length is not (3 or 4 or 6 or 8) ||
+                hex.AsSpan().IndexOfAnyExcept("0123456789abcdefABCDEF") >= 0)
+                throw new InvalidDataException("SVG fill and stroke must be a solid colour, currentColor or none.");
+
+            if (hex.Length is 3 or 4)
+            {
+                byte red = ExpandNibble(hex[0]);
+                byte green = ExpandNibble(hex[1]);
+                byte blue = ExpandNibble(hex[2]);
+                byte alpha = hex.Length == 4 ? ExpandNibble(hex[3]) : byte.MaxValue;
+                return new SvgPaint(false, red, green, blue, alpha);
+            }
+
+            byte longRed = ParseByte(hex.AsSpan(0, 2));
+            byte longGreen = ParseByte(hex.AsSpan(2, 2));
+            byte longBlue = ParseByte(hex.AsSpan(4, 2));
+            byte longAlpha = hex.Length == 8 ? ParseByte(hex.AsSpan(6, 2)) : byte.MaxValue;
+            return new SvgPaint(false, longRed, longGreen, longBlue, longAlpha);
+        }
+
+        Color named = Color.FromName(value);
+        if (!named.IsKnownColor)
+            throw new InvalidDataException("SVG fill and stroke must be a solid colour, currentColor or none.");
+
+        return new SvgPaint(false, named.R, named.G, named.B, named.A);
+    }
+
+    private static byte ExpandNibble(char character)
+    {
+        int value = character <= '9' ? character - '0' : char.ToUpperInvariant(character) - 'A' + 10;
+        return (byte)(value * 17);
+    }
+
+    private static byte ParseByte(ReadOnlySpan<char> value)
+    {
+        if (!byte.TryParse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte result))
+            throw new InvalidDataException("SVG fill and stroke must be a solid colour, currentColor or none.");
+
+        return result;
     }
 
     private static bool TryFinite(string value, out double result) =>

@@ -32,6 +32,59 @@ $generatedPath = Join-Path $scratchRoot 'generated'
 $cachePath = Join-Path $scratchRoot 'cache'
 $configPath = Join-Path $scratchRoot 'NuGet.Config'
 $publishPath = Join-Path $scratchRoot 'publish'
+$skiaPattern = '(Svg\.Skia|SkiaSharp|libSkiaSharp)'
+
+function Assert-NoSkiaInArchive {
+    param([Parameter(Mandatory)][string] $ArchivePath)
+
+    $archive = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        foreach ($entry in $archive.Entries) {
+            if ($entry.FullName -match $skiaPattern) {
+                throw "Skia file remains in '$ArchivePath': $($entry.FullName)."
+            }
+
+            if ($entry.FullName -notmatch '(?i)(\.nuspec|\.deps\.json|project\.assets\.json|packages\.lock\.json|\.props|\.targets|\.config)$') {
+                continue
+            }
+
+            $entryStream = $entry.Open()
+            $reader = [IO.StreamReader]::new($entryStream)
+            try {
+                $contents = $reader.ReadToEnd()
+            }
+            finally {
+                $reader.Dispose()
+            }
+
+            if ($contents -match $skiaPattern) {
+                throw "Skia reference remains in '$ArchivePath' entry '$($entry.FullName)'."
+            }
+        }
+    }
+    finally {
+        $archive.Dispose()
+    }
+}
+
+function Assert-NoSkiaInDirectory {
+    param([Parameter(Mandatory)][string] $DirectoryPath)
+
+    foreach ($file in Get-ChildItem -LiteralPath $DirectoryPath -File -Recurse) {
+        if ($file.Name -match $skiaPattern) {
+            throw "Skia file remains in '$DirectoryPath': $($file.FullName)."
+        }
+
+        if ($file.Name -notmatch '(?i)(\.nuspec|\.deps\.json|project\.assets\.json|packages\.lock\.json|\.props|\.targets|\.config)$') {
+            continue
+        }
+
+        $contents = Get-Content -LiteralPath $file.FullName -Raw
+        if ($contents -match $skiaPattern) {
+            throw "Skia reference remains in '$DirectoryPath': $($file.FullName)."
+        }
+    }
+}
 
 $previousEnvironment = @{
     DOTNET_CLI_HOME = $env:DOTNET_CLI_HOME
@@ -50,6 +103,11 @@ try {
 
     if (-not (Test-Path -LiteralPath $starterPath -PathType Container)) {
         throw 'SDK ZIP is missing its starter directory.'
+    }
+
+    Assert-NoSkiaInDirectory -DirectoryPath $scratchRoot
+    foreach ($archive in Get-ChildItem -LiteralPath $feedPath -Filter '*.nupkg' -File -Recurse) {
+        Assert-NoSkiaInArchive -ArchivePath $archive.FullName
     }
 
     . (Join-Path $PSScriptRoot 'Make-NewNuGet.Verify.ps1')
@@ -228,22 +286,24 @@ try {
     }
 
     $nativeAssetPackages = if ($platform -eq 'Wayland') {
-        @('SkiaSharp.NativeAssets.Linux.NoDependencies', 'HarfBuzzSharp.NativeAssets.Linux')
+        @('FreeTypeSharp', 'HarfBuzzSharp.NativeAssets.Linux')
     }
     else {
-        @('SkiaSharp.NativeAssets.Win32', 'HarfBuzzSharp.NativeAssets.Win32')
+        @('FreeTypeSharp', 'HarfBuzzSharp.NativeAssets.Win32')
     }
     $expectedNativeFiles = if ($platform -eq 'Wayland') {
-        @('libSkiaSharp.so', 'libHarfBuzzSharp.so')
+        @('libfreetype.so', 'libHarfBuzzSharp.so')
     }
     else {
-        @('libSkiaSharp.dll', 'libHarfBuzzSharp.dll')
+        @('freetype.dll', 'libHarfBuzzSharp.dll')
     }
     $resolvedNativeFiles = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $resolvedPackageIds = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($target in $assets.targets.PSObject.Properties) {
         foreach ($library in $target.Value.PSObject.Properties) {
             $packageId = ($library.Name -split '/', 2)[0]
             if ($packageId -notin $nativeAssetPackages) { continue }
+            $resolvedPackageIds.Add($packageId) | Out-Null
 
             $runtimeTargets = $library.Value.PSObject.Properties['runtimeTargets']
             if ($null -eq $runtimeTargets) { continue }
@@ -252,6 +312,12 @@ try {
                 if ($runtimeAsset.Value.assetType -cne 'native' -or $runtimeAsset.Value.rid -cne $runtimeId) { continue }
                 $resolvedNativeFiles.Add([IO.Path]::GetFileName($runtimeAsset.Name)) | Out-Null
             }
+        }
+    }
+
+    foreach ($packageId in $nativeAssetPackages) {
+        if (-not $resolvedPackageIds.Contains($packageId)) {
+            throw "$platform restore did not resolve the required text package $packageId."
         }
     }
 
@@ -290,6 +356,9 @@ try {
     if ($embeddedHash -cne (Get-GubbNuGetSha256 $forms[0].FullName)) {
         throw 'Compiled and embedded starter form bytes differ.'
     }
+
+    Assert-NoSkiaInDirectory -DirectoryPath $generatedPath
+    Assert-NoSkiaInDirectory -DirectoryPath $publishPath
 
     if ($BuildOnly) {
         Write-Output 'Skipped native starter launch because build-only verification was requested.'

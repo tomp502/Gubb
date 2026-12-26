@@ -5,6 +5,7 @@
     <IsPackable>true</IsPackable>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)</PackageVersion>
+    <GubbIncludeTextThirdPartyNotices>false</GubbIncludeTextThirdPartyNotices>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Authors>Gubb</Authors>
@@ -21,12 +22,6 @@
     <ProjectReference Include="../../src/Gubb.Html/Gubb.Html.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
 
     <PackageReference Include="StbImageSharp" />
-    <PackageReference Include="Svg.Skia" />
-    <PackageReference Include="SkiaSharp" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
-    <PackageReference Include="HarfBuzzSharp" />
-    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
   </ItemGroup>
 
   <Import Project="../Gubb.Packaging.Runtime.targets" />

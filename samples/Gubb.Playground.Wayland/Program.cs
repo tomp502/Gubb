@@ -1093,15 +1093,10 @@ if (args.Contains("--tabs-themes", StringComparer.Ordinal))
 
 if (args.Contains("--tabs-reference", StringComparer.Ordinal))
 {
-    if (args.Length > 2 || args.Count(argument => argument == "--tabs-reference") != 1 ||
-        args.Count(argument => argument is "--light" or "--dark") > 1 ||
-        args.Any(argument => argument is not "--tabs-reference" and not "--light" and not "--dark"))
-    {
-        Console.Error.WriteLine("Use --tabs-reference [--light | --dark] by itself.");
-        return 2;
-    }
-    using var sample = new StockTabsReferenceSample(dark: args.Contains("--dark", StringComparer.Ordinal));
-    WaylandHostedProgram.RunAutomatic("Gubb stock tabs", sample.Root, frame: UiFrameMode.GubbDrawn);
+    StockTabsReferenceSample? sample = StockTabsReferenceSample.FromArguments(args);
+    if (sample is null) return 2;
+    using (sample)
+        WaylandHostedProgram.RunAutomatic("Gubb stock tabs", sample.Root, frame: UiFrameMode.GubbDrawn);
     return 0;
 }
 

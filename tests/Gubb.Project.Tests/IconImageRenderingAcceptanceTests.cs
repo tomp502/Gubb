@@ -2,6 +2,11 @@ using System.Text;
 using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Hosting.Win32;
+using Gubb.Platform.Win32;
+using Gubb.Proofs.Win32;
+using Gubb.Rendering.Cpu;
+using Gubb.Rendering.Text;
 using Gubb.Rendering.Vulkan;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -12,6 +17,80 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class IconImageRenderingAcceptanceTests
 {
+    private const string PartialCurrentColourSvg = """
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 2">
+          <path d="M0 0h2v2H0z" fill="currentColor" opacity=".5"/>
+        </svg>
+        """;
+
+    [Test]
+    public void CpuDrawingCompositesCapturedSvgForegroundAndAlphaOverTheExistingSurface()
+    {
+        const int width = 8;
+        const int height = 4;
+        const byte backgroundRed = 100;
+        const byte backgroundGreen = 80;
+        const byte backgroundBlue = 60;
+        byte[] pixels = new byte[width * height * 4];
+        for (int offset = 0; offset < pixels.Length; offset += 4)
+        {
+            pixels[offset] = backgroundBlue;
+            pixels[offset + 1] = backgroundGreen;
+            pixels[offset + 2] = backgroundRed;
+            pixels[offset + 3] = byte.MaxValue;
+        }
+
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var context = new CpuDrawingContext(pixels, width, height, width * 4, provider);
+        var foreground = new RgbColor(200, 100, 50);
+        CapturedIcon icon = SvgImage.LoadSvg(Encoding.UTF8.GetBytes(PartialCurrentColourSvg)).Capture(foreground);
+        using (context.BeginControl(new LogicalBounds(0, 0, width, height)))
+            context.DrawImage(icon, new LogicalBounds(2, 1, 4, 2));
+
+        byte[] partial = ReadBgra(pixels, width, 2, 1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(partial[0], Is.InRange(54, 56));
+            Assert.That(partial[1], Is.InRange(89, 91));
+            Assert.That(partial[2], Is.InRange(149, 151), "currentColor contributes the captured red channel.");
+            Assert.That(partial[3], Is.EqualTo(255));
+        });
+        Assert.That(ReadBgra(pixels, width, 4, 1), Is.EqualTo(new byte[] { backgroundBlue, backgroundGreen, backgroundRed, 255 }),
+            "Transparent pixels in the SVG leave the destination untouched.");
+        Assert.That(ReadBgra(pixels, width, 1, 1), Is.EqualTo(new byte[] { backgroundBlue, backgroundGreen, backgroundRed, 255 }),
+            "Pixels outside the destination leave the surface untouched.");
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void GdiDrawingCompositesCapturedSvgForegroundAndAlphaOverTheMemorySurface()
+    {
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 8, 4);
+        using var renderer = new GdiRenderSession(0);
+        using var context = new GdiDrawingContext(surface.DeviceContext, 96,
+            new NativeMethods.Rect { Right = surface.Width, Bottom = surface.Height },
+            new GdiFontFamilyResolver(), renderer);
+        const uint background = 0xff64503c;
+        surface.FillPixels(0, 0, surface.Width, surface.Height, background);
+
+        CapturedIcon icon = SvgImage.LoadSvg(Encoding.UTF8.GetBytes(PartialCurrentColourSvg))
+            .Capture(new RgbColor(200, 100, 50));
+        using (context.BeginControl(new LogicalBounds(0, 0, surface.Width, surface.Height)))
+            context.DrawImage(icon, new LogicalBounds(2, 1, 4, 2));
+
+        uint[] pixels = surface.ReadPixels();
+        uint partial = pixels[1 * surface.Width + 2];
+        Assert.Multiple(() =>
+        {
+            Assert.That(Channel(partial, 16), Is.InRange(149, 151), "currentColor contributes the captured red channel.");
+            Assert.That(Channel(partial, 8), Is.InRange(89, 91));
+            Assert.That(Channel(partial, 0), Is.InRange(54, 56));
+            Assert.That(Channel(partial, 24), Is.EqualTo(255));
+            Assert.That(pixels[1 * surface.Width + 4], Is.EqualTo(background), "Transparent SVG pixels preserve the backdrop.");
+            Assert.That(pixels[1 * surface.Width + 1], Is.EqualTo(background), "Pixels outside the destination preserve the backdrop.");
+        });
+    }
+
     [Test]
     public void Captured_svg_button_keeps_its_source_and_colour_when_live_button_changes()
     {
@@ -70,4 +149,12 @@ public sealed class IconImageRenderingAcceptanceTests
         Assert.That(current.Icon!.Value.Source, Is.SameAs(replacementIcon));
         Assert.That(current.Icon.Value.Foreground, Is.EqualTo(replacementColour));
     }
+
+    private static byte[] ReadBgra(byte[] pixels, int width, int x, int y)
+    {
+        int offset = (y * width + x) * 4;
+        return pixels.AsSpan(offset, 4).ToArray();
+    }
+
+    private static byte Channel(uint argb, int shift) => (byte)(argb >> shift);
 }

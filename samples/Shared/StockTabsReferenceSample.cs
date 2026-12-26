@@ -12,7 +12,26 @@ internal sealed class StockTabsReferenceSample : IDisposable
 
     internal UiRoot Root => _root;
 
-    internal StockTabsReferenceSample(bool dark = false)
+    internal static StockTabsReferenceSample? FromArguments(string[] args)
+    {
+        bool hasOneMode = args.Count(argument => argument == "--tabs-reference") == 1;
+        bool hasAtMostOneTheme = args.Count(argument => argument is "--light" or "--dark") <= 1;
+        bool hasAtMostOneProofFlag = args.Count(argument => argument == "--test-proof") <= 1;
+        bool hasOnlySupportedArguments = args.All(argument =>
+            argument is "--tabs-reference" or "--light" or "--dark" or "--test-proof");
+
+        if (!hasOneMode || !hasAtMostOneTheme || !hasAtMostOneProofFlag || !hasOnlySupportedArguments)
+        {
+            Console.Error.WriteLine("Use --tabs-reference [--light | --dark] [--test-proof] by itself.");
+            return null;
+        }
+
+        return new StockTabsReferenceSample(
+            dark: args.Contains("--dark", StringComparer.Ordinal),
+            testProof: args.Contains("--test-proof", StringComparer.Ordinal));
+    }
+
+    internal StockTabsReferenceSample(bool dark = false, bool testProof = false)
     {
         _root.SetThemeStyleSheets([dark ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight]);
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -27,6 +46,7 @@ internal sealed class StockTabsReferenceSample : IDisposable
             ("General", CreatePage("General preferences")),
             ("Appearance", CreatePage("Application appearance"))
         ]);
+        tabs.ShowNewTabButton = testProof;
         tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
         tabs.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
