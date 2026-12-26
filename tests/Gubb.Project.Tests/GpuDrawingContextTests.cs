@@ -153,25 +153,6 @@ public sealed class GpuDrawingContextTests
         RoundedBoxContour child = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 8, 20), 3);
         var fill = new RgbaColor(40, 80, 120, 128);
         var restoredFill = new RgbaColor(200, 50, 30, 255);
-        const double parentCornerX = 0.5;
-        const double childCornerX = 7.5;
-        const double interiorX = 4.5;
-        const double parentCornerY = 5.5;
-        const double childCornerY = 0.5;
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(ContainsRoundedPixel(parent, parentCornerX, parentCornerY), Is.False,
-                "the parent excludes its own curved corner");
-            Assert.That(ContainsRoundedPixel(child, parentCornerX, parentCornerY), Is.True,
-                "the child admits the point excluded by the parent");
-            Assert.That(ContainsRoundedPixel(parent, childCornerX, childCornerY), Is.True,
-                "the parent admits the point excluded by the child");
-            Assert.That(ContainsRoundedPixel(child, childCornerX, childCornerY), Is.False,
-                "the child excludes its own curved corner");
-            Assert.That(ContainsRoundedPixel(parent, interiorX, parentCornerY), Is.True);
-            Assert.That(ContainsRoundedPixel(child, interiorX, parentCornerY), Is.True);
-        });
 
         var surface = new RecordingSurface();
         GpuDrawingContext shared = CreateContext(surface, provider, 1, bounds);
@@ -191,8 +172,7 @@ public sealed class GpuDrawingContextTests
             Assert.That(nestedSharedFills.All(draw => draw.Parameters.Colour == ToVector(fill)), Is.True);
             Assert.That(restoredSharedFills.All(draw => draw.Parameters.Colour == ToVector(restoredFill)), Is.True);
             AssertClipCoverage("shared GPU", nestedSharedFills, restoredSharedFills,
-                (draw, x, y) => CommandContains(draw.Parameters, x, y),
-                parentCornerX, parentCornerY, childCornerX, childCornerY, interiorX);
+                CountSharedCoverage);
         }
 
         using var vulkan = new VulkanDrawingContext(1, 0, 0, bounds);
@@ -212,27 +192,44 @@ public sealed class GpuDrawingContextTests
             Assert.That(nestedVulkanFills.All(draw => Matches(draw, fill)), Is.True);
             Assert.That(restoredVulkanFills.All(draw => Matches(draw, restoredFill)), Is.True);
             AssertClipCoverage("Vulkan", nestedVulkanFills, restoredVulkanFills,
-                CommandContains, parentCornerX, parentCornerY, childCornerX, childCornerY, interiorX);
+                CountVulkanCoverage);
         }
     }
 
     private static void AssertClipCoverage<T>(string backend, IReadOnlyCollection<T> nested,
-        IReadOnlyCollection<T> restored, Func<T, double, double, bool> contains,
-        double parentCornerX, double parentCornerY, double childCornerX, double childCornerY, double interiorX)
+        IReadOnlyCollection<T> restored, Func<T, double, double, int> countCoverage)
     {
         Assert.That(nested, Is.Not.Empty, $"{backend} records the child fill");
         Assert.That(restored, Is.Not.Empty, $"{backend} emits a draw after the child scope ends");
-        Assert.That(nested.Count(draw => contains(draw, parentCornerX, parentCornerY)), Is.Zero,
+        Assert.That(CountCoverage(nested, countCoverage, 0.5, 5.5), Is.Zero,
             $"{backend} nested draws exclude the parent's curved corner");
-        Assert.That(nested.Count(draw => contains(draw, childCornerX, childCornerY)), Is.Zero,
+        Assert.That(CountCoverage(nested, countCoverage, 7.5, 0.5), Is.Zero,
             $"{backend} nested draws exclude the child's curved corner");
-        Assert.That(nested.Count(draw => contains(draw, interiorX, parentCornerY)), Is.EqualTo(1),
+        Assert.That(CountCoverage(nested, countCoverage, 4.5, 5.5), Is.EqualTo(1),
             $"{backend} covers the interior pixel once, without a gap or double blend");
-        Assert.That(restored.Count(draw => contains(draw, parentCornerX, parentCornerY)), Is.Zero,
+        Assert.That(CountCoverage(restored, countCoverage, 0.5, 5.5), Is.Zero,
             $"{backend} restores the parent's curved corner exclusion");
-        Assert.That(restored.Count(draw => contains(draw, childCornerX, childCornerY)), Is.EqualTo(1),
+        Assert.That(CountCoverage(restored, countCoverage, 7.5, 0.5), Is.EqualTo(1),
             $"{backend} restored parent admits a point outside the child");
-        Assert.That(restored.Count(draw => contains(draw, interiorX, parentCornerY)), Is.EqualTo(1));
+        Assert.That(CountCoverage(restored, countCoverage, 4.5, 5.5), Is.EqualTo(1));
+    }
+
+    private static int CountCoverage<T>(IReadOnlyCollection<T> draws,
+        Func<T, double, double, int> countCoverage, double x, double y) =>
+        draws.Sum(draw => countCoverage(draw, x, y));
+
+    private static int CountSharedCoverage(RecordedDraw draw, double x, double y) =>
+        CommandContains(draw.Parameters, x, y) ? 1 : 0;
+
+    private static int CountVulkanCoverage(VulkanFill draw, double x, double y)
+    {
+        if (!CommandContains(draw, x, y))
+            return 0;
+
+        if (draw.RoundedClipBands is not { } bands)
+            return 1;
+
+        return bands.Count(band => band.Contains(x, y));
     }
 
     private static RoundedBoxContour? GetRoundedClip(GpuDrawParameters draw)

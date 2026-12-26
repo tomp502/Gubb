@@ -20,6 +20,7 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
     private LogicalBounds _origin;
     private LogicalBounds _clip;
     private RoundedBoxContour? _roundedClip;
+    private IReadOnlyList<LogicalBounds>? _roundedClipBands;
     private bool _insideControl;
 
     internal GpuDrawingContext(IGpuSurface surface, HarfBuzzFreeTypeTextProvider provider, double scale,
@@ -51,19 +52,25 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         LogicalBounds previousOrigin = _origin;
         LogicalBounds previousClip = _clip;
         RoundedBoxContour? previousRoundedClip = _roundedClip;
+        IReadOnlyList<LogicalBounds>? previousRoundedClipBands = _roundedClipBands;
         _origin = bounds;
         _clip = _clip.Intersect(DrawingPixelEdge.ToPixelBounds(bounds, _offsetX, _offsetY, _scale))
             .Intersect(DrawingPixelEdge.ToPixelBounds(clip, _offsetX, _offsetY, _scale));
         _roundedClip = roundedClip is { } contour ? ToPixelContour(contour, bounds) : null;
-        return new ControlScope(this, previousOrigin, previousClip, previousRoundedClip);
+        _roundedClipBands = null;
+        return new ControlScope(this, previousOrigin, previousClip, previousRoundedClip, previousRoundedClipBands);
     }
 
     public IDisposable BeginRoundedClip(RoundedBoxContour roundedClip)
     {
         VerifyDrawing();
         RoundedBoxContour? previous = _roundedClip;
-        _roundedClip = ToPixelContour(roundedClip, _origin);
-        return new RoundedClipScope(this, previous);
+        IReadOnlyList<LogicalBounds>? previousBands = _roundedClipBands;
+        var combined = RoundedClipIntersection.Combine(previous, previousBands,
+            ToPixelContour(roundedClip, _origin), _clip);
+        _roundedClip = combined.Contour;
+        _roundedClipBands = combined.Bands;
+        return new RoundedClipScope(this, previous, previousBands);
     }
 
     public void FillRectangle(LogicalBounds bounds, RgbColor colour) =>
@@ -140,10 +147,24 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
         int sourceWidth = glyph?.Width ?? image?.Width ?? 0;
         int sourceHeight = glyph?.Height ?? image?.Height ?? 0;
         float mode = image is not null ? 2 : glyph is not null ? 1 : 0;
-        var draw = new GpuDrawParameters(area, colour, clip ?? _clip, _roundedClip,
-            _viewportWidth, _viewportHeight, radius, borderWidth, border, mode, bottom,
-            sourceWidth, sourceHeight);
-        _surface.Draw(in draw, glyph, image);
+        if (_roundedClipBands is not { } bands)
+        {
+            var draw = new GpuDrawParameters(area, colour, clip ?? _clip, _roundedClip,
+                _viewportWidth, _viewportHeight, radius, borderWidth, border, mode, bottom,
+                sourceWidth, sourceHeight);
+            _surface.Draw(in draw, glyph, image);
+            return;
+        }
+
+        foreach (LogicalBounds band in bands)
+        {
+            LogicalBounds bandClip = (clip ?? _clip).Intersect(band);
+            if (!area.Intersects(bandClip)) continue;
+            var bandDraw = new GpuDrawParameters(area, colour, bandClip, null,
+                _viewportWidth, _viewportHeight, radius, borderWidth, border, mode, bottom,
+                sourceWidth, sourceHeight);
+            _surface.Draw(in bandDraw, glyph, image);
+        }
     }
 
     private LogicalBounds ToLocalPixels(LogicalBounds bounds) => DrawingPixelEdge.ToPixelBounds(new LogicalBounds(
@@ -154,8 +175,10 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
 
     private bool IsVisible(LogicalBounds area) => IsVisible(area, _clip, _roundedClip);
 
-    private static bool IsVisible(LogicalBounds area, LogicalBounds clip, RoundedBoxContour? roundedClip)
+    private bool IsVisible(LogicalBounds area, LogicalBounds clip, RoundedBoxContour? roundedClip)
     {
+        if (_roundedClipBands is { Count: 0 }) return false;
+
         if (roundedClip is { } contour)
             clip = clip.Intersect(contour.Bounds);
         return area.Intersects(clip);
@@ -174,7 +197,7 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
     }
 
     private sealed class ControlScope(GpuDrawingContext owner, LogicalBounds origin,
-        LogicalBounds clip, RoundedBoxContour? roundedClip) : IDisposable
+        LogicalBounds clip, RoundedBoxContour? roundedClip, IReadOnlyList<LogicalBounds>? roundedClipBands) : IDisposable
     {
         public void Dispose()
         {
@@ -182,16 +205,19 @@ internal sealed class GpuDrawingContext : GlyphDrawingContext, IControlDrawingCo
             owner._origin = origin;
             owner._clip = clip;
             owner._roundedClip = roundedClip;
+            owner._roundedClipBands = roundedClipBands;
             owner._insideControl = false;
         }
     }
 
-    private sealed class RoundedClipScope(GpuDrawingContext owner, RoundedBoxContour? previous) : IDisposable
+    private sealed class RoundedClipScope(GpuDrawingContext owner, RoundedBoxContour? previous,
+        IReadOnlyList<LogicalBounds>? previousBands) : IDisposable
     {
         public void Dispose()
         {
             owner.VerifyDrawing();
             owner._roundedClip = previous;
+            owner._roundedClipBands = previousBands;
         }
     }
 }

@@ -7,6 +7,7 @@ using Gubb.TextLayout;
 using Gubb.Rendering.Text;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
+using LogicalBounds = Gubb.Controls.LogicalBounds;
 
 namespace Gubb.Rendering.Vulkan;
 
@@ -214,9 +215,25 @@ internal sealed unsafe class VulkanPaintResources
 
     internal void RecordOperation(VulkanDrawOperation operation)
     {
-        if (!SetClip(operation.Clip, out Rect2D scissor)) return;
+        if (operation.RoundedClipBands is { } bands)
+        {
+            foreach (var band in bands)
+            {
+                var bandClip = new PixelBounds((float)band.X, (float)band.Y, (float)band.Width, (float)band.Height);
+                RecordOperationCore(operation, PixelBounds.Intersect(operation.Clip, bandClip), null);
+            }
+
+            return;
+        }
+
+        RecordOperationCore(operation, operation.Clip, operation.RoundedClip);
+    }
+
+    private void RecordOperationCore(VulkanDrawOperation operation, PixelBounds clip, RoundedBoxContour? roundedClip)
+    {
+        if (!SetClip(clip, out Rect2D scissor)) return;
         RoundedBoxContour? previousClip = _activeRoundedClip;
-        _activeRoundedClip = operation.RoundedClip;
+        _activeRoundedClip = roundedClip;
         try
         {
             if (operation is VulkanFill fill)

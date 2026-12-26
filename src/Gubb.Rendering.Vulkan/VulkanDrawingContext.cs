@@ -20,9 +20,11 @@ internal readonly record struct PixelBounds(float X, float Y, float Width, float
 
 internal abstract record VulkanDrawOperation(PixelBounds Bounds, PixelBounds Clip)
 {
-    internal CapturedRoundedClip? RoundedClipReference { get; init; }
+    internal VulkanRoundedClip? RoundedClipReference { get; init; }
     internal RoundedBoxContour? RoundedClip => RoundedClipReference?.Value;
+    internal IReadOnlyList<LogicalBounds>? RoundedClipBands => RoundedClipReference?.Bands;
 }
+internal sealed record VulkanRoundedClip(RoundedBoxContour? Value, IReadOnlyList<LogicalBounds>? Bands = null);
 internal sealed record VulkanFill(PixelBounds Bounds, PixelBounds Clip, float R, float G, float B, float A = 1)
     : VulkanDrawOperation(Bounds, Clip);
 internal sealed record VulkanImageDraw(PixelBounds Bounds, PixelBounds Clip, DecodedRasterImage Source)
@@ -62,7 +64,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     private readonly List<VulkanDrawOperation> _operations = [];
     private readonly IReadOnlyList<VulkanDrawOperation> _readOnlyOperations;
     private LogicalBounds _origin;
-    private CapturedRoundedClip? _roundedClip;
+    private VulkanRoundedClip? _roundedClip;
     private PixelBounds _clip;
     private bool _insideControl, _disposed;
 
@@ -95,15 +97,20 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
         _insideControl = true;
         _origin = bounds;
         _clip = PixelBounds.Intersect(_viewport, PixelBounds.Intersect(ToPixels(bounds), ToPixels(clip)));
-        _roundedClip = roundedClip is { } contour ? new CapturedRoundedClip(ToPixelContour(contour, bounds)) : null;
+        _roundedClip = roundedClip is { } contour
+            ? new VulkanRoundedClip(ToPixelContour(contour, bounds))
+            : null;
         return new Scope(this);
     }
 
     public IDisposable BeginRoundedClip(RoundedBoxContour roundedClip)
     {
         VerifyDrawing();
-        CapturedRoundedClip? previous = _roundedClip;
-        _roundedClip = new CapturedRoundedClip(ToPixelContour(roundedClip, _origin));
+        VulkanRoundedClip? previous = _roundedClip;
+        var combined = RoundedClipIntersection.Combine(previous?.Value, previous?.Bands,
+            ToPixelContour(roundedClip, _origin),
+            new LogicalBounds(_clip.X, _clip.Y, _clip.Width, _clip.Height));
+        _roundedClip = new VulkanRoundedClip(combined.Contour, combined.Bands);
         return new NestedRoundedClipScope(this, previous);
     }
 
@@ -299,6 +306,7 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     }
 
     private float Edge(double value) => (float)DrawingPixelEdge.Round(value, _publicScale);
+
     private void VerifyAccess()
     {
         if (_disposed || Environment.CurrentManagedThreadId != _ownerThread)
@@ -312,10 +320,20 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     public void Dispose() { VerifyAccess(); _disposed = true; }
     private sealed class Scope(VulkanDrawingContext owner) : IDisposable
     {
-        public void Dispose() { owner.VerifyDrawing(); owner._insideControl = false; owner._origin = default; owner._roundedClip = null; }
+        public void Dispose()
+        {
+            owner.VerifyDrawing();
+            owner._insideControl = false;
+            owner._origin = default;
+            owner._roundedClip = null;
+        }
     }
-    private sealed class NestedRoundedClipScope(VulkanDrawingContext owner, CapturedRoundedClip? previous) : IDisposable
+    private sealed class NestedRoundedClipScope(VulkanDrawingContext owner, VulkanRoundedClip? previous) : IDisposable
     {
-        public void Dispose() { owner.VerifyDrawing(); owner._roundedClip = previous; }
+        public void Dispose()
+        {
+            owner.VerifyDrawing();
+            owner._roundedClip = previous;
+        }
     }
 }
