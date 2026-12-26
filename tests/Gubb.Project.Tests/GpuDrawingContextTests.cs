@@ -8,6 +8,7 @@ using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Rendering.Gpu;
 using Gubb.Rendering.Text;
+using Gubb.Rendering.Vulkan;
 using Gubb.Styling;
 using Gubb.TextLayout;
 using Gubb.UiPilot.Protocol;
@@ -84,6 +85,193 @@ public sealed class GpuDrawingContextTests
         Assert.That(narrowFill.Parameters.Bounds.Z, Is.EqualTo(1),
             "a selected cell narrower than one physical pixel remains visible");
     }
+
+    [Test]
+    public void RoundedTextSelectionCommandHonoursParentCornerForSharedAndVulkanDrawing()
+    {
+        using var preparation = new PortableTextPreparation();
+        TextEditorGeometry geometry = preparation.PrepareEditor("A", 10, 60, wrap: false);
+        var controlBounds = new LogicalBounds(0, 0, 60, 12);
+        var contentBounds = new LogicalBounds(0.4, 0.4, 59.2, 11.2);
+        RoundedBoxContour outer = RoundedBoxContour.FromUniformRadius(controlBounds, 2);
+        RoundedBoxContour inner = RoundedBoxContour.FromUniformRadius(contentBounds, 1.6);
+        var selection = new RgbColor(20, 80, 180);
+
+        var surface = new RecordingSurface();
+        var shared = CreateContext(surface, preparation.TextProvider, 1, controlBounds);
+        using (shared.BeginControl(controlBounds, controlBounds, outer))
+        using (shared.BeginRoundedClip(inner))
+            shared.DrawTextEditor(geometry, "A", 0, 1, 0, 0, RgbColor.White, selection, contentBounds, false,
+                null, -1, null, RgbColor.White, 1);
+
+        RecordedDraw sharedSelection = surface.Draws.Single(draw => draw.Glyph is null && draw.Image is null &&
+            draw.Parameters.Colour == new Vector4(selection.R / 255f, selection.G / 255f, selection.B / 255f, 1));
+        RoundedBoxContour? sharedRoundedClip = GetRoundedClip(sharedSelection.Parameters);
+
+        using var vulkan = new VulkanDrawingContext(1, 0, 0, controlBounds);
+        using (vulkan.BeginControl(controlBounds, controlBounds, outer))
+        using (vulkan.BeginRoundedClip(inner))
+            vulkan.DrawTextEditor(geometry, "A", 0, 1, 0, 0, RgbColor.White, selection, contentBounds, false,
+                null, -1, null, RgbColor.White, 1);
+
+        VulkanTextEditor vulkanSelection = vulkan.Operations.OfType<VulkanTextEditor>().Single();
+        Assert.That((vulkanSelection.Anchor, vulkanSelection.Caret), Is.EqualTo((0, 1)));
+        Assert.That(vulkanSelection.SelectionBackground, Is.EqualTo(selection));
+
+        Assert.That(outer.TryGetHorizontalSpan(0.5, out double outerLeft, out double outerRight), Is.True);
+        Assert.That(0.5, Is.LessThan(outerLeft), "the parent rounded corner excludes the first pixel centre");
+        Assert.That(1.5, Is.InRange(outerLeft, outerRight), "the adjacent interior point remains inside the parent");
+
+        bool sharedIncludesOuterCorner = CommandContains(ToPixelBounds(sharedSelection.Parameters.Bounds),
+            ToPixelBounds(sharedSelection.Parameters.Clip), sharedRoundedClip, 0.5, 0.5);
+        bool sharedIncludesInterior = CommandContains(ToPixelBounds(sharedSelection.Parameters.Bounds),
+            ToPixelBounds(sharedSelection.Parameters.Clip), sharedRoundedClip, 1.5, 0.5);
+        bool vulkanIncludesOuterCorner = CommandContains(vulkanSelection.Bounds, vulkanSelection.Clip,
+            vulkanSelection.RoundedClip, 0.5, 0.5);
+        bool vulkanIncludesInterior = CommandContains(vulkanSelection.Bounds, vulkanSelection.Clip,
+            vulkanSelection.RoundedClip, 1.5, 0.5);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sharedIncludesOuterCorner, Is.False,
+                "the shared GPU selection command must not paint the parent-excluded corner");
+            Assert.That(sharedIncludesInterior, Is.True,
+                "the shared GPU selection still covers the neighbouring interior pixel");
+            Assert.That(vulkanIncludesOuterCorner, Is.False,
+                "the Vulkan selection command must not paint the parent-excluded corner");
+            Assert.That(vulkanIncludesInterior, Is.True,
+                "the Vulkan selection still covers the neighbouring interior pixel");
+        });
+    }
+
+    [Test]
+    public void NestedRoundedFillIntersectsParentAndChildClipsAndRestoresParentForNextDraw()
+    {
+        using var provider = new HarfBuzzFreeTypeTextProvider();
+        var bounds = new LogicalBounds(0, 0, 20, 20);
+        RoundedBoxContour parent = RoundedBoxContour.FromUniformRadius(bounds, 10);
+        RoundedBoxContour child = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 8, 20), 3);
+        var fill = new RgbaColor(40, 80, 120, 128);
+        var restoredFill = new RgbaColor(200, 50, 30, 255);
+        const double parentCornerX = 0.5;
+        const double childCornerX = 7.5;
+        const double interiorX = 4.5;
+        const double parentCornerY = 5.5;
+        const double childCornerY = 0.5;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ContainsRoundedPixel(parent, parentCornerX, parentCornerY), Is.False,
+                "the parent excludes its own curved corner");
+            Assert.That(ContainsRoundedPixel(child, parentCornerX, parentCornerY), Is.True,
+                "the child admits the point excluded by the parent");
+            Assert.That(ContainsRoundedPixel(parent, childCornerX, childCornerY), Is.True,
+                "the parent admits the point excluded by the child");
+            Assert.That(ContainsRoundedPixel(child, childCornerX, childCornerY), Is.False,
+                "the child excludes its own curved corner");
+            Assert.That(ContainsRoundedPixel(parent, interiorX, parentCornerY), Is.True);
+            Assert.That(ContainsRoundedPixel(child, interiorX, parentCornerY), Is.True);
+        });
+
+        var surface = new RecordingSurface();
+        GpuDrawingContext shared = CreateContext(surface, provider, 1, bounds);
+        using (shared.BeginControl(bounds, bounds, parent))
+        {
+            int nestedStart = surface.Draws.Count;
+            using (shared.BeginRoundedClip(child))
+                shared.FillRectangle(bounds, fill);
+            RecordedDraw[] nestedSharedFills = surface.Draws.Skip(nestedStart).ToArray();
+
+            int restoredStart = surface.Draws.Count;
+            shared.FillRectangle(bounds, restoredFill);
+            RecordedDraw[] restoredSharedFills = surface.Draws.Skip(restoredStart).ToArray();
+
+            Assert.That(nestedSharedFills.All(draw => draw.Parameters.Bounds == new Vector4(0, 0, 20, 20)), Is.True);
+            Assert.That(restoredSharedFills.All(draw => draw.Parameters.Bounds == new Vector4(0, 0, 20, 20)), Is.True);
+            Assert.That(nestedSharedFills.All(draw => draw.Parameters.Colour == ToVector(fill)), Is.True);
+            Assert.That(restoredSharedFills.All(draw => draw.Parameters.Colour == ToVector(restoredFill)), Is.True);
+            AssertClipCoverage("shared GPU", nestedSharedFills, restoredSharedFills,
+                (draw, x, y) => CommandContains(draw.Parameters, x, y),
+                parentCornerX, parentCornerY, childCornerX, childCornerY, interiorX);
+        }
+
+        using var vulkan = new VulkanDrawingContext(1, 0, 0, bounds);
+        using (vulkan.BeginControl(bounds, bounds, parent))
+        {
+            int nestedStart = vulkan.Operations.Count;
+            using (vulkan.BeginRoundedClip(child))
+                vulkan.FillRectangle(bounds, fill);
+            VulkanFill[] nestedVulkanFills = vulkan.Operations.Skip(nestedStart).OfType<VulkanFill>().ToArray();
+
+            int restoredStart = vulkan.Operations.Count;
+            vulkan.FillRectangle(bounds, restoredFill);
+            VulkanFill[] restoredVulkanFills = vulkan.Operations.Skip(restoredStart).OfType<VulkanFill>().ToArray();
+
+            Assert.That(nestedVulkanFills.All(draw => draw.Bounds == new PixelBounds(0, 0, 20, 20)), Is.True);
+            Assert.That(restoredVulkanFills.All(draw => draw.Bounds == new PixelBounds(0, 0, 20, 20)), Is.True);
+            Assert.That(nestedVulkanFills.All(draw => Matches(draw, fill)), Is.True);
+            Assert.That(restoredVulkanFills.All(draw => Matches(draw, restoredFill)), Is.True);
+            AssertClipCoverage("Vulkan", nestedVulkanFills, restoredVulkanFills,
+                CommandContains, parentCornerX, parentCornerY, childCornerX, childCornerY, interiorX);
+        }
+    }
+
+    private static void AssertClipCoverage<T>(string backend, IReadOnlyCollection<T> nested,
+        IReadOnlyCollection<T> restored, Func<T, double, double, bool> contains,
+        double parentCornerX, double parentCornerY, double childCornerX, double childCornerY, double interiorX)
+    {
+        Assert.That(nested, Is.Not.Empty, $"{backend} records the child fill");
+        Assert.That(restored, Is.Not.Empty, $"{backend} emits a draw after the child scope ends");
+        Assert.That(nested.Count(draw => contains(draw, parentCornerX, parentCornerY)), Is.Zero,
+            $"{backend} nested draws exclude the parent's curved corner");
+        Assert.That(nested.Count(draw => contains(draw, childCornerX, childCornerY)), Is.Zero,
+            $"{backend} nested draws exclude the child's curved corner");
+        Assert.That(nested.Count(draw => contains(draw, interiorX, parentCornerY)), Is.EqualTo(1),
+            $"{backend} covers the interior pixel once, without a gap or double blend");
+        Assert.That(restored.Count(draw => contains(draw, parentCornerX, parentCornerY)), Is.Zero,
+            $"{backend} restores the parent's curved corner exclusion");
+        Assert.That(restored.Count(draw => contains(draw, childCornerX, childCornerY)), Is.EqualTo(1),
+            $"{backend} restored parent admits a point outside the child");
+        Assert.That(restored.Count(draw => contains(draw, interiorX, parentCornerY)), Is.EqualTo(1));
+    }
+
+    private static RoundedBoxContour? GetRoundedClip(GpuDrawParameters draw)
+    {
+        Vector4 bounds = draw.RoundedClip;
+        if (bounds.Z < 0 || bounds.W < 0) return null;
+        return new RoundedBoxContour(new LogicalBounds(bounds.X, bounds.Y, bounds.Z, bounds.W),
+            new RoundedCornerRadii(draw.ClipTop.X, draw.ClipTop.Y),
+            new RoundedCornerRadii(draw.ClipTop.Z, draw.ClipTop.W),
+            new RoundedCornerRadii(draw.ClipBottom.X, draw.ClipBottom.Y),
+            new RoundedCornerRadii(draw.ClipBottom.Z, draw.ClipBottom.W));
+    }
+
+    private static PixelBounds ToPixelBounds(Vector4 bounds) => new(bounds.X, bounds.Y, bounds.Z, bounds.W);
+
+    private static bool CommandContains(GpuDrawParameters draw, double x, double y) =>
+        CommandContains(ToPixelBounds(draw.Bounds), ToPixelBounds(draw.Clip), GetRoundedClip(draw), x, y);
+
+    private static bool CommandContains(VulkanFill draw, double x, double y) =>
+        CommandContains(draw.Bounds, draw.Clip, draw.RoundedClip, x, y);
+
+    private static bool CommandContains(PixelBounds bounds, PixelBounds clip, RoundedBoxContour? roundedClip,
+        double x, double y) =>
+        Contains(bounds, x, y) && Contains(clip, x, y) &&
+        (roundedClip is not { } contour || ContainsRoundedPixel(contour, x, y));
+
+    private static bool ContainsRoundedPixel(RoundedBoxContour contour, double x, double y) =>
+        contour.TryGetHorizontalSpan(y, out double left, out double right) && x >= left && x < right;
+
+    private static bool Contains(PixelBounds bounds, double x, double y) =>
+        !bounds.IsEmpty && x >= bounds.X && x < bounds.X + bounds.Width &&
+        y >= bounds.Y && y < bounds.Y + bounds.Height;
+
+    private static Vector4 ToVector(RgbaColor colour) =>
+        new(colour.R / 255f, colour.G / 255f, colour.B / 255f, colour.A / 255f);
+
+    private static bool Matches(VulkanFill fill, RgbaColor colour) =>
+        fill.R == colour.R / 255f && fill.G == colour.G / 255f &&
+        fill.B == colour.B / 255f && fill.A == colour.A / 255f;
 
     [Test]
     public void EditorSelectionAddsHardBreakCellButNotSoftWrapCell()
