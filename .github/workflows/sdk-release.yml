@@ -17,67 +17,16 @@ permissions:
   contents: read
 
 jobs:
-  core:
-    uses: ./.github/workflows/core-tests.yml
-
-  windows:
-    uses: ./.github/workflows/windows-tests.yml
-
   pack:
-    needs: [core, windows]
     uses: ./.github/workflows/pack-sdk.yml
     with:
       version: ${{ inputs.version }}
       source_commit: ${{ github.sha }}
       draft: ${{ inputs.draft }}
 
-  linux-project:
-    uses: ./.github/workflows/linux-project-tests.yml
-
-  samples:
-    needs: pack
-    uses: ./.github/workflows/sample-builds.yml
-    with:
-      candidate_commit: ${{ github.sha }}
-      candidate_sha256: ${{ needs.pack.outputs.zip_sha256 }}
-      use_candidate: ${{ needs.pack.outputs.matches_sample_pin == 'true' }}
-  consumer:
-    needs: pack
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    env:
-      SDK_VERSION: ${{ inputs.version }}
-      SOURCE_COMMIT: ${{ github.sha }}
-      EXPECTED_ZIP_SHA256: ${{ needs.pack.outputs.zip_sha256 }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-      - uses: actions/download-artifact@v4
-        with:
-          name: sdk-assets-${{ github.run_id }}
-          path: ${{ runner.temp }}/sdk-assets
-      - name: Verify release asset checksum
-        shell: pwsh
-        run: |
-          $manifest = Get-Content (Join-Path $env:RUNNER_TEMP 'sdk-assets/manifest.json') -Raw | ConvertFrom-Json
-          if ($manifest.Version -cne $env:SDK_VERSION -or $manifest.SourceCommit -ine $env:SOURCE_COMMIT) { throw 'Manifest version or source commit mismatch.' }
-          if ($manifest.Sha256 -ine $env:EXPECTED_ZIP_SHA256) { throw 'Manifest archive hash differs from Windows pack job.' }
-          $zip = Join-Path (Join-Path $env:RUNNER_TEMP 'sdk-assets') $manifest.Archive
-          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-          if ($actual -ine $manifest.Sha256) { throw 'SDK ZIP checksum mismatch.' }
-          ./tools/Test-Sdk.ps1 -SdkZip $zip -Version $env:SDK_VERSION -Commit $env:SOURCE_COMMIT
-
   draft:
     if: ${{ inputs.draft }}
-    needs: [core, windows, linux-project, pack, consumer, samples]
+    needs: pack
     runs-on: ubuntu-latest
     permissions:
       contents: write

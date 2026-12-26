@@ -1,18 +1,6 @@
 name: Public sample builds
 
 on:
-  workflow_call:
-    inputs:
-      candidate_commit:
-        required: false
-        type: string
-      candidate_sha256:
-        required: false
-        type: string
-      use_candidate:
-        required: false
-        default: false
-        type: boolean
   push:
     branches: [main]
   pull_request:
@@ -49,9 +37,9 @@ jobs:
     timeout-minutes: 90
     env:
       GUBB_SAMPLE_HOST: ${{ matrix.host }}
-      CANDIDATE_MODE: ${{ inputs.use_candidate || (needs.candidate-pack.result != 'skipped') }}
-      CANDIDATE_COMMIT: ${{ inputs.candidate_commit || github.sha }}
-      CANDIDATE_SHA256: ${{ inputs.candidate_sha256 || needs.candidate-pack.outputs.zip_sha256 }}
+      CANDIDATE_MODE: ${{ needs.candidate-pack.result != 'skipped' }}
+      CANDIDATE_COMMIT: ${{ github.sha }}
+      CANDIDATE_SHA256: ${{ needs.candidate-pack.outputs.zip_sha256 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -92,7 +80,7 @@ jobs:
           echo "$vulkan_home/bin" >> "$GITHUB_PATH"
       - name: Download candidate SDK assets
         id: candidate-download
-        if: ${{ env.CANDIDATE_MODE == 'true' && (inputs.use_candidate || needs.candidate-pack.result == 'success') }}
+        if: ${{ env.CANDIDATE_MODE == 'true' && needs.candidate-pack.result == 'success' }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:

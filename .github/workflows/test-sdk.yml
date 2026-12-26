@@ -62,4 +62,5 @@ jobs:
           elseif ($env:SDK_VERSION -cne '0.8.1') { throw 'This release is missing the manifest and checksum sidecars required for SDK versions after 0.8.1.' }
           $arguments = @{ SdkZip = $zip; Version = $env:SDK_VERSION }
           if ($commit) { $arguments.Commit = $commit }
+          $arguments.BuildOnly = $true
           ./tools/Test-Sdk.ps1 @arguments

@@ -17,8 +17,6 @@ on:
     outputs:
       zip_sha256:
         value: ${{ jobs.pack.outputs.zip_sha256 }}
-      matches_sample_pin:
-        value: ${{ jobs.pack.outputs.matches_sample_pin }}
 
 permissions:
   contents: read
@@ -28,7 +26,6 @@ jobs:
     runs-on: windows-latest
     outputs:
       zip_sha256: ${{ steps.build.outputs.zip_sha256 }}
-      matches_sample_pin: ${{ steps.build.outputs.matches_sample_pin }}
     env:
       SDK_VERSION: ${{ inputs.version }}
       SOURCE_COMMIT: ${{ inputs.source_commit }}
@@ -79,12 +76,6 @@ jobs:
           ./tools/New-SdkReleaseAssets.ps1 @arguments
           $manifest = Get-Content (Join-Path $output 'manifest.json') -Raw | ConvertFrom-Json
           "zip_sha256=$($manifest.Sha256)" >> $env:GITHUB_OUTPUT
-          $inventory = Get-Content tools/public-samples.json -Raw | ConvertFrom-Json
-          $matchesSamplePin = [string]::Equals([string]$inventory.sdkVersion, $env:SDK_VERSION, [StringComparison]::Ordinal)
-          "matches_sample_pin=$($matchesSamplePin.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          if (-not $matchesSamplePin) {
-            "SDK $env:SDK_VERSION differs from the public sample pin $($inventory.sdkVersion). Its packed consumer checks use this ZIP; the sample matrix checks the published pin." >> $env:GITHUB_STEP_SUMMARY
-          }
       - uses: actions/upload-artifact@v4
         with:
           name: sdk-assets-${{ github.run_id }}
