@@ -19,7 +19,9 @@ internal sealed record CaptureReport(int SchemaVersion, bool Complete, string? I
     EnvironmentReport Environment, ToolReport Tool, MetricReport[] Metrics, GubbWorkReport GubbWork, string? TraceFile,
     long EventsLost, JourneyReport? Journey = null);
 internal sealed record JourneyReport(string Case, string Status, string? Error, string StartedAtUtc,
-    string EndedAtUtc, JsonElement Window, JsonElement? FrameCapture, double? DurationSeconds);
+    string EndedAtUtc, JsonElement Window, JsonElement? FrameCapture, double? DurationSeconds,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyDictionary<string, string>? WorkloadFacts = null);
 
 internal static class PerformanceCapture
 {
@@ -27,8 +29,9 @@ internal static class PerformanceCapture
         => await CaptureCoreAsync(options, cancellationToken, workload: null, journeyCase: null, window: null);
 
     internal static async Task<CaptureOutcome> CaptureJourneyAsync(CaptureOptions options, string caseName,
-        JsonElement window, Func<CancellationToken, Task<JsonElement>> workload, CancellationToken cancellationToken)
-        => await CaptureCoreAsync(options, cancellationToken, workload, caseName, window);
+        JsonElement window, Func<CancellationToken, Task<JsonElement>> workload, CancellationToken cancellationToken,
+        Func<IReadOnlyDictionary<string, string>>? readWorkloadFacts = null)
+        => await CaptureCoreAsync(options, cancellationToken, workload, caseName, window, readWorkloadFacts);
 
     internal static string? ValidateOutputPaths(string outputPath, bool detailed)
     {
@@ -49,7 +52,8 @@ internal static class PerformanceCapture
     }
 
     private static async Task<CaptureOutcome> CaptureCoreAsync(CaptureOptions options, CancellationToken cancellationToken,
-        Func<CancellationToken, Task<JsonElement>>? workload, string? journeyCase, JsonElement? window)
+        Func<CancellationToken, Task<JsonElement>>? workload, string? journeyCase, JsonElement? window,
+        Func<IReadOnlyDictionary<string, string>>? readWorkloadFacts = null)
     {
         string? tracePath = ValidateOutputPaths(options.OutputPath, options.Detailed);
 
@@ -197,10 +201,25 @@ internal static class PerformanceCapture
             captureError ??= $"EventPipe reported {eventsLost} lost events.";
 
         bool complete = !cancelled && captureError is null && workloadError is null;
+        IReadOnlyDictionary<string, string>? workloadFacts = null;
+        if (complete && readWorkloadFacts is { } readFacts)
+        {
+            try
+            {
+                workloadFacts = readFacts();
+            }
+            catch (Exception exception)
+            {
+                complete = false;
+                captureError = exception.Message;
+            }
+        }
+
         string? incompleteReason = cancelled ? "cancelled" : captureError ?? workloadError?.Message;
         JourneyReport? journeyReport = workload is null ? null : new JourneyReport(journeyCase!,
             complete ? "complete" : "incomplete", incompleteReason,
-            journeyStartedAtUtc!, journeyEndedAtUtc!, window!.Value, frameCapture, journeyDurationSeconds);
+            journeyStartedAtUtc!, journeyEndedAtUtc!, window!.Value, frameCapture, journeyDurationSeconds,
+            workloadFacts);
         var report = new CaptureReport(
             SchemaVersion: 1,
             Complete: complete,

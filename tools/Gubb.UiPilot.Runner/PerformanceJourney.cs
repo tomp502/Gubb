@@ -5,7 +5,8 @@ using Gubb.UiPilot;
 internal static class PerformanceJourney
 {
     internal static async Task RunAsync(GubbTestWindow window, string caseName,
-        PerformanceRunnerOptions options, Func<CancellationToken, Task> workload, CancellationToken token)
+        PerformanceRunnerOptions options, Func<CancellationToken, Task> workload, CancellationToken token,
+        Func<IReadOnlyDictionary<string, string>>? readWorkloadFacts = null)
     {
         GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(token);
         if (geometry.ProcessId == 0)
@@ -63,7 +64,7 @@ internal static class PerformanceJourney
                     owner = "UiPilot.Runner",
                     reason = "The frame capture did not return a result."
                 });
-            }, token);
+            }, token, readWorkloadFacts);
 
         Console.Error.WriteLine($"Performance evidence: {outcome.OutputPath}");
         if (!outcome.Complete)

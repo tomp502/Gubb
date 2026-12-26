@@ -116,9 +116,16 @@ internal static partial class PerformanceResults
     private static SavedRun ReadCapture(JsonElement capture, string? phase, int? repetition, string? status,
         string? failure, JsonElement receipt, string? appHash, string? caseName)
     {
+        string? functionalSignature = FunctionalSignature(receipt, out bool hasMeasurementBoundaries, out bool receiptFailed);
         if (capture.ValueKind != JsonValueKind.Object)
+        {
             return new SavedRun(phase ?? "saved", repetition, status ?? "incomplete", failure ?? "capture unavailable",
-                caseName, null, null, null, null, null, appHash, FunctionalSignature(receipt), [], [], null);
+                caseName, null, null, null, null, null, appHash, functionalSignature, [], [], null)
+            {
+                MeasurementBoundaries = hasMeasurementBoundaries,
+                ReceiptFailed = receiptFailed
+            };
+        }
 
         var metrics = new List<SavedMetric>();
         foreach (JsonElement metric in Array(capture, "Metrics"))
@@ -162,12 +169,13 @@ internal static partial class PerformanceResults
             failure ?? String(capture, "IncompleteReason"), String(journey, "Case") ?? caseName,
             String(window, "host"), String(window, "renderer"), Number(window, "scale"),
             Number(window, "contentWidth"), Number(window, "contentHeight"), appHash,
-            FunctionalSignature(receipt), metrics, phases, frame.ValueKind == JsonValueKind.Object ? frame.Clone() : null,
+            functionalSignature, metrics, phases, frame.ValueKind == JsonValueKind.Object ? frame.Clone() : null,
             Number(capture, "ActualDurationSeconds"), Bool(Get(capture, "Settings"), "Detailed"),
             String(work, "Status"), Number(work, "PhaseEvents"), Number(work, "StylePassEvents"),
             String(Get(capture, "Target"), "Name"), Number(capture, "RequestedDurationSeconds"), null,
             String(frame, "owner"), String(Get(capture, "Settings"), "CaptureMode"),
-            Number(window, "pixelWidth"), Number(window, "pixelHeight")) with
+            Number(window, "pixelWidth"), Number(window, "pixelHeight"),
+            WorkloadFacts: WorkloadFacts(journey), MeasurementBoundaries: hasMeasurementBoundaries, ReceiptFailed: receiptFailed) with
         {
             JourneyDurationSeconds = journeyDuration,
             JourneyDurationSource = journeyDurationSource
@@ -229,25 +237,86 @@ internal static partial class PerformanceResults
         }
     }
 
-    private static string? FunctionalSignature(JsonElement receipt)
+    private static string? FunctionalSignature(JsonElement receipt, out bool hasMeasurementBoundaries, out bool receiptFailed)
     {
+        hasMeasurementBoundaries = false;
+        receiptFailed = String(receipt, "Outcome")?.Equals("failed", StringComparison.OrdinalIgnoreCase) == true;
         if (receipt.ValueKind != JsonValueKind.Object || Get(receipt, "Steps").ValueKind != JsonValueKind.Array) return null;
+        JsonElement[] steps = Get(receipt, "Steps").EnumerateArray().ToArray();
+        receiptFailed |= steps.Any(step => String(step, "Error") is not null ||
+            String(step, "Status")?.Equals("failed", StringComparison.OrdinalIgnoreCase) == true);
+        int begin = System.Array.FindIndex(steps, step => ActionIs(step, "begin renderer frame capture"));
+        int end = System.Array.FindIndex(steps, step => ActionIs(step, "end renderer frame capture"));
+        hasMeasurementBoundaries = begin >= 0 && end > begin;
+        if (hasMeasurementBoundaries)
+            steps = steps[(begin + 1)..end];
         var applied = new List<object>();
-        foreach (JsonElement step in Get(receipt, "Steps").EnumerateArray())
+        object? previousControlPoll = null;
+        foreach (JsonElement step in steps)
         {
             string action = String(step, "Action") ?? "";
-            if (action.Equals("read main window geometry", StringComparison.OrdinalIgnoreCase) ||
-                action.Equals("begin renderer frame capture", StringComparison.OrdinalIgnoreCase) ||
-                action.Equals("end renderer frame capture", StringComparison.OrdinalIgnoreCase) ||
-                action.Equals("read case element state", StringComparison.OrdinalIgnoreCase)) continue;
-            applied.Add(new { action, locator = String(step, "Locator"), status = String(step, "Status"),
-                error = String(step, "Error"), expected = String(step, "ExpectedText"),
-                observed = action.Equals("expect text", StringComparison.OrdinalIgnoreCase) ? String(step, "ObservedText") : null,
-                region = String(step, "RequestedRegionKey"), elementKind = String(step, "ElementKind"), elementScope = String(step, "ElementScope"),
-                enabled = Bool(step, "ElementEnabled"), visible = Bool(step, "ElementVisible"), focused = Bool(step, "ElementFocused"),
-                attempted = Number(step, "AttemptedInputEvents"), inserted = Number(step, "InsertedInputEvents") });
+            if (ActionIs(step, "read main window geometry") || ActionIs(step, "read case element state"))
+            {
+                previousControlPoll = null;
+                continue;
+            }
+
+            var stepSignature = new
+            {
+                action,
+                phase = String(step, "Phase"),
+                locator = String(step, "Locator"),
+                status = String(step, "Status"),
+                error = String(step, "Error"),
+                expected = String(step, "ExpectedText"),
+                observed = ActionIs(step, "expect text") ? String(step, "ObservedText") : null,
+                region = String(step, "RequestedRegionKey"),
+                elementKind = String(step, "ElementKind"),
+                elementScope = String(step, "ElementScope"),
+                enabled = Bool(step, "ElementEnabled"),
+                visible = Bool(step, "ElementVisible"),
+                focused = Bool(step, "ElementFocused"),
+                attempted = Number(step, "AttemptedInputEvents"),
+                inserted = Number(step, "InsertedInputEvents")
+            };
+            if (IsNotReadyControlStateRetry(step))
+            {
+                previousControlPoll = null;
+                continue;
+            }
+
+            bool controlPoll = IsSuccessfulControlStatePoll(step);
+            if (controlPoll && Equals(stepSignature, previousControlPoll)) continue;
+            previousControlPoll = controlPoll ? stepSignature : null;
+            applied.Add(stepSignature);
         }
         return JsonSerializer.Serialize(applied);
+    }
+
+
+    private static bool ActionIs(JsonElement step, string action) =>
+        String(step, "Action")?.Equals(action, StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool IsNotReadyControlStateRetry(JsonElement step) =>
+        ActionIs(step, "read exact control state") &&
+        String(step, "Status")?.Equals("not-ready", StringComparison.OrdinalIgnoreCase) == true &&
+        Number(step, "AttemptedInputEvents") == 0 && Number(step, "InsertedInputEvents") == 0;
+
+    private static bool IsSuccessfulControlStatePoll(JsonElement step) =>
+        ActionIs(step, "read exact control state") &&
+        String(step, "Status")?.Equals("ok", StringComparison.OrdinalIgnoreCase) == true &&
+        Number(step, "AttemptedInputEvents") == 0 && Number(step, "InsertedInputEvents") == 0;
+    private static Dictionary<string, string>? WorkloadFacts(JsonElement journey)
+    {
+        JsonElement facts = Get(journey, "WorkloadFacts");
+        if (facts.ValueKind != JsonValueKind.Object || facts.EnumerateObject().Count() == 0) return null;
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (JsonProperty property in facts.EnumerateObject())
+        {
+            if (property.Value.ValueKind != JsonValueKind.String) return null;
+            result.Add(property.Name, property.Value.GetString()!);
+        }
+        return result;
     }
 
     private static SavedComparison Compare(SavedResult before, SavedResult after)
@@ -300,25 +369,8 @@ internal static partial class PerformanceResults
             var reasons = provenance.ToList();
             if (left.Length == 0 || right.Length == 0) reasons.Add("first/repeat phase is missing from one result");
             if (left.Any(run => run.Status != "complete") || right.Any(run => run.Status != "complete")) reasons.Add("one or more captures are incomplete");
-            if (left.Length > 0 && right.Length > 0)
-            {
-                if (left.Any(run => KnownDifferent(run.CaseName, right.First().CaseName))) reasons.Add("UiPilot case differs");
-                if (left.Any(run => KnownDifferent(run.CaptureMode, right.First().CaptureMode))) reasons.Add("capture modes differ");
-                string[] knownWork = left.Concat(right).Select(run => run.FunctionalSignature).Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray()!;
-                if (knownWork.Length > 1) reasons.Add("applied UiPilot work or outcomes differ within or across results");
-                if (left.Any(run => KnownDifferent(run.Host, right.First().Host) || KnownDifferent(run.Renderer, right.First().Renderer) ||
-                    KnownDifferent(run.Scale, right.First().Scale) || KnownDifferent(run.Width, right.First().Width) || KnownDifferent(run.Height, right.First().Height) ||
-                    KnownDifferent(run.PixelWidth, right.First().PixelWidth) || KnownDifferent(run.PixelHeight, right.First().PixelHeight) ||
-                    KnownDifferent(run.FrameOwner, right.First().FrameOwner)))
-                    reasons.Add("host, renderer or window geometry differs");
-                if (left.Any(run => KnownDifferent(run.Host, left.First().Host) || KnownDifferent(run.Renderer, left.First().Renderer) ||
-                    KnownDifferent(run.Scale, left.First().Scale) || KnownDifferent(run.Width, left.First().Width) || KnownDifferent(run.Height, left.First().Height) || KnownDifferent(run.PixelWidth, left.First().PixelWidth) || KnownDifferent(run.PixelHeight, left.First().PixelHeight)) ||
-                    right.Any(run => KnownDifferent(run.Host, right.First().Host) || KnownDifferent(run.Renderer, right.First().Renderer) ||
-                    KnownDifferent(run.Scale, right.First().Scale) || KnownDifferent(run.Width, right.First().Width) || KnownDifferent(run.Height, right.First().Height) || KnownDifferent(run.PixelWidth, right.First().PixelWidth) || KnownDifferent(run.PixelHeight, right.First().PixelHeight)))
-                    reasons.Add("window or renderer facts changed within a result");
-            }
-            if (left.Select(run => run.AppHash).Distinct().Count() > 1 || right.Select(run => run.AppHash).Distinct().Count() > 1 ||
-                left.Select(run => BinarySignature(run.Binaries ?? [])).Distinct().Count() > 1 || right.Select(run => BinarySignature(run.Binaries ?? [])).Distinct().Count() > 1)
+            reasons.AddRange(RunCompatibilityReasons(left.Concat(right).ToArray()));
+            if (BinaryMismatchReasons(left).Length > 0 || BinaryMismatchReasons(right).Length > 0)
                 reasons.Add("application binary changed within a result's repetitions");
             groups.Add(new SavedGroupComparison(phase, "launch repetition", reasons.Count > 0 ? "mismatch" : warnings.Length > 0 ? "unverified" : "compared", reasons.ToArray(),
                 reasons.Count == 0 ? CompareMetrics(left.SelectMany(run => run.Metrics).ToArray(), right.SelectMany(run => run.Metrics).ToArray()) : []));
@@ -379,15 +431,69 @@ internal static partial class PerformanceResults
             after.Runs.Any(run => run.Host is null || run.Renderer is null || run.Scale is null || run.Width is null || run.Height is null)) warnings.Add("host, renderer or window geometry is incomplete");
         if (before.Runs.Any(run => run.CaptureMode is null) || after.Runs.Any(run => run.CaptureMode is null)) warnings.Add("capture mode provenance is incomplete");
         if (before.Runs.Any(run => run.Frame is not null && run.FrameOwner is null) || after.Runs.Any(run => run.Frame is not null && run.FrameOwner is null)) warnings.Add("frame capture owner was not recorded");
+        if (before.Kind == "gubb-performance-benchmark" && after.Kind == "gubb-performance-benchmark" &&
+            before.Runs.Concat(after.Runs).Any(run => run.FunctionalSignature is not null && !run.MeasurementBoundaries))
+            warnings.Add("older UiPilot receipt has no complete renderer frame capture boundaries; recorded actions are compared, but measured work is unverified");
+        if (before.Kind == "gubb-performance-benchmark" && after.Kind == "gubb-performance-benchmark")
+        {
+            SavedRun[] benchmarkRuns = before.Runs.Concat(after.Runs).ToArray();
+            bool anyFactsRecorded = benchmarkRuns.Any(run => run.WorkloadFacts is { Count: > 0 });
+            bool someFactsMissing = benchmarkRuns.Any(run => run.WorkloadFacts is null or { Count: 0 });
+            bool applicationRunMissingFacts = benchmarkRuns.Any(run =>
+                run.FrameOwner?.Equals("Application", StringComparison.OrdinalIgnoreCase) == true &&
+                run.WorkloadFacts is null or { Count: 0 });
+            if (anyFactsRecorded && someFactsMissing || applicationRunMissingFacts)
+                warnings.Add("journey workload facts are missing on some runs; recorded values are compared and missing settings remain unverified");
+        }
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
     }
+
+    private static string[] RunCompatibilityReasons(SavedRun[] runs)
+    {
+        var reasons = new List<string>();
+        if (HasKnownDifferences(runs.Select(run => run.CaseName))) reasons.Add("UiPilot case differs");
+        if (HasKnownDifferences(runs.Select(run => run.CaptureMode))) reasons.Add("capture modes differ");
+        if (HasKnownDifferences(runs.Select(run => run.FrameOwner))) reasons.Add("frame capture owner differs");
+        if (HasKnownDifferences(runs.Select(run => run.Host)) || HasKnownDifferences(runs.Select(run => run.Renderer)) ||
+            HasKnownDifferences(runs.Select(run => run.Scale)) || HasKnownDifferences(runs.Select(run => run.Width)) ||
+            HasKnownDifferences(runs.Select(run => run.Height)) || HasKnownDifferences(runs.Select(run => run.PixelWidth)) ||
+            HasKnownDifferences(runs.Select(run => run.PixelHeight))) reasons.Add("host, renderer, scale or window geometry differs");
+        string[] knownWork = runs.Select(run => run.FunctionalSignature).Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray()!;
+        if (knownWork.Length > 1) reasons.Add("measured UiPilot actions, inputs or outcomes differ");
+        if (runs.Any(run => run.ReceiptFailed)) reasons.Add("one or more UiPilot receipt actions failed");
+        Dictionary<string, string>[] recordedFacts = runs.Where(run => run.WorkloadFacts is not null)
+            .Select(run => run.WorkloadFacts!).ToArray();
+        string[] differingFacts = recordedFacts.SelectMany(facts => facts.Keys).Distinct(StringComparer.Ordinal)
+            .Where(key => recordedFacts.Where(facts => facts.ContainsKey(key)).Select(facts => facts[key])
+                .Distinct(StringComparer.Ordinal).Skip(1).Any())
+            .Order(StringComparer.Ordinal).ToArray();
+        if (differingFacts.Length > 0)
+            reasons.Add("journey workload facts differ: " + string.Join(", ", differingFacts));
+        string[] missingFacts = recordedFacts.Length > 1
+            ? recordedFacts.SelectMany(facts => facts.Keys).Distinct(StringComparer.Ordinal)
+                .Where(key => recordedFacts.Any(facts => !facts.ContainsKey(key))).Order(StringComparer.Ordinal).ToArray()
+            : [];
+        if (missingFacts.Length > 0)
+            reasons.Add("journey workload facts are missing from a contributing run: " + string.Join(", ", missingFacts));
+        return reasons.ToArray();
+    }
+
+    private static bool HasKnownDifferences(IEnumerable<string?> values) =>
+        values.Where(value => value is not null).Distinct(StringComparer.Ordinal).Skip(1).Any();
+
+    private static bool HasKnownDifferences(IEnumerable<double?> values) =>
+        values.Where(value => value is not null).Distinct().Skip(1).Any();
 
     private static bool KnownDifferent<T>(T? before, T? after) where T : class => before is not null && after is not null && !before.Equals(after);
     private static bool KnownDifferent(double? before, double? after) => before is not null && after is not null && before != after;
     private static bool KnownEqual<T>(T? before, T? after) where T : class => before is not null && after is not null && before.Equals(after);
     private static bool KnownEqual(double? before, double? after) => before is not null && after is not null && before == after;
+    private static string[] BinaryMismatchReasons(SavedRun[] runs) =>
+        runs.Select(run => run.AppHash).Distinct().Count() > 1 ||
+        runs.Select(run => BinarySignature(run.Binaries ?? [])).Distinct(StringComparer.Ordinal).Count() > 1
+            ? ["application binary changed within a result's repetitions"]
+            : [];
     private static string BinarySignature(SavedBinary[] binaries) => string.Join(";", binaries.OrderBy(item => item.Name, StringComparer.Ordinal).Select(item => item.Name + "=" + item.Sha256));
-    private static string WindowSignature(SavedRun run) => $"{run.Host}|{run.Renderer}|{run.Scale}|{run.Width}|{run.Height}|{run.PixelWidth}|{run.PixelHeight}|{run.FrameOwner}";
     private static string DisplayName(string path)
     {
         string directory = Path.GetFileName(Path.GetDirectoryName(path) ?? "");
@@ -412,8 +518,8 @@ internal static partial class PerformanceResults
             double? leftMedian = sameUnit ? Median(leftAvailable.Select(metric => metric.Value!.Value)) : null;
             double? rightMedian = sameUnit ? Median(rightAvailable.Select(metric => metric.Value!.Value)) : null;
             double? difference = sameUnit && leftMedian is not null && rightMedian is not null ? rightMedian - leftMedian : null;
-            double? leftSamples = left.Sum(metric => metric.Samples ?? 0);
-            double? rightSamples = right.Sum(metric => metric.Samples ?? 0);
+            double? leftSamples = leftAvailable.Sum(metric => metric.Samples ?? 0);
+            double? rightSamples = rightAvailable.Sum(metric => metric.Samples ?? 0);
             string status = !sameUnit ? "units or aggregation differ" : leftMedian is null || rightMedian is null ? "unavailable in one or both results" : "median of available values; compare workload and provenance";
             double? leftMinimum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Min(metric => metric.Value) : null;
             double? leftMaximum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Max(metric => metric.Value) : null;
@@ -585,10 +691,8 @@ internal static partial class PerformanceResults
         public SavedRunGroup[] RunSummaries => Runs.GroupBy(run => run.Phase, StringComparer.Ordinal).Select(group =>
         {
             SavedRun[] completed = group.Where(run => run.Status == "complete").ToArray();
-            bool stableWork = completed.Length == group.Count() && (completed.Length == 1 ||
-                completed.All(run => run.FunctionalSignature is not null) && completed.Select(run => run.FunctionalSignature).Distinct().Count() == 1 &&
-                completed.Select(run => BinarySignature(run.Binaries ?? [])).Distinct().Count() == 1 &&
-                completed.Select(run => WindowSignature(run)).Distinct().Count() == 1);
+            bool stableWork = completed.Length == group.Count() &&
+                RunCompatibilityReasons(completed).Length == 0 && BinaryMismatchReasons(completed).Length == 0;
             SavedMetric[] metrics = stableWork ? completed.SelectMany(run => run.Metrics).GroupBy(metric => metric.Name, StringComparer.Ordinal)
                 .Select(values =>
                 {
@@ -596,7 +700,7 @@ internal static partial class PerformanceResults
                     SavedMetric representative = available.FirstOrDefault() ?? values.First();
                     bool stableSemantics = available.All(metric => metric.Unit == representative.Unit && metric.Aggregation == representative.Aggregation);
                     return new SavedMetric(values.Key, stableSemantics ? Median(available.Select(metric => metric.Value!.Value)) : null,
-                        representative.Unit, values.Sum(metric => metric.Samples ?? 0), representative.Aggregation,
+                        representative.Unit, available.Sum(metric => metric.Samples ?? 0), representative.Aggregation,
                         !stableSemantics ? "units or aggregation vary" : available.Length > 0 ? "median of available runs" : "unavailable");
                 }).ToArray() : [];
             return new SavedRunGroup(group.Key, group.Count(), completed.Length, stableWork ? "summarised" : "not pooled: incomplete or changed work/provenance", metrics);
@@ -613,7 +717,9 @@ internal static partial class PerformanceResults
         double? PhaseEvents = null, double? StylePassEvents = null, string? TargetProcessName = null,
         double? RequestedDurationSeconds = null, SavedBinary[]? Binaries = null, string? FrameOwner = null,
         string? CaptureMode = null, double? PixelWidth = null, double? PixelHeight = null,
-        double? JourneyDurationSeconds = null, string? JourneyDurationSource = null);
+        double? JourneyDurationSeconds = null, string? JourneyDurationSource = null,
+        Dictionary<string, string>? WorkloadFacts = null, bool MeasurementBoundaries = false,
+        bool ReceiptFailed = false);
     private sealed record SavedBinary(string Name, string? Sha256);
     private sealed record SavedRunGroup(string Phase, int Runs, int CompleteRuns, string Status, SavedMetric[] Metrics);
     private sealed record SavedMetric(string Name, double? Value, string? Unit, double? Samples, string? Aggregation, string? Status);

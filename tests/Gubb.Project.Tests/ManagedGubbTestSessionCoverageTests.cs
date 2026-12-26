@@ -364,6 +364,7 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         object dashboardCase = Activator.CreateInstance(caseType, nonPublic: true)!;
         FieldInfo latestReceipt = caseType.GetField("_completedPanelReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
         MethodInfo verify = caseType.GetMethod("VerifyReceipt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo readWorkloadFacts = caseType.GetMethod("ReadWorkloadFacts", BindingFlags.Static | BindingFlags.NonPublic)!;
 
         const string summary = """
 Run: a1b2c3d4 · mode one post per update
@@ -385,6 +386,21 @@ Paint→draw: p95/max 0.00/0.00 ms
 Build: test
 """;
         latestReceipt.SetValue(dashboardCase, summary);
+        var workloadFacts = (IReadOnlyDictionary<string, string>)readWorkloadFacts.Invoke(null, [summary])!;
+        Assert.That(workloadFacts["mode"], Is.EqualTo("one post per update"));
+        Assert.That(workloadFacts["rows"], Is.EqualTo("64"));
+        Assert.That(workloadFacts["priceColumns"], Is.EqualTo("3"));
+        Assert.That(workloadFacts["extraBurstArrivals"], Is.EqualTo("24"));
+        Assert.That(workloadFacts["scheduled"], Is.EqualTo("200"));
+        Assert.That(workloadFacts["applied"], Is.EqualTo("200"));
+        Assert.That(workloadFacts["queueDrainOutcome"], Is.EqualTo("complete"));
+        Assert.That(workloadFacts["resizeMixed"], Is.EqualTo("yes"));
+        Assert.That(workloadFacts.Values, Does.Not.Contain("4.21 ms, complete"));
+        Assert.DoesNotThrow(() => readWorkloadFacts.Invoke(null, [summary.Replace("\n", "\r\n", StringComparison.Ordinal)]));
+        TargetInvocationException malformedWorkload = Assert.Throws<TargetInvocationException>(() =>
+            readWorkloadFacts.Invoke(null, [summary.Replace("scheduled 200", "scheduled many", StringComparison.Ordinal)]))!;
+        Assert.That(malformedWorkload.InnerException, Is.TypeOf<InvalidDataException>());
+        Assert.That(malformedWorkload.InnerException!.Message, Does.Contain("invalid feed counts line"));
         GubbTestReceipt receipt = DashboardReceipt(summary,
             [new GubbTestStep("observe owned-window click admission", "start")
             {

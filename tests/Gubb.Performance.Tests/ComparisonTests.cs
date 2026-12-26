@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using NUnit.Framework;
 
 namespace Gubb.Performance.Tests;
@@ -333,6 +334,200 @@ public sealed class ComparisonTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Journey_frame_owner_mismatch_in_any_repeat_suppresses_deltas(bool changeAfterSide)
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            foreach (JsonNode? run in beforeResult["runs"]!.AsArray()) SetJourneyFacts(run!.AsObject(), "Application", "1000");
+            foreach (JsonNode? run in afterResult["runs"]!.AsArray()) SetJourneyFacts(run!.AsObject(), "Application", "1000");
+            if (changeAfterSide) SetJourneyFacts(afterResult["runs"]!.AsArray()[2]!.AsObject(), "UiPilot.Runner", "1000");
+            else SetJourneyFacts(beforeResult["runs"]!.AsArray()[2]!.AsObject(), "UiPilot.Runner", "1000");
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("frame capture owner differs"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Journey_workload_facts_compare_by_name_and_changed_values_suppress_deltas()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            foreach (JsonNode? run in beforeResult["runs"]!.AsArray()) SetJourneyFacts(run!.AsObject(), "Application", "1000");
+            foreach (JsonNode? run in afterResult["runs"]!.AsArray())
+            {
+                SetJourneyFacts(run!.AsObject(), "Application", "2000");
+                run["capture"]!["Journey"]!["WorkloadFacts"] = new JsonObject { ["mode"] = "virtual", ["rows"] = "2000" };
+            }
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("journey workload facts differ: rows"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Frame_metrics_use_available_rows_when_a_complete_run_has_no_frame_summary()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            foreach (JsonNode? run in beforeResult["runs"]!.AsArray()) SetJourneyFacts(run!.AsObject(), "Application", "1000");
+            foreach (JsonNode? run in afterResult["runs"]!.AsArray()) SetJourneyFacts(run!.AsObject(), "Application", "1000");
+            SetFrameCapture(beforeResult["runs"]!.AsArray()[1]!.AsObject(), "not-ready", null);
+            SetFrameCapture(beforeResult["runs"]!.AsArray()[2]!.AsObject(), "complete", 12);
+            SetFrameCapture(afterResult["runs"]!.AsArray()[1]!.AsObject(), "complete", 14);
+            SetFrameCapture(afterResult["runs"]!.AsArray()[2]!.AsObject(), "complete", 16);
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement metric = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat")
+                .GetProperty("deltas").EnumerateArray()
+                .Single(delta => delta.GetProperty("name").GetString() == "frame-successful-host-draws");
+            Assert.That(metric.GetProperty("beforeTrials").GetInt32(), Is.EqualTo(1));
+            Assert.That(metric.GetProperty("afterTrials").GetInt32(), Is.EqualTo(2));
+            Assert.That(metric.GetProperty("beforeSamples").GetDouble(), Is.EqualTo(1));
+            Assert.That(metric.GetProperty("afterSamples").GetDouble(), Is.EqualTo(2));
+            JsonElement processMetric = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat")
+                .GetProperty("deltas").EnumerateArray()
+                .Single(delta => delta.GetProperty("name").GetString() == "cpu-usage");
+            Assert.That(processMetric.GetProperty("afterMinusBefore").GetDouble(), Is.EqualTo(0));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Report_and_compare_reject_failed_receipt_and_inconsistent_repeat_app_hashes()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string comparison = Path.Combine(root, "comparison");
+            string report = Path.Combine(root, "report");
+            JsonObject changed = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            changed["runs"]!.AsArray()[0]!["receipt"]!["Outcome"] = "failed";
+            changed["runs"]!.AsArray()[2]!["appSha256"] = "different-app";
+            await File.WriteAllTextAsync(before, changed.ToJsonString());
+            await File.WriteAllTextAsync(after, BenchmarkResult(2));
+
+            int compareExit = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", comparison]);
+            int reportExit = await PerformanceResults.RunCommandAsync("report", [before, "--output", report]);
+
+            Assert.That(compareExit, Is.Zero);
+            Assert.That(reportExit, Is.Zero);
+            using JsonDocument compareSummary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(comparison, "summary.json")));
+            JsonElement groups = compareSummary.RootElement.GetProperty("groups");
+            JsonElement first = groups.EnumerateArray().Single(group => group.GetProperty("name").GetString() == "first");
+            JsonElement repeat = groups.EnumerateArray().Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", first.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("receipt actions failed"));
+            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("application binary changed"));
+            Assert.That(first.GetProperty("deltas").GetArrayLength(), Is.Zero);
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+            using JsonDocument reportSummary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(report, "summary.json")));
+            Assert.That(reportSummary.RootElement.GetProperty("runSummaries")[0].GetProperty("status").GetString(), Does.Contain("not pooled"));
+            Assert.That(reportSummary.RootElement.GetProperty("runSummaries")[1].GetProperty("status").GetString(), Does.Contain("not pooled"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Journey_receipts_compare_measured_actions_and_keep_intentional_screenshots()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string matchingOutput = Path.Combine(root, "matching");
+            string changedOutput = Path.Combine(root, "changed");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(2))!.AsObject();
+            foreach (JsonNode? run in beforeResult["runs"]!.AsArray())
+            {
+                SetJourneyFacts(run!.AsObject(), "Application", "1000");
+                SetReceiptWork(run.AsObject(), "increment", includeRetry: true, successfulPolls: 3, includeScreenshot: false, boundaries: true);
+            }
+            foreach (JsonNode? run in afterResult["runs"]!.AsArray())
+            {
+                SetJourneyFacts(run!.AsObject(), "Application", "1000");
+                SetReceiptWork(run.AsObject(), "increment", includeRetry: false, successfulPolls: 1, includeScreenshot: false, boundaries: true);
+                run["receipt"]!["Steps"]!.AsArray().Insert(0, new JsonObject { ["Action"] = "open setup dialog", ["Status"] = "complete" });
+            }
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int matchingExit = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", matchingOutput]);
+            Assert.That(matchingExit, Is.Zero);
+            using (JsonDocument matching = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(matchingOutput, "summary.json"))))
+            {
+                JsonElement repeat = matching.RootElement.GetProperty("groups").EnumerateArray()
+                    .Single(group => group.GetProperty("name").GetString() == "repeat");
+                Assert.That(repeat.GetProperty("status").GetString(), Is.EqualTo("compared"));
+                Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.GreaterThan(0));
+            }
+
+            SetReceiptWork(afterResult["runs"]!.AsArray()[2]!.AsObject(), "increment", includeRetry: false, successfulPolls: 1, includeScreenshot: true, boundaries: true);
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+            int changedExit = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", changedOutput]);
+            Assert.That(changedExit, Is.Zero);
+            using JsonDocument changed = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(changedOutput, "summary.json")));
+            JsonElement changedRepeat = changed.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", changedRepeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("measured UiPilot actions, inputs or outcomes differ"));
+            Assert.That(changedRepeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     private static string FrameworkResult(string? date, (int Repeat, int Work, double Elapsed, string Result)[] batches)
     {
         string started = date is null ? "" : ",\"StartedUtc\":\"" + date + "\"";
@@ -351,9 +546,39 @@ public sealed class ComparisonTests
         return "{\"kind\":\"gubb-performance-benchmark\",\"schemaVersion\":1,\"caseName\":\"counter\",\"createdAtUtc\":\"2026-12-01T10:00:00Z\",\"detailed\":false,\"machine\":{\"name\":\"machine\",\"os\":\"test\",\"runtime\":\"10\"},\"app\":\"sample.exe\",\"runner\":\"runner.dll\",\"arguments\":[],\"runs\":[" + string.Join(",", runs) + "]}";
     }
 
-    private static string BenchmarkRun(int repetition, string phase) =>
-        "{\"repetition\":" + repetition + ",\"phase\":\"" + phase + "\",\"status\":\"complete\",\"appSha256\":\"app\",\"binaries\":[],\"receipt\":{\"Steps\":[]},\"capture\":{\"Complete\":true,\"ActualDurationSeconds\":2,\"Environment\":{\"OperatingSystem\":\"test\",\"CollectorRuntime\":\"10\",\"CollectorArchitecture\":\"X64\"},\"Settings\":{\"Detailed\":false,\"CaptureMode\":\"journey\"},\"Tool\":{\"DiagnosticsClientAssemblyVersion\":\"1\",\"TraceEventAssemblyVersion\":\"1\"},\"Metrics\":[],\"Journey\":{\"Case\":\"counter\",\"Window\":{\"host\":\"win32\",\"renderer\":\"gdi\",\"scale\":1,\"contentWidth\":320,\"contentHeight\":200,\"pixelWidth\":320,\"pixelHeight\":200}}}}";
+    private static void SetJourneyFacts(JsonObject run, string frameOwner, string rows)
+    {
+        JsonObject journey = run["capture"]!["Journey"]!.AsObject();
+        journey["FrameCapture"] = new JsonObject { ["owner"] = frameOwner, ["status"] = "complete" };
+        journey["WorkloadFacts"] = new JsonObject { ["rows"] = rows, ["mode"] = "virtual" };
+    }
 
+    private static void SetReceiptWork(JsonObject run, string locator, bool includeRetry, int successfulPolls, bool includeScreenshot, bool boundaries)
+    {
+        var steps = new JsonArray();
+        if (boundaries) steps.Add(new JsonObject { ["Action"] = "begin renderer frame capture", ["Phase"] = "complete", ["Status"] = "not-ready" });
+        if (includeRetry)
+            steps.Add(new JsonObject { ["Action"] = "read exact control state", ["Locator"] = "price", ["Status"] = "not-ready", ["AttemptedInputEvents"] = 0, ["InsertedInputEvents"] = 0, ["ObservedText"] = "100" });
+        for (int poll = 0; poll < successfulPolls; poll++)
+            steps.Add(new JsonObject { ["Action"] = "read exact control state", ["Locator"] = "price", ["Status"] = "ok", ["AttemptedInputEvents"] = 0, ["InsertedInputEvents"] = 0, ["ObservedText"] = "100" });
+        steps.Add(new JsonObject { ["Action"] = "click", ["Locator"] = locator, ["Phase"] = "complete", ["Status"] = "complete", ["AttemptedInputEvents"] = 2, ["InsertedInputEvents"] = 2 });
+        steps.Add(new JsonObject { ["Action"] = "expect text", ["Locator"] = "count", ["Phase"] = "complete", ["Status"] = "complete", ["ExpectedText"] = "1", ["ObservedText"] = "1" });
+        if (includeScreenshot) steps.Add(new JsonObject { ["Action"] = "capture main window screenshot", ["Phase"] = "complete", ["Status"] = "complete" });
+        if (boundaries) steps.Add(new JsonObject { ["Action"] = "end renderer frame capture", ["Phase"] = "complete", ["Status"] = "complete" });
+        run["receipt"] = new JsonObject { ["Outcome"] = "succeeded", ["Steps"] = steps };
+    }
+
+    private static void SetFrameCapture(JsonObject run, string status, int? successfulHostDraws)
+    {
+        JsonObject frame = run["capture"]!["Journey"]!["FrameCapture"]!.AsObject();
+        frame["status"] = status;
+        frame["summary"] = successfulHostDraws is null
+            ? null
+            : new JsonObject { ["SuccessfulHostDraws"] = successfulHostDraws, ["RendererMetricsAvailable"] = false };
+    }
+
+    private static string BenchmarkRun(int repetition, string phase) =>
+        "{\"repetition\":" + repetition + ",\"phase\":\"" + phase + "\",\"status\":\"complete\",\"appSha256\":\"app\",\"binaries\":[],\"receipt\":{\"Outcome\":\"succeeded\",\"Steps\":[{\"Action\":\"begin renderer frame capture\",\"Phase\":\"complete\",\"Status\":\"not-ready\"},{\"Action\":\"end renderer frame capture\",\"Phase\":\"complete\",\"Status\":\"complete\"}]},\"capture\":{\"Complete\":true,\"ActualDurationSeconds\":2,\"Environment\":{\"OperatingSystem\":\"test\",\"CollectorRuntime\":\"10\",\"CollectorArchitecture\":\"X64\"},\"Settings\":{\"Detailed\":false,\"CaptureMode\":\"journey\"},\"Tool\":{\"DiagnosticsClientAssemblyVersion\":\"1\",\"TraceEventAssemblyVersion\":\"1\"},\"Metrics\":[{\"Name\":\"cpu-usage\",\"Value\":10,\"Unit\":\"%\",\"Samples\":2,\"Aggregation\":\"latest sample\"}],\"Journey\":{\"Case\":\"counter\",\"FrameCapture\":{\"owner\":\"UiPilot.Runner\",\"status\":\"complete\",\"summary\":{}},\"Window\":{\"host\":\"win32\",\"renderer\":\"gdi\",\"scale\":1,\"contentWidth\":320,\"contentHeight\":200,\"pixelWidth\":320,\"pixelHeight\":200}}}}";
     private static string CaptureWithPixelWidth(int pixelWidth) =>
         "{\"SchemaVersion\":1,\"Complete\":true,\"Environment\":{\"OperatingSystem\":\"test\",\"CollectorRuntime\":\"10\"},\"Settings\":{\"CaptureMode\":\"journey\"},\"Metrics\":[{\"Name\":\"cpu-usage\",\"Value\":1,\"Unit\":\"%\",\"Samples\":1,\"Aggregation\":\"latest sample\"}],\"Journey\":{\"Case\":\"counter\",\"Window\":{\"host\":\"win32\",\"renderer\":\"gdi\",\"scale\":1,\"contentWidth\":320,\"contentHeight\":200,\"pixelWidth\":" + pixelWidth + ",\"pixelHeight\":200},\"FrameCapture\":null}}";
 

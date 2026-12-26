@@ -22,7 +22,8 @@ public sealed class CaptureJourneyTests
         {
             var options = new CaptureOptions(Environment.ProcessId, TimeSpan.Zero, outputPath, Detailed: false);
             CaptureOutcome outcome = await PerformanceCapture.CaptureJourneyAsync(options, "counter", window,
-                _ => Task.FromResult(frameCapture), CancellationToken.None);
+                _ => Task.FromResult(frameCapture), CancellationToken.None,
+                () => new Dictionary<string, string> { ["rows"] = "64", ["mode"] = "bounded FIFO inbox" });
 
             Assert.That(outcome.Complete, Is.True);
             using JsonDocument report = JsonDocument.Parse(await File.ReadAllTextAsync(outputPath));
@@ -34,6 +35,8 @@ public sealed class CaptureJourneyTests
             Assert.That(journey.GetProperty("Status").GetString(), Is.EqualTo("complete"));
             Assert.That(journey.GetProperty("Window").GetProperty("id").GetString(), Is.EqualTo("main"));
             Assert.That(journey.GetProperty("FrameCapture").GetProperty("summary").GetProperty("frameCount").GetInt32(), Is.EqualTo(4));
+            Assert.That(journey.GetProperty("WorkloadFacts").GetProperty("rows").GetString(), Is.EqualTo("64"));
+            Assert.That(journey.GetProperty("WorkloadFacts").GetProperty("mode").GetString(), Is.EqualTo("bounded FIFO inbox"));
             Assert.That(journey.GetProperty("DurationSeconds").GetDouble(), Is.GreaterThanOrEqualTo(0));
             Assert.That(DateTimeOffset.Parse(journey.GetProperty("EndedAtUtc").GetString()!),
                 Is.GreaterThanOrEqualTo(DateTimeOffset.Parse(journey.GetProperty("StartedAtUtc").GetString()!)));
@@ -127,6 +130,38 @@ public sealed class CaptureJourneyTests
             JsonElement journey = report.RootElement.GetProperty("Journey");
             Assert.That(journey.GetProperty("Status").GetString(), Is.EqualTo("incomplete"));
             Assert.That(journey.GetProperty("Error").GetString(), Is.EqualTo("counter assertion failed"));
+            Assert.That(journey.TryGetProperty("WorkloadFacts", out _), Is.False);
+        }
+        finally
+        {
+            File.Delete(outputPath);
+        }
+    }
+
+    [Test]
+    public async Task WorkloadFactsFailureWritesIncompleteCapture()
+    {
+        string outputPath = Path.Combine(Path.GetTempPath(), $"gubb-performance-invalid-facts-{Guid.NewGuid():N}.json");
+        JsonElement window = JsonSerializer.SerializeToElement(new { id = "main", host = "Win32", renderer = "GDI" });
+        var options = new CaptureOptions(Environment.ProcessId, TimeSpan.Zero, outputPath, Detailed: false);
+
+        try
+        {
+            CaptureOutcome outcome = await PerformanceCapture.CaptureJourneyAsync(options, "counter", window,
+                _ => Task.FromResult(JsonSerializer.SerializeToElement(new { status = "complete" })),
+                CancellationToken.None,
+                () => throw new InvalidDataException("the completed receipt had an invalid feed counts line."));
+
+            Assert.That(outcome.Complete, Is.False);
+            using JsonDocument report = JsonDocument.Parse(await File.ReadAllTextAsync(outputPath));
+            Assert.That(report.RootElement.GetProperty("Complete").GetBoolean(), Is.False);
+            Assert.That(report.RootElement.GetProperty("IncompleteReason").GetString(),
+                Is.EqualTo("the completed receipt had an invalid feed counts line."));
+            JsonElement journey = report.RootElement.GetProperty("Journey");
+            Assert.That(journey.GetProperty("Status").GetString(), Is.EqualTo("incomplete"));
+            Assert.That(journey.GetProperty("Error").GetString(),
+                Is.EqualTo("the completed receipt had an invalid feed counts line."));
+            Assert.That(journey.TryGetProperty("WorkloadFacts", out _), Is.False);
         }
         finally
         {
@@ -168,6 +203,8 @@ public sealed class CaptureJourneyTests
                 _ => Task.FromResult(JsonSerializer.SerializeToElement(new { status = "complete" })),
                 CancellationToken.None);
             Assert.That(nextOutcome.Complete, Is.True);
+            using JsonDocument nextReport = JsonDocument.Parse(await File.ReadAllTextAsync(nextOutputPath));
+            Assert.That(nextReport.RootElement.GetProperty("Journey").TryGetProperty("WorkloadFacts", out _), Is.False);
         }
         finally
         {

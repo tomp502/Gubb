@@ -215,7 +215,7 @@ internal sealed class DashboardPanelCase
             SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
                 "after typing");
             await ScrollPriceTableAsync(owner, captureToken);
-            await WaitForCompletedReceiptAsync(panel, expectedSummary, captureToken);
+            _completedPanelReceipt = await WaitForCompletedReceiptAsync(panel, expectedSummary, captureToken);
             await typing.ExpectFocusedAsync(captureToken);
             SampleActionsCase.RequireDashboardText(await typing.ReadTextStateAsync(captureToken), expectedInput,
                 "after the benchmark and owner activity");
@@ -228,14 +228,11 @@ internal sealed class DashboardPanelCase
         else
         {
             await PerformanceJourney.RunAsync(owner, caseName,
-                performanceOptions, ObserveRunAsync, token);
+                performanceOptions, ObserveRunAsync, token,
+                () => ReadWorkloadFacts(_completedPanelReceipt
+                    ?? throw new InvalidDataException("The completed Live Dashboard panel receipt was unavailable.")));
         }
 
-        string panelReceipt = (await panel.ById("receipt").ReadTextStateAsync(token)).Text ?? string.Empty;
-        if (!Regex.IsMatch(panelReceipt, @"Queue drain: [^\r\n]*, complete", RegexOptions.IgnoreCase) ||
-            !HasSuccessfulHostDraw(panelReceipt))
-            throw new InvalidDataException("The completed Live Dashboard panel receipt did not report a drained queue and frame summary.");
-        _completedPanelReceipt = panelReceipt;
         await owner.ById("status").ExpectTextAsync("Ready · quiet feed active", token);
         await WaitForQuietPriceChangeAsync(owner.ById("dashboard-first-price"), token);
 
@@ -362,7 +359,7 @@ internal sealed class DashboardPanelCase
         throw new TimeoutException("The Live Dashboard quiet price feed did not update after the benchmark completed.");
     }
 
-    private static async Task WaitForCompletedReceiptAsync(GubbTestWindow panel, string expectedSummary,
+    private static async Task<string> WaitForCompletedReceiptAsync(GubbTestWindow panel, string expectedSummary,
         CancellationToken token)
     {
         TimeSpan timeout = TimeSpan.FromSeconds(40);
@@ -376,13 +373,66 @@ internal sealed class DashboardPanelCase
                 string receipt = (await panel.ById("receipt").ReadTextStateAsync(token)).Text ?? string.Empty;
                 if (!receipt.Contains(expectedSummary, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"The completed panel receipt did not use {expectedSummary}: {status}");
-                return;
+                if (!Regex.IsMatch(receipt, @"Queue drain: [^\r\n]*, complete", RegexOptions.IgnoreCase) ||
+                    !HasSuccessfulHostDraw(receipt))
+                    throw new InvalidDataException("The completed Live Dashboard panel receipt did not report a drained queue and frame summary.");
+                return receipt;
             }
 
             await Task.Delay(TimeSpan.FromSeconds(1), token);
         }
 
         throw new TimeoutException("The Live Dashboard benchmark did not complete within 40 seconds.");
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadWorkloadFacts(string receipt)
+    {
+        static Match RequiredMatch(string text, string prefix, string pattern, string field)
+        {
+            string line = FindLine(text, prefix);
+            Match match = Regex.Match(line, pattern, RegexOptions.CultureInvariant);
+            if (!match.Success)
+                throw new InvalidDataException($"The completed Live Dashboard receipt had an invalid {field} line.");
+            return match;
+        }
+
+        Match run = RequiredMatch(receipt, "Run:",
+            @"^Run: [0-9a-f]{8} · mode (?<mode>[^\r\n]+)$", "run");
+        Match workload = RequiredMatch(receipt, "Workload:",
+            @"^Workload: (?<rows>\d+) rows × (?<columns>\d+) price columns · requested aggregate (?<rate>\d+)/s · (?<duration>\d+)s · seed (?<seed>\d+)(?: · (?<arrivals>\d+) extra burst arrivals)?$",
+            "workload");
+        Match counts = RequiredMatch(receipt, "Feed counts:",
+            @"^Feed counts: scheduled (?<scheduled>\d+) · generated (?<generated>\d+) · accepted (?<accepted>\d+) · applied (?<applied>\d+)$",
+            "feed counts");
+        Match stops = RequiredMatch(receipt, "Feed stops:",
+            @"^Feed stops: update-post rejects (?<postRejects>\d+) · inbox-wake rejects (?<wakeRejects>\d+) · cap stops (?<capStops>\d+)$",
+            "feed stops");
+        Match toggles = RequiredMatch(receipt, "Toggle use:",
+            @"^Toggle use: motion (?<motion>on|off) · flash (?<flashes>on|off)$", "toggle");
+        Match geometry = RequiredMatch(receipt, "Geometry:",
+            @"^Geometry: .* · resize/mixed (?<resize>yes|no)$", "geometry");
+
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["mode"] = run.Groups["mode"].Value,
+            ["rows"] = workload.Groups["rows"].Value,
+            ["priceColumns"] = workload.Groups["columns"].Value,
+            ["requestedRatePerSecond"] = workload.Groups["rate"].Value,
+            ["durationSeconds"] = workload.Groups["duration"].Value,
+            ["seed"] = workload.Groups["seed"].Value,
+            ["extraBurstArrivals"] = workload.Groups["arrivals"].Success ? workload.Groups["arrivals"].Value : "0",
+            ["motion"] = toggles.Groups["motion"].Value,
+            ["flashes"] = toggles.Groups["flashes"].Value,
+            ["scheduled"] = counts.Groups["scheduled"].Value,
+            ["generated"] = counts.Groups["generated"].Value,
+            ["accepted"] = counts.Groups["accepted"].Value,
+            ["applied"] = counts.Groups["applied"].Value,
+            ["updatePostRejects"] = stops.Groups["postRejects"].Value,
+            ["inboxWakeRejects"] = stops.Groups["wakeRejects"].Value,
+            ["capStops"] = stops.Groups["capStops"].Value,
+            ["queueDrainOutcome"] = "complete",
+            ["resizeMixed"] = geometry.Groups["resize"].Value
+        };
     }
 
     private static async Task<GubbTestWindow> OpenPanelAsync(GubbTestWindow owner, CancellationToken token)
