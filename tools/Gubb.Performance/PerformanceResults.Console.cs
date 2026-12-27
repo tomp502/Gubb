@@ -38,6 +38,7 @@ internal static partial class PerformanceResults
                 bool hasMultipleRuns = group.Runs > 1;
                 string summary = hasMultipleRuns ? "; median of available runs" : "";
                 writer.WriteLine($"{group.Phase}: {group.CompleteRuns}/{group.Runs} complete{summary}");
+                WriteFrameOwner(result.Runs.Where(run => run.Phase == group.Phase), writer);
 
                 foreach (SavedMetric metric in group.Metrics.Where(IsConsoleMetric).OrderBy(ConsoleMetricOrder))
                     WriteMetric(writer, metric, hasMultipleRuns);
@@ -48,10 +49,21 @@ internal static partial class PerformanceResults
             foreach (SavedRun run in result.Runs.Where(run => run.Phase == group.Phase && run.Status == "complete"))
             {
                 writer.WriteLine($"  run {run.Repetition}: completed");
+                WriteFrameOwner([run], writer, "    ");
                 foreach (SavedMetric metric in run.Metrics.Where(IsConsoleMetric).OrderBy(ConsoleMetricOrder))
                     WriteMetric(writer, metric);
             }
         }
+    }
+
+    private static void WriteFrameOwner(IEnumerable<SavedRun> runs, TextWriter writer, string prefix = "  ")
+    {
+        string?[] owners = runs.Select(run => run.FrameOwner).Distinct(StringComparer.Ordinal).ToArray();
+        if (owners.Length == 0)
+            return;
+
+        string owner = owners.Length == 1 ? owners[0] ?? "unavailable" : "varies between runs";
+        writer.WriteLine($"{prefix}frame capture owner: {owner}");
     }
 
     private static string CollectionMode(string? detailed) => detailed switch
@@ -89,14 +101,15 @@ internal static partial class PerformanceResults
 
     private static bool IsConsoleMetric(SavedMetric metric) =>
         metric.Name is "journey-duration" or "capture-duration" or "cpu-usage" or "working-set" or "gc-heap-size" or
-            "alloc-rate" or "frame-successful-host-draws" or "frame-process-allocated-bytes" ||
+            "alloc-rate" or "frame-successful-host-draws" or "frame-process-allocated-bytes" or "frame-capture-elapsed" ||
         metric.Name.EndsWith("-average", StringComparison.Ordinal) ||
         metric.Name.EndsWith("-peak", StringComparison.Ordinal);
 
     private static int ConsoleMetricOrder(SavedMetric metric) => metric.Name switch
     {
         "frame-process-allocated-bytes" => 0,
-        "alloc-rate" => 1,
+        "frame-capture-elapsed" => 1,
+        "alloc-rate" => 2,
         _ => 2
     };
 
@@ -115,13 +128,14 @@ internal static partial class PerformanceResults
             "gc-heap-size" => "gc-heap-size (latest sample)",
             "alloc-rate" when medianAcrossRuns => "observed allocation bytes per run",
             "alloc-rate" => "observed allocation bytes",
+            "frame-capture-elapsed" => "frame capture elapsed",
             "frame-process-allocated-bytes" => "estimated managed bytes allocated during frame capture",
             _ => metric.Name
         };
         string samples = "";
         if (metric.Value is not null && metric.Samples is not null &&
             metric.Name is not ("journey-duration" or "capture-duration" or "frame-successful-host-draws" or
-                "frame-process-allocated-bytes"))
+                "frame-process-allocated-bytes" or "frame-capture-elapsed"))
         {
             string sampleKind = "counter samples";
             if (metric.Name == "alloc-rate")
@@ -135,7 +149,7 @@ internal static partial class PerformanceResults
             samples = $" ({metric.Samples.Value.ToString("0.###", CultureInfo.InvariantCulture)} {sampleKind}{scope})";
         }
         writer.WriteLine($"  {name}: {value}{unit}{samples}");
-        if (metric.Name == "alloc-rate")
+        if (metric.Aggregation?.Equals(CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true)
             writer.WriteLine($"    observed time coverage: {metric.Coverage ?? "unknown"}");
     }
 }

@@ -14,6 +14,7 @@ sealed record GubbWorkReport(string Status, int PhaseEvents, int StylePassEvents
 
 sealed class CaptureMetrics
 {
+    internal const string SumIncrementAggregation = "sum of EventCounter increments";
     private static readonly string[] UsefulCounters =
     [
         "cpu-usage", "working-set", "gc-heap-size", "alloc-rate", "gen-0-gc-count", "gen-1-gc-count",
@@ -66,12 +67,13 @@ sealed class CaptureMetrics
             ? Convert.ToString(typeValue, CultureInfo.InvariantCulture) ?? "unknown"
             : "unknown";
         bool hasIncrement = payload.TryGetValue("Increment", out object? increment);
-        bool isAllocationIncrement = name == "alloc-rate" &&
-            counterType.Equals("Sum", StringComparison.OrdinalIgnoreCase) && hasIncrement;
-        object? numericValue = isAllocationIncrement ? increment :
-            payload.TryGetValue("Mean", out object? mean) ? mean :
-            hasIncrement ? increment :
-            payload.TryGetValue("Count", out object? count) ? count : null;
+        bool isSum = counterType.Equals("Sum", StringComparison.OrdinalIgnoreCase);
+        bool isSumIncrement = isSum && hasIncrement;
+        object? numericValue = isSum
+            ? isSumIncrement ? increment : null
+            : payload.TryGetValue("Mean", out object? mean) ? mean :
+                hasIncrement ? increment :
+                payload.TryGetValue("Count", out object? count) ? count : null;
         if (numericValue is null || !double.TryParse(Convert.ToString(numericValue, CultureInfo.InvariantCulture),
                 NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
             return;
@@ -81,8 +83,8 @@ sealed class CaptureMetrics
             _counters.TryGetValue(name, out CounterValue? prior);
             double total = (prior?.Total ?? 0) + value;
             double samplePeak = prior is null ? value : Math.Max(prior.SamplePeak, value);
-            double? observedSeconds = name == "alloc-rate"
-                ? AddObservedSeconds(prior?.ObservedSeconds, prior is not null, isAllocationIncrement, payload)
+            double? observedSeconds = isSum
+                ? AddObservedSeconds(prior?.ObservedSeconds, prior is not null, payload)
                 : null;
             _counters[name] = new CounterValue(unit, counterType, value, total, samplePeak,
                 (prior?.Samples ?? 0) + 1, observedSeconds);
@@ -111,13 +113,9 @@ sealed class CaptureMetrics
         return false;
     }
 
-    private static double? AddObservedSeconds(double? priorSeconds, bool hasPrior, bool isAllocationIncrement,
-        IDictionary<string, object> payload)
+    private static double? AddObservedSeconds(double? priorSeconds, bool hasPrior, IDictionary<string, object> payload)
     {
         if (hasPrior && priorSeconds is null)
-            return null;
-
-        if (!isAllocationIncrement)
             return null;
 
         if (!payload.TryGetValue("IntervalSec", out object? intervalValue))
@@ -185,9 +183,9 @@ sealed class CaptureMetrics
                 bool sum = value.CounterType.Equals("Sum", StringComparison.OrdinalIgnoreCase);
                 double reportedValue = sum ? value.Total : value.Latest;
                 string unit = string.IsNullOrWhiteSpace(value.Unit) ? ExpectedUnit(name) : value.Unit;
-                string aggregation = sum ? "sum of EventCounter increments" : "latest sample";
+                string aggregation = sum ? SumIncrementAggregation : "latest sample";
                 reports.Add(new MetricReport(name, unit, reportedValue, value.Samples, aggregation, "available",
-                    name == "alloc-rate" ? value.ObservedSeconds : null));
+                    sum ? value.ObservedSeconds : null));
 
                 if (SampleSummaryCounters.Contains(name, StringComparer.Ordinal))
                 {
@@ -224,7 +222,7 @@ sealed class CaptureMetrics
     {
         "cpu-usage" => "%",
         "working-set" or "gc-heap-size" => "MB",
-        "alloc-rate" => "B/sec",
+        "alloc-rate" => "B",
         "gen-0-gc-count" or "gen-1-gc-count" or "gen-2-gc-count" => "count",
         "threadpool-thread-count" or "threadpool-queue-length" => "count",
         _ => "unspecified"

@@ -90,7 +90,7 @@ internal static partial class PerformanceResults
                 JsonElement receipt = Get(run, "receipt");
                 SavedRun savedRun = ReadCapture(capture, String(run, "phase"), Integer(run, "repetition"),
                     String(run, "status"), String(run, "failure"), receipt,
-                    String(run, "appSha256"), String(root, "caseName"));
+                    String(run, "appSha256"), String(root, "caseName"), Bool(root, "detailed"));
                 runs.Add(savedRun with { Binaries = Array(run, "binaries").Select(binary => new SavedBinary(String(binary, "name") ?? "unknown", String(binary, "sha256"))).ToArray() });
             }
             JsonElement machine = Get(root, "machine");
@@ -115,7 +115,7 @@ internal static partial class PerformanceResults
     }
 
     private static SavedRun ReadCapture(JsonElement capture, string? phase, int? repetition, string? status,
-        string? failure, JsonElement receipt, string? appHash, string? caseName)
+        string? failure, JsonElement receipt, string? appHash, string? caseName, bool? requestedDetailed = null)
     {
         string? functionalSignature = FunctionalSignature(receipt, out bool hasMeasurementBoundaries, out bool receiptFailed);
         if (capture.ValueKind != JsonValueKind.Object)
@@ -133,10 +133,15 @@ internal static partial class PerformanceResults
         {
             string name = String(metric, "Name") ?? "unknown";
             double? observedSeconds = Number(metric, "ObservedSeconds");
+            string? aggregation = String(metric, "Aggregation");
+            bool isIncrementTotal = aggregation?.Equals(CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true;
+            string? unit = String(metric, "Unit");
+            if (name == "alloc-rate" && isIncrementTotal && unit == "B/sec")
+                unit = "B";
             metrics.Add(new SavedMetric(name, Number(metric, "Value"),
-                String(metric, "Unit"), Number(metric, "Samples"), String(metric, "Aggregation"), String(metric, "Status"),
-                name == "alloc-rate" ? observedSeconds : null,
-                name == "alloc-rate" ? SummariseCoverage([observedSeconds]).Description : null));
+                unit, Number(metric, "Samples"), aggregation, String(metric, "Status"),
+                isIncrementTotal ? observedSeconds : null,
+                isIncrementTotal ? SummariseCoverage([observedSeconds]).Description : null));
         }
         JsonElement journey = Get(capture, "Journey");
         JsonElement window = Get(journey, "Window");
@@ -162,9 +167,23 @@ internal static partial class PerformanceResults
             metrics.Add(new SavedMetric("journey-duration", journeyDuration, "s", journeyDuration is null ? 0 : 1,
                 "monotonic elapsed", journeyDuration is null ? "unavailable" : "available"));
         SavedEnvironment environment = ReadEnvironment(capture);
+        string? captureStatus = Bool(capture, "Complete") is bool complete
+            ? complete ? "complete" : "incomplete"
+            : null;
+        string? journeyStatus = String(journey, "Status");
+        bool statusConflict = status is "complete" or "incomplete" &&
+            (KnownDifferent(status, captureStatus) || KnownDifferent(status, journeyStatus));
+        statusConflict |= KnownDifferent(captureStatus, journeyStatus);
+        bool detailedConflict = KnownDifferent(requestedDetailed, Bool(Get(capture, "Settings"), "Detailed"));
+        string effectiveStatus = status ?? captureStatus ?? "incomplete";
+        if ((statusConflict || detailedConflict) && (effectiveStatus is "complete" or "incomplete"))
+            effectiveStatus = "incomplete";
+        string? effectiveFailure = failure ?? String(capture, "IncompleteReason");
+        if ((statusConflict || detailedConflict) && effectiveFailure is null)
+            effectiveFailure = statusConflict ? "Run and capture status fields conflict." : "Requested and actual detailed capture settings conflict.";
         return new SavedRun(phase ?? "saved", repetition,
-            status ?? (Bool(capture, "Complete") == true ? "complete" : "incomplete"),
-            failure ?? String(capture, "IncompleteReason"), String(journey, "Case") ?? caseName,
+            effectiveStatus,
+            effectiveFailure, String(journey, "Case") ?? caseName,
             String(window, "host"), String(window, "renderer"), Number(window, "scale"),
             Number(window, "contentWidth"), Number(window, "contentHeight"), appHash,
             functionalSignature, metrics, phases, frame.ValueKind == JsonValueKind.Object ? frame.Clone() : null,
@@ -199,6 +218,9 @@ internal static partial class PerformanceResults
         result.Add(new SavedMetric("frame-process-allocated-bytes", processAllocatedBytes,
             "B", processAllocatedBytes is null ? null : 1, "process total, capture interval estimate",
             processAllocatedBytes is null ? "unavailable" : "available"));
+        double? elapsedSeconds = complete ? ParseElapsedSeconds(summary) : null;
+        result.Add(new SavedMetric("frame-capture-elapsed", elapsedSeconds, "s", elapsedSeconds is null ? null : 1,
+            "complete frame capture elapsed", elapsedSeconds is null ? "unavailable" : "available"));
         Add("frame-successful-host-draws", complete ? Number(summary, "SuccessfulHostDraws") : null, "count", 1);
         Add("frame-host-draw-retries", complete ? Number(summary, "HostDrawRetries") : null, "count", 1);
         AddStatistic("frame-paint-to-draw-start-p95", "PaintToDrawStart", "P95Milliseconds");
@@ -225,6 +247,14 @@ internal static partial class PerformanceResults
         Add("frame-host-submission-duration", null, "ms", null);
         Add("frame-gpu-execution-duration", null, "ms", null);
         return result.ToArray();
+
+        static double? ParseElapsedSeconds(JsonElement summary)
+        {
+            string? elapsed = String(summary, "Elapsed");
+            return TimeSpan.TryParse(elapsed, CultureInfo.InvariantCulture, out TimeSpan duration) && duration >= TimeSpan.Zero
+                ? duration.TotalSeconds
+                : null;
+        }
 
         void Add(string name, double? value, string unit, double? samples) =>
             result.Add(new SavedMetric(name, value, unit, samples, null, value is null ? "unavailable" : "available"));
@@ -285,6 +315,8 @@ internal static partial class PerformanceResults
                 enabled = Bool(step, "ElementEnabled"),
                 visible = Bool(step, "ElementVisible"),
                 focused = Bool(step, "ElementFocused"),
+                wheelAxis = String(step, "WheelAxis"),
+                wheelDetents = Integer(step, "WheelDetents"),
                 attempted = Number(step, "AttemptedInputEvents"),
                 inserted = Number(step, "InsertedInputEvents")
             };
@@ -433,6 +465,10 @@ internal static partial class PerformanceResults
         if (before.Environment.Os is null || after.Environment.Os is null) warnings.Add("operating system provenance is incomplete");
         if (before.Environment.Runtime is null || after.Environment.Runtime is null) warnings.Add("runtime provenance is incomplete");
         if (!(before.Kind == "framework-batches" && after.Kind == "framework-batches") &&
+            (before.Environment.Detailed is null || after.Environment.Detailed is null ||
+             before.Runs.Any(run => run.Detailed is null) || after.Runs.Any(run => run.Detailed is null)))
+            warnings.Add("requested or actual detailed capture setting is unknown on some inputs");
+        if (!(before.Kind == "framework-batches" && after.Kind == "framework-batches") &&
             (before.Environment.Diagnostics is null || after.Environment.Diagnostics is null || before.Environment.TraceEvent is null || after.Environment.TraceEvent is null)) warnings.Add("diagnostic tool provenance is incomplete");
         if (before.Kind == "gubb-performance-benchmark" && after.Kind == "gubb-performance-benchmark" && (before.Metadata.App is null || after.Metadata.App is null)) warnings.Add("application or child argument provenance is incomplete");
         if (before.Kind != "framework-batches" && after.Kind != "framework-batches" && (before.Runs.Any(run => run.FunctionalSignature is null) || after.Runs.Any(run => run.FunctionalSignature is null))) warnings.Add("UiPilot receipt was not recorded on both sides");
@@ -462,13 +498,14 @@ internal static partial class PerformanceResults
         var reasons = new List<string>();
         if (HasKnownDifferences(runs.Select(run => run.CaseName))) reasons.Add("UiPilot case differs");
         if (HasKnownDifferences(runs.Select(run => run.CaptureMode))) reasons.Add("capture modes differ");
+        if (HasKnownDifferences(runs.Select(run => run.Detailed))) reasons.Add("diagnostic settings differ");
         if (HasKnownDifferences(runs.Select(run => run.FrameOwner))) reasons.Add("frame capture owner differs");
         if (HasKnownDifferences(runs.Select(run => run.Host)) || HasKnownDifferences(runs.Select(run => run.Renderer)) ||
             HasKnownDifferences(runs.Select(run => run.Scale)) || HasKnownDifferences(runs.Select(run => run.Width)) ||
             HasKnownDifferences(runs.Select(run => run.Height)) || HasKnownDifferences(runs.Select(run => run.PixelWidth)) ||
             HasKnownDifferences(runs.Select(run => run.PixelHeight))) reasons.Add("host, renderer, scale or window geometry differs");
         string[] knownWork = runs.Select(run => run.FunctionalSignature).Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray()!;
-        if (knownWork.Length > 1) reasons.Add("measured UiPilot actions, inputs or outcomes differ");
+        if (knownWork.Length > 1) reasons.Add("recorded UiPilot actions or outcomes differ");
         if (runs.Any(run => run.ReceiptFailed)) reasons.Add("one or more UiPilot receipt actions failed");
         Dictionary<string, string>[] recordedFacts = runs.Where(run => run.WorkloadFacts is not null)
             .Select(run => run.WorkloadFacts!).ToArray();
@@ -493,7 +530,11 @@ internal static partial class PerformanceResults
     private static bool HasKnownDifferences(IEnumerable<double?> values) =>
         values.Where(value => value is not null).Distinct().Skip(1).Any();
 
+    private static bool HasKnownDifferences(IEnumerable<bool?> values) =>
+        values.Where(value => value is not null).Distinct().Skip(1).Any();
+
     private static bool KnownDifferent<T>(T? before, T? after) where T : class => before is not null && after is not null && !before.Equals(after);
+    private static bool KnownDifferent(bool? before, bool? after) => before is not null && after is not null && before != after;
     private static bool KnownDifferent(double? before, double? after) => before is not null && after is not null && before != after;
     private static bool KnownEqual<T>(T? before, T? after) where T : class => before is not null && after is not null && before.Equals(after);
     private static bool KnownEqual(double? before, double? after) => before is not null && after is not null && before == after;
@@ -528,24 +569,24 @@ internal static partial class PerformanceResults
             double? rightMedian = sameUnit ? Median(rightAvailable.Select(metric => metric.Value!.Value)) : null;
             string? beforeCoverage = null;
             string? afterCoverage = null;
-            bool sameAllocationCoverage = true;
-            if (name == "alloc-rate")
+            bool sameCounterCoverage = true;
+            if (aggregation?.Equals(CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true)
             {
-                CoverageSummary beforeCoverageSummary = SummariseCoverage(leftAvailable.Select(metric => metric.ObservedSeconds));
-                CoverageSummary afterCoverageSummary = SummariseCoverage(rightAvailable.Select(metric => metric.ObservedSeconds));
+                CoverageSummary beforeCoverageSummary = SummariseCoverage(left.Select(metric => metric.ObservedSeconds));
+                CoverageSummary afterCoverageSummary = SummariseCoverage(right.Select(metric => metric.ObservedSeconds));
                 beforeCoverage = beforeCoverageSummary.Description;
                 afterCoverage = afterCoverageSummary.Description;
-                sameAllocationCoverage = beforeCoverageSummary.UniformSeconds is > 0 &&
+                sameCounterCoverage = beforeCoverageSummary.UniformSeconds is > 0 &&
                     beforeCoverageSummary.UniformSeconds == afterCoverageSummary.UniformSeconds;
             }
-            double? difference = sameUnit && sameAllocationCoverage && leftMedian is not null && rightMedian is not null
+            double? difference = sameUnit && sameCounterCoverage && leftMedian is not null && rightMedian is not null
                 ? rightMedian - leftMedian
                 : null;
             double? leftSamples = leftAvailable.Sum(metric => metric.Samples ?? 0);
             double? rightSamples = rightAvailable.Sum(metric => metric.Samples ?? 0);
             string status = !sameUnit ? "units or aggregation differ" :
                 leftMedian is null || rightMedian is null ? "unavailable in one or both results" :
-                !sameAllocationCoverage ? "allocation coverage is unknown or differs between runs" :
+                !sameCounterCoverage ? "counter interval coverage is unknown or differs between runs" :
                 "median of available values; compare workload and provenance";
             double? leftMinimum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Min(metric => metric.Value) : null;
             double? leftMaximum = sameUnit && leftAvailable.Length > 0 ? leftAvailable.Max(metric => metric.Value) : null;
@@ -600,7 +641,8 @@ internal static partial class PerformanceResults
         string? arguments = result.Metadata.Arguments.Length == 0 ? null : string.Join(" ", result.Metadata.Arguments);
         return new SavedComparisonIdentity(result.Metadata.Date, result.Metadata.App ?? run?.TargetProcessName, workload, hashes, result.Environment.Machine,
             result.Environment.Os, result.Environment.Runtime, result.Environment.Architecture, arguments, renderer, geometry, diagnostics,
-            result.Environment.Detailed, result.Metadata.Configuration, result.Metadata.ProcessorCount);
+            result.Environment.Detailed, result.Metadata.Configuration, result.Metadata.ProcessorCount, run?.FrameOwner,
+            run?.Metrics.FirstOrDefault(metric => metric.Name == "frame-capture-elapsed")?.Value);
     }
 
     private static double? Median(IEnumerable<double> values)
@@ -668,6 +710,7 @@ internal static partial class PerformanceResults
                     html.Append("</p>");
                 }
                 html.Append("<p>Gubb work: ").Append(HtmlEncoder.Default.Encode(run.GubbWorkStatus ?? "unavailable")).Append("; phase events: ").Append(ShowCount(run.PhaseEvents)).Append("; style passes: ").Append(ShowCount(run.StylePassEvents)).Append("; target process: ").Append(HtmlEncoder.Default.Encode(run.TargetProcessName ?? "unavailable")).Append("; requested duration: ").Append(Show(run.RequestedDurationSeconds, "s")).Append("</p>");
+                html.Append("<p>Frame capture owner: ").Append(HtmlEncoder.Default.Encode(run.FrameOwner ?? "unavailable")).Append("</p>");
                 if (run.AppHash is not null || run.Binaries is { Length: > 0 })
                 {
                     html.Append("<p>Apphost SHA-256: <code>").Append(HtmlEncoder.Default.Encode(run.AppHash ?? "unavailable")).Append("</code></p><ul>");
@@ -719,6 +762,10 @@ internal static partial class PerformanceResults
         Add("Geometry", identity.Geometry);
         Add("Diagnostics", identity.Diagnostics);
         Add("Detailed capture", identity.Detailed);
+        Add("First run frame capture owner", identity.FirstRunFrameCaptureOwner);
+        Add("First run frame capture elapsed", identity.FirstRunFrameCaptureElapsedSeconds is double elapsedSeconds
+            ? elapsedSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " s"
+            : null);
         Add("Build configuration", identity.Configuration);
         Add("Processor count", identity.ProcessorCount?.ToString(System.Globalization.CultureInfo.InvariantCulture));
         html.Append("</ul>");
@@ -753,8 +800,8 @@ internal static partial class PerformanceResults
                     SavedMetric[] available = values.Where(metric => metric.Value is not null).ToArray();
                     SavedMetric representative = available.FirstOrDefault() ?? values.First();
                     bool stableSemantics = available.All(metric => metric.Unit == representative.Unit && metric.Aggregation == representative.Aggregation);
-                    string? coverage = values.Key == "alloc-rate"
-                        ? SummariseCoverage(available.Select(metric => metric.ObservedSeconds)).Description
+                    string? coverage = representative.Aggregation?.Equals(CaptureMetrics.SumIncrementAggregation, StringComparison.OrdinalIgnoreCase) == true
+                        ? SummariseCoverage(values.Select(metric => metric.ObservedSeconds)).Description
                         : null;
                     return new SavedMetric(values.Key, stableSemantics ? Median(available.Select(metric => metric.Value!.Value)) : null,
                         representative.Unit, available.Sum(metric => metric.Samples ?? 0), representative.Aggregation,
@@ -803,7 +850,8 @@ internal static partial class PerformanceResults
         string? AfterCoverage = null);
     private sealed record SavedComparisonIdentity(string? Date, string? App, string? Workload, string? BinaryHashes,
         string? Machine, string? Os, string? Runtime, string? Architecture, string? Arguments, string? Renderer,
-        string? Geometry, string? Diagnostics, string? Detailed, string? Configuration, double? ProcessorCount);
+        string? Geometry, string? Diagnostics, string? Detailed, string? Configuration, double? ProcessorCount,
+        string? FirstRunFrameCaptureOwner, double? FirstRunFrameCaptureElapsedSeconds);
     private sealed record SavedComparison(string Before, string After, SavedComparisonIdentity BeforeIdentity,
         SavedComparisonIdentity AfterIdentity, string[] Warnings, List<SavedGroupComparison> Groups);
 }

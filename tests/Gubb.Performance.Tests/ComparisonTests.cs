@@ -163,11 +163,15 @@ public sealed class ComparisonTests
             int exitCode = await PerformanceResults.RunCommandAsync("report", [input, "--output", output]);
 
             Assert.That(exitCode, Is.Zero);
-            string summary = await File.ReadAllTextAsync(Path.Combine(output, "summary.json"));
+            using JsonDocument report = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            string summary = report.RootElement.GetRawText();
             Assert.That(summary, Does.Contain("frame-draw-gap-p95"));
             Assert.That(summary, Does.Contain("frame-draw-commands"));
             Assert.That(summary, Does.Contain("unavailable"));
             Assert.That(summary, Does.Not.Contain("\"frame-draw-gap-p95\",\n          \"value\": 0"));
+            Assert.That(report.RootElement.GetProperty("runs")[0].GetProperty("metrics").EnumerateArray()
+                .Single(metric => metric.GetProperty("name").GetString() == "frame-capture-elapsed")
+                .GetProperty("value").ValueKind, Is.EqualTo(JsonValueKind.Null));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -589,6 +593,124 @@ public sealed class ComparisonTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Test]
+    public async Task Frame_elapsed_and_owner_are_reported_separately_from_other_durations()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string comparison = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            SetFrameElapsed(beforeResult["runs"]!.AsArray()[0]!.AsObject(), "00:00:02.5000000", "Application");
+            SetFrameElapsed(afterResult["runs"]!.AsArray()[0]!.AsObject(), "00:00:04.0000000", "Application");
+            SetFrameElapsed(beforeResult["runs"]!.AsArray()[1]!.AsObject(), "00:00:02.5000000", "Application");
+            SetFrameElapsed(afterResult["runs"]!.AsArray()[1]!.AsObject(), "00:00:04.0000000", "Application");
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            using (var console = new StringWriter())
+            {
+                PerformanceResults.PrintSavedSummary(before, console);
+                Assert.That(console.ToString(), Does.Contain("frame capture owner: Application"));
+                Assert.That(console.ToString(), Does.Contain("frame capture elapsed: 2.5 s"));
+                Assert.That(console.ToString(), Does.Contain("capture duration: 2 s"));
+            }
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", comparison]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(comparison, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            JsonElement elapsed = repeat.GetProperty("deltas").EnumerateArray()
+                .Single(metric => metric.GetProperty("name").GetString() == "frame-capture-elapsed");
+            Assert.That(elapsed.GetProperty("afterMinusBefore").GetDouble(), Is.EqualTo(1.5));
+            Assert.That(summary.RootElement.GetProperty("beforeIdentity").GetProperty("firstRunFrameCaptureElapsedSeconds").GetDouble(), Is.EqualTo(2.5));
+            Assert.That(summary.RootElement.GetProperty("afterIdentity").GetProperty("firstRunFrameCaptureOwner").GetString(), Is.EqualTo("Application"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Sum_counter_comparison_requires_equal_coverage_for_each_counter()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            SetCounter(beforeResult["runs"]!.AsArray()[1]!.AsObject(), "gen-0-gc-count", 10, 2);
+            SetCounter(afterResult["runs"]!.AsArray()[1]!.AsObject(), "gen-0-gc-count", 20, 3);
+            SetCounter(beforeResult["runs"]!.AsArray()[1]!.AsObject(), "gen-1-gc-count", 1, 2);
+            SetCounter(afterResult["runs"]!.AsArray()[1]!.AsObject(), "gen-1-gc-count", 2, 2);
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement deltas = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat").GetProperty("deltas");
+            JsonElement unequal = deltas.EnumerateArray().Single(metric => metric.GetProperty("name").GetString() == "gen-0-gc-count");
+            JsonElement equal = deltas.EnumerateArray().Single(metric => metric.GetProperty("name").GetString() == "gen-1-gc-count");
+            Assert.That(unequal.GetProperty("beforeCoverage").GetString(), Is.EqualTo("2 s per run"));
+            Assert.That(unequal.GetProperty("afterCoverage").GetString(), Is.EqualTo("3 s per run"));
+            Assert.That(unequal.GetProperty("afterMinusBefore").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(equal.GetProperty("afterMinusBefore").GetDouble(), Is.EqualTo(1));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Conflicting_run_status_and_detailed_mode_suppress_comparison()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject conflictedRun = beforeResult["runs"]!.AsArray()[1]!.AsObject();
+            conflictedRun["capture"]!["Complete"] = false;
+            conflictedRun["capture"]!["IncompleteReason"] = "collector stopped";
+            conflictedRun["capture"]!["Settings"]!["Detailed"] = true;
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("captures are incomplete"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static void SetFrameElapsed(JsonObject run, string elapsed, string owner)
+    {
+        JsonObject frame = run["capture"]!["Journey"]!["FrameCapture"]!.AsObject();
+        frame["owner"] = owner;
+        frame["summary"] = new JsonObject
+        {
+            ["Elapsed"] = elapsed,
+            ["SuccessfulHostDraws"] = 10,
+            ["RendererMetricsAvailable"] = false
+        };
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task Journey_frame_owner_mismatch_in_any_repeat_suppresses_deltas(bool changeAfterSide)
@@ -777,10 +899,53 @@ public sealed class ComparisonTests
             JsonElement changedRepeat = changed.RootElement.GetProperty("groups").EnumerateArray()
                 .Single(group => group.GetProperty("name").GetString() == "repeat");
             Assert.That(string.Join("; ", changedRepeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
-                Does.Contain("measured UiPilot actions, inputs or outcomes differ"));
+                Does.Contain("recorded UiPilot actions or outcomes differ"));
             Assert.That(changedRepeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public async Task Journey_comparison_distinguishes_opposite_wheel_directions_with_equal_event_counts()
+    {
+        string root = NewDirectory();
+        try
+        {
+            string before = Path.Combine(root, "before.json");
+            string after = Path.Combine(root, "after.json");
+            string output = Path.Combine(root, "comparison");
+            JsonObject beforeResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            JsonObject afterResult = JsonNode.Parse(BenchmarkResult(1))!.AsObject();
+            foreach (JsonNode? run in beforeResult["runs"]!.AsArray()) SetWheelReceipt(run!.AsObject(), -1);
+            foreach (JsonNode? run in afterResult["runs"]!.AsArray()) SetWheelReceipt(run!.AsObject(), 1);
+            await File.WriteAllTextAsync(before, beforeResult.ToJsonString());
+            await File.WriteAllTextAsync(after, afterResult.ToJsonString());
+
+            int exitCode = await PerformanceResults.RunCommandAsync("compare", [before, after, "--output", output]);
+
+            Assert.That(exitCode, Is.Zero);
+            using JsonDocument summary = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "summary.json")));
+            JsonElement repeat = summary.RootElement.GetProperty("groups").EnumerateArray()
+                .Single(group => group.GetProperty("name").GetString() == "repeat");
+            Assert.That(string.Join("; ", repeat.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString())),
+                Does.Contain("recorded UiPilot actions or outcomes differ"));
+            Assert.That(repeat.GetProperty("deltas").GetArrayLength(), Is.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static void SetWheelReceipt(JsonObject run, long detents)
+    {
+        JsonArray steps = run["receipt"]!["Steps"]!.AsArray();
+        steps.Insert(1, new JsonObject
+        {
+            ["Action"] = "scroll",
+            ["Status"] = "complete",
+            ["WheelAxis"] = "vertical",
+            ["WheelDetents"] = detents,
+            ["AttemptedInputEvents"] = 1,
+            ["InsertedInputEvents"] = 1
+        });
     }
 
     private static string FrameworkResult(string? date, (int Repeat, int Work, double Elapsed, string Result)[] batches)
@@ -856,6 +1021,23 @@ public sealed class ComparisonTests
                 }
             };
         }
+    }
+
+    private static void SetCounter(JsonObject run, string name, double value, double coverage)
+    {
+        JsonArray metrics = run["capture"]!["Metrics"]!.AsArray();
+        JsonObject? metric = metrics.OfType<JsonObject>().FirstOrDefault(item => item["Name"]?.GetValue<string>() == name);
+        metric ??= new JsonObject
+        {
+            ["Name"] = name,
+            ["Unit"] = "count",
+            ["Samples"] = 2,
+            ["Aggregation"] = CaptureMetrics.SumIncrementAggregation,
+            ["Status"] = "available"
+        };
+        if (!metrics.Contains(metric)) metrics.Add(metric);
+        metric["Value"] = value;
+        metric["ObservedSeconds"] = coverage;
     }
 
     private static JsonElement FindRepeatAllocation(JsonElement summary) => summary.GetProperty("groups").EnumerateArray()

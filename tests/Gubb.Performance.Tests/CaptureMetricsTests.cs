@@ -31,8 +31,10 @@ public sealed class CaptureMetricsTests
         metrics.AcceptCounterPayload(CounterEvent("cpu-usage", "Mean", "%", "Mean", 30));
         metrics.AcceptCounterPayload(CounterEvent("working-set", "Mean", "MB", "Mean", 20));
         metrics.AcceptCounterPayload(CounterEvent("working-set", "Mean", "MB", "Mean", 24));
-        metrics.AcceptCounterPayload(CounterEvent("gen-0-gc-count", "Sum", "count", "Increment", 2.0));
-        metrics.AcceptCounterPayload(CounterEvent("gen-0-gc-count", "Sum", "count", "Increment", 3.0));
+        metrics.AcceptCounterPayload(CounterEvent("gen-0-gc-count", "Sum", "count", "Increment", 2.0, 1.25));
+        metrics.AcceptCounterPayload(CounterEvent("gen-0-gc-count", "Sum", "count", "Increment", 3.0, 0.75));
+        metrics.AcceptCounterPayload(CounterEvent("gen-1-gc-count", "Sum", "count", "Increment", 1.0, 2.0));
+        metrics.AcceptCounterPayload(CounterEvent("gen-2-gc-count", "Sum", "count", "Increment", 4.0, 2.0));
         metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 20.0, 1.5));
         metrics.AcceptCounterPayload(CounterEvent("alloc-rate", "Sum", "B", "Increment", 30.0, 2.25));
 
@@ -45,6 +47,8 @@ public sealed class CaptureMetricsTests
         MetricReport workingSetAverage = counters.Single(item => item.Name == "working-set-average");
         MetricReport workingSetPeak = counters.Single(item => item.Name == "working-set-peak");
         MetricReport gen0 = counters.Single(item => item.Name == "gen-0-gc-count");
+        MetricReport gen1 = counters.Single(item => item.Name == "gen-1-gc-count");
+        MetricReport gen2 = counters.Single(item => item.Name == "gen-2-gc-count");
         MetricReport allocationRate = counters.Single(item => item.Name == "alloc-rate");
 
         Assert.That(heap.Value, Is.EqualTo(13.5));
@@ -65,10 +69,33 @@ public sealed class CaptureMetricsTests
         Assert.That(gen0.Unit, Is.EqualTo("count"));
         Assert.That(gen0.Samples, Is.EqualTo(2));
         Assert.That(gen0.Aggregation, Is.EqualTo("sum of EventCounter increments"));
+        Assert.That(gen0.ObservedSeconds, Is.EqualTo(2));
+        Assert.That(gen1.ObservedSeconds, Is.EqualTo(2));
+        Assert.That(gen2.ObservedSeconds, Is.EqualTo(2));
         Assert.That(allocationRate.Value, Is.EqualTo(50));
         Assert.That(allocationRate.Unit, Is.EqualTo("B"));
         Assert.That(allocationRate.Aggregation, Is.EqualTo("sum of EventCounter increments"));
         Assert.That(allocationRate.ObservedSeconds, Is.EqualTo(3.75));
+    }
+
+    [Test]
+    public void Sum_counter_without_increment_does_not_add_mean_or_count()
+    {
+        var metrics = new CaptureMetrics();
+        metrics.AcceptCounterPayload(new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Name"] = "gen-1-gc-count",
+            ["CounterType"] = "Sum",
+            ["Mean"] = 999d,
+            ["Count"] = 999d,
+            ["IntervalSec"] = 1d
+        });
+
+        MetricReport counter = metrics.Snapshot().Single(item => item.Name == "gen-1-gc-count");
+
+        Assert.That(counter.Status, Is.EqualTo("unavailable"));
+        Assert.That(counter.Value, Is.Null);
+        Assert.That(counter.ObservedSeconds, Is.Null);
     }
 
     [TestCase(null)]
